@@ -234,6 +234,19 @@ func (i *Index[R]) KnownGrants(caller Subject) []Grant[R] {
 	return i.knownGrants(caller)
 }
 
+// IdentityByUID resolves a policy query against the last observed Identity view.
+// As for explicitly named queries, Bindings independently checks liveness and freshness.
+func (i *Index[R]) IdentityByUID(uid string) Identity {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	for name, live := range i.identities {
+		if live == uid {
+			return Identity{Name: name, UID: uid}
+		}
+	}
+	return Identity{UID: uid}
+}
+
 // KnowsIdentity reports whether the last observed view contains this Identity incarnation.
 func (i *Index[R]) KnowsIdentity(caller Identity) bool {
 	i.mu.RLock()

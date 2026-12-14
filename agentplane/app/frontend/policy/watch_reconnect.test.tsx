@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { create } from "@bufbuild/protobuf";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,11 +6,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { usePolicyResources, type BindingSelector } from "./watch";
 import { latestOn, stubWatchFetch } from "../testing/watch";
-import { ServiceAccountSchema } from "../../../proto/identity_pb";
 
 const selector: BindingSelector = {
-  case: "subject",
-  value: create(ServiceAccountSchema, { namespace: "agents", name: "alice" }),
+  case: "identityUid",
+  value: "00000000-0000-4000-8000-000000000001",
 };
 
 function Policy() {

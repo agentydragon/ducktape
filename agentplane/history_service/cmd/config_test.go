@@ -112,6 +112,71 @@ func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T
 	}
 }
 
+func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t *testing.T) {
+	for _, value := range []string{"none", "indefinite", "24h", "7d", "30m", "60s"} {
+		c, err := loadTestConfig(t, requiredFile+"  http_body_retention: "+value+"\n")
+		if err != nil || c.Ingress.HTTPBodyRetention == nil || *c.Ingress.HTTPBodyRetention != value {
+			t.Errorf("http_body_retention %q: config=%+v, err=%v", value, c.Ingress.HTTPBodyRetention, err)
+		}
+	}
+	for _, value := range []string{"", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"} {
+		if _, err := loadTestConfig(t, requiredFile+"  http_body_retention: \""+value+"\"\n"); err == nil {
+			t.Errorf("accepted invalid http_body_retention %q", value)
+		}
+	}
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil || c.Ingress.HTTPBodyRetention != nil {
+		t.Fatalf("omitted http_body_retention = %v, error = %v", c.Ingress.HTTPBodyRetention, err)
+	}
+}
+
+func TestHTTPBodyGCSettingsOverrideFoldFallbacks(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Ingress.HTTPBodyGCBatchSize != nil || c.Ingress.HTTPBodyGCIntervalSeconds != nil {
+		t.Fatalf("omitted HTTP body GC settings were populated: %+v", c.Ingress)
+	}
+	if got := c.Ingress.httpBodyGCBatchSize(c.FoldPageSize); got != c.FoldPageSize {
+		t.Fatalf("default HTTP body GC batch=%d, want fold page size %d", got, c.FoldPageSize)
+	}
+	if got := c.Ingress.httpBodyGCInterval(c.FoldIntervalSeconds); got != 2*time.Second {
+		t.Fatalf("default HTTP body GC interval=%s, want fold interval 2s", got)
+	}
+
+	configured, err := loadTestConfig(t, requiredFile+"  http_body_gc_batch_size: 64\n  http_body_gc_interval_s: 1.5\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configured.Ingress.httpBodyGCBatchSize(configured.FoldPageSize) != 64 ||
+		configured.Ingress.httpBodyGCInterval(configured.FoldIntervalSeconds) != 1500*time.Millisecond {
+		t.Fatalf("HTTP body GC overrides were not applied: %+v", configured.Ingress)
+	}
+
+	for name, value := range map[string]string{
+		"zero batch":        "  http_body_gc_batch_size: 0\n",
+		"oversize batch":    "  http_body_gc_batch_size: 1001\n",
+		"zero interval":     "  http_body_gc_interval_s: 0\n",
+		"sub-millisecond":   "  http_body_gc_interval_s: 0.0005\n",
+		"NaN interval":      "  http_body_gc_interval_s: NaN\n",
+		"infinite interval": "  http_body_gc_interval_s: .Inf\n",
+		"long interval":     "  http_body_gc_interval_s: 86401\n",
+		"overflow interval": "  http_body_gc_interval_s: 1e100\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+value); err == nil {
+				t.Fatalf("accepted HTTP body GC setting %q", strings.TrimSpace(value))
+			}
+		})
+	}
+	for _, value := range []string{"NaN", "1e100", "1e-10"} {
+		if _, err := loadTestConfig(t, requiredFile+"fold_interval_s: "+value+"\n"); err == nil {
+			t.Errorf("accepted unsafe fold_interval_s %q used as the HTTP body GC fallback", value)
+		}
+	}
+}
+
 func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+"migration_timeout_s: 45\n", settingPrefix+"MIGRATION_TIMEOUT_S=90")
 	if err != nil || c.MigrationTimeoutSeconds != 45 {

@@ -22,7 +22,7 @@ const (
 type NoArgs struct{}
 
 type SandboxRef struct {
-	Name string    `json:"name" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
+	Name string    `json:"name,omitempty" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	UID  types.UID `json:"uid" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 }
 
@@ -46,7 +46,7 @@ type SessionSpec struct {
 }
 
 type SessionTarget struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
+	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
 	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as supplied to sessions/create."`
 }
 

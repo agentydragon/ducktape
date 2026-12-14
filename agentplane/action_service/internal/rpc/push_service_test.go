@@ -18,10 +18,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -66,11 +66,7 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 		}
 		p.applicationServerKey = base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
 	}
-	updates, err := wakeups.Listen(t.Context(), s.databaseURL, push.UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, s.databaseURL, push.UpdatesChannel)
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, NewPushService(push.NewSubscriptions(s.db), identity, updates, s.gate))
 	grpcAddr := grpcserver.Serve(t, grpcServer)
@@ -82,11 +78,7 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	server := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
 	go func() { _ = server.Serve(httpListener) }()
 	t.Cleanup(func() { server.Close() })
-	connection, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	p.push = web_push_servicepb.NewWebPushServiceClient(connection)
 	p.pushURL = "http://" + httpListener.Addr().String()
 	return p

@@ -35,7 +35,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 	}
 	result := &dispatcherpb.ListSessionDispatchesResponse{Coverage: dispatcherpb.ListSessionDispatchesResponse_RETAINED_DISPATCH_ROWS}
 	var next DispatchPageCursor
-	err := postgres.ReadTransaction(ctx, s.DB, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		name, uid, err := dispatchSessionAddress(ctx, tx, sessionID, caller)
 		if err != nil {
 			return err
@@ -95,7 +95,7 @@ func dispatchSessionAddress(ctx context.Context, tx *sql.Tx, sessionID string, c
 
 func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller Caller, ids []string) (*dispatcherpb.BatchGetDispatchesResponse, error) {
 	response := &dispatcherpb.BatchGetDispatchesResponse{}
-	err := postgres.ReadTransaction(ctx, s.DB, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		name, uid, err := dispatchSessionAddress(ctx, tx, sessionID, caller)
 		if err != nil {
 			return err

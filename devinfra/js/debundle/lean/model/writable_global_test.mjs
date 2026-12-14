@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const fixture = path.join(import.meta.dirname, "fixtures/writable_global/entry.mjs");
@@ -19,16 +19,20 @@ const probe = path.join(process.env.TEST_TMPDIR, "probe.mjs");
 writeFileSync(
   probe,
   `try {
-    await import("./entry.mjs");
+    await import(process.argv[2]);
     console.log("normal");
   } catch (error) {
     console.log(error instanceof Error ? error.name : typeof error + ":" + error);
   }`
 );
 
+function nativeResult(file) {
+  return execFileSync(process.execPath, [probe, file], { encoding: "utf8" }).trim();
+}
+
 function compare(text, expected) {
   writeFileSync(entry, text);
-  const native = execFileSync(process.execPath, [probe], { encoding: "utf8" }).trim();
+  const native = nativeResult(entry);
   assert.equal(native, expected, text);
   const result = evaluate();
   assert.equal(result.end, expected === "normal" ? "normal" : "throw", JSON.stringify(result));
@@ -115,6 +119,7 @@ function split(text, { deployment = standalone, flags = [], provider, unit = 0, 
   assert.equal(verdict.mode, "certified-startup");
   assert.deepEqual(verdict.deployment, standalone);
   assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
   assert.deepEqual(
@@ -135,6 +140,54 @@ assert.deepEqual(
 );
 assert.ok(failure.crossedUnits.some(({ id }) => id === 3));
 
+// Resolve the callee before its argument calls back into JS. Only a fresh
+// lookup after that call can see the replacement, even across a caught throw.
+for (const throws of [false, true]) {
+  const graph = split(`const saved = Int32Array;
+    const marker = {};
+    let caught = false;
+    const during = new Int32Array((() => {
+      try {
+        [marker].forEach(item => {
+          Int32Array = Uint32Array;
+          ${throws ? "throw item;" : ""}
+        });
+      } catch (e) {
+        if (e !== marker) throw e;
+        caught = true;
+      }
+      return 1;
+    })());
+    const fresh = Int32Array;
+    if (caught !== ${throws} || during.constructor !== saved || fresh !== Uint32Array || fresh === saved)
+      throw "stale constructor";
+    const alias = new fresh(during.buffer);
+    if (alias[0] !== 0 || 1 / alias[0] < 0 || alias[1] !== undefined) throw "wrong bounds";
+    during[0] = -1;
+    if (during[0] !== -1 || alias[0] !== 4294967295) throw "lost alias";
+    export { saved, fresh };`);
+
+  const root = path.dirname(graph);
+  const emitted = readFileSync(path.join(graph, "entry.mjs"), "utf8");
+  const mutants = [];
+  for (const [before, after, reason] of [
+    ["const fresh = Int32Array;", "const fresh = saved;", "stale constructor"],
+    ["new fresh(during.buffer)", "new fresh(1)", "lost alias"],
+  ]) {
+    const dir = path.join(root, reason);
+    const changed = emitted.replace(before, after);
+    assert.notEqual(changed, emitted);
+    cpSync(graph, dir, { recursive: true });
+    const file = path.join(dir, "entry.mjs");
+    writeFileSync(file, changed);
+    assert.equal(nativeResult(file), "string:" + reason);
+    mutants.push(dir);
+  }
+  execFileSync(process.env.WRITABLE_GLOBAL_RUNNER, [path.join(root, "entry.mjs"), graph, ...mutants], {
+    stdio: "inherit",
+  });
+}
+
 // The dependency and the importer must use the same global record. Equal element
 // widths do not imply identical constructors, prototypes or numeric conversion.
 split(
@@ -151,7 +204,7 @@ split(
   { provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }" }
 );
 
-assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.end, "threw");
+assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.cause, "engine-error");
 const unconfigured = split(source, { deployment: null, status: 1 });
 assert.equal(unconfigured.reference.end, "stopped");
 assert.deepEqual(unconfigured.reference.unansweredHostRef, { kind: "binding", name: "Uint8Array" });

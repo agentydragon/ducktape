@@ -383,3 +383,20 @@ py_library(
         "@rules_python//python/runfiles",
     ],
 )
+
+py_library(
+    name = "history_requests",
+    srcs = ["history_requests.py"],
+    deps = ["@pypi//playwright"],
+)
+
+py_test(
+    name = "test_history_requests",
+    srcs = ["test_history_requests.py"],
+    deps = [
+        ":history_requests",
+        "//:conftest",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+    ],
+)

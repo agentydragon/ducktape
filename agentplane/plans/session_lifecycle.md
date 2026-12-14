@@ -92,6 +92,10 @@ Three findings:
 
 ### One stored state; restartability derived
 
+For hosted Sessions, the table assumes today's Environment owns the harness store.
+If those lifetimes diverge, check whether the original harness state is still available.
+Releasing compute need not destroy it, and retaining workspace files alone cannot replace it.
+
 Make today's admission the user-facing lifecycle: **Open** and **Stopped** (today's `CLOSED`). Do not
 store "stopped and cannot continue" as its own state. Derive it from facts the Session already has
 ([`STYLE.md`](../../STYLE.md) § SQLAlchemy, "Store facts, derive state"):
@@ -128,7 +132,7 @@ stateDiagram-v2
 
 `EndSandbox` also sets `closed_at` in the same transaction, for hosted and central V1 Sessions. This
 removes the incoherent state for good. It holds whichever answer `SANDBOX_DELETE_OPEN_SESSIONS`
-gets (block, confirm or cascade, below): after any of them no Session stays open on a deleted
+gets (block, explicit cascade or default cascade): no Session stays open on a deleted
 Sandbox, and `EndSandbox` is the backstop for deletions that bypass EnvironmentService.
 
 This removes the notice-scan band-aid in [`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix): the scan already
@@ -193,14 +197,14 @@ Reopening leaves these subscriptions cancelled. The agent uses the existing
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 
-**Proposed implementation.** Dispatcher records each close in the admission transaction so it
-can proceed even when Notifications is down. A watch of current state alone can miss a close
-followed by a quick reopen. Notifications cancels the affected subscriptions and saves the list
-in one transaction in its own database, then sends the summary to Dispatcher for delivery on
-reopen. Keep ordinary mailbox appends blocked while closed.
+**Preferred implementation.** With [Dispatcher owning subscriptions](service_and_storage_boundaries.md#who-matches-observations-and-who-delivers-them),
+close admission, cancel active subscriptions and record any cancellation summary in the
+mailbox in one transaction. No provider needs to be online. Keep ordinary mailbox appends
+blocked while closed. On reopen, the usual inbox notice can start a turn automatically.
 
 - Key cancellation and the summary by Session and close generation. Reject creation and renewal
-  while closed. Cover races with both operations, including delayed cleanup after a reopen.
+  while closed. Check that a provider delivering against an old subscription ID after
+  reopen cannot reach the new subscription.
 - Verify that retries and service restarts neither duplicate the message nor cancel new
   subscriptions. Closing an already closed Session and unarchiving it produce no extra notice.
 - Plan a separate catch-up pass for Sessions already closed at rollout. Recheck that each is
@@ -246,8 +250,9 @@ cancelled required subscriptions (option B there).
 
 The operator: "it would be good to make it either impossible or hard to delete a sandbox while it
 has open sessions", then "Or maybe deleting it should cascade? Idk. Tbd. It might be a similar question
-to identities." Options are recorded on [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions): block, confirm,
-cascade. That node decides it together with Identity deletion in `RECORD_COLOCATION_DESIGN`.
+to identities." [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
+compares blocking deletion, explicit cascade and default cascade alongside Identity deletion
+in `RECORD_COLOCATION_DESIGN`. The frontend decides whether to prompt.
 
 Two facts bear on it. The App offers Delete only for a suspended Sandbox
 ([`lifecycle.tsx`](../app/frontend/sandboxes/lifecycle.tsx)), and suspension seals every Session at

@@ -52,7 +52,7 @@ def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   match source with
   | .obj _ => ownKeys source
   | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure []
+  | .bigint _ | .num _ | .bool _ | .symbol _ => pure []
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
@@ -66,16 +66,14 @@ def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option
       let value ← lift value
       pure (some (.data value false (key != .str "length") false))
     | none => pure none
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure none
+  | .bigint _ | .num _ | .bool _ | .symbol _ => pure none
   | .undef | .null => throwErr .type "cannot convert undefined or null to object"
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
 
 def propertyKeyValue : PropertyKey → Val
   | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol identity => .symbol identity
-  | .registeredSymbol key => .registeredSymbol key
+  | .symbol id => .symbol id
 
 /-- Collect every enumerable own property descriptor before changing the target.
 The own-key list is a snapshot; each property's enumerability and value are read

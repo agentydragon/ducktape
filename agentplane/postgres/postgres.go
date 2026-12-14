@@ -142,6 +142,12 @@ func NamedTransactionWithTiming(
 	return err
 }
 
+// SnapshotOptions keeps related reads on one read-only PostgreSQL snapshot.
+// At the default isolation level each statement can see a different commit.
+func SnapshotOptions() sql.TxOptions {
+	return sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+}
+
 // ReadTransaction runs f in a read-only transaction and rolls it back after the read.
 func ReadTransaction(ctx context.Context, db *sql.DB, options sql.TxOptions, f func(*sql.Tx) error) error {
 	if !options.ReadOnly {

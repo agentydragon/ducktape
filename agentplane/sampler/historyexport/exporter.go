@@ -30,13 +30,18 @@ type Snapshot struct {
 	Cursor      uint64
 }
 
-// Outbox is the sampler's narrow durable boundary for exporting History.
-type Outbox interface {
+type samplerJournal interface {
 	ExportSnapshot(context.Context, string) (Snapshot, error)
 	CurrentCursor(context.Context, string) (uint64, error)
+}
+
+// Outbox is the sampler's narrow durable boundary for exporting History.
+type Outbox interface {
+	samplerJournal
 	Events(context.Context, string, uint64, int) ([]*eventlogpb.EventEntry, error)
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
+	AcknowledgeHTTPBodies(context.Context, string, string, uint64) error
 	PendingSessionIDs(context.Context, string, string, int) ([]string, error)
 }
 
@@ -67,9 +72,10 @@ const (
 
 // Paging controls journal reads and the scheduling quantum independently.
 type Paging struct {
-	PageEntries  int
-	PagesPerTurn int
-	Timeout      time.Duration
+	PageEntries         int
+	PagesPerTurn        int
+	Timeout             time.Duration
+	PendingScanInterval time.Duration
 }
 
 func (p Paging) timeout() time.Duration {
@@ -99,22 +105,11 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 		}
 		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
 		err = func() error {
-			pushCtx, err := pushContext(callCtx, session.Description.GetAttached())
+			call, first, err := announceSampler(callCtx, history, session)
 			if err != nil {
 				return err
 			}
-			call, err := ingresspb.NewSessionJournalIngressClient(history).Push(pushCtx)
-			if err != nil {
-				return err
-			}
-			if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}}}); err != nil {
-				return err
-			}
-			first, err := call.Recv()
-			if err != nil {
-				return fmt.Errorf("History initial acknowledgement: %w", err)
-			}
-			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, first, 0, session.Cursor); err != nil {
+			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, first, 0, session.Cursor); err != nil {
 				return err
 			}
 			acknowledged, sent := first.GetCursor(), first.GetCursor()
@@ -125,6 +120,13 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				}
 				if len(entries) == 0 {
 					return errors.New("sampler journal missing committed evidence")
+				}
+				if !first.GetHttpBodyHandoff() {
+					for _, entry := range entries {
+						if len(entry.GetEvent().GetBoundaryRecord().GetHttpBodySha256()) != 0 {
+							return errors.New("History does not support HTTP body handoff")
+						}
+					}
 				}
 				through := entries[len(entries)-1].GetCursor()
 				tasks, pageCtx := errgroup.WithContext(callCtx)
@@ -139,7 +141,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				next := acknowledged
 				tasks.Go(func() error {
 					var err error
-					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, call, acknowledged, through, session.Cursor)
+					next, err = acknowledgeExportPage(pageCtx, outbox, sessionID, target, call, acknowledged, through, session.Cursor)
 					if err != nil {
 						cancel()
 					}
@@ -165,7 +167,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				if err != nil {
 					return err
 				}
-				if err := checkExportAcknowledgement(callCtx, outbox, sessionID, ack, acknowledged, session.Cursor); err != nil {
+				if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, ack, acknowledged, session.Cursor); err != nil {
 					return err
 				}
 				acknowledged = ack.GetCursor()
@@ -207,13 +209,13 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb
 	return call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
 }
 
-func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
+func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID, target string, call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
 	for after < through {
 		ack, err := call.Recv()
 		if err != nil {
 			return 0, fmt.Errorf("History batch acknowledgement: %w", err)
 		}
-		if err := checkExportAcknowledgement(ctx, outbox, sessionID, ack, after, journalCursor); err != nil {
+		if err := checkExportAcknowledgement(ctx, outbox, sessionID, target, ack, after, journalCursor); err != nil {
 			return 0, err
 		}
 		after = ack.GetCursor()
@@ -221,20 +223,50 @@ func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string,
 	return after, nil
 }
 
-func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], *ingresspb.Acknowledgement, error) {
+	pushCtx, err := pushContext(ctx, session.Description.GetAttached())
+	if err != nil {
+		return nil, nil, err
+	}
+	call, err := ingresspb.NewSessionJournalIngressClient(history).Push(pushCtx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: &ingresspb.SamplerAnnouncement{Session: session.Description.GetAttached(), Executor: session.Description.GetExecutor()}}}); err != nil {
+		return nil, nil, err
+	}
+	first, err := call.Recv()
+	if err != nil {
+		return nil, nil, fmt.Errorf("History initial acknowledgement: %w", err)
+	}
+	return call, first, nil
+}
+
+func validateAcknowledgement(ctx context.Context, journal samplerJournal, sessionID string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
 	if ack.GetSealed() || ack.GetCursor() < previous {
 		return errors.New("History acknowledgement conflicts with sampler journal")
 	}
-	if ack.GetCursor() <= journalCursor {
-		return nil
+	if ack.GetCursor() > journalCursor {
+		// Another copier can export commits newer than this call's snapshot.
+		current, err := journal.CurrentCursor(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if ack.GetCursor() > current {
+			return errors.New("History acknowledgement exceeds sampler journal")
+		}
 	}
-	// Another copier can export commits newer than this call's snapshot.
-	current, err := outbox.CurrentCursor(ctx, sessionID)
-	if err != nil {
+	return nil
+}
+
+func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, target string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+	if err := validateAcknowledgement(ctx, outbox, sessionID, ack, previous, journalCursor); err != nil {
 		return err
 	}
-	if ack.GetCursor() > current {
-		return errors.New("History acknowledgement exceeds sampler journal")
+	// Only a receiver that commits a retention decision together with the
+	// cursor can release the body. The initial ACK also covers lost replies.
+	if ack.GetHttpBodyHandoff() && ack.GetCursor() > previous {
+		return outbox.AcknowledgeHTTPBodies(ctx, sessionID, target, ack.GetCursor())
 	}
 	return nil
 }
@@ -258,24 +290,27 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 	}
 }
 
-// scanPending enqueues pending Sessions after each outbox change until ctx ends. A failed scan
-// (a DB timeout or failover) is retried after a backoff rather than ending the export loop.
-func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}) error {
+// scanPending enqueues pending Sessions after each outbox change and optional periodic rescan until
+// ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
+// the export loop.
+func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time) error {
 	const scanKey = "pending-scan"
 	for {
 		wake := changed
+		rescanWake := rescan
 		var retry <-chan time.Time
 		if err := q.enqueuePending(ctx, outbox, target); err == nil {
 			q.scanBackoff.Forget(scanKey)
 		} else if ctx.Err() == nil {
 			delay := q.scanBackoff.When(scanKey)
 			slog.Warn("History export pending-Session scan failed; retrying", "target", target, "error", err, "retry_in", delay)
-			wake, retry = nil, time.After(delay)
+			wake, rescanWake, retry = nil, nil, time.After(delay)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
+		case <-rescanWake:
 		case <-retry:
 		}
 	}
@@ -334,6 +369,12 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		return err
 	}
 	defer history.Close()
+	var rescan <-chan time.Time
+	if paging.PendingScanInterval > 0 {
+		ticker := time.NewTicker(paging.PendingScanInterval)
+		defer ticker.Stop()
+		rescan = ticker.C
+	}
 	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (bool, error) {
 		return exportSession(ctx, outbox, sessionID, target, history, paging)
 	})
@@ -347,7 +388,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 	}
 	tasks.Go(func() error {
 		defer queue.queue.ShutDown()
-		return queue.scanPending(taskCtx, outbox, target, changed)
+		return queue.scanPending(taskCtx, outbox, target, changed, rescan)
 	})
 	return tasks.Wait()
 }

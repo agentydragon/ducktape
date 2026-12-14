@@ -7,6 +7,7 @@ go_library(
     srcs = [
         "api_budget.go",
         "branch.go",
+        "comments.go",
         "commit.go",
         "completion.go",
         "ingest.go",
@@ -14,6 +15,7 @@ go_library(
         "mergeability.go",
         "pr.go",
         "reconcile.go",
+        "refresh_health.go",
         "state.go",
         "status.go",
     ],

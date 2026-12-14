@@ -86,6 +86,9 @@ class CentralSamplerProps:
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
+    keep_http_bodies_after_export: bool | None = None
+    http_body_gc_batch_size: int | None = None
+    http_body_gc_interval_s: int | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
     follow_events_page_entries: int | None = None
@@ -256,16 +259,15 @@ class Environment:
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
     history_event_block_writes: bool = False
+    history_http_body_retention: str | None = None
+    history_http_body_gc_batch_size: int | None = None
+    history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
-    # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
-    # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
-    # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
-    identity_catalog: bool = False
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner

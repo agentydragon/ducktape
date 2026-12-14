@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { checkMove } from "./check_move.mjs";
+import { stageMove } from "./check_move.mjs";
+import { certify, previewAfterStop, refuseExchange } from "./exchange_checks.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
@@ -15,14 +15,11 @@ function importsOf(file) {
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((spec) => spec.local.name)]);
 }
 
-test("move scale and its computed consumer into successive workers", () => {
+test("move scale and its computed consumer into separate modules", () => {
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
-  const verdict = JSON.parse(
-    execFileSync(process.env.OPERATIONS, ["--placement-only", source, path.join(fixture, "operation.json"), out])
-  );
-  assert.equal(verdict.status, "accepted");
+  const verdict = previewAfterStop(source, path.join(fixture, "operation.json"), out, "report", "all-outcomes");
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(importsOf(entry), [["./calc.mjs", ["answer"]]]);
@@ -32,10 +29,18 @@ test("move scale and its computed consumer into successive workers", () => {
   assert.deepEqual(observeModule(entry, host), original);
 });
 
+function checkResult(source, units, result) {
+  const { entry, operation, out } = stageMove(source, units);
+  certify(entry, operation, out);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { result } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+}
+
 test("accept unary, logical and conditional initializers without a retained expression", () => {
   const source =
     'const n = -1; const enabled = n < 0 && !!n; const label = enabled ? "on" : "off"; export const result = label;';
-  assert.equal(checkMove(source, [0, 1, 2], 0).status, "accepted");
+  checkResult(source, [0, 1, 2], "on");
 });
 
 test("keep an initialized numeric operand across a long prefix", () => {
@@ -48,7 +53,7 @@ test("keep an initialized numeric operand across a long prefix", () => {
     "export const result = answer + code;",
   ].join("\n");
   const prefix = Array.from({ length: padding.length + 1 }, (_, i) => i);
-  assert.equal(checkMove(source, [...prefix, prefix.length + 1], 0).status, "accepted");
+  checkResult(source, [...prefix, prefix.length + 1], 43);
 });
 
 const exchange = path.join(import.meta.dirname, "fixtures", "initializer_exchange");
@@ -70,24 +75,16 @@ function declarationsInEvaluationOrder(entry) {
   return visit(entry);
 }
 
-function runExchange(source, log, out, expectedStatus) {
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--placement-only", path.join(exchange, source), path.join(exchange, log), out],
-    {
-      encoding: "utf8",
-    }
-  );
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
-}
-
 for (const log of ["operations", "successive"]) {
   test(`check numeric and literal exchanges in the ${log} log`, () => {
     const out = path.join(process.env.TEST_TMPDIR, log);
-    const verdict = runExchange("entry.mjs", log + ".json", out, 0);
-    assert.equal(verdict.status, "accepted");
+    previewAfterStop(
+      path.join(exchange, "entry.mjs"),
+      path.join(exchange, log + ".json"),
+      out,
+      "report",
+      "all-outcomes"
+    );
     const entry = path.join(out, "entry.mjs");
     assert.deepEqual(declarationsInEvaluationOrder(entry), ["scale", "third", "code", "first", "second", "result"]);
     const consumer = path.join(exchange, "consumer.mjs");
@@ -106,8 +103,7 @@ for (const [name, first, expected] of [
 ]) {
   test(`exchange closure creation in ${name} at every fuel`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
-    const verdict = runExchange(name + ".mjs", name + ".json", out, 0);
-    assert.equal(verdict.guarantee, "all-outcomes");
+    certify(path.join(exchange, name + ".mjs"), path.join(exchange, name + ".json"), out);
     const emitted = path.join(out, name + ".mjs");
     assert.equal(declarationsInEvaluationOrder(emitted)[0], first);
     const original = observeModule(path.join(exchange, name + ".mjs"), host);
@@ -123,15 +119,41 @@ for (const [name, refusedPair] of [
 ]) {
   test(`refuse the ${name} exchange before publishing files`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
-    const verdict = runExchange(name + ".mjs", name + ".json", out, 1);
+    const source = path.join(exchange, name + ".mjs");
+    const verdict = refuseExchange(source, path.join(exchange, name + ".json"), out);
     assert.match(verdict.reason, refusedPair);
-    assert.equal(existsSync(out), false);
+    // Force the requested order without going through the publisher.
+    const text = readFileSync(source, "utf8");
+    const moved = parseModule(source).body[name === "tdz" ? 2 : 1];
+    const early = out + ".mjs";
+    writeFileSync(
+      early,
+      text.slice(moved.start, moved.end) + "\n" + text.slice(0, moved.start) + text.slice(moved.end)
+    );
+    const before = observeModule(source, host);
+    const after = observeModule(early, host);
+    if (name === "calls") {
+      assert.equal(before.output, "[1]\n[2]\n");
+      assert.equal(after.output, "[2]\n[1]\n");
+    } else if (name === "eager") {
+      assert.equal(before.exports.result, false);
+      assert.equal(after.exports.result, true);
+    } else {
+      assert.equal(before.exports.result, 48);
+      assert.equal(after.error, "ReferenceError");
+    }
   });
 }
 
 test("move a literal that cannot throw ahead of an initializer that coerces a host value", () => {
   const out = path.join(process.env.TEST_TMPDIR, "coercion");
-  assert.equal(runExchange("coercion.mjs", "coercion.json", out, 0).status, "accepted");
+  previewAfterStop(
+    path.join(exchange, "coercion.mjs"),
+    path.join(exchange, "coercion.json"),
+    out,
+    "operand",
+    "up-to-stop"
+  );
   const host = path.join(process.env.TEST_TMPDIR, "operand.mjs");
   writeFileSync(host, "globalThis.operand = () => 6;\n");
   const original = observeModule(path.join(exchange, "coercion.mjs"), host);
@@ -141,5 +163,10 @@ test("move a literal that cannot throw ahead of an initializer that coerces a ho
 
 test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";
-  assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
+  const { entry, operation, out } = stageMove(source, [1]);
+  assert.match(refuseExchange(entry, operation, out).reason, /cannot exchange units 0 and 1/);
+  assert.equal(observeModule(entry).error, "ReferenceError");
+  const repaired = out + ".mjs";
+  writeFileSync(repaired, "const later = 6; const n = later * 7; export const result = n;");
+  assert.equal(observeModule(repaired).exports.result, 42);
 });

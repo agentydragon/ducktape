@@ -142,11 +142,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bareConnection, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bareConnection.Close() })
+	bareConnection := grpcserver.NewClient(t, service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
 	barePush, err := session_ingresspb.NewSessionJournalIngressClient(bareConnection).Push(
 		metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+writerToken),
 	)

@@ -43,6 +43,18 @@ func ServeRegistered(t testing.TB, register func(*grpc.Server)) string {
 	return Serve(t, server)
 }
 
+// NewClient creates a gRPC client with the caller's dial options and closes it
+// at test cleanup. As with grpc.NewClient, the first RPC initiates the connection.
+func NewClient(t testing.TB, target string, options ...grpc.DialOption) *grpc.ClientConn {
+	t.Helper()
+	conn, err := grpc.NewClient(target, options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
 // ConnectInMemory serves a configured server and returns a plaintext connection.
 // Test cleanup closes the connection before stopping the server.
 func ConnectInMemory(t testing.TB, server *grpc.Server, options ...grpc.DialOption) *grpc.ClientConn {
@@ -53,10 +65,5 @@ func ConnectInMemory(t testing.TB, server *grpc.Server, options ...grpc.DialOpti
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
 	}, options...)
-	conn, err := grpc.NewClient("passthrough:///bufconn", options...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return NewClient(t, "passthrough:///bufconn", options...)
 }

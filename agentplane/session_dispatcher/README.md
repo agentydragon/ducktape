@@ -170,6 +170,29 @@ text-dependent binary requires an isolated pre-00034 database backup and the mat
 binary; restoring that backup over later writes would lose data. Historical migration tests
 retain the mixed-version coverage for the rollout.
 
+## Mailbox storage
+
+Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a
+`mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
+The store still reads and appends through `mailbox_entry`. This view also supports the existing
+subscription merge, so version 45 replicas can serve during the roll and after a binary rollback.
+The migration copies the table under an exclusive lock and swaps in the view in one transaction.
+Allow space for both copies and their indexes. Reads and appends wait during the copy.
+Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
+and reclaims their content.
+
+Migration 47 shares event bytes across Sessions when the provider, source event key and exact
+payload all match. It locks the view and its underlying tables during backfill. A digest indexes
+the tuple and a byte comparison guards against substituting different content. An event key
+can still have different payloads in different mailboxes. Within one mailbox the original
+conflict and subscription merge rules apply. Direct messages always get separate content rows.
+
+Concurrent appends hold a key-share lock on reused content through delivery insertion.
+Retention locks affected content in UUID order and checks remaining references in a separate
+statement under PostgreSQL's default read committed isolation. Acknowledging or deleting one
+recipient's entry cannot remove another's payload. Neither the internal content ID nor the
+digest is part of the RPC contract.
+
 ## Optional central sampler
 
 The optional `central_sampler` configures one gRPC target and its service TLS credentials.

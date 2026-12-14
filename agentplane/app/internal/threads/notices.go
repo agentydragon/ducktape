@@ -7,20 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
 const MaxNoticePage = 100
 
 var ErrNoticeCursor = errors.New("notice history cursor does not belong to this operator and Session")
-
-// NoticeScope identifies one verified OIDC operator's preferences for one Session.
-type NoticeScope struct {
-	ThreadID uuid.UUID
-	Issuer   string
-	Subject  string
-}
 
 type NoticeRevision struct {
 	CommandID     string
@@ -34,7 +26,7 @@ type NoticeAcknowledgement struct {
 	AcknowledgedAt time.Time
 }
 
-func (s *Store) AcknowledgeNotice(ctx context.Context, scope NoticeScope, notice NoticeRevision) error {
+func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, notice NoticeRevision) error {
 	if notice.OutcomeCursor > 0 {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO execution_failure_acknowledgement
 			(thread_id,operator_issuer,operator_subject,command_id,outcome_cursor) VALUES ($1,$2,$3,$4,$5)
@@ -49,7 +41,17 @@ func (s *Store) AcknowledgeNotice(ctx context.Context, scope NoticeScope, notice
 	return err
 }
 
-func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope NoticeScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
+// Receipt versions and execution cursors are independently numbered. Both queries
+// return the same columns, with zero for the revision kind that does not apply.
+const (
+	noticeOwner = ` WHERE thread_id=$1 AND operator_issuer=$2 AND operator_subject=$3`
+	receiptRows = `SELECT acknowledgement_id, command_id, receipt_version, 0::bigint, acknowledged_at
+		FROM command_notice_acknowledgement` + noticeOwner
+	executionRows = `SELECT acknowledgement_id, command_id, 0::bigint, outcome_cursor, acknowledged_at
+		FROM execution_failure_acknowledgement` + noticeOwner
+)
+
+func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
 	if len(notices) == 0 || len(notices) > MaxNoticePage {
 		return nil, fmt.Errorf("expected 1 to %d notice revisions", MaxNoticePage)
 	}
@@ -59,13 +61,10 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope NoticeScop
 	for i, n := range notices {
 		commands[i], versions[i], outcomes[i] = n.CommandID, n.Version, n.OutcomeCursor
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT acknowledgement_id,command_id,receipt_version,0::bigint,acknowledged_at
-		FROM command_notice_acknowledgement WHERE thread_id=$1 AND operator_issuer=$2 AND operator_subject=$3 AND (command_id,receipt_version) IN
-		(SELECT * FROM unnest($4::text[], $5::bigint[]))
-		UNION ALL
-		SELECT 0::bigint,command_id,0::bigint,outcome_cursor,acknowledged_at
-		FROM execution_failure_acknowledgement WHERE thread_id=$1 AND operator_issuer=$2 AND operator_subject=$3 AND (command_id,outcome_cursor) IN
-		(SELECT * FROM unnest($4::text[], $6::bigint[]))`,
+	rows, err := s.db.QueryContext(ctx, receiptRows+`
+		AND (command_id, receipt_version) IN (SELECT * FROM unnest($4::text[], $5::bigint[]))
+		UNION ALL `+executionRows+`
+		AND (command_id, outcome_cursor) IN (SELECT * FROM unnest($4::text[], $6::bigint[]))`,
 		scope.ThreadID, scope.Issuer, scope.Subject, pq.Array(commands), pq.Array(versions), pq.Array(outcomes))
 	if err != nil {
 		return nil, err
@@ -75,21 +74,18 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope NoticeScop
 
 // ListNoticeAcknowledgements returns at most limit+1 records, newest insert first.
 // The immutable ID distinguishes simultaneous acknowledgements across browser tabs.
-func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
-	return s.listAcknowledgements(ctx, scope, before, limit, `SELECT acknowledgement_id,command_id,receipt_version,0::bigint,acknowledged_at
-		FROM command_notice_acknowledgement`)
+func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+	return s.listAcknowledgements(ctx, scope, before, limit, receiptRows)
 }
 
-func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
-	return s.listAcknowledgements(ctx, scope, before, limit, `SELECT acknowledgement_id,command_id,0::bigint,outcome_cursor,acknowledged_at
-		FROM execution_failure_acknowledgement`)
+func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+	return s.listAcknowledgements(ctx, scope, before, limit, executionRows)
 }
 
-func (s *Store) listAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int, selectRows string) ([]NoticeAcknowledgement, error) {
+func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int, query string) ([]NoticeAcknowledgement, error) {
 	if limit < 1 || limit > MaxNoticePage {
 		return nil, fmt.Errorf("expected a page of 1 to %d notices", MaxNoticePage)
 	}
-	query := selectRows + ` WHERE thread_id=$1 AND operator_issuer=$2 AND operator_subject=$3`
 	// Include the cursor record so we can verify its ownership in the same snapshot.
 	// The token itself contains only its immutable row ID.
 	rowLimit := limit + 1

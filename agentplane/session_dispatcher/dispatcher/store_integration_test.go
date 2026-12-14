@@ -12,12 +12,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -153,31 +153,7 @@ func testStoreWithURL(t *testing.T, cap int) (*store.Store, string) {
 	t.Helper()
 	databaseURL := integrationDatabase.Clone(t)
 	db := postgres.Open(t, databaseURL)
-	queueStore := store.NewStore(db, cap)
-	testStoreDatabaseURLs.Store(db, databaseURL)
-	t.Cleanup(func() { testStoreDatabaseURLs.Delete(db) })
-	return queueStore, databaseURL
-}
-
-var testStoreDatabaseURLs sync.Map // map[*sql.DB]string
-
-func testWatchHub(t *testing.T, queueStore *store.Store) *wakeups.Hub {
-	t.Helper()
-	value, ok := testStoreDatabaseURLs.Load(queueStore.DB)
-	databaseURL, isString := value.(string)
-	if !ok || !isString {
-		t.Fatal("test store has no registered PostgreSQL URL")
-	}
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.NotifyChannel)
-	if err != nil {
-		t.Fatal("listen for dispatcher notifications:", err)
-	}
-	t.Cleanup(func() {
-		if err := hub.Close(); err != nil {
-			t.Errorf("close dispatcher notification listener: %v", err)
-		}
-	})
-	return hub
+	return store.NewStore(db, cap), databaseURL
 }
 
 func claimSessionOwner(t *testing.T, queueStore *store.Store, sessionID string) store.SessionOwner {
@@ -350,14 +326,14 @@ func (w *blockedDispatchWatch) Send(*dispatcherpb.WatchDispatchesResponse) error
 
 func TestWatchSendsMatchingDispatchesThenCaughtUp(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	for _, id := range []string{"watch-a", "watch-b", "watch-c"} {
 		if _, err := enqueueWithSession(t, queueStore, ctx, "watch-session", "sandbox-api", sandboxUID, input(id, "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testWatchHub(t, queueStore),
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel),
 		WatchLease: 100 * time.Millisecond,
 	}
 	watch := &collectedWatch{ctx: ctx}
@@ -384,7 +360,7 @@ func TestWatchSendsMatchingDispatchesThenCaughtUp(t *testing.T) {
 
 func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 	base := admitted(t)
-	queueStore := testStore(t, 3)
+	queueStore, databaseURL := testStoreWithURL(t, 3)
 	uid := uuid.NewString()
 	dispatch, err := enqueueWithSession(t, queueStore, base, "watch-wake-session", "sandbox-wake-watch", uid,
 		input("watch-wake-command", "hello"))
@@ -392,7 +368,7 @@ func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	deliveryOwner := claimSessionOwner(t, queueStore, dispatch.SessionID)
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	watchCtx, cancelWatch := context.WithCancel(base)
 	defer cancelWatch()
 	service := &Service{
@@ -472,9 +448,9 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 			leaseCtx, endLease := context.WithCancel(ctx)
 			defer endLease()
 			if tc.cancel {
-				queueStore := testStore(t, 5)
+				queueStore, databaseURL := testStoreWithURL(t, 5)
 				service := &Service{
-					Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testWatchHub(t, queueStore),
+					Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Hub: testwakeups.NewHub(t, databaseURL, store.NotifyChannel),
 					WatchLease: time.Hour,
 				}
 				request := &dispatcherpb.WatchDispatchesRequest{Filter: &dispatcherpb.DispatchFilter{
@@ -1052,7 +1028,10 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", encoded, request.SessionId); err != nil {
 		t.Fatal(err)
 	}
-	retried, err := service.CreateSession(ctx, request)
+	retry := proto.CloneOf(request)
+	retry.Identity.Name = ""
+	sessionplacement.Target(retry.Spec.Placement).Name = ""
+	retried, err := service.CreateSession(ctx, retry)
 	if err != nil {
 		t.Fatalf("retry with retired metadata: %v", err)
 	}

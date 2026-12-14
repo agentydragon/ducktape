@@ -911,7 +911,11 @@ def generate_manifests(root: Path) -> None:
             root,
             external_creds_artifact,
             external_creds.chart,
-            siblings=[credential.secret_file for credential in external_creds.CREDENTIALS],
+            siblings=[
+                *[credential.secret_file for credential in external_creds.CREDENTIALS],
+                "postscanmail-namespace.yaml",
+                "postscanmail-api-key.sops.yaml",
+            ],
         ),
         retry_interval=None,
         wait=None,

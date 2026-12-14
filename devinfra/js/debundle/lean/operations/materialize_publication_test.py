@@ -92,9 +92,8 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     ("selectors", "reason"),
     [
         (["modules/main/answer.yml"], "expected a .yaml selector"),
-        (["modules/main2/answer.yaml"], "outside configured module_roots"),
         (["modules-other/main/answer.yaml"], "outside modules root"),
-        (["modules/main/answer.yaml", "modules/other/answer.yaml"], "outside configured module_roots"),
+        (["modules/main/answer.yaml", "modules/main2/answer.yaml"], "outside configured module_roots"),
         ([], "no declared selector modules"),
     ],
 )
@@ -105,11 +104,11 @@ def test_rejects_unconsumed_selectors(
     entry.write_text("const answer = 42; export { answer };")
     original = entry.parent / "modules/main/answer.yaml"
     contents = original.read_bytes()
-    original.unlink()
     files = [entry.parent / selector for selector in selectors]
     for file in files:
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(contents)
+        if file != original:
+            file.write_bytes(contents)
     entry.with_name("modules.json").write_text(json.dumps([str(file) for file in files]))
     with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
         main()

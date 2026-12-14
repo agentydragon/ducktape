@@ -68,11 +68,7 @@ func stopping(t *testing.T, ctx context.Context) (*blockingHealth, <-chan call, 
 	go func() { served <- server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := grpcserver.NewClient(t, listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	result := make(chan call, 1)
 	go func() {
 		response, err := healthpb.NewHealthClient(connection).Check(t.Context(), &healthpb.HealthCheckRequest{})

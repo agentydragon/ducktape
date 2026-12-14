@@ -43,12 +43,11 @@ def settings(staging_manifests: list[dict[str, Any]]) -> Settings:
     return Settings.model_validate(mounted_settings.policy_controller(staging_manifests), strict=False)
 
 
-def test_service_account_writes_are_scoped_to_the_accounts_namespace(
-    settings: Settings, controller_permissions: set[Permission]
-) -> None:
+def test_service_account_access_is_read_only(settings: Settings, controller_permissions: set[Permission]) -> None:
     accounts_namespace = settings.accounts_namespace
     assert accounts_namespace != STAGING_NAMESPACE
-    assert _allowed(controller_permissions, "", "serviceaccounts", "create", "delete") == {accounts_namespace}
+    assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
+    assert not _allowed(controller_permissions, "", "serviceaccounts", "create", "delete", "patch", "update")
 
 
 @pytest.mark.parametrize(

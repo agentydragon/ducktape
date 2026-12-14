@@ -34,7 +34,7 @@ def accessorObject : Obj :=
   { proto := none, props := [("get", .accessor (.obj protectedAddr) .undef true true)] }
 
 def setObject : Obj :=
-  { proto := none, props := [], setData := some [.prim .undef, .obj protectedAddr] }
+  { proto := none, props := [], kind := .set [.prim .undef, .obj protectedAddr] }
 
 def capturedObject : Obj :=
   { proto := none, props := [],
@@ -63,7 +63,7 @@ theorem accessor_reachable : Reachable (objectState accessorObject) [] (.obj pro
 
 /-- The only path to this object is through the Set's internal entries. -/
 theorem set_key_reachable : Reachable (objectState setObject) [] (.obj protectedAddr) :=
-  fromHanded _ _ (by simp [setObject, Obj.nodes, SetKey.val, Primitive.val, Val.nodes])
+  fromHanded _ _ (by simp [setObject, Obj.nodes, Obj.setData, SetKey.val, Primitive.val, Val.nodes])
 
 theorem closure_cell_reachable : Reachable (objectState capturedObject) [] (.cell protectedAddr) :=
   fromHanded _ _ (by simp [capturedObject, Obj.nodes, Code.nodes, Env.nodes, Val.nodes])
@@ -87,12 +87,16 @@ private def hoistedProgram (kind : OpaqueHoistKind) (free : List Name) : Program
 private def outsidePivot (node : HeapNode) : Bool :=
   node.addr.region != 1
 
+/-- Region 0 holds the realm (`builtins`), several hundred objects that `outsidePivot` allows and these checks do
+not exercise, so it is emptied before the check and never evaluated. -/
 def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
   match link p (initialState W p.regions []) with
-  | .ok _ s => some (accessOk s [] outsidePivot)
+  | .ok _ s => some (accessOk { s with heap := s.heap.set! 0 #[] } [] outsidePivot)
   | _ => none
+
+attribute [local cbv_opaque] builtins
 
 -- The linker sorts a pair of statements and checks rows by their array indices.
 attribute [local cbv_eval] List.mergeSort_pair

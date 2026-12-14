@@ -119,7 +119,7 @@ from agentplane.system_tests.driver.native_auth import (
 )
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESPACE
 from agentplane.system_tests.vm import block_storage, configuration as vm_configuration, guest_root
-from cluster.cdk8s import agent_access_profiles as access, public_web_pki
+from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
@@ -360,6 +360,9 @@ def central_sampler_props(
     models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
 ) -> CentralSamplerProps:
     return CentralSamplerProps(
+        keep_http_bodies_after_export=False,
+        http_body_gc_batch_size=64,
+        http_body_gc_interval_s=60,
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
             target=ACTIONS_SERVICE.authority,
@@ -453,6 +456,9 @@ def environment(
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
         central_sampler=central_sampler,
+        history_http_body_retention="7d" if central_sampler is not None else None,
+        history_http_body_gc_batch_size=1000 if central_sampler is not None else None,
+        history_http_body_gc_interval_s=60 if central_sampler is not None else None,
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
         ),
@@ -1069,13 +1075,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         secret_name="policy-manager-test-workload-tls",
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
-    tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
-    PolicySet(
-        chart,
-        f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
-        metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
-    )
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -1109,7 +1108,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         "policy-controller-rbac",
         env,
         account=controller.account,
-        assignable_grants=[tool_config_grant],
+        assignable_grants=[],
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
     )

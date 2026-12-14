@@ -2,6 +2,7 @@ package sessionstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
@@ -16,7 +18,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const BoundaryBytes = 1024 * 1024
+const BoundaryBytes = httpbody.MaxBytes
 
 func (s *Store) ProtocolEvent(ctx context.Context, owner Owner, operationID string, kind eventpb.ExecutionProgress_Kind,
 	phase eventpb.ExecutionProgress_Phase, payload map[string]any,
@@ -68,6 +70,20 @@ func (s *Store) recordEvidence(ctx context.Context, tx *sql.Tx, conversation *Co
 	return err
 }
 
+// boundaryPayload preserves arbitrary provider bytes, including partial UTF-8
+// sequences, directly in the protobuf bytes field. Other evidence stays JSON.
+func boundaryPayload(payload any) ([]byte, string, error) {
+	switch wire := payload.(type) {
+	case protocol.WireBytes:
+		return wire.Bytes, "application/octet-stream", nil
+	case *protocol.WireBytes:
+		return wire.Bytes, "application/octet-stream", nil
+	default:
+		encoded, err := marshal(payload)
+		return []byte(encoded), "application/json", err
+	}
+}
+
 func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	operationID string, kind eventpb.ExecutionProgress_Kind, phase eventpb.ExecutionProgress_Phase, payload any,
 ) ([]uint64, error) {
@@ -84,7 +100,7 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		parent = *session.ActiveTurn
 	}
 
-	encoded, err := marshal(payload)
+	encoded, mediaType, err := boundaryPayload(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +115,32 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		if end > len(encoded) {
 			end = len(encoded)
 		}
-		entry, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{
-			BoundaryRecord: &eventpb.BoundaryRecord{
-				Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: []byte(encoded[start:end]),
-				MediaType: "application/json", CorrelationId: operationID, ParentId: parent,
-				RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
-			},
-		}})
+		fragment := encoded[start:end]
+		boundary := &eventpb.BoundaryRecord{
+			Boundary: boundaryName(kind.String(), "KIND_"), Direction: boundaryName(phase.String(), "PHASE_"), Payload: fragment,
+			MediaType: mediaType, CorrelationId: operationID, ParentId: parent,
+			RecordId: recordID, FragmentIndex: uint32(index), FragmentCount: uint32(count),
+		}
+		// Only raw provider reads are disposable. Parsed observations and request recipes
+		// remain in their original form, including when they share a block with a read.
+		var storedFragment []byte
+		if s.httpBodyReleaseTarget != "" && kind == eventpb.ExecutionProgress_KIND_PROVIDER_WIRE && phase == eventpb.ExecutionProgress_PHASE_RECEIVED {
+			digest := sha256.Sum256(fragment)
+			boundary.HttpBodySha256, boundary.Payload = digest[:], nil
+			storedFragment, err = httpbody.Encode(fragment)
+			if err != nil {
+				return nil, err
+			}
+		}
+		entry, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{BoundaryRecord: boundary}})
 		if err != nil {
 			return nil, err
+		}
+		if boundary.HttpBodySha256 != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload,payload_format,original_bytes)
+				VALUES($1,$2,$3,$4,$5,$6)`, session.ID, entry.GetCursor(), s.httpBodyReleaseTarget, storedFragment, httpbody.Zstd, len(fragment)); err != nil {
+				return nil, err
+			}
 		}
 		sources = append(sources, entry.GetOrigin().GetSequence())
 	}

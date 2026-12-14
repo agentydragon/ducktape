@@ -40,6 +40,10 @@ message Acknowledgement {
   uint64 cursor = 1;
   // The seal at `cursor` is committed; the ingress accepts nothing more from this journal.
   bool sealed = 2;
+  // On a sampler push, the receiver supports detached HTTP body fragments and has
+  // committed the body or a retention decision for each fragment through cursor.
+  // Only this acknowledgement permits the sender to release its pending bytes.
+  bool http_body_handoff = 3;
 }
 
 message SamplerAnnouncement {

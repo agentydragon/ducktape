@@ -103,10 +103,6 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
-	sessionClient, err := sessionclient.New(dispatcher)
-	if err != nil {
-		return fmt.Errorf("configure Session client: %w", err)
-	}
 	policyConnection, err := bearer.Dial(
 		config.PolicyServiceTarget, config.PolicyServiceTokenFile, 10*time.Second, config.PolicyServiceTLS,
 	)
@@ -186,12 +182,12 @@ func Run(ctx context.Context, config settings.Config) error {
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, SessionOpener: sessionClient,
+		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		Store: threadStore, Dispatcher: dispatcher,
-		Updates: wakeupHub, UpdatesConnected: wakeupHub.Connected, DrainDone: server.DrainDone(),
+		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
 	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))

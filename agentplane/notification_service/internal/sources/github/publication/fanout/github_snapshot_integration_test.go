@@ -3,9 +3,11 @@ package fanout
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -102,6 +104,35 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 	}
 }
 
+// The CI log is ahead of the PR log. Filling the CI page with creation
+// snapshots must neither hide the new review nor advance past the next check.
+func TestFullCheckRunPageStillDeliversReview(t *testing.T) {
+	g, seed, _ := snapshotSubscription(t, githubmodel.EventCheckRun, DeliveryPageSize)
+	source := g.source(githubmodel.PullRequestSubject{Number: 7},
+		githubmodel.EventFilter{Event: githubmodel.EventCheckRun},
+		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
+	sub := g.followIn(t, "mixed", source, "checks-and-reviews")
+	publishSnapshotObservations(t, g, seed, githubmodel.EventCheckRun, DeliveryPageSize, 1)
+	publishSnapshotObservations(t, g, seed, githubmodel.EventPullRequestReview, 0, 1)
+
+	claim := g.claimSubscription(t, sub.ID)
+	for pass, wantChecks := range []int{DeliveryPageSize, DeliveryPageSize + 1} {
+		if err := g.reconcile(t, claim, sub); err != nil {
+			t.Fatal(err)
+		}
+		entries := g.entries(t, sub.SessionID)
+		if got := len(commitObservationEntries(t, entries)); got != wantChecks {
+			t.Errorf("pass %d delivered %d checks in total, want %d", pass+1, got, wantChecks)
+		}
+		if got := len(prStateObservationEntries(t, entries)); got != 1 {
+			t.Errorf("pass %d delivered %d reviews in total, want one", pass+1, got)
+		}
+		if due := g.subscriptionState(t, sub.ID).nextAttempt.Valid; due != (pass == 0) {
+			t.Errorf("pass %d left subscription scheduled = %v", pass+1, due)
+		}
+	}
+}
+
 func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 	for _, event := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventPullRequestReview} {
 		t.Run(string(event), func(t *testing.T) {
@@ -159,5 +190,100 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 				t.Fatalf("inaccessible snapshots remaining = %d, want three", got)
 			}
 		})
+	}
+}
+
+// Old checkpoints can outnumber their events because multiple subscriptions
+// record each observation. A retained event must still suppress replay.
+func TestObservationCheckpointRetention(t *testing.T) {
+	for _, event := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventPullRequestReview} {
+		t.Run(string(event), func(t *testing.T) {
+			g, sub, _ := snapshotSubscription(t, event, 1)
+			g.reconcileSubscription(t, sub)
+			cutoff := now().Add(-time.Hour)
+			expired := cutoff.Add(-time.Hour)
+			postgres.Exec(t, g.db, "UPDATE github_subscription_observation SET created_at = $2 WHERE subscription_id = $1", sub.ID, expired)
+			// Status checkpoints reference a different event even when sequence numbers coincide.
+			postgres.Exec(t, g.db, `INSERT INTO github_subscription_observation (subscription_id, event, sequence, created_at)
+				SELECT $1, 'status', i, $2 FROM generate_series(1, $3::int) i`, sub.ID, expired, retentionPageSize+1)
+			postgres.Exec(t, g.db, `INSERT INTO github_subscription_observation (subscription_id, event, sequence)
+				VALUES ($1, 'status', $2)`, sub.ID, retentionPageSize+2)
+
+			for pass, want := range []int{2, 1} {
+				if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
+					t.Fatal(err)
+				}
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_observation
+					WHERE subscription_id = $1 AND event = 'status'`, sub.ID); got != want {
+					t.Errorf("status checkpoints after pass %d = %d, want %d", pass+1, got, want)
+				}
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_observation
+					WHERE subscription_id = $1 AND event = $2`, sub.ID, string(event)); got != 1 {
+					t.Errorf("checkpoints for a retained %s after pass %d = %d, want one", event, pass+1, got)
+				}
+			}
+			if err := g.coordinator.Cleanup(t.Context(), now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_subscription_observation WHERE subscription_id = $1", sub.ID); got != 0 {
+				t.Errorf("checkpoints after both event and checkpoint expiry = %d, want none", got)
+			}
+		})
+	}
+}
+
+func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
+	g, seed, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
+	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
+	fork := g.fork(10)
+
+	// Both extra installations have valid grants and current checks on the same SHA.
+	for i, repository := range []githubmodel.Repository{base, fork} {
+		key := g.grant(t, g.installation+int64(i)+1, repository)
+		g.validate(t, key)
+		sender := g
+		sender.repository, sender.installation = repository.ID, key.InstallationID
+		run := checkRunObservation(sender, commitA, githubmodel.CheckRunCompleted, "success")
+		delivery := normalizedCheckRunDelivery(sender, run)
+		delivery.Repository = &repository
+		g.ingest(t, delivery)
+	}
+
+	sub := g.followIn(t, "late", seed.Source, "late")
+	access := g.get(t, sub.ID).SourceStatus.(sourceadapter.GitHubStatus).Status.Access
+	if len(access) != 1 || access[0].Key != g.access() {
+		t.Errorf("status grants = %+v, want bound base only", access)
+	}
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", sub.ID); got != 1 {
+		t.Errorf("creation snapshots = %d, want bound base only", got)
+	}
+	g.reconcileSubscription(t, sub)
+	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
+		t.Errorf("delivered observations = %d, want bound base only", got)
+	}
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", sub.ID); got != 0 {
+		t.Errorf("undeliverable snapshots = %d, want none", got)
+	}
+}
+
+func TestCreationSnapshotFiltersAfterChoosingTheLatestAttempt(t *testing.T) {
+	g, _, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
+	rerun := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	rerun.Name = "check-0"
+	g.ingest(t, normalizedCheckRunDelivery(g, rerun))
+
+	// The default completed-only view must not fall back to the previous success.
+	pr := githubmodel.PullRequestSubject{Number: 7}
+	completed := g.followIn(t, "completed", g.source(pr), "completed")
+	all := g.followIn(t, "all", g.source(pr, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "all")
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", completed.ID); got != 0 {
+		t.Errorf("completed snapshots = %d, want none during a rerun", got)
+	}
+	var count, id int64
+	if err := g.db.QueryRowContext(t.Context(), "SELECT count(*), min((payload->>'id')::bigint) FROM "+table+" WHERE subscription_id = $1", all.ID).Scan(&count, &id); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || id != rerun.ID {
+		t.Errorf("latest attempts = %d, minimum ID = %d, want one with ID %d", count, id, rerun.ID)
 	}
 }

@@ -65,7 +65,10 @@ func TestAKindWhoseRequestsFailIsUnavailableUntilItsWatchResumes(t *testing.T) {
 func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	f := newFixture(t)
 	f.create(f.policySet("test-early", testRule(), testRule()))
-	f.create(f.policyBinding("test-grant", "test-early", "test-late"))
+	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
+	grant := f.policyBinding("test-grant", "test-early", "test-late")
+	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name}}
+	f.create(grant)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
@@ -89,7 +92,6 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := got.GetBinding().GetSpec()
-	spec.PolicySets, spec.PolicySetUids = nil, nil
 	for _, ref := range spec.PolicySetRefs {
 		if ref.Name == late.Name {
 			ref.Uid = string(late.UID)

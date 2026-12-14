@@ -7,6 +7,29 @@ use std::collections::BTreeSet;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
+/// Skip callable bodies entirely, but still visit computed keys and eager class parts.
+/// Unlike `impl_lazy_callable_visits!`, these visitors never enter a deeper lazy scope.
+#[macro_export]
+macro_rules! impl_eager_only_visits {
+    () => {
+        fn visit_function(&mut self, _node: &Function) {}
+        fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
+        fn visit_method_prop(&mut self, node: &MethodProp) {
+            node.key.visit_with(self);
+        }
+        fn visit_getter_prop(&mut self, node: &GetterProp) {
+            node.key.visit_with(self);
+        }
+        fn visit_setter_prop(&mut self, node: &SetterProp) {
+            node.key.visit_with(self);
+        }
+
+        fn visit_class_member(&mut self, member: &ClassMember) {
+            $crate::visit_eager_member_parts(self, member);
+        }
+    };
+}
+
 #[macro_export]
 macro_rules! impl_lazy_callable_visits {
     () => {
@@ -328,23 +351,7 @@ impl Visit for TopLevelAwaitFinder {
         node.visit_children_with(self);
     }
 
-    // Lazy boundaries — `await` inside any of these is the body's
-    // own concern (and only legal if the body is itself `async`).
-    fn visit_function(&mut self, _node: &Function) {}
-    fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        node.key.visit_with(self);
-    }
-
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        visit_eager_member_parts(self, member);
-    }
+    impl_eager_only_visits!();
 }
 
 /// One value per syntactic position bucket. Collapses the repeated

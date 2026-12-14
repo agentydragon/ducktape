@@ -163,6 +163,11 @@ type Options struct {
 	RepackBatchBudget  time.Duration
 	RepackLockWait     time.Duration
 	SettleDeltas       bool
+	// HTTPBodyRetention is nil for the default indefinite retention of digest-bearing events.
+	// Explicit policies may drop bodies or expire them while keeping hash references in the journal.
+	HTTPBodyRetention *HTTPBodyRetentionPolicy
+	// HTTPBodySamplerActor limits boundary body offload to the exact central Sampler service writer.
+	HTTPBodySamplerActor string
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
@@ -191,10 +196,6 @@ func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any
 	}
 	return s.readScope.Predicate(alias, firstArgument)
 }
-
-// snapshot is one read-only snapshot: settlement deletes entries and adds their range in one commit,
-// so a page read across that commit could pair entries with the range that removed them.
-var snapshot = sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 
 // notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
 func notify(ctx context.Context, tx *sql.Tx, channel string, sessionID uuid.UUID) error {
@@ -478,8 +479,12 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if row.sourceID != nil && *row.sourceID != sourceID {
 				return conflict("source changed at %d", cursor)
 			}
+			storedEntry, httpBody, err := s.prepareHTTPBody(row.writer, entry)
+			if err != nil {
+				return err
+			}
 			if cursor <= row.lastCursor {
-				if err := checkReplay(ctx, tx, sessionID, entry); err != nil {
+				if err := checkReplay(ctx, tx, sessionID, storedEntry, s.isSamplerWriter(row.writer)); err != nil {
 					return err
 				}
 				continue
@@ -487,18 +492,21 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if cursor != row.lastCursor+1 {
 				return conflict("expected %d, received %d", row.lastCursor+1, cursor)
 			}
-			payload, err := marshal(entry)
+			payload, err := marshal(storedEntry)
 			if err != nil {
 				return err
 			}
-			kind := observationNumber(entry)
+			kind := observationNumber(storedEntry)
 			compactable := s.options.EventPackers != nil &&
 				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
 			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
 				sessionID, cursor, payload, kind, compactable); err != nil {
 				return err
 			}
-			row.sourceID, row.lastCursor, appended = &sourceID, cursor, append(appended, entry)
+			if err := s.storeHTTPBody(ctx, tx, sessionID, storedEntry, httpBody); err != nil {
+				return err
+			}
+			row.sourceID, row.lastCursor, appended = &sourceID, cursor, append(appended, storedEntry)
 		}
 		if s.options.SettleDeltas {
 			for _, entry := range appended {
@@ -542,7 +550,7 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 
 // checkReplay accepts an entry at or below the stored prefix when it equals what is stored, or when its
 // cursor was settled or removed and its exact payload is no longer stored to compare.
-func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *eventlogpb.EventEntry) error {
+func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
 	stored, err := ReadEntry(ctx, tx, sessionID, entry.GetCursor())
 	if errors.Is(err, sql.ErrNoRows) {
 		unstored, err := isUnstored(ctx, tx, sessionID, entry.GetCursor())
@@ -557,7 +565,7 @@ func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *ev
 	if err != nil {
 		return err
 	}
-	if !proto.Equal(stored, entry) {
+	if !proto.Equal(stored, entry) && (!allowHTTPBodyEquivalence || !sameHTTPBodyReplay(stored, entry)) {
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
 	return nil
@@ -708,11 +716,22 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 
 // ReadPage reads the prefix watermark and lifecycle from the same history-row snapshot.
 func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, true)
+}
+
+// ReadFoldPage leaves detached diagnostics out of the Thread projection. The fold
+// ignores boundary records and can progress even if a debug copy is corrupt.
+func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, false)
+}
+
+func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, includeHTTPBodies bool) (*historypb.ReadSessionEventsResponse, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
+	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var lastCursor uint64
 		var feedState []byte
 		predicate, scopeArgs := s.sessionPredicate("h", 2)
@@ -736,6 +755,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		}
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references); err != nil {
 			return err
+		}
+		if includeHTTPBodies {
+			if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
+				return err
+			}
 		}
 		if len(page.Entries) > 0 {
 			through = page.Entries[len(page.Entries)-1].Cursor
@@ -788,7 +812,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 	}
 	var page SequenceReadPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
@@ -808,7 +832,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 		for start := 0; start < len(retained); start += batchSize {
 			end := min(start+batchSize, len(retained))
-			if err := readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
+			if err := s.readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
 				return err
 			}
 		}
@@ -817,7 +841,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	return page, err
 }
 
-func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
+func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
 	rows, err := tx.QueryContext(ctx, `SELECT requested.sequence, candidate.cursor, candidate.kind, candidate.size,
 			EXISTS (SELECT FROM session_event_settled_range r
 				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
@@ -914,6 +938,9 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 	if err != nil {
 		return err
 	}
+	if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
+		return err
+	}
 	for index, entry := range entries {
 		reads[readIndexes[indexes[index]]].NextEntry = entry
 	}
@@ -975,7 +1002,7 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 		return nil, invalid("observation page")
 	}
 	page := &historypb.ReadSessionObservationsResponse{}
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err

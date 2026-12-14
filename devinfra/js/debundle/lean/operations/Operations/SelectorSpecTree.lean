@@ -39,12 +39,14 @@ def validateRoots (roots : Array (String × String)) : Except String Unit := do
       if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
         throw s!"overlapping module roots: {root}, {other}"
 
-private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
+private partial def yamlFiles (chunk : String) (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
   let mut files := #[]
   for entry in ← dir.readDir do
     let name := parentPath ++ entry.fileName
     if (← entry.path.metadata).type == .dir then
-      files := files ++ (← yamlFiles entry.path (name ++ "/"))
+      files := files ++ (← yamlFiles chunk entry.path (name ++ "/"))
+    else if name.endsWith ".yml" then
+      throw (IO.userError s!"{chunk}::{name.dropEnd 4}: unsupported selector module {name}; use .yaml instead of .yml")
     else if name.endsWith ".yaml" then
       files := files.push (name, entry.path)
   return files
@@ -78,7 +80,7 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
   let mut files := #[]
   for (root, chunk) in config.moduleRoots do
     let directory := if root.isEmpty then modulesRoot else modulesRoot / root
-    for (relative, file) in ← yamlFiles directory "" do
+    for (relative, file) in ← yamlFiles chunk directory "" do
       files := files.push { chunk, relative, file }
   return files
 

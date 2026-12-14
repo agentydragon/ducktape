@@ -53,6 +53,9 @@ func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, r
 	case status.Code(err) != codes.NotFound:
 		return nil, environmentError("reading the Sandbox", err)
 	}
+	if ref.Name == "" {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND, "no Sandbox with UID %s exists", ref.UID)
+	}
 	// GetEnvironment does not tell a same-name replacement from no Sandbox at all.
 	replaced, err := e.anyEnvironmentFrom(ctx, backend.environment, func(environment *environmentpb.EnvironmentDescriptor) bool {
 		return environment.GetTarget().GetName() == ref.Name
@@ -135,7 +138,7 @@ func (e *Executor) checkCommandPlacement(ctx context.Context, backend backendCli
 		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the Session Dispatcher: %v", err)
 	}
 	placement := sessionplacement.Target(session.GetSession().GetPlacement())
-	if placement.GetName() != ref.Name || placement.GetUid() != string(ref.UID) {
+	if ref.Name != "" && placement.GetName() != ref.Name || placement.GetUid() != string(ref.UID) {
 		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "Session does not belong to the approved Sandbox")
 	}
 	return nil

@@ -53,12 +53,7 @@ function policySetNameButton(container: HTMLElement, name: string): HTMLButtonEl
 it("opens one selected PolicySet and keeps diagnostics tied to its UID and generation", async () => {
   const content = (currentInvalidSet = invalidSet) => (
     <MemoryRouter>
-      <BindingsTable
-        bindings={[binding]}
-        policySets={[validSet, currentInvalidSet]}
-        onRevoke={null}
-        subjectKind="identity"
-      />
+      <BindingsTable bindings={[binding]} policySets={[validSet, currentInvalidSet]} onRevoke={null} />
     </MemoryRouter>
   );
   const { container, rerender } = await mountWithMantine(content());
@@ -116,7 +111,7 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   });
   const container = await renderWithMantine(
     <MemoryRouter>
-      <BindingsTable bindings={[manySetsBinding]} policySets={policySets} onRevoke={null} subjectKind="identity" />
+      <BindingsTable bindings={[manySetsBinding]} policySets={policySets} onRevoke={null} />
     </MemoryRouter>
   );
   expect(new Set(Array.from(container.querySelectorAll("tbody button")).map((button) => button.textContent))).toEqual(
@@ -134,7 +129,7 @@ it("marks a recreated PolicySet stale and refuses bindings without pinned refere
   const absent = create(PolicyBindingSchema, { identity: { name: "absent", uid: "absent-uid" }, spec: {} });
   const container = await renderWithMantine(
     <MemoryRouter>
-      <BindingsTable bindings={[stale, absent]} policySets={[validSet]} onRevoke={null} subjectKind="identity" />
+      <BindingsTable bindings={[stale, absent]} policySets={[validSet]} onRevoke={null} />
     </MemoryRouter>
   );
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();

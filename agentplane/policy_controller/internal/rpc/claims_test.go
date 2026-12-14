@@ -51,7 +51,7 @@ func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
 	identity := f.create(t, "referenced")
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySets: []string{"base"}},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySetRefs: policyapi.RequestedSets([]string{"base"})},
 	}
 	seedPolicy(t, f.store, binding)
 	for _, validateOnly := range []bool{true, false} {

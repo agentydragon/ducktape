@@ -57,14 +57,9 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		response, err := peers.Environment.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
-			Target: &identitypb.EnvironmentTarget{
-				Namespace: args.Target.Namespace,
-				Name:      args.Target.Name,
-				Uid:       args.Target.UID,
-			},
-			ResumeToken: args.ResumeToken,
-		})
+		resume := &environmentpb.ResumeEnvironmentRequest{ResumeToken: args.ResumeToken}
+		resume.Environment, resume.Target = selection(args.Target)
+		response, err := peers.Environment.ResumeEnvironment(ctx, resume)
 		if err != nil {
 			return nil, resumeWriteFailure(err)
 		}
@@ -76,10 +71,16 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	}
 }
 
+func selection(target contract.TargetRef) (*environmentpb.EnvironmentSelector, *identitypb.EnvironmentTarget) {
+	if target.Namespace == "" && target.Name == "" {
+		return &environmentpb.EnvironmentSelector{Uid: target.UID}, nil
+	}
+	return nil, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.UID}
+}
+
 func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
-	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
-	}})
+	selector, legacy := selection(target)
+	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: selector, Target: legacy})
 	if status.Code(err) == codes.NotFound {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
 	}
@@ -88,7 +89,7 @@ func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contrac
 	}
 	if p.Service {
 		confirmed := response.GetTarget()
-		if confirmed.GetNamespace() != target.Namespace || confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
+		if confirmed.GetNamespace() == "" || confirmed.GetName() == "" || target.Namespace != "" && confirmed.GetNamespace() != target.Namespace || target.Name != "" && confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
 		}
 	}

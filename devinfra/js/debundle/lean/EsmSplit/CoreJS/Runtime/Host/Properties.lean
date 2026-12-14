@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -80,17 +81,44 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
+/-- OrdinaryHasProperty on an observed callable. Check the host's own
+descriptor and both live prototype objects. No Get of the tag occurs, so
+an accessor and a data property holding undefined both count as present. -/
+def functionTag? (s : State W) (name : String) : Option Bool := do
+  let host ← W.hostObject name
+  guard (host.identity == name && !host.htmlDda && intrinsicType? name == some .function)
+  let own ← host.ownFunctionTag
+  let fn ← s.objAt functionProto
+  let root ← s.objAt objectProto
+  guard (fn.proxy.isNone && fn.proto == some objectProto && root.proxy.isNone && root.proto.isNone)
+  let key := PropertyKey.symbol (.wellKnown .toStringTag)
+  return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
+
+/-- Specialize the live lookup to the observed WeakMap constructor. -/
+def weakMapTag? (s : State W) (name : String) : Option Bool :=
+  if name == CollectionKind.weakMap.identity then functionTag? s name else none
+
+def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
+  match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
+  | some found => .ok (.bool found) s
+  | none => .unknown (.model s!"a symbol property of host value {name}") s
+
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=
   match WellKnownSymbol.ofMember? k with
   | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
+        pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value %Symbol%"
+  | none =>
+    -- [Symbol.prototype](https://tc39.es/ecma262/#sec-symbol.prototype)
+    -- is non-writable and non-configurable. Its own methods are mutable
+    -- and still require separate observations on the returned object.
+    if k == "prototype" then pure (.host Symbol.prototypeHandle)
+    else unknown "a property of host value %Symbol%"
 
 /-- Non-writable, non-configurable intrinsic data properties defined by
 ECMAScript. Their values are fixed once the intrinsic identity is known. -/
@@ -179,7 +207,9 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
-        else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
+        else if (k == "call" && (name == Object.prototypeHasOwnPropertyHandle ||
+            name == IntrinsicName.arrayPrototypeSlice || name == Object.prototypeToStringHandle)) ||
+            (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
         -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
+	"google.golang.org/protobuf/proto"
+
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/management"
@@ -73,16 +75,6 @@ func (s *Service) templateLister(ctx context.Context) error {
 	}
 }
 
-func (s *Service) mutationTarget(target *identitypb.EnvironmentTarget) (string, string, error) {
-	if target == nil || target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" {
-		return "", "", status.Error(codes.InvalidArgument, "complete target handle is required")
-	}
-	if target.GetNamespace() != s.namespace {
-		return "", "", status.Error(codes.NotFound, "environment not found")
-	}
-	return target.GetName(), target.GetUid(), nil
-}
-
 func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty) (*environmentpb.ListEnvironmentTemplatesResponse, error) {
 	if err := s.templateLister(ctx); err != nil {
 		return nil, err
@@ -99,6 +91,22 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
+	if selector := request.GetActingIdentity(); selector != nil {
+		if request.GetIdentity() != "" || request.GetIdentityUid() != "" || selector.GetUid() == "" {
+			return nil, status.Error(codes.InvalidArgument, "supply exactly one acting Identity UID")
+		}
+		request = proto.CloneOf(request)
+		request.IdentityUid = selector.GetUid()
+		request.ActingIdentity = nil
+	}
+	if request.GetIdentity() == "" && request.GetIdentityUid() != "" {
+		name, err := s.identityName(request.GetIdentityUid())
+		if err != nil {
+			return nil, err
+		}
+		request = proto.CloneOf(request)
+		request.Identity = name
+	}
 	created, err := access.Create(ctx, request)
 	if err != nil {
 		return nil, managementError(ctx, err)
@@ -110,62 +118,75 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 }
 
 func (s *Service) mutateEnvironment(
-	ctx context.Context, target *identitypb.EnvironmentTarget, apply func(*management.Access, string, string) error,
+	ctx context.Context, request environmentRequest, apply func(*management.Access, string, string) error,
 ) (*emptypb.Empty, error) {
 	access, err := s.manager(ctx)
 	if err != nil {
 		return nil, err
 	}
-	name, uid, err := s.mutationTarget(target)
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	if err := apply(access, name, uid); err != nil {
+	if err := apply(access, target.Name, target.Uid); err != nil {
 		return nil, managementError(ctx, err)
 	}
 	return &emptypb.Empty{}, nil
 }
 
 func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Suspend(ctx, name, uid)
 	})
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Delete(ctx, name, uid)
 	})
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
 	})
 }
 
 func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
+	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
 	})
 }
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
-	return s.mutateEnvironment(ctx, request.GetTarget(), func(access *management.Access, name, uid string) error {
-		if request.GetIdentityName() == "" {
-			if request.GetIdentityUid() != "" {
-				return &management.InvalidSandboxError{Reason: "an Identity UID cannot be supplied without its name"}
+	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+		identityName := request.GetIdentityName()
+		identityUID := request.GetIdentityUid()
+		if selector := request.GetActingIdentity(); selector != nil {
+			// Older services interpret a legacy target with no Identity fields as a clear.
+			if request.GetEnvironment() == nil || identityName != "" || identityUID != "" || selector.GetUid() == "" {
+				return &management.InvalidSandboxError{Reason: "acting_identity requires an Environment selector and exactly one Identity UID"}
 			}
-			return access.SetIdentity(ctx, name, uid, nil)
+			identityUID = selector.GetUid()
 		}
-		if request.GetIdentityUid() == "" {
+		if identityName == "" {
+			if identityUID == "" {
+				return access.SetIdentity(ctx, name, uid, nil)
+			}
+			resolved, err := s.identityName(identityUID)
+			if err != nil {
+				return err
+			}
+			identityName = resolved
+		}
+		if identityUID == "" {
 			return &management.InvalidSandboxError{Reason: "the Identity UID is required when setting a binding"}
 		}
-		identity, err := access.ResolveIdentity(ctx, request.GetIdentityName())
+		identity, err := access.ResolveIdentity(ctx, identityName)
 		if err != nil {
 			return err
 		}
-		if expected := request.GetIdentityUid(); expected != identity.GetUid() {
+		if expected := identityUID; expected != identity.GetUid() {
 			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
 		}
 		return access.SetIdentity(ctx, name, uid, identity)
@@ -181,6 +202,8 @@ func managementError(ctx context.Context, err error) error {
 	var teardown *management.SandboxTearingDownError
 	var notStopped *management.SandboxNotStoppedError
 	switch {
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
+		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
 	case errors.As(err, &missing), apierrors.IsNotFound(err):
@@ -198,4 +221,24 @@ func managementError(ctx context.Context, err error) error {
 		slog.ErrorContext(ctx, "environment management failed", "error", err)
 		return status.Error(codes.Unavailable, "environment management is unavailable")
 	}
+}
+
+// identityName supplies a routing hint only. Access rechecks the live UID before writing.
+func (s *Service) identityName(uid string) (string, error) {
+	catalog, ok := s.identities.(interface {
+		List() ([]auth.Identity, error)
+	})
+	if !ok {
+		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
+	}
+	identities, err := catalog.List()
+	if err != nil {
+		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
+	}
+	for _, identity := range identities {
+		if identity.UID == uid {
+			return identity.Name, nil
+		}
+	}
+	return "", status.Error(codes.InvalidArgument, "unknown identity UID")
 }

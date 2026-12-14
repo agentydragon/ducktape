@@ -140,12 +140,12 @@ func (s *identityDeleteService) DeleteIdentity(_ context.Context, request *polic
 func TestGeneratedPolicyFacadeRelaysIdentityDeleteRefusal(t *testing.T) {
 	service := &identityDeleteService{}
 	upstream := policyUpstream(t, service)
-	request := httptest.NewRequest(http.MethodDelete, "/upstream/policy/v1/identities/fake-policies/fake-agent?uid=uid-1", nil)
+	request := httptest.NewRequest(http.MethodDelete, "/upstream/policy/v1/identity-uids/uid-1?validateOnly=true", nil)
 	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/identities/fake-policies/fake-agent", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/identity-uids/uid-1", ""); err != nil {
 		t.Fatal(err)
 	}
-	if service.request.GetNamespace() != "fake-policies" || service.request.GetName() != "fake-agent" || service.request.GetUid() != "uid-1" {
+	if service.request.GetNamespace() != "" || service.request.GetName() != "" || service.request.GetUid() != "uid-1" || !service.request.GetValidateOnly() {
 		t.Fatalf("request = %v", service.request)
 	}
 	type violation struct {

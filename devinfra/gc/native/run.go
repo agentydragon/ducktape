@@ -205,7 +205,7 @@ func runCleanup(
 			case cleanupRemoval:
 				report.removalActivity(item)
 			case gitInventory:
-				report.addGitInventory(item)
+				report.addInventory(item.kind, item.total)
 			case gitCheckingPRs:
 				if item.active {
 					report.checkingPRs++

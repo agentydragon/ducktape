@@ -68,7 +68,7 @@ def checkSites (inputs : Input) (name : String) (linked : List String)
 /-- Collect loader and metadata capabilities against the complete original graph. Each
 changed referrer is checked with its own placement. A fixed referrer, including a
 fixed root, retains the same path and bytes in the deployment overlay. -/
-def checkGraph (inputs : Input) (changed : List (ESTree.Program × EsmSplit.Plan)) (providers : ESTree.Files) :
+def checkGraph (inputs : Input) (changed : List (ESTree.Program × EsmSplit.ModulePlan)) (providers : ESTree.Files) :
     Except String Access := do
   let resources (name : String) := inputs.before[name]?
   let files := providers.toList
@@ -99,7 +99,7 @@ def checkGraph (inputs : Input) (changed : List (ESTree.Program × EsmSplit.Plan
   return { entry := inputs.entry, entryAccess := records[inputs.entry]?.getD {},
            providers := records.erase inputs.entry }
 
-def check (inputs : Input) (source : ESTree.Program) (providers : ESTree.Files) (plan : EsmSplit.Plan) :
+def check (inputs : Input) (source : ESTree.Program) (providers : ESTree.Files) (plan : EsmSplit.ModulePlan) :
     Except String Access := do
   unless inputs.entry == plan.entry do
     throw "deployment root differs from split entry"

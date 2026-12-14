@@ -10,9 +10,7 @@ import (
 	"unicode/utf8"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -20,10 +18,10 @@ import (
 )
 
 type NoticeStore interface {
-	AcknowledgeNotice(context.Context, threadstore.NoticeScope, threadstore.NoticeRevision) error
-	FindNoticeAcknowledgements(context.Context, threadstore.NoticeScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
-	ListNoticeAcknowledgements(context.Context, threadstore.NoticeScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
-	ListExecutionFailureAcknowledgements(context.Context, threadstore.NoticeScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	AcknowledgeNotice(context.Context, threadstore.OperatorScope, threadstore.NoticeRevision) error
+	FindNoticeAcknowledgements(context.Context, threadstore.OperatorScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
+	ListNoticeAcknowledgements(context.Context, threadstore.OperatorScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	ListExecutionFailureAcknowledgements(context.Context, threadstore.OperatorScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
 }
 
 func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision, error) {
@@ -36,34 +34,12 @@ func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision,
 	return threadstore.NoticeRevision{CommandID: id, Version: receipt, OutcomeCursor: outcome}, nil
 }
 
-func (h *Handler) noticeScope(ctx context.Context, threadID string) (threadstore.NoticeScope, error) {
-	id, err := threadTargetID(threadID)
-	if err != nil {
-		return threadstore.NoticeScope{}, err
-	}
-	if h.dispatcher == nil {
-		return threadstore.NoticeScope{}, status.Error(codes.Unavailable, "Session lookup is unavailable")
-	}
-	response, err := h.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: threadID})
-	if err != nil {
-		return threadstore.NoticeScope{}, err
-	}
-	if response.GetSession().GetSessionId() != threadID {
-		return threadstore.NoticeScope{}, status.Error(codes.Unavailable, "Session lookup did not return the requested Session")
-	}
-	caller, ok := auth.CallerFromContext(ctx)
-	if !ok || caller.Kind != auth.CallerOperator || caller.Issuer == "" || caller.Subject == "" {
-		return threadstore.NoticeScope{}, status.Error(codes.Unauthenticated, "Verified operator identity is required")
-	}
-	return threadstore.NoticeScope{ThreadID: id, Issuer: caller.Issuer, Subject: caller.Subject}, nil
-}
-
 func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.AcknowledgeCommandNoticeRequest) (*emptypb.Empty, error) {
 	n, err := noticeRevision(request.GetNotice())
 	if err != nil {
 		return nil, err
 	}
-	scope, err := h.noticeScope(ctx, request.GetThreadId())
+	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +61,7 @@ func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, req
 		}
 		notices = append(notices, notice)
 	}
-	scope, err := h.noticeScope(ctx, request.GetThreadId())
+	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +80,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 	if size == 0 {
 		size = 25
 	}
-	scope, err := h.noticeScope(ctx, request.GetThreadId())
+	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}

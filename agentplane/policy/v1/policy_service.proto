@@ -17,6 +17,7 @@ service PolicyService {
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
     option (google.api.http) = {
       delete: "/v1/sandboxes/{sandbox_namespace}/{sandbox_name}/policy-bindings/{binding_name}"
+      additional_bindings {delete: "/v1/sandbox-uids/{sandbox_uid}/policy-bindings/{binding_uid}"}
     };
   }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
@@ -50,10 +51,6 @@ service PolicyService {
   rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse);
   rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse);
 
-  rpc GetManagedServiceAccount(GetManagedServiceAccountRequest) returns (GetManagedServiceAccountResponse);
-  rpc CreateManagedServiceAccount(CreateManagedServiceAccountRequest) returns (CreateManagedServiceAccountResponse);
-  rpc UpdateManagedServiceAccount(UpdateManagedServiceAccountRequest) returns (UpdateManagedServiceAccountResponse);
-  rpc DeleteManagedServiceAccount(DeleteManagedServiceAccountRequest) returns (DeleteManagedServiceAccountResponse);
   rpc GetServiceAccountGrant(GetServiceAccountGrantRequest) returns (GetServiceAccountGrantResponse);
   rpc CreateServiceAccountGrant(CreateServiceAccountGrantRequest) returns (CreateServiceAccountGrantResponse);
   rpc UpdateServiceAccountGrant(UpdateServiceAccountGrantRequest) returns (UpdateServiceAccountGrantResponse);
@@ -80,7 +77,10 @@ service PolicyService {
   // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
   // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
-    option (google.api.http) = {delete: "/v1/identities/{namespace}/{name}"};
+    option (google.api.http) = {
+      delete: "/v1/identities/{namespace}/{name}"
+      additional_bindings {delete: "/v1/identity-uids/{uid}"}
+    };
   }
   // Creates an Identity in the policy namespace. Nothing owns it: its creator deletes it, through
   // DeleteIdentity. A launch creates the Identity, grants it PolicySets, then creates the
@@ -105,11 +105,15 @@ service PolicyService {
     option (google.api.http) = {
       post: "/v1/identities/{identity_name}/policy-bindings"
       body: "*"
+      additional_bindings {post: "/v1/identity-uids/{identity_uid}/policy-bindings" body: "*"}
     };
   }
   // Revokes a grant owned by this exact Identity incarnation.
   rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
-    option (google.api.http) = {delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"};
+    option (google.api.http) = {
+      delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"
+      additional_bindings {delete: "/v1/identity-uids/{identity_uid}/policy-bindings/{binding_uid}"}
+    };
   }
 
   // Claims one Identity incarnation for an object of the caller's kind, which makes DeleteIdentity
@@ -212,6 +216,7 @@ message RevokeIdentityPolicyBindingRequest {
 message RevokeIdentityPolicyBindingResponse {}
 
 message RevokeSandboxPolicyBindingRequest {
+  // Only the two UIDs are required. Supplied names and namespace are additional checks.
   string sandbox_namespace = 1;
   string sandbox_name = 2;
   string binding_name = 3;
@@ -449,38 +454,6 @@ message WatchPolicySetsResponse {
   }
 }
 
-message ManagedServiceAccount {
-  PolicyResourceIdentity identity = 1;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 2;
-  // Deletion or expiry was committed. Get returns NotFound only after cleanup is confirmed.
-  google.protobuf.Timestamp removal_requested_at = 3;
-  repeated agentplane.policy.resource.v1.Condition conditions = 4;
-  agentplane.policy.resource.v1.CreatedServiceAccount service_account = 5;
-  int64 generation = 6;
-}
-message GetManagedServiceAccountRequest {
-  string name = 1;
-  string create_idempotency_key = 2;
-}
-message GetManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message CreateManagedServiceAccountRequest {
-  string name = 1;
-  string idempotency_key = 2;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
-}
-message CreateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message UpdateManagedServiceAccountRequest {
-  string name = 1;
-  string record_uid = 2;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
-}
-message UpdateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message DeleteManagedServiceAccountRequest {
-  string name = 1;
-  string record_uid = 2;
-}
-message DeleteManagedServiceAccountResponse {}
-
 message ServiceAccountGrant {
   PolicyResourceIdentity identity = 1;
   agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 2;
@@ -629,6 +602,7 @@ message InspectWorkloadRegistrationResponse {
   bool deleting = 5;
 }
 message EnsureWorkloadRegistrationRequest {
+  // Select the acting Identity by owner.subject.uid. A supplied subject name must match.
   WorkloadRegistrationOwner owner = 1;
   oneof binding {
     string pod_uid = 2;

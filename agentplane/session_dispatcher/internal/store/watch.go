@@ -83,7 +83,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 	// Pruning can commit after the frontier lock is released. Check coverage and read
 	// receipts in one MVCC snapshot, so a concurrent prune cannot silently erase a
 	// deletion from this batch. ACCESS SHARE permits ordinary dispatch writes/pruning.
-	err := postgres.ReadTransaction(ctx, s.DB, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := validateDispatchCoverage(ctx, tx, after, resuming); err != nil {
 			return err
 		}

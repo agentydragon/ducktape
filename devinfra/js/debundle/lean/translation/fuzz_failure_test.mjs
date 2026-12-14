@@ -71,6 +71,15 @@ await assert.rejects(fuzz(options(1), { checker: path.join(out, "absent") }), /E
 for (const status of [0, 1, 4, 139]) {
   assert.throws(() => checkerVerdict({ status, stdout: "panic", stderr: "" }), /unexpected translate exit/);
 }
+// A rejection line alone cannot turn a contradictory or failed checker run into a killed mutant.
+const refusal = { status: 1, stdout: "TRANSLATION REJECT: changed literal\n", stderr: "" };
+assert.equal(checkerVerdict(refusal), "reject");
+for (const failed of [
+  { ...refusal, stderr: "internal error: read failed\n" },
+  { ...refusal, stdout: refusal.stdout + "PLAN SOUND\n" },
+]) {
+  assert.throws(() => checkerVerdict(failed), /unexpected translate exit/);
+}
 const crash = path.join(out, "crash.mjs");
 writeFileSync(crash, 'process.kill(process.pid, "SIGTERM");\n');
 await assert.rejects(run(process.execPath, [crash]), /terminated by SIGTERM/);

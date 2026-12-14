@@ -1,0 +1,570 @@
+module
+
+import Operations.GraphRealization
+import Operations.PrefixOutcomes
+import Operations.ProtocolBranching
+import Operations.ReentryPaths
+import Operations.RegistrationCut
+import Operations.RetainedAlias
+import Operations.ReplyEffects
+import Operations.ReplyTree
+import Operations.TreePrefix
+import NativeJs.Input
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
+
+private def source (denial : String) :=
+  "export const marker = true; let live = false; " ++
+  "function receive(value) { live = value; return live; } " ++
+  "const question = ask; const saved = register; const allowed = question(marker); " ++
+  "if (!allowed) { " ++ denial ++ " } export const result = saved(receive); " ++
+  "export const seen = live; export { live as current };"
+
+-- The corresponding Node fixture supplies these two functions by import.
+private abbrev protocol (allow : Bool) : World where
+  σ := List String
+  init := []
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding "ask", s => some (.identity "ask", s)
+    | .binding "register", s => some (.identity "register", s)
+    | _, _ => none
+  talk := fun
+    | .host "ask" (.prim .undef) [.prim (.bool true)] false, [] =>
+      (.done (.prim (.bool allow)), ["ask"])
+    | .host "register" (.prim .undef) [.handle 0] false, ["ask"] =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], ["ask", "register"])
+    | .value (.prim (.bool true)), ["ask", "register"] =>
+      (.done (.prim (.bool true)), ["ask", "register", "reply"])
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def delivery (p : Program) (d : Display) : IO Unit := do
+  let w := protocol true
+  let some cells := exports w p | throw (IO.userError "missing exports")
+  let some live := cells.lookup "current" | throw (IO.userError "missing alias")
+  let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
+  match RetainedAlias.observe (w := w) p d 100 0 live 100 [.bool false] with
+  | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
+    unless t.cellAt seen == some ⟨some (.bool true), false⟩ &&
+        t.world.state == ["ask", "register", "reply"] do
+      throw (IO.userError "wrong registered callback or snapshot")
+  | _ => throw (IO.userError "second delivery failed")
+
+private def checkFiles (state : GraphState) {actual : Except String Program}
+    (files : state.Readback false actual) (mutated : Bool) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+  let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+  let d := state.startupDisplay
+  let _ ← IO.ofExcept (PrefixOutcomes.checkBranch cut (protocol true) d 96 4 true)
+  let evidence := PrefixOutcomes.check cut protocol d 96 4
+  for p in [state.installed, state.layout.installed] do
+    delivery p d
+    match runProgram (protocol false) d 100 p with
+    | .throw (.str "denied") t =>
+      unless !mutated && t.world.state == ["ask"] do throw (IO.userError "unexpected denial")
+    | .unknown reason t =>
+      unless mutated && t.world.state == ["ask"] && (toString reason).contains "unanswered" do
+        throw (IO.userError s!"unexpected stop: {reason}")
+    | _ => throw (IO.userError "expected denial or unanswered branch")
+  if mutated then
+    unless evidence matches .error "denial did not throw before registration" do
+      throw (IO.userError "accepted matching stops or refused the wrong branch")
+  else
+    let ⟨both⟩ ← IO.ofExcept evidence
+    let _installed := PrefixOutcomes.installed (world := protocol) files files.installed both
+    let _reverse ← IO.ofExcept (PrefixOutcomes.check (PrefixOutcomes.reverse cut) protocol d 96 4)
+    if (PrefixOutcomes.check cut protocol d 0 4).isOk then
+      throw (IO.userError "accepted exhaustion")
+
+private def stage (text : String) (world : World)
+    (inspect : (state : GraphState) → {actual : Except String Program} →
+      state.Readback false actual → IO Unit) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let entry := "entry.mjs"
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] entry input)
+  let ops := [Operation.move ⟨entry, "callback.mjs", [1, 2], .exact []⟩,
+    .rename ⟨"callback.mjs", "receive", "deliver"⟩]
+  let state ← IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)
+  unless state.startupDisplay.any (fun (_, name) => name == "deliver") do
+    throw (IO.userError "missing accepted rename")
+  let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
+    | throw (IO.userError "lost exact placement")
+  let .isTrue empty := (inferInstance : Decidable (state.promises = []))
+    | throw (IO.userError "unexpected promises")
+  let checked := state.checked
+  let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
+  for part in checked.parts do
+    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      checked.nodes part.file.source (some part.file.name) part.renames.display)
+    outputParts := outputParts ++ [{
+      programs
+      source := part.file.source
+      sourceNodes := part.file.nodes
+      constructorOffsets := part.file.constructorOffsets
+      writtenImports := part.file.writtenImports
+      standIn := part.standIn
+      renames := part.renames
+    }]
+  IO.FS.withTempDir fun root => do
+    let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
+        outputParts (root / "out") (root / "work") fun printed => do
+      IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
+
+      unless printed.files.size == 2 && (printed.files.get? "callback.mjs").isSome do
+        throw (IO.userError "incorrect retained output")
+      let actual := GraphRealization.decode input state printed
+      let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
+      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      match normal : runProgram world state.startupDisplay 100 state.installed with
+      | .ok () final =>
+        have allowed : HostPromise.Worlds state.promises world := by
+          rw [empty]
+          simp [HostPromise.Worlds]
+        have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+            state.installed state.layout.installed := strength ▸ state.layout.holds
+        have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
+          ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
+        have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+        inspect state files
+        pure (.ok ())
+      | _ => throw (IO.userError "grant did not complete")
+    IO.ofExcept result
+
+private def exercise (mutated : Bool) : IO Unit := do
+  let denial := if mutated then "unanswered();" else "throw 'denied';"
+  stage (source denial) (protocol true) fun state _ files => checkFiles state files mutated
+
+open ProtocolBranching
+
+-- Only ordinary startup takes the approval path. The three alternatives
+-- below share one suspension, with no world change at the first reply.
+private abbrev approval : World where
+  σ := List String
+  init := []
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding "choose", s => some (.identity "choose", s)
+    | .binding "keep", s => some (.identity "keep", s)
+    | _, _ => none
+  talk := fun
+    | .host "choose" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      (.done (.prim (.str "go")), [])
+    | .host "keep" (.prim .undef) [.handle 0] false, [] =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], ["keep"])
+    | .value (.prim (.bool true)), ["keep"] =>
+      (.done (.prim (.bool true)), ["keep", "reply"])
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def grant := Reply.returned (.str "go")
+private def decline := Reply.returned (.str "no")
+private def failure := Reply.raised (.str "offline")
+
+private def spec : Protocol :=
+  ⟨"choose", .undef, [.str "ticket"], [failure, decline, grant]⟩
+
+private def alternatives (mutated : Bool) (state : GraphState)
+    {actual : Except String Program} (files : state.Readback false actual) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+  let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+  let request ← IO.ofExcept (locate cut approval state.startupDisplay 96 5 spec)
+  for wrong in [{ spec with operation := "keep" }, { spec with receiver := .null },
+      { spec with arguments := [.str "other"] }] do
+    if (locate cut approval state.startupDisplay 96 5 wrong).isOk then
+      throw (IO.userError "accepted another request")
+  let some exports := exports approval state.installed | throw (IO.userError "link failed")
+  let some touched := exports.lookup "touched" | throw (IO.userError "missing guard cell")
+  let some live := exports.lookup "current" | throw (IO.userError "missing live alias")
+  let some seen := exports.lookup "seen" | throw (IO.userError "missing snapshot")
+  let outcome := finish request.call request.atCall
+  let .ok () normal := outcome grant | throw (IO.userError "approval stopped")
+  unless normal.world.state == ["keep", "reply"] &&
+      normal.cellAt touched == some ⟨some (.bool false), true⟩ do
+    throw (IO.userError "approval entered denial or missed reentry")
+  match RetainedAlias.later 0 live 100 [.bool false] normal with
+  | .ok (.bool true, .ok (.bool false), .bool false) later =>
+    unless later.cellAt seen == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "changed snapshot")
+  | _ => throw (IO.userError "retained delivery failed")
+  let .throw (.str "offline") early := outcome failure | throw (IO.userError "lost first throw")
+  unless early.cellAt touched == some ⟨some (.bool false), true⟩ &&
+      early.cellAt request.site.result == some ⟨none, false⟩ && early.world.state.isEmpty do
+    throw (IO.userError "first throw resumed the guard")
+  unless check request [grant, failure] matches .error "incomplete protocol" do
+    throw (IO.userError "omitted normal denial passed")
+  let evidence := check request [grant, decline, failure]
+  if mutated then
+    unless outcome decline matches .unknown _ _ do throw (IO.userError "expected unanswered branch")
+    unless evidence matches .error "unanswered reply branch" do
+      throw (IO.userError "accepted a stop missed by approval")
+  else
+    let .throw (.str "closed") late := outcome decline | throw (IO.userError "lost guard throw")
+    unless late.cellAt touched == some ⟨some (.bool true), true⟩ &&
+        late.cellAt request.site.result == some ⟨some (.str "no"), false⟩ && late.world.state.isEmpty do
+      throw (IO.userError "guard did not preserve the public write")
+    let cert ← IO.ofExcept evidence
+    let _both := cert.installed files files.installed
+    let short ← IO.ofExcept (locate cut approval state.startupDisplay 0 5 spec)
+    unless check short spec.allowed matches .error "reply exhausted fuel" do
+      throw (IO.userError "exhaustion did not block the protocol")
+
+private abbrev eventWorld (reply : Reply) (drop stop : Bool) : World where
+  σ := List String
+  init := []
+  step := approval.step
+  hostRef := approval.hostRef
+  talk := fun
+    | .host "choose" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      let events := if drop then [] else ["choice"]
+      if stop then (.unknown "no answer", events)
+      else match reply with
+        | .returned (.str value) => (.done (.prim (.str value)), events)
+        | .raised (.str err) => (.throw (.prim (.str err)), events)
+        | _ => (.unknown "unsupported answer", events)
+    | .host "keep" (.prim .undef) [.handle 0] false, ["choice"] =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], ["choice", "keep"])
+    | .value (.prim (.bool true)), ["choice", "keep"] =>
+      (.done (.prim (.bool true)), ["choice", "keep", "reply"])
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def handlers (drop : Option Reply := none) (stop := false) : Handlers where
+  world := fun r => eventWorld r (drop == some r) stop
+  events := fun _ => id
+  expected := fun _ => "choice"
+
+private def effects (state : GraphState) {actual : Except String Program}
+    (files : state.Readback false actual) (mutated : Bool) : IO Unit := do
+  let cut ← IO.ofExcept (ExchangeCut.check (← IO.ofExcept (checkProbePair state.installed state.layout.installed)) 2)
+  let d := state.startupDisplay
+  let inspect := fun h => checkEffects cut h d 96 5 spec spec.allowed
+  if mutated then
+    unless inspect (handlers none) matches .error "unanswered reply branch" do
+      throw (IO.userError "stopped continuation passed")
+    return
+  let ⟨all⟩ ← IO.ofExcept (inspect (handlers none))
+  let _both := installedEffects files files.installed all
+  for r in spec.allowed do
+    unless inspect (handlers (some r)) matches .error "missing dispatch event" do
+      throw (IO.userError "same reply without the effect passed")
+  unless inspect (handlers none true) matches .error "dispatch stopped" do
+    throw (IO.userError "stopped dispatch passed")
+  unless checkEffects cut (handlers none) d 96 5 spec [grant, decline] matches .error "incomplete protocol" do
+    throw (IO.userError "omitted throwing case passed")
+  if (checkEffects cut (handlers none) d 0 5 spec spec.allowed).isOk then
+    throw (IO.userError "fuel exhaustion passed")
+  let some cells := exports approval state.installed | throw (IO.userError "missing exports")
+  let some touched := cells.lookup "touched" | throw (IO.userError "missing guard cell")
+  let some live := cells.lookup "current" | throw (IO.userError "missing alias")
+  for p in [state.installed, state.layout.installed] do
+    let .throw (.str "offline") early := runProgram (eventWorld failure false false) d 100 p
+      | throw (IO.userError "expected effect then first throw")
+    let .throw (.str "closed") late := runProgram (eventWorld decline false false) d 100 p
+      | throw (IO.userError "expected guard throw")
+    unless early.world.state == ["choice"] && late.world.state == ["choice"] &&
+        early.cellAt touched == some ⟨some (.bool false), true⟩ &&
+        late.cellAt touched == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError "lost event or wrong guard state")
+    match RetainedAlias.observe (w := eventWorld grant false false) p d 100 0 live 100 [.bool false] with
+    | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
+      unless t.world.state == ["choice", "keep", "reply"] do throw (IO.userError "incorrect history")
+    | _ => throw (IO.userError "missing retained write after event")
+
+private def branching (mutated : Bool) : IO Unit := do
+  let denial := if mutated then "unanswered();" else "throw 'closed';"
+  let text := "export const ticket = 'ticket'; let live = false; " ++
+    "function receive(value) { live = value; return live; } " ++
+    "export let touched = false; const question = choose; const saved = keep; " ++
+    "const choice = question(ticket); if (choice === 'no') { touched = true; " ++ denial ++ " } " ++
+    "export const result = saved(receive); export const seen = live; export { live as current };"
+  stage text approval (alternatives mutated)
+  stage text (eventWorld grant false false) fun state _ files => effects state files mutated
+
+private def token := Reply.returned (.str "token")
+private def accept := Reply.returned (.str "accepted")
+private def expired := Reply.raised (.str "expired")
+
+private def plan : ReplyTree.Plan where
+  first := ⟨"open", .undef, [.str "ticket"], [failure, token]⟩
+  next := fun v => ⟨"confirm", .undef, [v], [accept, expired]⟩
+  rootEvent := fun _ => "open"
+  childEvent := fun _ r => if r == accept then "accepted" else "expired"
+
+private inductive Fault where
+  | none | event | stop | drift
+  deriving DecidableEq
+
+private def driver (fault : Fault := .none) : ReplyTree.Driver where
+  resolve := fun
+    | .binding name, s => some (.identity name, s)
+    | _, _ => none
+  talk := fun (r, b) msg s => match msg, s with
+    | .host "open" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      if r == failure then (.throw (.prim (.str "offline")), ["open"])
+      else (.done (.prim (.str "token")), ["open"])
+    | .host "adjust" (.prim .undef) [.prim (.str "token")] false, ["open"] =>
+      -- Negative control only: same argument, but a side effect before
+      -- confirmation depends on the future reply.
+      let log := if fault == .drift && b == some expired then ["open", "drift"] else ["open"]
+      (.done (.prim (.str "token")), log)
+    | .host "confirm" (.prim .undef) [.prim (.str "token")] false, "open" :: _ =>
+      if b == some accept then (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else if fault == .stop then (.unknown "unanswered confirmation", s)
+      else (.throw (.prim (.str "expired")), s ++ [if fault == .event then "wrong" else "expired"])
+    | _, _ => (.unknown "unexpected interaction", s)
+
+private def tree (drift : Bool) : IO Unit := do
+  let middle := if drift then "live = adjust(token);" else "live = token;"
+  let text := "export const ticket = 'ticket'; export const idle = 'idle'; " ++
+    "function receive(value) { return value; } export let live = idle; " ++
+    "const start = open; const finish = confirm; const token = start(ticket); " ++
+    middle ++ " const answer = finish(live); live = receive(answer);"
+  let ok := driver .none
+  let approved := (token, some accept)
+  stage text (ok.world approved) fun state _ files => do
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let d := state.startupDisplay
+    let inspect := fun h => ReplyTree.check cut h plan d 96 5 plan.paths
+    if drift then
+      let bad := driver .drift
+      -- Each independent run passes. Only the shared check sees drift.
+      for (r, b) in plan.paths do
+        let _ ← IO.ofExcept (ReplyTree.runPath cut bad plan d 96 5 r b)
+      unless inspect bad matches .error "siblings diverged before their choice" do
+        throw (IO.userError "unrelated prefix states passed")
+      return
+    let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+    let _both := covered.installed files files.installed
+    let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
+    let some live := cells.lookup "live" | throw (IO.userError "missing public cell")
+    for p in [state.installed, state.layout.installed] do
+      for path in plan.paths do
+        let w := ok.world path
+        match runProgram w d 100 p with
+        | .throw (.str "offline") s =>
+          unless path == (failure, none) && s.world.state == ["open"] &&
+              s.cellAt live == some ⟨some (.str "idle"), true⟩ do
+            throw (IO.userError "first throw ran the write")
+        | .throw (.str "expired") s =>
+          unless path == (token, some expired) && s.world.state == ["open", "expired"] &&
+              s.cellAt live == some ⟨some (.str "token"), true⟩ do
+            throw (IO.userError "second throw lost the first effect")
+        | .ok () s =>
+          unless path == approved && s.world.state == ["open", "accepted"] &&
+              s.cellAt live == some ⟨some (.str "accepted"), true⟩ do
+            throw (IO.userError "second return did not resume the suffix")
+        | _ => throw (IO.userError "unobserved leaf")
+    unless ReplyTree.check cut ok plan d 96 5 [(failure, none), approved] matches .error "incomplete tree" do
+      throw (IO.userError "dropped second choice passed")
+    let wrong := { plan with next := fun v => { plan.next v with arguments := [.str "other"] } }
+    unless ReplyTree.check cut ok wrong d 96 5 plan.paths matches .error "request mismatch" do
+      throw (IO.userError "wrong second argument passed")
+    for fault in [Fault.event, Fault.stop] do
+      let bad := driver fault
+      let _ ← IO.ofExcept (ReplyTree.runPath cut bad plan d 96 5 token (some accept))
+      if (inspect bad).isOk then throw (IO.userError "approval hid the other reply")
+    if (ReplyTree.check cut ok plan d 0 5 plan.paths).isOk then throw (IO.userError "exhaustion passed")
+
+namespace Deep
+
+open TreePrefix
+
+private def permit := Reply.returned (.str "permit")
+private def denied := Reply.raised (.str "denied")
+
+private def first : Choice :=
+  ⟨⟨"open", .undef, [.str "ticket"], [failure, token]⟩, fun _ => "open", by simp⟩
+
+private def second (v : Val) : Choice :=
+  ⟨⟨"verify", .undef, [v], [denied, permit]⟩, fun _ => "verify", by simp⟩
+
+private def third (v : Val) : Choice :=
+  ⟨⟨"confirm", .undef, [v], [accept, expired]⟩, fun r => if r == accept then "accepted" else "expired",
+    by simp⟩
+
+private def full : Tree := .more first fun v => .more (second v) fun w => .last (third w)
+private def frontier : Tree := .more first fun v => .more (second v) fun w => .pending (third w).spec
+private def approved := [token, permit, accept]
+private def cases := [[failure], [token, denied], approved, [token, permit, expired]]
+
+private def host (fault : Fault) : Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s => match msg, s with
+    | .host "open" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      if path == [failure] then (.throw (.prim (.str "offline")), ["open"])
+      else (.done (.prim (.str "token")), ["open"])
+    | .host "verify" (.prim .undef) [.prim (.str "token")] false, ["open"] =>
+      if path == [token, denied] then (.throw (.prim (.str "denied")), ["open", "verify"])
+      else (.done (.prim (.str "permit")), ["open", "verify"])
+    | .host "adjust" (.prim .undef) [.prim (.str "permit")] false, ["open", "verify"] =>
+      let drift := fault == .drift && path == [token, permit, expired]
+      (.done (.prim (.str "permit")), if drift then s ++ ["drift"] else s)
+    | .host "confirm" (.prim .undef) [.prim (.str "permit")] false, "open" :: "verify" :: _ =>
+      if path == approved then (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else if fault == .stop || path == [token, permit] then (.unknown "no final answer", s)
+      else (.throw (.prim (.str "expired")), s ++ [if fault == .event then "wrong" else "expired"])
+    | _, _ => (.unknown "unexpected interaction", s)
+
+def exercise (drift : Bool) : IO Unit := do
+  let write := if drift then "live = adjust(permit);" else "live = permit;"
+  let text := "export const ticket = 'ticket'; export const idle = 'idle'; " ++
+    "function receive(value) { return value; } export let live = idle; " ++
+    "const start = open; const validate = verify; const finish = confirm; " ++
+    "const token = start(ticket); live = token; const permit = validate(live); " ++
+    write ++ " const answer = finish(live); live = receive(answer);"
+  let ok := host .none
+  stage text (ok.world approved) fun state _ files => do
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let d := state.startupDisplay
+    let inspect := fun h => TreePrefix.check cut h d 96 6 full cases
+    let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+    let _both := covered.installed files files.installed
+    if drift then
+      let bad := host .drift
+      for route in full.routes do
+        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+      unless inspect bad matches .error "different checkpoints" do
+        throw (IO.userError "third request accepted inconsistent history")
+      return
+    let pending := [token, permit]
+    let ⟨suspended⟩ ← IO.ofExcept (TreePrefix.check cut ok d 96 6 frontier
+      [[failure], [token, denied], pending])
+    let _bothOpen := suspended.installed files files.installed
+    let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
+    let some live := cells.lookup "live" | throw (IO.userError "missing live export")
+    for p in [state.installed, state.layout.installed] do
+      unless runProgram (ok.world pending) d 100 p matches .unknown _ _ do
+        throw (IO.userError "expected a still-open confirmation")
+      for path in cases do
+        let expected := if path == [failure] then ("idle", ["open"])
+          else if path == [token, denied] then ("token", ["open", "verify"])
+          else if path == approved then ("accepted", ["open", "verify", "accepted"])
+          else ("permit", ["open", "verify", "expired"])
+        let w := ok.world path
+        let final ← match runProgram w d 100 p with
+          | .ok () s =>
+            unless path == approved do throw (IO.userError "unexpected return")
+            pure s
+          | .throw e s =>
+            unless path.getLast? == some (.raised e) do throw (IO.userError "wrong throw")
+            pure s
+          | _ => throw (IO.userError "unobserved path")
+        unless final.world.state == expected.2 && final.cellAt live == some ⟨some (.str expected.1), true⟩ do
+          throw (IO.userError "lost observable prefix or live cell")
+    unless TreePrefix.check cut ok d 96 6 full (cases.take 3) matches .error "incomplete tree" do
+      throw (IO.userError "dropped third choice passed")
+    for fault in [Fault.event, Fault.stop] do
+      let bad := host fault
+      for route in full.routes.take 3 do
+        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+      let expected := if fault == .event then "wrong dispatch effect" else "dispatch stopped"
+      let .error reason := inspect bad | throw (IO.userError "approval hid a bad late reply")
+      unless reason == expected do throw (IO.userError reason)
+    if (TreePrefix.check cut ok d 0 6 full cases).isOk then throw (IO.userError "exhaustion passed")
+
+end Deep
+
+namespace CallbackPaths
+
+open ReentryPaths
+
+private inductive Fault where
+  | none | drift | receiver | argument | slot
+  deriving DecidableEq
+
+private def host (fault : Fault := .none) : TreePrefix.Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s =>
+    let arg := path.head? == some (.returned (.bool true))
+    let closed := path == pathFor arg true none
+    let fail := path == pathFor arg false (some ReentryPaths.expired)
+    match msg, s with
+    | .host "register" (.prim .undef) [.handle 0] false, [] =>
+      let receiver := if fault == .receiver then Primitive.null else .undef
+      let value := if fault == .argument then !arg else arg
+      (.call (.handle (if fault == .slot then 1 else 0)) (.prim receiver) [.prim (.bool value)], ["register"])
+    | .value (.prim (.bool false)), ["register"]
+    | .threw (.prim (.str "delivery")), ["register"] =>
+      if closed then (.throw (.prim (.str "closed")), history true)
+      else (.done (.prim (.bool true)), history false)
+    | .host "adjust" (.prim .undef) [.prim (.bool v)] false, ["register", "handled"] =>
+      (.done (.prim (.bool (if fault == .drift && fail then !v else v))), s)
+    | .host "confirm" (.prim .undef) [.handle 0] false, ["register", "handled"] =>
+      if fail then (.throw (.prim (.str "expired")), s ++ ["expired"])
+      else if path == pathFor arg false (some ReentryPaths.accept) then
+        (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else (.unknown "pending confirmation", s)
+    | _, _ => (.unknown "unexpected callback interaction", s)
+
+def exercise (substitute : Bool) : IO Unit := do
+  let alias := if substitute then "mirror" else "live"
+  let text := "export const marker = true; export let live = null; " ++
+    "function receive(next) { live = next; if (next) throw 'delivery'; return next; } " ++
+    "const saved = register; const finish = confirm; export const result = saved(receive); " ++
+    "export let mirror = adjust(live); export const answer = finish(receive); " ++
+    "export { " ++ alias ++ " as current };"
+  let ok := host .none
+  let approved := ok.world (pathFor false false (some ReentryPaths.accept))
+  stage text approved fun state _ files => do
+    let d := state.startupDisplay
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let reached ← reachRegistration state.installed (w := approved) (display := d)
+    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    match found : state.before.modules.find? (·.name == state.entry) with
+    | none => throw (IO.userError "missing entry")
+    | some original =>
+      match resolved : EntryExports.resolve original.name pair.before.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let some live := cells.lookup "live" | throw (IO.userError "no live cell")
+        let some current := cells.lookup "current" | throw (IO.userError "no public alias")
+        let some result := cells.lookup "result" | throw (IO.userError "no registration result")
+        let some mirror := cells.lookup "mirror" | throw (IO.userError "no mirror")
+        let k : Contract := ⟨reached.address, 0, live⟩
+        let inspect := fun h => ReentryPaths.check cut h d 95 count k
+        let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+        if substitute then
+          let .ok () t := runProgram approved d 100 state.installed | throw (IO.userError "startup failed")
+          unless current != live && t.cellAt live == t.cellAt current do
+            throw (IO.userError "expected distinct same-valued cells")
+          unless aliases k cells matches .error "substituted live alias" do
+            throw (IO.userError "accepted a copied binding")
+          return
+        let ⟨binding⟩ ← IO.ofExcept (aliases k cells)
+        let _installed := covered.installed files files.installed pair (List.mem_of_find?_eq_some found)
+          resolved binding
+        for arg in [false, true] do
+          for p in [state.installed, state.layout.installed] do
+            let w := ok.world (pathFor arg true none)
+            let .throw (.str "closed") t := runProgram w d 100 p | throw (IO.userError "host did not throw")
+            unless t.cellAt current == some ⟨some (.bool arg), true⟩ &&
+                t.cellAt result == some ⟨none, false⟩ && t.cellAt mirror == some ⟨none, true⟩ do
+              throw (IO.userError "host throw lost the write or ran the suffix")
+            let openWorld := ok.world (pathFor arg false none)
+            unless runProgram openWorld d 100 p matches .unknown _ _ do
+              throw (IO.userError "pending confirmation supplied a completed run")
+          let bad := host .drift
+          let ⟨key, _⟩ ← IO.ofExcept (halt cut bad d 95 count k arg)
+          for answer in answers do
+            let _ ← IO.ofExcept (ReentryPaths.resume cut bad d 95 count k arg key answer)
+        unless inspect (host .drift) matches .error "siblings diverged before their choice" do
+          throw (IO.userError "accepted a future-dependent shared write")
+        for fault in [Fault.receiver, Fault.argument, Fault.slot] do
+          if (inspect (host fault)).isOk then throw (IO.userError "accepted a changed callback request")
+
+end CallbackPaths
+
+public def main : IO Unit := do
+  exercise false
+  exercise true
+  branching false
+  branching true
+  tree false
+  tree true
+  Deep.exercise false
+  Deep.exercise true
+  CallbackPaths.exercise false
+  CallbackPaths.exercise true

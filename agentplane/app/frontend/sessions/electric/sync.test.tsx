@@ -963,12 +963,10 @@ it("accepts a saved page with a separate command beyond its upper boundary", () 
   const epoch = new EpochWindow("thread", scope, vi.fn(), null, null, saved);
   expect(epoch.getState().rows).toHaveLength(4);
   epoch.close();
-  expect(
-    () => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(12), row(50, true)] })
-  ).toThrow("incomplete page");
-  expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows: [row(10), row(11)] })).toThrow(
-    "incomplete page"
-  );
+  for (const missing of [10, 11, 12]) {
+    const rows = saved.rows.filter(([key]) => key !== `row-${missing}`);
+    expect(() => new EpochWindow("thread", scope, vi.fn(), null, null, { ...saved, rows })).toThrow("incomplete page");
+  }
 });
 
 it("keeps held rows when a second must-refetch arrives before the first reload finishes", async () => {

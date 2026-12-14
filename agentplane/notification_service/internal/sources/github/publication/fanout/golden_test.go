@@ -28,10 +28,5 @@ func goldenIngest(t *testing.T, d githubfixture.GoldenDelivery) githubstate.Inge
 	for _, subject := range d.Ingest.Subjects {
 		ingest.Subjects = append(ingest.Subjects, githubstate.SubjectKey{RepositoryID: subject.RepositoryID, Kind: subject.Kind, Key: subject.SubjectKey})
 	}
-	for _, revision := range d.Ingest.Revisions {
-		ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{
-			Repository: githubmodel.Repository{ID: revision.RepositoryID, Name: revision.RepositoryName}, SHA: revision.SHA,
-		})
-	}
 	return ingest
 }

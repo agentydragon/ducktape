@@ -16,7 +16,7 @@ import (
 func TestLegacyDraftsAcrossUpgrade(t *testing.T) {
 	db := openDatabase(t)
 	migratetest.UpTo(t, db, schema, 10)
-	scope := threads.NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	scope := threads.OperatorScope{ThreadID: uuid.New(), Operator: threads.Operator{Issuer: "https://issuer.example", Subject: "operator"}}
 	store := threads.NewStore(db)
 	active, root, fork := uuid.New(), uuid.New(), uuid.New()
 	postgres.Exec(t, db, `INSERT INTO thread_draft_revision
@@ -29,7 +29,7 @@ func TestLegacyDraftsAcrossUpgrade(t *testing.T) {
 	if n := postgres.Count(t, db, "SELECT count(*) FROM thread_draft_revision"); n != 1 {
 		t.Fatalf("expected only the unsent draft, got %d rows", n)
 	}
-	write := func(scope threads.NoticeScope, base, id uuid.UUID, text string, wantSeparated bool) {
+	write := func(scope threads.OperatorScope, base, id uuid.UUID, text string, wantSeparated bool) {
 		t.Helper()
 		if separated, err := store.WriteDraft(t.Context(), scope, base, id, text); err != nil || separated != wantSeparated {
 			t.Fatalf("write %s separated=%v, err=%v; want separated=%v", id, separated, err, wantSeparated)
@@ -63,10 +63,10 @@ func TestLegacyDraftsAcrossUpgrade(t *testing.T) {
 	if drafts, err := store.ListDrafts(t.Context(), scope); err != nil || len(drafts) != 3 {
 		t.Fatalf("drafts after offline edits: %v, %v", drafts, err)
 	}
-	for _, other := range []threads.NoticeScope{
-		{ThreadID: uuid.New(), Issuer: scope.Issuer, Subject: scope.Subject},
-		{ThreadID: scope.ThreadID, Issuer: "https://other.example", Subject: scope.Subject},
-		{ThreadID: scope.ThreadID, Issuer: scope.Issuer, Subject: "other"},
+	for _, other := range []threads.OperatorScope{
+		{ThreadID: uuid.New(), Operator: scope.Operator},
+		{ThreadID: scope.ThreadID, Operator: threads.Operator{Issuer: "https://other.example", Subject: scope.Subject}},
+		{ThreadID: scope.ThreadID, Operator: threads.Operator{Issuer: scope.Issuer, Subject: "other"}},
 	} {
 		write(other, uuid.Nil, fork, "independent", false)
 		if drafts, err := store.ListDrafts(t.Context(), other); err != nil || len(drafts) != 1 {

@@ -1,0 +1,126 @@
+module
+
+import Operations.LiveClosureSource
+import EsmSplit.ESTreeEmit
+import EsmSplit.ModuleFiles
+
+open EsmSplit EsmSplit.Approaches.Operations ModuleFiles CoreJS
+
+private def entry := "entry.mjs"
+private def target := "sub/factory.mjs"
+private def left := "function () { /* 🌱 L */ return seed; }"
+private def right := "function () { /* 🌱 R */ return 7; }"
+
+private def factory (a : String) := "function make() { return [" ++ a ++ ", " ++ right ++ "]; }"
+
+private def split (a : String) (renames : List Operation := []) : Except String CallableReceiver.Plan :=
+  let source := "const seed = 7; " ++ factory a ++ "\nexport const maker = make; " ++
+    "const pair = make(); export const x = pair[0]; export const y = pair[1]; export const alias = x;" ++
+    "export const custom = { toString: () => 'override' }; export const plain = {};"
+  let ops : List Operation := [.move ⟨entry, target, [0, 1], .exact []⟩]
+  CallableReceiver.prepare [(entry, source)] entry (ops ++ renames)
+
+private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Program)
+    (edited : List String) : IO Unit := do
+  let some run := CallableReceiver.run? program p.final.startupDisplay 200
+    | throw (IO.userError "graph did not finish")
+  unless run.state.display == p.final.startupDisplay do throw (IO.userError "wrong startup display")
+  let some x := run.address? "x" | throw (IO.userError "missing closure")
+  unless run.address? "alias" == some x do throw (IO.userError "lost alias")
+  let some custom := run.address? "custom" | throw (IO.userError "missing override")
+  let .ok override state := getProp (callFn 20) (.obj custom) (.str "toString") run.state
+    | throw (IO.userError "override lookup failed")
+  for call in [callFn 20, LiveClosureSource.dispatch j 20] do
+    let .ok (.str text) _ := call override (.obj custom) [] state
+      | throw (IO.userError "override was not called")
+    unless text.toString? == some "override" do throw (IO.userError "wrong override")
+  let some plain := run.address? "plain" | throw (IO.userError "missing object")
+  let some y := run.address? "y" | throw (IO.userError "missing sibling")
+  let intrinsic := LiveClosureSource.dispatch j 20 (.obj functionToString)
+  let .unknown (.model "unverified ordinary callable source") _ := intrinsic (.obj plain) [] state
+    | throw (IO.userError "answered a nonclosure")
+  let .fuel := LiveClosureSource.dispatch j 0 (.obj functionToString) (.obj y) [] state
+    | throw (IO.userError "answered without fuel")
+  -- Change only the live heap after lookup, retaining both addresses.
+  let .ok () stale := modifyObj functionToString (fun o => { o with code := none }) state
+    | throw (IO.userError "failed to change method")
+  let .unknown (.model "unverified Function.prototype.toString") _ := intrinsic (.obj y) [] stale
+    | throw (IO.userError "answered a stale method")
+  let .ok () stale := modifyObj y (fun o => { o with code := none }) state
+    | throw (IO.userError "failed to change receiver")
+  let .unknown (.model "unverified ordinary callable source") _ := intrinsic (.obj y) [] stale
+    | throw (IO.userError "answered a stale receiver")
+  if !edited.isEmpty then
+    let .unknown (.model "stale callable display") _ := intrinsic (.obj y) [] { state with display := [] }
+      | throw (IO.userError "answered with stale display")
+  for name in ["x", "alias", "y", "maker"] do
+    let some addr := run.address? name | throw (IO.userError s!"missing export {name}")
+    let receiver := Val.obj addr
+    let .ok method state := getProp (callFn 20) receiver (.str "toString") run.state
+      | throw (IO.userError "lookup failed")
+    unless method == .obj functionToString do throw (IO.userError "wrong intrinsic")
+    let result := LiveClosureSource.dispatch j 20 method receiver [] state
+    if edited.contains name then
+      let .unknown (.model "unverified ordinary callable source") _ := result
+        | throw (IO.userError "answered an edited site")
+    else
+      let .ok (.str actual) _ := result | throw (IO.userError s!"no text for {name}")
+      unless actual.toString? == some (if name == "maker" then factory left else if name == "y" then right else left) do
+        throw (IO.userError "wrong raw text")
+
+private inductive Case where
+  | unchanged | tampered | omitted | empty | renamed | captured
+  deriving BEq
+
+private def stage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan)
+    (kind : Case) : IO Unit := do
+  let parts ← author.final.checked.parts.mapM fun part => do
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      author.final.nodes part.file.source (some part.file.name) part.renames.display)
+    pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
+            renames := part.renames } : OutputPart)
+  let out := root / label
+  let verdict ← certifyOutput parts out (root / "work") fun tree => do
+    let _ ← IO.ofExcept <| (GraphRealization.check p.input p.initial p.final tree).mapError
+      fun reason => s!"{label}: {reason}"
+    let joined := LiveClosureSource.check p tree
+    if kind == .tampered then return joined.map fun _ => ()
+    let j ← IO.ofExcept joined
+    let rows := j.input.entries
+    if kind == .omitted || kind == .empty then
+      unless rows.length > 1 do throw (IO.userError "no sibling to omit")
+      let fewer := if kind == .empty then [] else rows.drop 1
+      let _ ← IO.ofExcept (CallablePromotion.check p tree fewer)
+      return (InputSlices.checkRequired p tree fewer).map fun _ => ()
+    let edited := match kind with
+      | .captured => ["maker", "x", "alias"]
+      | .renamed => ["maker"]
+      | _ => []
+    if !edited.isEmpty then
+      let count := if kind == .captured then 1 else 2
+      unless rows.length == count && (InputSlices.required p []).isNone do
+        throw (IO.userError "stale view after rename")
+    else
+      unless rows.length == 3 do throw (IO.userError "incomplete view")
+    let decoded ← IO.ofExcept (GraphRealization.decode p.input p.final tree)
+    let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
+    let some owner := installed.find target | throw (IO.userError "missing moved module")
+    unless !owner.body.isEmpty do throw (IO.userError "empty split")
+    answers j p.initial.installed edited
+    answers j installed edited
+    return .ok ()
+  let accept := kind == .unchanged || kind == .renamed || kind == .captured
+  unless verdict.isOk == accept && (← out.pathExists) == accept do
+    throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
+
+public def main : IO Unit := IO.FS.withTempDir fun root => do
+  let original ← IO.ofExcept (split left)
+  stage root "moved" original original .unchanged
+  stage root "omitted" original original .omitted
+  stage root "empty" original original .empty
+  let edited ← IO.ofExcept (split (left.replace "🌱 L" "🌱 X"))
+  stage root "tampered" edited original .tampered
+  let renamed ← IO.ofExcept (split left [.rename ⟨target, "make", "build"⟩])
+  stage root "renamed" renamed renamed .renamed
+  let captured ← IO.ofExcept (split left [.rename ⟨target, "seed", "initial"⟩])
+  stage root "captured" captured captured .captured

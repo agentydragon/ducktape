@@ -313,6 +313,13 @@ def main : IO Unit := do
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
   require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
+  let absent := HostPromise.globalPropertyUndefined "key:with:colons"
+  require ((HostPromise.ofId absent.id).toOption == some absent) "global property names keep embedded colons"
+  require (HostPromise.globalAbsentRootKeys [.ecmascriptGlobal, absent] == [(.str "key:with:colons", absent.id)])
+    "only an undefined global property observation protects its inherited key"
+  for key in ["", "toString", "__proto__", "Infinity", "NaN"] do
+    require (HostPromise.ofId (HostPromise.globalPropertyUndefined key).id).toOption.isNone
+      s!"invalid isolated global observation for {key}"
   let rootKey : HostPromise := .objectPrototypeOwnAbsent "key:with:colons"
   require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
