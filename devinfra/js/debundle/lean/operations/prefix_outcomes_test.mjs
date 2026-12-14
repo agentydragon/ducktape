@@ -200,11 +200,11 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   assert.equal(await play(out, "no", { mutate: true }), false);
 });
 
-function splitConfirmation(entry) {
+function splitConfirmation(entry, units = [2, 3], importOrder = []) {
   const root = temp();
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const move = { source: "entry.mjs", target: "callback.mjs", units, importOrder };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
   const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
@@ -428,5 +428,73 @@ test("retained reentry keeps the live alias after a callback return or throw", a
         assert.deepEqual(host.events, events);
       }
     }
+  }
+});
+
+test("the host can recover and reenter the same callback before registration ends", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { host, register, adjust } from "./host.mjs";
+    export const marker = true;
+    export let stamp = null;
+    export let live = null;
+    function receive(next) {
+      live = next;
+      stamp = adjust(next);
+      if (next) throw "delivery";
+      return next;
+    }
+    host.read = () => [live, stamp];
+    const saved = register;
+    export const result = saved(receive);
+    export const seen = live;
+    export { live as current };`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { first: true, close: false, drift: false, reports: [] };
+    export function adjust(value) {
+      return host.drift && !host.reports.length ? !value : value;
+    }
+    export function register(callback) {
+      host.callback = callback;
+      for (const arg of [host.first, !host.first]) {
+        const deliver = host.callback;
+        try {
+          host.reports.push([deliver(arg), ...host.read()]);
+        } catch (error) {
+          host.reports.push([error, ...host.read()]);
+        }
+        if (host.close) throw "closed";
+      }
+      return true;
+    }`
+  );
+  const out = splitConfirmation(entry, [2, 3, 4], ["host.mjs"]);
+  for (const tree of [input, out]) {
+    async function play(first, close = false, drift = false) {
+      const dir = temp();
+      cpSync(tree, dir, { recursive: true });
+      const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+      Object.assign(host, { first, close, drift });
+      const start = import(pathToFileURL(path.join(dir, "entry.mjs")));
+      if (close) {
+        await assert.rejects(start, (reason) => reason === "closed");
+        assert.deepEqual(host.read(), [first, first]);
+      } else {
+        const api = await start;
+        assert.equal(api.result, true);
+        assert.deepEqual([api.live, api.current, api.seen, api.stamp], Array(4).fill(!first));
+      }
+      return host.reports;
+    }
+    const failed = ["delivery", true, true];
+    const returned = [false, false, false];
+    assert.deepEqual(await play(true, true), [failed]);
+    assert.deepEqual(await play(true), [failed, returned]);
+    assert.deepEqual(await play(false), [returned, failed]);
+    assert.deepEqual(await play(true, false, true), [["delivery", true, false], returned]);
   }
 });
