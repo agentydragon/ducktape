@@ -3073,6 +3073,8 @@ executable_test(
         ":operations_graph_realization",
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
+        ":operations_reentry_paths",
+        ":operations_registration_cut",
         ":operations_reply_effects",
         ":operations_reply_tree",
         ":operations_retained_alias",

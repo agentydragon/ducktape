@@ -3,6 +3,8 @@ module
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
+import Operations.ReentryPaths
+import Operations.RegistrationCut
 import Operations.RetainedAlias
 import Operations.ReplyEffects
 import Operations.ReplyTree
@@ -464,6 +466,97 @@ def exercise (drift : Bool) : IO Unit := do
 
 end Deep
 
+namespace CallbackPaths
+
+open ReentryPaths
+
+private inductive Fault where
+  | none | drift | receiver | argument | slot
+  deriving DecidableEq
+
+private def host (fault : Fault := .none) : TreePrefix.Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s =>
+    let arg := path.head? == some (.returned (.bool true))
+    let closed := path == pathFor arg true none
+    let fail := path == pathFor arg false (some ReentryPaths.expired)
+    match msg, s with
+    | .host "register" (.prim .undef) [.handle 0] false, [] =>
+      let receiver := if fault == .receiver then Primitive.null else .undef
+      let value := if fault == .argument then !arg else arg
+      (.call (.handle (if fault == .slot then 1 else 0)) (.prim receiver) [.prim (.bool value)], ["register"])
+    | .value (.prim (.bool false)), ["register"]
+    | .threw (.prim (.str "delivery")), ["register"] =>
+      if closed then (.throw (.prim (.str "closed")), history true)
+      else (.done (.prim (.bool true)), history false)
+    | .host "adjust" (.prim .undef) [.prim (.bool v)] false, ["register", "handled"] =>
+      (.done (.prim (.bool (if fault == .drift && fail then !v else v))), s)
+    | .host "confirm" (.prim .undef) [.handle 0] false, ["register", "handled"] =>
+      if fail then (.throw (.prim (.str "expired")), s ++ ["expired"])
+      else if path == pathFor arg false (some ReentryPaths.accept) then
+        (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else (.unknown "pending confirmation", s)
+    | _, _ => (.unknown "unexpected callback interaction", s)
+
+def exercise (substitute : Bool) : IO Unit := do
+  let alias := if substitute then "mirror" else "live"
+  let text := "export const marker = true; export let live = null; " ++
+    "function receive(next) { live = next; if (next) throw 'delivery'; return next; } " ++
+    "const saved = register; const finish = confirm; export const result = saved(receive); " ++
+    "export let mirror = adjust(live); export const answer = finish(receive); " ++
+    "export { " ++ alias ++ " as current };"
+  let ok := host .none
+  let approved := ok.world (pathFor false false (some ReentryPaths.accept))
+  stage text approved fun state _ files => do
+    let d := state.startupDisplay
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let reached ← reachRegistration state.installed (w := approved) (display := d)
+    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    match found : state.before.modules.find? (·.name == state.entry) with
+    | none => throw (IO.userError "missing entry")
+    | some original =>
+      match resolved : EntryExports.resolve original.name pair.before.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let some live := cells.lookup "live" | throw (IO.userError "no live cell")
+        let some current := cells.lookup "current" | throw (IO.userError "no public alias")
+        let some result := cells.lookup "result" | throw (IO.userError "no registration result")
+        let some mirror := cells.lookup "mirror" | throw (IO.userError "no mirror")
+        let k : Contract := ⟨reached.address, 0, live⟩
+        let inspect := fun h => ReentryPaths.check cut h d 95 count k
+        let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+        if substitute then
+          let .ok () t := runProgram approved d 100 state.installed | throw (IO.userError "startup failed")
+          unless current != live && t.cellAt live == t.cellAt current do
+            throw (IO.userError "expected distinct same-valued cells")
+          unless aliases k cells matches .error "substituted live alias" do
+            throw (IO.userError "accepted a copied binding")
+          return
+        let ⟨binding⟩ ← IO.ofExcept (aliases k cells)
+        let _installed := covered.installed files files.installed pair (List.mem_of_find?_eq_some found)
+          resolved binding
+        for arg in [false, true] do
+          for p in [state.installed, state.layout.installed] do
+            let w := ok.world (pathFor arg true none)
+            let .throw (.str "closed") t := runProgram w d 100 p | throw (IO.userError "host did not throw")
+            unless t.cellAt current == some ⟨some (.bool arg), true⟩ &&
+                t.cellAt result == some ⟨none, false⟩ && t.cellAt mirror == some ⟨none, true⟩ do
+              throw (IO.userError "host throw lost the write or ran the suffix")
+            let openWorld := ok.world (pathFor arg false none)
+            unless runProgram openWorld d 100 p matches .unknown _ _ do
+              throw (IO.userError "pending confirmation supplied a completed run")
+          let bad := host .drift
+          let ⟨key, _⟩ ← IO.ofExcept (halt cut bad d 95 count k arg)
+          for answer in answers do
+            let _ ← IO.ofExcept (ReentryPaths.resume cut bad d 95 count k arg key answer)
+        unless inspect (host .drift) matches .error "siblings diverged before their choice" do
+          throw (IO.userError "accepted a future-dependent shared write")
+        for fault in [Fault.receiver, Fault.argument, Fault.slot] do
+          if (inspect (host fault)).isOk then throw (IO.userError "accepted a changed callback request")
+
+end CallbackPaths
+
 public def main : IO Unit := do
   exercise false
   exercise true
@@ -473,3 +566,5 @@ public def main : IO Unit := do
   tree true
   Deep.exercise false
   Deep.exercise true
+  CallbackPaths.exercise false
+  CallbackPaths.exercise true
