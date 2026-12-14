@@ -1,14 +1,15 @@
+import { log } from "./log.mjs";
 function read() {
   return value;
 }
 try {
   read();
 } catch (error) {
-  console.log(error.name);
+  log.push(error.name);
 }
 let value = 1;
 function bump() {
   value += 1;
 }
-console.log("retained", read());
+log.push(["retained", read()].join(" "));
 export { bump, read, read as readAlias };
