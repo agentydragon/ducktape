@@ -2066,6 +2066,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_graph_readback_delivery",
+    testonly = True,
+    srcs = ["Operations/GraphReadbackDelivery.lean"],
+    module_system = True,
+    deps = [":operations_graph_readback_continuation"],
+)
+
+lean_proof_test(
+    name = "operations_graph_readback_delivery_axioms_test",
+    modules = ["Operations.GraphReadbackDelivery"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedDelivery.resume_staged_eq",
+        "EsmSplit.Approaches.Operations.RetainedDelivery.retained_resolves",
+        "EsmSplit.Approaches.Operations.RetainedDelivery.settle_success",
+    ],
+    deps = [":operations_graph_readback_delivery"],
+)
+
+lean_library(
     name = "operations_graph_readback_rejection",
     testonly = True,
     srcs = ["Operations/GraphReadbackRejection.lean"],
