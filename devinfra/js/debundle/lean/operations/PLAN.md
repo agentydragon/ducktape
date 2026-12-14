@@ -8,7 +8,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Progress and next steps (2026-12-14)
 
-**D1 is open.** [Devel at ba76a02a66](https://github.com/agentydragon/ducktape/commit/ba76a02a6639dd052ce97ec34007e6552c8d92e1)
+**D1 is open.** On [devel at 96d72e0f45](https://github.com/agentydragon/ducktape/commit/96d72e0f45a21a330703d4db57b4951a10574e68), the CLI
 checks the program decoded from staged files after template installation.
 The proofs use the final accepted names.
 
@@ -58,11 +58,16 @@ confirmation. An unanswered `begin` supplies no registration witness.
 [Node](retained_alias_test.mjs) detects a dropped `false` write that the
 `true` startup recording misses.
 
-**Next:** Prove both programs agree for every reply to `begin` without
-assuming registration is reached. Check the handle and continuation on
-approval, and the effects and exit on denial. Reject a changed write on
-denial even if approval still matches. An `unknown` on either branch
-blocks D1, even when both programs stop.
+In the [two-reply fixture](Operations/PrefixOutcomes.lean), a grant reaches
+registration and a denial throws first. The [reply tree](Operations/ReplyTree.lean)
+checks two direct host calls separated by one unit. A first throw ends the path.
+Before confirmation, every alternative must share the same state, result
+cell and remaining code. The test host records events in a list.
+
+**Next:** Extend the tree through retained callback reentry. Require the
+same handed slot and live cell on every branch. Reject a pre-confirmation
+write that depends on a future reply, even if each path passes alone.
+An unanswered request still blocks D1.
 
 **Exact swaps.** [Readback](Operations/GraphRealizationTest.lean) checks both
 exchanges when a literal array crosses two independent scalars in either
@@ -71,19 +76,15 @@ also permits an array to read an initialized numeric constant, including
 an imported alias, if both linked prefixes yield the same literal array.
 [Strict tests](graph_exchange_test.mjs) refuse crossing either supplier.
 
-For the **first two executable units** in either order, the
-[constant-call rule](../EsmSplit/CoreJS/ConstantCallSwap.lean) checks the
-linked binding and ordinary non-proxy closure: no parameters or arguments,
-just a numeric literal return. The callee, result and string marker occupy
-distinct cells. The swap holds in every admitted world at every fuel
-bound, including exhaustion.
-[Strict tests](all_outcomes_crossing_test.mjs) compare Node exports and
-refuse marker reads, throws and reassignment.
+The [constant-call rule](../EsmSplit/CoreJS/ConstantCallSwap.lean) swaps a
+zero-argument numeric literal return with an independent string initializer
+in either direction. It checks the linked binding and non-proxy closure
+at the start or after a prefix that isolates both. [Strict tests](all_outcomes_crossing_test.mjs)
+certify an unrelated write and refuse even a conditional replacement.
 
-**Next:** Prove the same binding still denotes the same closure after a
-nonempty prefix on every path reaching the pair. Certify an unrelated
-write first. Refuse a prefix that replaces the callee on just one branch,
-even if the recorded run keeps the original.
+**Under review:** [#24681](https://github.com/agentydragon/ducktape/pull/24681) permits direct and conditional aliases when
+prefix initializers confine writes to their own regions. Keep the captured
+setter refusal: replacing the callee on one branch can expose an early read.
 
 **Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
 compares queue order and the heap reachable from jobs separately from the
@@ -102,15 +103,23 @@ the live cell, five promises and residual FIFO at each step.
 for a return and 34568 for a throw. If the last listener stops after
 dequeue, the FIFO is empty at 3456 but the delivery promise is pending.
 
-**Next:** Generalize the fixed trace to a bounded FIFO. Check each head
-against the actual pending promise and its resolvers. Require the final
-listener to finish and that same delivery promise to settle. Reject a
-same-valued substitute, a skipped job, a stop or exhausted fuel.
+[Bounded completion](Operations/GraphReadbackCompletion.lean) follows the
+public promise, listener and resolver even when unrelated jobs remain.
+The [suspending machine](Operations/OrderedMachine.lean) also checks an
+ordered split across an expression containing `await` (budget ≥ 8). Changed
+scopes support numeric constants and direct zero-argument calls.
+[After resumption](Operations/OrderedMachineTest.lean) it reads the live
+export and checks the original promise on fulfillment and caught rejection.
+The strict CLI still stops without publishing this fixture.
 
-The [discarded await](../EsmSplit/CoreJS/AwaitFulfillment.lean) has no result
-capability. [Settling its outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
-with a Boolean leaves the next job runnable.
-These bounded checks do not establish general settlement or host scheduling.
+For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
+reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
+with a Boolean leaves the next job runnable. These bounded checks do not
+establish general settlement or host scheduling.
+
+**Under review:** [#24675](https://github.com/agentydragon/ducktape/pull/24675) transfers suspension across a numeric
+constant prefix exchange on the test machine. Keep the live cell and
+promise identity checks when extending beyond that prefix.
 
 ## Test inputs
 
@@ -197,29 +206,50 @@ case, a nearby valid control and the fixing commit. Use small fresh JS for
 language and checker features. Use complete inputs for package regressions.
 
 **Publication risks.** The [P1 regression](rename_binding_test.mjs) now
-checks both directions of a startup change under accepted names. [P2](../../docs/acceptance_gaps.md#current-status)
-still needs lazy resource reservations across query, fragment and encoded
-aliases. The old `part.json` divergence (P3) disappeared with the standalone route.
+checks both directions of a startup change under accepted names.
+Under review, [#24682](https://github.com/agentydragon/ducktape/pull/24682) reserves literal relative lazy imports across
+query, fragment and encoded aliases (P2). The old `part.json` divergence
+(P3) disappeared with the standalone route.
 
-**Request integrity.** Compare declared and consumed selector files before
-placement (Q1), reject ignored child imports (Q2) and exercise deployment
-forwarding through the real Bazel consumer (I1). Preserve original request
+**Request integrity.** [#24683](https://github.com/agentydragon/ducktape/pull/24683) proposes rejecting scanned `.yml`
+files (Q1) and batch child `imports` (Q2). Still compare declared and
+consumed selector files before placement and test deployment forwarding
+through the real Bazel consumer (I1). Preserve original request
 IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 
 **Retiring previews.** The [four initializer previews](initializer_effects_test.mjs)
 each require a strict refusal. The [enum and spread witnesses](Operations/HostStopCrossing.lean)
 refute `all-outcomes` even with the promised absent keys or native iteration.
 The crossing tests stop at an unanswered hook. Separate splits record the
-calls locally and certify when they preserve the order. The ordered public-field case
-still stops at the callback write. Its Node controls show a live callback
-and why sampling before and after startup can miss a temporary setter.
+calls locally and certify when they preserve the order. Under review,
+[#24674](https://github.com/agentydragon/ducktape/pull/24674) certifies an ordered public field with a fresh callback key.
+The original callback write and moving the record ahead of installation
+still require refusal.
 
 Keep Zod’s public `parse` and `safeParse` comparisons separate from the
-observations bracketing startup. For Lodash, separate the
-[staging diagnostics](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-from runtime support. [Exact source readback](Operations/CallableSource.lean)
-compares UTF-16 slices in tests only. Exercise `Function.prototype.toString`
-on two ordinary closures differing only in a comment before retrying the bundle.
+observations bracketing startup.
+
+### Lodash publication gates
+
+The [669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup)
+depends on supplied observations and a finite clock. The stock CLI stopped
+at 642 in that experiment. Keep `--placement-only` until these gates pass:
+
+1. **Proof.** Tie each live receiver’s site to its allocation and the exact
+   staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
+   through startup under the production semantics. Check the complete cached
+   source set within explicit work bounds. Reject stale or omitted rows.
+   Under review, [#24673](https://github.com/agentydragon/ducktape/pull/24673) addresses the [verified sibling regression](https://app.buildbuddy.io/invocation/4e775c21-5ce8-498c-a82b-2951c5358f4a)
+   and [#24668](https://github.com/agentydragon/ducktape/pull/24668) checks bounded startup replay in the probe. Extend
+   coverage to unsupported property forms and reject missing evidence.
+2. **Clock.** Justify the values and call order in the unmodified realm or
+   prove the result for every permitted clock trace. A forwarding proxy
+   can change the count. Reject missing or unused samples.
+3. **Acceptance.** Require the unchanged full split to pass the stock
+   `all-outcomes` and normal startup gates without preview flags. Load the
+   emitted entry and compare public API behavior. Require no output on refusal.
+
+### Package regressions
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
