@@ -186,10 +186,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= http.StatusBadRequest {
-		if _, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, protocol.MaxProviderStreamBytes)); readErr != nil {
-			return nil, providerio.ProviderTransportError(ctx, readErr)
-		}
-		return nil, providerio.ProviderStatusError(response, "provider", "x-request-id")
+		return nil, providerio.ProviderStatusError(ctx, response, "provider", "x-request-id", protocol.MaxProviderStreamBytes)
 	}
 	result, err := readStream(ctx, response.Body, evidence, hooks)
 	if err != nil {

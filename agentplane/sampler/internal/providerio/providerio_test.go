@@ -30,6 +30,25 @@ func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.Evidenc
 	return nil
 }
 
+func TestHTTPFailureClassifiesKnownErrorsWithoutCopyingProviderText(t *testing.T) {
+	for _, test := range []struct{ body, code string }{
+		{`{"error":{"code":"context_length_exceeded","message":"private diagnostic","type":"invalid_request_error"}}`, "context_length_exceeded"},
+		{`{"error":{"type":"authentication_error","message":"private diagnostic"}}`, "authentication_error"},
+		{`{"error":{"code":"private diagnostic","type":"private diagnostic"}}`, ""},
+		{`private diagnostic`, ""},
+	} {
+		response := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(test.body))}
+		err := ProviderStatusError(t.Context(), response, "provider", "x-request-id", 1<<20)
+		var known *protocol.KnownFailureError
+		if !errors.As(err, &known) || strings.Contains(err.Error(), "private diagnostic") {
+			t.Fatalf("unexpected failure metadata %v", err)
+		}
+		if got, _ := known.Evidence["error_code"].(string); got != test.code {
+			t.Fatalf("error code %q, want %q", got, test.code)
+		}
+	}
+}
+
 func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
 	const body = "private provider error details"
 	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {

@@ -2,8 +2,10 @@ package providerio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,7 +49,17 @@ func ParseProviderRetryAfter(value string) time.Duration {
 // hint, for HTTP 408, 429 and 5xx; otherwise a known failure carrying bounded status metadata.
 // requestIDHeader identifies the provider's request ID header. Raw bodies remain in WireBytes
 // evidence when capture is enabled; they are never copied into error evidence.
-func ProviderStatusError(response *http.Response, provider, requestIDHeader string) error {
+func ProviderStatusError(ctx context.Context, response *http.Response, provider, requestIDHeader string, limit int64) error {
+	// Drain through the normal capture path even when only a prefix is needed
+	// for classification. Keep the original per-API response size limits.
+	reader := io.LimitReader(response.Body, limit)
+	body, err := io.ReadAll(io.LimitReader(reader, 1<<20))
+	if err != nil {
+		return ProviderTransportError(ctx, err)
+	}
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return ProviderTransportError(ctx, err)
+	}
 	status := response.StatusCode
 	evidence := map[string]any{
 		"category":    "provider_http_error",
@@ -60,7 +72,33 @@ func ProviderStatusError(response *http.Response, provider, requestIDHeader stri
 	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		return &protocol.ProviderTransientError{Cause: fmt.Errorf("%s returned HTTP %d", provider, status), RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After"))}
 	}
+	if code := providerErrorCode(body); code != "" {
+		evidence["error_code"] = code
+	}
 	return &protocol.KnownFailureError{Evidence: evidence}
+}
+
+// Free-form messages and unknown fields can echo model input. Keep only
+// recognized classifications that an operator can act on, even with capture off.
+func providerErrorCode(body []byte) string {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &envelope) != nil {
+		return ""
+	}
+	for _, code := range []string{envelope.Error.Code, envelope.Error.Type} {
+		switch code {
+		case "context_length_exceeded", "invalid_request_error", "invalid_api_key", "model_not_found",
+			"insufficient_quota", "authentication_error", "permission_error", "not_found_error",
+			"request_too_large", "billing_error", "unsupported_parameter", "content_filter":
+			return code
+		}
+	}
+	return ""
 }
 
 func boundedHeaderValue(value string, limit int) string {
