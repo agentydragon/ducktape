@@ -103,4 +103,7 @@ test("a true-only recording misses a changed write on the retained false deliver
   assert.deepEqual(forced.startup, original.startup);
   assert.equal(original.later, false);
   assert.equal(forced.later, true);
+  const skipped = await record("if (next) setLive(next);");
+  assert.deepEqual(skipped.startup, original.startup);
+  assert.equal(skipped.later, true);
 });

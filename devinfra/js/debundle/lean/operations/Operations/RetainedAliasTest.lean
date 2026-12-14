@@ -95,13 +95,13 @@ private def checkCut (state : GraphState) (layout : Layout state)
       checkDelivery state.installed display propagate
       checkDelivery state.layout.installed display propagate
 
--- Both edits preserve the thrown delivery. Forcing true also preserves
--- every observation on the first delivery, but loses the later false write.
+-- All edits preserve the thrown delivery. The last two preserve the
+-- startup observations but lose the later false write.
 private def rejectEdits (input : GraphInput) (state : GraphState)
     (printed : EsmSplit.ModuleFiles.Readback) : IO Unit := do
   let file := "writer.mjs"
   let text ← IO.FS.readFile (printed.directory / file)
-  for replacement in ["", "setLive(true);"] do
+  for replacement in ["", "setLive(true);", "if (next) setLive(next);"] do
     let changed := text.replace "setLive(next);" replacement
     if changed == text then throw (IO.userError s!"missing writer call: {text}")
     let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
@@ -110,6 +110,19 @@ private def rejectEdits (input : GraphInput) (state : GraphState)
     if (ConstructedOutput.checkDecodedOutput wrong state.checked.program).isOk ||
         (state.checkInstallation wrong).isOk then
       throw (IO.userError s!"accepted writer edit: {replacement}")
+
+-- The probe declines the first effect. A matching stop on both sides
+-- must not be mistaken for reaching the later registration.
+private def checkStopped (p : Program) (display : Display) : IO Unit := do
+  let .unknown reason _ := runProgram World.probe display 100 p
+    | throw (IO.userError "expected an unanswered earlier effect")
+  unless (toString reason).contains "begin" do throw (IO.userError s!"wrong stop: {reason}")
+  let refused ← try
+    let _ ← reachRegistration p (w := World.probe) (display := display)
+    pure false
+  catch err =>
+    pure (err.toString.contains "a unit before register(callback) did not complete")
+  unless refused do throw (IO.userError "expected a pre-registration stop")
 
 private def emit (input : GraphInput) (state : GraphState)
     (layout : Layout state) : IO Unit := do
@@ -154,6 +167,8 @@ private def emit (input : GraphInput) (state : GraphState)
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
         checkCut state layout files false
         checkCut state layout files true
+        checkStopped state.installed state.startupDisplay
+        checkStopped state.layout.installed state.startupDisplay
         pure (.ok ())
       | _ => throw (IO.userError "handled startup failed")
     IO.ofExcept result
