@@ -1856,18 +1856,17 @@ routes.push(
     /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
     (_match, _query, _signal, request) => {
       if (!request) throw new Error("Missing resource summary request");
-      const { targets } = fromJson(BatchGetEnvironmentResourceSummariesRequestSchema, JSON.parse(request) as JsonValue);
+      const { environments } = fromJson(
+        BatchGetEnvironmentResourceSummariesRequestSchema,
+        JSON.parse(request) as JsonValue
+      );
       return toJson(
         BatchGetEnvironmentResourceSummariesResponseSchema,
         create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-          items: targets.map((target) => {
-            const sandbox = SANDBOXES.find(
-              ({ target: candidate }) =>
-                candidate?.uid === target.uid &&
-                candidate.namespace === target.namespace &&
-                candidate.name === target.name
-            );
-            if (!sandbox) return { target, status: ResourceStatus.NOT_FOUND };
+          items: environments.map(({ uid }) => {
+            const sandbox = SANDBOXES.find((item) => item.target?.uid === uid);
+            if (!sandbox?.target) return { target: { uid }, status: ResourceStatus.NOT_FOUND };
+            const target = sandbox.target;
             const resources = visualResources(sandbox);
             return {
               target,

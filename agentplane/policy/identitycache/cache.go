@@ -36,6 +36,7 @@ type Cache struct {
 	mu sync.Mutex
 	// identities is replaced, never edited, once published, so a Snapshot can share it.
 	identities map[string]auth.Identity
+	byUID      map[string]auth.Identity
 	synced     bool
 	// brokenAt is when the last stream that had completed a snapshot ended; zero while that stream is live.
 	brokenAt time.Time
@@ -54,6 +55,7 @@ type Cache struct {
 type Snapshot struct {
 	Version    uint64
 	identities map[string]auth.Identity
+	byUID      map[string]auth.Identity
 	current    bool
 }
 
@@ -65,6 +67,19 @@ func (s Snapshot) Lookup(name string) (auth.Identity, bool, error) {
 	}
 	identity, ok := s.identities[name]
 	return identity, ok, nil
+}
+
+// LookupUID uses the same immutable view and freshness check as Lookup.
+func (s Snapshot) LookupUID(uid string) (auth.Identity, bool, error) {
+	if !s.current {
+		return auth.Identity{}, false, ErrStale
+	}
+	identity, ok := s.byUID[uid]
+	return identity, ok, nil
+}
+
+func (c *Cache) LookupUID(uid string) (auth.Identity, bool, error) {
+	return c.Snapshot().LookupUID(uid)
 }
 
 // List returns every live, not-deleting Identity, sorted by name, or ErrStale as Lookup does.
@@ -169,7 +184,7 @@ func (c *Cache) WaitFor(ctx context.Context, o Observation) error {
 // snapshotLocked is called with mu held.
 func (c *Cache) snapshotLocked() Snapshot {
 	c.refreshLocked()
-	return Snapshot{Version: c.version, identities: c.identities, current: c.publishedCurrent}
+	return Snapshot{Version: c.version, identities: c.identities, byUID: c.byUID, current: c.publishedCurrent}
 }
 
 // refreshLocked publishes a grace expiry the timer has not delivered yet, so no read answers from a view that has
@@ -188,6 +203,11 @@ func (c *Cache) publishLocked(identities map[string]auth.Identity) {
 	if current == c.publishedCurrent && maps.Equal(identities, c.identities) {
 		return
 	}
+	byUID := make(map[string]auth.Identity, len(identities))
+	for _, id := range identities {
+		byUID[id.UID] = id
+	}
+	c.byUID = byUID
 	c.identities, c.publishedCurrent = identities, current
 	c.version++
 	close(c.changed)

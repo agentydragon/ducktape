@@ -11,6 +11,7 @@ import (
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -57,7 +58,7 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	// writers. Only the two immutable selectors cross the service boundary.
 	wake := &environmentpb.WakeEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: request.GetTarget().GetUid()}, ExpectedWakeGeneration: generation, Requester: request.GetRequester()}
 	if id := request.GetIdentity(); id != nil {
-		wake.Requester = &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &environmentpb.IdentitySelector{Uid: id.GetUid()}}
+		wake.Requester = &environmentpb.WakeEnvironmentRequest_RequesterIdentity{RequesterIdentity: &identitypb.IdentitySelector{Uid: id.GetUid()}}
 	}
 	response, err := s.environments.WakeEnvironment(ctx, wake)
 	if err != nil {

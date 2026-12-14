@@ -308,7 +308,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), wrongUID); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("stale selected Identity UID = %v, want InvalidArgument", err)
 	}
-	selected := &environmentpb.SetEnvironmentIdentityRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}, ActingIdentity: &environmentpb.IdentitySelector{Uid: identity.UID}}
+	selected := &environmentpb.SetEnvironmentIdentityRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}, ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID}}
 	mixed := proto.CloneOf(selected)
 	mixed.Target = request.Target
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), mixed); status.Code(err) != codes.InvalidArgument {

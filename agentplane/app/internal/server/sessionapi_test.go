@@ -79,9 +79,9 @@ func sessionTestSandbox() *environmentpb.EnvironmentDescriptor {
 }
 
 func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
-	target := request.GetTarget()
+	target := request.GetEnvironment()
 	identity := p.sandbox.GetTarget()
-	if identity == nil || target.GetName() != identity.GetName() || target.GetNamespace() != identity.GetNamespace() || target.GetUid() != identity.GetUid() {
+	if identity == nil || target.GetUid() != identity.GetUid() {
 		return nil, status.Error(codes.NotFound, "requested Environment target was replaced or removed")
 	}
 	return proto.CloneOf(p.sandbox), nil

@@ -110,11 +110,14 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: h.sandboxNamespace, Name: request.GetName(), Uid: request.GetSandboxUid(),
+	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{
+		Uid: request.GetSandboxUid(),
 	}})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
+	}
+	if target := sandbox.GetTarget(); target.GetNamespace() != h.sandboxNamespace || target.GetName() != request.GetName() || target.GetUid() != request.GetSandboxUid() {
+		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
