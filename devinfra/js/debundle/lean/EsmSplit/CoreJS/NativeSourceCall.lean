@@ -47,14 +47,15 @@ theorem callFn_toString {W : World} {s : State W} {method : Obj}
 
 /-- The selected observation determines the actual evaluator result, including
 the complete final state. No successful reference execution is assumed. -/
-theorem callFn_measured {observed : Receiver} {base : World} {facts : HostPremises}
+theorem callFn_measured {observed : List Receiver} {r : Receiver} {base : World} {facts : HostPremises}
     {s : State (facts.specialize (world base observed))} {method : Obj}
-    (found : s.objAt functionToString = some method) (ordinary : method.proxy = none)
-    (code : method.code = some (.host IntrinsicName.functionPrototypeToString)) (n : Nat) :
-    callFn (n + 2) (.obj functionToString) (.host observed.identity) [] s =
-      .ok (.str observed.source) s := by
+    (measured : r ∈ observed) (found : s.objAt functionToString = some method)
+    (ordinary : method.proxy = none) (code : method.code = some (.host IntrinsicName.functionPrototypeToString))
+    (n : Nat) :
+    callFn (n + 2) (.obj functionToString) (.host r.identity) [] s =
+      .ok (.str r.source) s := by
   rw [callFn_toString found ordinary code, converse]
-  simp only [conversationStep, M.bind_apply, talk_frame]
+  simp only [conversationStep, M.bind_apply, talk_frame measured]
   rfl
 
 end CoreJS.NativeSource

@@ -18,9 +18,12 @@ structure NodeObservations where
   definePropertyTag : Option MethodTag
   inheritedCall : Bool
   weakMapToString : Bool
-  weakMapSource : Bool
+  extraSources : List NativeSource.Receiver
 
-/-- The optional observations refine three independent operations on the
+def NodeObservations.sources (o : NodeObservations) : List NativeSource.Receiver :=
+  .hasOwnProperty :: o.extraSources
+
+/-- Tag and inherited method observations refine independent operations on the
 same host state. No tag observation authorizes a source or a method lookup. -/
 def NodeObservations.install (o : NodeObservations) (base : World) : World :=
   let tagged := if o.weakMapTag then NativeSource.withWeakMapTag base o.weakMapToString else base
@@ -29,11 +32,10 @@ def NodeObservations.install (o : NodeObservations) (base : World) : World :=
     else tagged
   { base with
     hostObject := tagged.hostObject
-    hostRef := if o.inheritedCall then (NativeSource.withToStringCall base).hostRef else base.hostRef
-    talk := if o.weakMapSource then (NativeSource.world base .weakMap).talk else base.talk }
+    hostRef := if o.inheritedCall then (NativeSource.withToStringCall base).hostRef else base.hostRef }
 
 def NodeObservations.world (o : NodeObservations) (base : World) : World :=
-  NativeSource.world (o.install base) .hasOwnProperty
+  NativeSource.world (o.install base) o.sources
 
 /-- The isolated VM uses its own native observations and compilation
 permission. Reference startup still requires both ambient promises. -/

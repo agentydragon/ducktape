@@ -305,7 +305,7 @@ Only the [closed bodies](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.
 supported in the isolated reference world can compile. Each source record
 covers an ordinary zero-argument call on its own builtin. No source is
 supplied for JavaScript functions. The [proof](Operations/NodeVmSource.lean)
-shows that reading the first source preserves the compilation state for the
+shows that reading any measured source preserves the compilation state for the
 next unobserved request, including calls to previously compiled functions.
 
 The [optional Node observations](#pinned-node-function-source) above can be
@@ -313,6 +313,25 @@ included when measured in this same VM. For example, the constructor's
 `tagLookup` is independent of its `weakMapSource`. Omitting either leaves
 that operation unsupported. The base record supplies neither. Declare a
 missing binding or property separately only with evidence for that exact read.
+
+Only `node-isolated-vm` accepts the optional `definePropertySource` record.
+Measure it by applying the realm's original `Function.prototype.toString` to
+its own `Object.defineProperty` with no arguments. Verify both identities
+through own data descriptors before using the result.
+
+```json
+{
+  "callee": "%Function.prototype.toString%",
+  "receiver": "%Object.defineProperty%",
+  "arguments": [],
+  "source": "function defineProperty() { [native code] }"
+}
+```
+
+Each source observation follows the original function through aliases. A
+replacement with the same name cannot use it. The method's source and its
+`definePropertyTag` observation are independent. Neither authorizes an
+unmeasured key or an additional receiver.
 
 ## Window deployment configuration
 

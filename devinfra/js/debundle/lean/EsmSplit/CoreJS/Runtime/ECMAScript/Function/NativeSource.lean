@@ -15,25 +15,36 @@ measurement is for one intrinsic. Never synthesize source from a name. -/
 inductive Receiver where
   | hasOwnProperty
   | weakMap
+  | defineProperty
+  deriving DecidableEq
 
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
   | .weakMap => CollectionKind.weakMap.identity
+  | .defineProperty => Object.definePropertyHandle
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
   | .weakMap => "function WeakMap() { [native code] }"
+  | .defineProperty => "function defineProperty() { [native code] }"
 
 def recognizes (observed : Receiver) : Told → Bool
   | .host fn (.host receiver) [] false =>
     fn == IntrinsicName.functionPrototypeToString && receiver == observed.identity
   | _ => false
 
-/-- Each observation changes at most one request. All other calls and
-pending replies pass to the previous dispatcher, including earlier observations. -/
-def world (base : World) (observed : Receiver) : World :=
+/-- Look up the original handle in this realm's observations. Reading
+builtin source consults neither the function's name nor its tag. -/
+def classify (observed : List Receiver) (msg : Told) : Option Receiver :=
+  observed.find? fun r => recognizes r msg
+
+/-- Observed calls return their measured primitive with no side effects.
+Pass every other call and pending reply to the previous dispatcher. -/
+def world (base : World) (observed : List Receiver) : World :=
   { base with talk := fun msg s =>
-      if recognizes observed msg then (.done (.prim (.str observed.source)), s) else base.talk msg s }
+      match classify observed msg with
+      | some r => (.done (.prim (.str r.source)), s)
+      | none => base.talk msg s }
 
 /-- Attach the measured own descriptor presence and direct prototype link
 only to the named ordinary object. Preserve any independent builtin fact. -/
@@ -114,24 +125,53 @@ theorem recognizes_iff (observed : Receiver) (msg : Told) :
     rintro rfl
     exact different _ _ rfl
 
+/-- The same request cannot select two different measurements, even if
+the observations are reordered. Each receiver has a distinct intrinsic handle. -/
+theorem classify_iff (observed : List Receiver) (msg : Told) (r : Receiver) :
+    classify observed msg = some r ↔ r ∈ observed ∧
+      msg = .host IntrinsicName.functionPrototypeToString (.host r.identity) [] false := by
+  unfold classify
+  induction observed with
+  | nil => simp
+  | cons first rest ih =>
+    rw [List.find?_cons, List.mem_cons]
+    by_cases hit : recognizes first msg = true
+    · have request := (recognizes_iff first msg).mp hit
+      simp only [hit, Option.some.injEq]
+      constructor
+      · rintro rfl
+        exact ⟨Or.inl rfl, request⟩
+      · intro ⟨_, other⟩
+        have same := request.symm.trans other
+        simp only [Told.host.injEq, WVal.host.injEq, true_and, and_true] at same
+        cases first <;> cases r <;> first | rfl | exact absurd same (by decide)
+    · simp only [hit, ih]
+      constructor
+      · exact fun ⟨mem, request⟩ => ⟨Or.inr mem, request⟩
+      · rintro ⟨rfl | mem, request⟩
+        · exact False.elim (hit ((recognizes_iff _ _).mpr request))
+        · exact ⟨mem, request⟩
+
 /-- A change to a host reply after specializing the ambient read promises
-requires both original identities, an ordinary call and zero arguments.
-In particular no constructor, program handle or reentrant reply is intercepted. -/
-theorem dispatch {observed : Receiver} {base : World} {facts : HostPremises} {msg : Told} {s : base.σ}
+requires a measured receiver, the original method and an ordinary call
+with zero arguments. No program handle or reentrant reply is intercepted. -/
+theorem dispatch {observed : List Receiver} {base : World} {facts : HostPremises} {msg : Told} {s : base.σ}
     (changed : (facts.specialize (world base observed)).talk msg s ≠ (facts.specialize base).talk msg s) :
-    msg = .host IntrinsicName.functionPrototypeToString (.host observed.identity) [] false := by
-  by_cases hit : recognizes observed msg = true
-  · exact (recognizes_iff observed msg).mp hit
-  · exact False.elim (changed (by simp [HostPremises.specialize, world, hit]))
+    ∃ r ∈ observed, msg = .host IntrinsicName.functionPrototypeToString (.host r.identity) [] false := by
+  cases hit : classify observed msg with
+  | some r => exact ⟨r, (classify_iff observed msg r).mp hit⟩
+  | none => exact False.elim (changed (by simp [HostPremises.specialize, world, hit]))
 
 /-- On the observed call the evaluator receives the exact primitive string.
 The entire state including handed handles and any caller's pending frames
 is unchanged, even when the caller installed other ambient observations. -/
-theorem talk_frame {observed : Receiver} {base : World} {facts : HostPremises}
-    (s : State (facts.specialize (world base observed))) :
-    talk (.host IntrinsicName.functionPrototypeToString (.host observed.identity) [] false) s =
-      .ok (.done (.prim (.str observed.source))) s := by
-  cases observed <;> rfl
+theorem talk_frame {observed : List Receiver} {r : Receiver} {base : World} {facts : HostPremises}
+    (measured : r ∈ observed) (s : State (facts.specialize (world base observed))) :
+    talk (.host IntrinsicName.functionPrototypeToString (.host r.identity) [] false) s =
+      .ok (.done (.prim (.str r.source))) s := by
+  have hit := (classify_iff observed _ r).mpr ⟨measured, rfl⟩
+  simp only [talk, HostPremises.specialize, world, hit]
+  rfl
 
 end CoreJS.NativeSource
 
