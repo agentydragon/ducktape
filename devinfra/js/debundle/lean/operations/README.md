@@ -1681,6 +1681,51 @@ Each `guarantees` entry gets a `coverage`: `covered` when the run returns normal
 does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
 world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
 
+### Fresh global properties in the reference run
+
+Use `--reference-fresh-global KEY` (repeatable) to exercise startup in a
+fresh ECMAScript realm with writable scratch properties on `globalThis`.
+For example, `--reference-fresh-global __cache` lets startup observe that
+`"__cache" in globalThis` is false, install an object and read the same
+object back. Assigning `undefined` leaves the property present. The verdict
+lists these keys in `referenceFreshGlobals`. This selects a startup witness;
+it does not promise that the property stays absent or describe a preloaded
+host. Check initial absence in the intended realm before using this witness.
+
+Keys must start with `__`, contain only ASCII letters, digits and underscores,
+and end in a letter or digit. These names exclude standard globals and legacy
+Object.prototype accessors. Adding a selected key to Object.prototype stops
+startup. Other global properties still need independent evidence. This option
+cannot be combined with deployment or callback profiles and grants no string
+compilation permission.
+
+A bare identifier read can return a stored number or an explicitly stored
+`undefined`. Missing identifiers and values the binding protocol cannot
+represent stop the run. Read objects and functions through `globalThis` to
+preserve their identity. For selected names, `typeof` follows the latest
+write, including whether an object is callable. The permitted host promises
+are `ecmascript`, `native-object-freeze` and, alongside `ecmascript`,
+`ecmascript-global`. Stable observations may not override a selected name.
+
+When the isolated reference realm permits string compilation, select both
+`ecmascript` and `ecmascript-global` and explicitly pass
+`--reference-string-compilation`. A supported function returning `this`
+then sees the same writable slots and absent names as `globalThis`.
+Omitting compilation permission still stops a Function constructor call.
+
+For a clean realm that lacks an optional host global, use
+`--reference-absent-global NAME` (repeatable). This selects an absence
+condition for `navigator`, `window`, `document` or `process` in the reference
+run only. The verdict lists the selected names in `referenceAbsentGlobals`.
+Check the intended realm: a fresh Node VM context may lack `navigator`
+even when an ordinary Node ES module can read it.
+
+For a selected name, `typeof` yields `"undefined"`, property access on
+`globalThis` yields `undefined`, and `in` returns false. A direct identifier
+read stops the run. Assigning the property, even to `undefined`, or adding
+it to Object.prototype also stops the run. The same host restrictions apply
+as for writable scratch properties; the two sets of names are disjoint.
+
 ## Host promises
 
 Without promises, every guarantee holds in every modeled host: ambient names
