@@ -4,6 +4,7 @@ import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
 import Operations.RetainedAlias
+import Operations.ReplyEffects
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
@@ -204,6 +205,67 @@ private def alternatives (mutated : Bool) (state : GraphState)
     unless check short spec.allowed matches .error "reply exhausted fuel" do
       throw (IO.userError "exhaustion did not block the protocol")
 
+private abbrev eventWorld (reply : Reply) (drop stop : Bool) : World where
+  σ := List String
+  init := []
+  step := approval.step
+  hostRef := approval.hostRef
+  talk := fun
+    | .host "choose" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      let events := if drop then [] else ["choice"]
+      if stop then (.unknown "no answer", events)
+      else match reply with
+        | .returned (.str value) => (.done (.prim (.str value)), events)
+        | .raised (.str err) => (.throw (.prim (.str err)), events)
+        | _ => (.unknown "unsupported answer", events)
+    | .host "keep" (.prim .undef) [.handle 0] false, ["choice"] =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], ["choice", "keep"])
+    | .value (.prim (.bool true)), ["choice", "keep"] =>
+      (.done (.prim (.bool true)), ["choice", "keep", "reply"])
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def handlers (drop : Option Reply := none) (stop := false) : Handlers where
+  world := fun r => eventWorld r (drop == some r) stop
+  events := fun _ => id
+  expected := fun _ => "choice"
+
+private def effects (state : GraphState) {actual : Except String Program}
+    (files : state.Readback false actual) (mutated : Bool) : IO Unit := do
+  let cut ← IO.ofExcept (ExchangeCut.check (← IO.ofExcept (checkProbePair state.installed state.layout.installed)) 2)
+  let d := state.startupDisplay
+  let inspect := fun h => checkEffects cut h d 96 5 spec spec.allowed
+  if mutated then
+    unless inspect (handlers none) matches .error "unanswered reply branch" do
+      throw (IO.userError "stopped continuation passed")
+    return
+  let ⟨all⟩ ← IO.ofExcept (inspect (handlers none))
+  let _both := installedEffects files files.installed all
+  for r in spec.allowed do
+    unless inspect (handlers (some r)) matches .error "missing dispatch event" do
+      throw (IO.userError "same reply without the effect passed")
+  unless inspect (handlers none true) matches .error "dispatch stopped" do
+    throw (IO.userError "stopped dispatch passed")
+  unless checkEffects cut (handlers none) d 96 5 spec [grant, decline] matches .error "incomplete protocol" do
+    throw (IO.userError "omitted throwing case passed")
+  if (checkEffects cut (handlers none) d 0 5 spec spec.allowed).isOk then
+    throw (IO.userError "fuel exhaustion passed")
+  let some cells := exports approval state.installed | throw (IO.userError "missing exports")
+  let some touched := cells.lookup "touched" | throw (IO.userError "missing guard cell")
+  let some live := cells.lookup "current" | throw (IO.userError "missing alias")
+  for p in [state.installed, state.layout.installed] do
+    let .throw (.str "offline") early := runProgram (eventWorld failure false false) d 100 p
+      | throw (IO.userError "expected effect then first throw")
+    let .throw (.str "closed") late := runProgram (eventWorld decline false false) d 100 p
+      | throw (IO.userError "expected guard throw")
+    unless early.world.state == ["choice"] && late.world.state == ["choice"] &&
+        early.cellAt touched == some ⟨some (.bool false), true⟩ &&
+        late.cellAt touched == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError "lost event or wrong guard state")
+    match RetainedAlias.observe (w := eventWorld grant false false) p d 100 0 live 100 [.bool false] with
+    | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
+      unless t.world.state == ["choice", "keep", "reply"] do throw (IO.userError "incorrect history")
+    | _ => throw (IO.userError "missing retained write after event")
+
 private def branching (mutated : Bool) : IO Unit := do
   let denial := if mutated then "unanswered();" else "throw 'closed';"
   let text := "export const ticket = 'ticket'; let live = false; " ++
@@ -212,6 +274,7 @@ private def branching (mutated : Bool) : IO Unit := do
     "const choice = question(ticket); if (choice === 'no') { touched = true; " ++ denial ++ " } " ++
     "export const result = saved(receive); export const seen = live; export { live as current };"
   stage text approval (alternatives mutated)
+  stage text (eventWorld grant false false) fun state _ files => effects state files mutated
 
 public def main : IO Unit := do
   exercise false
