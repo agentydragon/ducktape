@@ -161,6 +161,38 @@ theorem dispatch_le {n m : Nat} (le : n ≤ m) :
       simp only [dispatch]
       split <;> first | exact M.le_refl _ | exact original
 
+/-- Pin the live call to the final display. The key comes from the ordinary
+closure at the current receiver, never from an external source request. -/
+theorem View.installed_exact {p : CallableReceiver.Plan} (j : View p tree) {n addr args fuel v t} {program : Program}
+    (r : CallableReceiver.Run program p.final.startupDisplay fuel)
+    (side : program = p.initial.installed ∨ program = p.final.layout.installed)
+    (shown : r.state.display = p.final.startupDisplay)
+    (ok : LiveClosureSource.dispatch j (n + 1) (.obj functionToString) (.obj addr) args r.state = .ok v t) :
+    runProgram World.probe p.final.startupDisplay fuel program = .ok () t ∧
+    (program = p.initial.installed ∨
+      (GraphRealization.decode p.input p.final tree >>= (LinkedInput.installTemplates · p.final.templates)) =
+        .ok program) ∧
+    t = r.state ∧ t.display = p.final.startupDisplay ∧
+    ∃ method receiver f closed fields k text,
+      r.state.objAt functionToString = some method ∧ method.proxy = none ∧
+      method.code = some (.host IntrinsicName.functionPrototypeToString) ∧
+      r.state.objAt addr = some receiver ∧ receiver.proxy = none ∧
+      receiver.code = some (.closure f closed fields) ∧ f.kind = .normal ∧
+      f.sourceSite = some k ∧ (k, text) ∈ j.input.entries ∧ v = .str text ∧
+      (∃ unit raw, p.initial.locateUnitSource (.ofNat k.1) = .ok unit ∧
+        p.final.locateUnit (.ofNat k.1) = some (unit.module, unit.ordinal) ∧
+        (unit.module, raw) ∈ p.sources ∧ CallableSource.raw? ⟨raw, unit.node⟩ k.1 k.2 = some text) ∧
+      (∃ src dst, CallableSource.locations? p.input p.initial p.final tree k.1 = some (src, dst) ∧
+        CallableSource.raw? src k.1 k.2 = some text ∧ CallableSource.raw? dst k.1 k.2 = some text) := by
+  obtain ⟨same, method, receiver, f, closed, fields, k, e, hm, mp, mc, hr, rp, rc, kind, site, row, result⟩ :=
+    LiveClosureSource.dispatch_exact j ok
+  have member : (k, e.text) ∈ j.input.entries := lookup_mem row
+  refine ⟨by rw [same]; exact r.normal, ?_, same, by rw [same, shown], method, receiver, f, closed, fields, k, e.text, hm, mp, mc, hr, rp, rc,
+    kind, site, member, result, j.input.exact member, j.gate.toChecked.exact member⟩
+  rcases side with initial | final
+  · exact Or.inl initial
+  · exact Or.inr (final.symm ▸ j.gate.toChecked.installed)
+
 end EsmSplit.Approaches.Operations.LiveClosureSource
 
 end
