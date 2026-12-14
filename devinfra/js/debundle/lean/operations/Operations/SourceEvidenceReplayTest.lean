@@ -59,17 +59,31 @@ private def allocationSource :=
   "function marker(){} function show(fn){return fn.toString();}" ++
   "export const a = makeA(7); export const b = makeA(9); export const c = makeB(7);" ++
   "export const leftText = show(a); export const rightText = show(c);" ++
-  "export const first = a.toString(); export const repeat = b.toString();"
+  "export const first = a.toString(); export const repeat = b.toString();" ++
+  "export const fresh = makeA(11); const alias = fresh; export const refs = [alias, fresh];" ++
+  "export const via = fresh.toString();" ++
+  "export const patched = makeA(11); patched.note = 1; export const changed = patched.toString();"
 
 private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     (site other : SourceAllocation.Origin cert) (program : Program)
     (side : program = p.initial.installed ∨ program = cert.candidate) : IO Unit := do
   let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing linked factory")
   let some wrong := SourceLinkOrigin.hoist? other program side | throw (IO.userError "missing second hoist")
+  -- Read an external binding and allocate an array in the next unit.
+  let some carried := SourceStartupOrigin.startup? h 194 11 14 .independentDecls
+    | throw (IO.userError "independent declarations did not carry the reader")
+  unless carried.read.pre.map LinkedUnit.id == [12, 13] && carried.arg == 11 do
+    throw (IO.userError "wrong prefix for carried reader")
+  -- A successful write to the protected closure can leave its source
+  -- unchanged. The declaration frame must still reject that prefix.
+  if (SourceStartupOrigin.startup? h 194 15 17 .independentDecls).isSome then
+    throw (IO.userError "accepted a competing object write")
+  if (SourceStartupOrigin.startup? h 194 4 9 .independentDecls).isSome then
+    throw (IO.userError "silently fell back to receiver revalidation")
   -- Units 4 and 5 call the same factory. Units 9 and 10 read those readers
   -- directly after the other allocations and two intervening calls to show.
-  let some a := SourceStartupOrigin.startup? h 194 4 9 | throw (IO.userError "first startup read")
-  let some b := SourceStartupOrigin.startup? h 194 5 10 | throw (IO.userError "second startup read")
+  let some a := SourceStartupOrigin.startup? h 194 4 9 .revalidate | throw (IO.userError "first startup read")
+  let some b := SourceStartupOrigin.startup? h 194 5 10 .revalidate | throw (IO.userError "second startup read")
   unless a.arg == 7 && b.arg == 9 && a.allocation.addr != b.allocation.addr &&
       a.read.pre.map LinkedUnit.id == [5, 6, 7, 8] do
     throw (IO.userError "missing distinct allocations or intervening units")
