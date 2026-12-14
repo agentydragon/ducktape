@@ -1478,3 +1478,19 @@ test("the guard follows the selected promise, including the fixed require promis
   assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
   assert.equal(verdict.reference.reason, id);
 });
+
+const createProbe = input(`
+  const inspect = Function.prototype.toString;
+  const saved = Object(Object.create);
+  if (Symbol.toStringTag in saved) throw 1;
+  if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+  export const source = inspect.call(saved);
+  if (source !== "function create() { [native code] }") throw 3;
+`);
+const missingCreateTag = "a symbol property of host value %Object.create%";
+
+test("observations on other methods cannot answer the create probe", async () => {
+  const { api, observations } = await entryGraph(createProbe, { observe: observeVmIntrinsics });
+  assert.equal(api.source, "function create() { [native code] }");
+  assert.equal(move(createProbe, observations.deployment, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+});
