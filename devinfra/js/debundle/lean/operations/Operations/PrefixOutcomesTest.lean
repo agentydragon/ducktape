@@ -2,6 +2,7 @@ module
 
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
+import Operations.ProtocolBranching
 import Operations.RetainedAlias
 import NativeJs.Input
 
@@ -70,9 +71,10 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
     if (PrefixOutcomes.check cut protocol d 0 4).isOk then
       throw (IO.userError "accepted exhaustion")
 
-private def exercise (mutated : Bool) : IO Unit := do
-  let denial := if mutated then "unanswered();" else "throw 'denied';"
-  let parsed ← IO.ofExcept (NativeJs.resolveSource (source denial))
+private def stage (text : String) (world : World)
+    (inspect : (state : GraphState) → {actual : Except String Program} →
+      state.Readback false actual → IO Unit) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
@@ -110,9 +112,9 @@ private def exercise (mutated : Bool) : IO Unit := do
       let actual := GraphRealization.decode input state printed
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-      match normal : runProgram (protocol true) state.startupDisplay 100 state.installed with
+      match normal : runProgram world state.startupDisplay 100 state.installed with
       | .ok () final =>
-        have allowed : HostPromise.Worlds state.promises (protocol true) := by
+        have allowed : HostPromise.Worlds state.promises world := by
           rw [empty]
           simp [HostPromise.Worlds]
         have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
@@ -120,11 +122,99 @@ private def exercise (mutated : Bool) : IO Unit := do
         have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
           ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        checkFiles state files mutated
+        inspect state files
         pure (.ok ())
       | _ => throw (IO.userError "grant did not complete")
     IO.ofExcept result
 
+private def exercise (mutated : Bool) : IO Unit := do
+  let denial := if mutated then "unanswered();" else "throw 'denied';"
+  stage (source denial) (protocol true) fun state _ files => checkFiles state files mutated
+
+open ProtocolBranching
+
+-- Only ordinary startup takes the approval path. The three alternatives
+-- below share one suspension, with no world change at the first reply.
+private abbrev approval : World where
+  σ := List String
+  init := []
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding "choose", s => some (.identity "choose", s)
+    | .binding "keep", s => some (.identity "keep", s)
+    | _, _ => none
+  talk := fun
+    | .host "choose" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      (.done (.prim (.str "go")), [])
+    | .host "keep" (.prim .undef) [.handle 0] false, [] =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], ["keep"])
+    | .value (.prim (.bool true)), ["keep"] =>
+      (.done (.prim (.bool true)), ["keep", "reply"])
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def grant := Reply.returned (.str "go")
+private def decline := Reply.returned (.str "no")
+private def failure := Reply.raised (.str "offline")
+
+private def spec : Protocol :=
+  ⟨"choose", .undef, [.str "ticket"], [failure, decline, grant]⟩
+
+private def alternatives (mutated : Bool) (state : GraphState)
+    {actual : Except String Program} (files : state.Readback false actual) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+  let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+  let request ← IO.ofExcept (locate cut approval state.startupDisplay 96 5 spec)
+  for wrong in [{ spec with operation := "keep" }, { spec with receiver := .null },
+      { spec with arguments := [.str "other"] }] do
+    if (locate cut approval state.startupDisplay 96 5 wrong).isOk then
+      throw (IO.userError "accepted another request")
+  let some exports := exports approval state.installed | throw (IO.userError "link failed")
+  let some touched := exports.lookup "touched" | throw (IO.userError "missing guard cell")
+  let some live := exports.lookup "current" | throw (IO.userError "missing live alias")
+  let some seen := exports.lookup "seen" | throw (IO.userError "missing snapshot")
+  let outcome := finish request.call request.atCall
+  let .ok () normal := outcome grant | throw (IO.userError "approval stopped")
+  unless normal.world.state == ["keep", "reply"] &&
+      normal.cellAt touched == some ⟨some (.bool false), true⟩ do
+    throw (IO.userError "approval entered denial or missed reentry")
+  match RetainedAlias.later 0 live 100 [.bool false] normal with
+  | .ok (.bool true, .ok (.bool false), .bool false) later =>
+    unless later.cellAt seen == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "changed snapshot")
+  | _ => throw (IO.userError "retained delivery failed")
+  let .throw (.str "offline") early := outcome failure | throw (IO.userError "lost first throw")
+  unless early.cellAt touched == some ⟨some (.bool false), true⟩ &&
+      early.cellAt request.site.result == some ⟨none, false⟩ && early.world.state.isEmpty do
+    throw (IO.userError "first throw resumed the guard")
+  unless check request [grant, failure] matches .error "incomplete protocol" do
+    throw (IO.userError "omitted normal denial passed")
+  let evidence := check request [grant, decline, failure]
+  if mutated then
+    unless outcome decline matches .unknown _ _ do throw (IO.userError "expected unanswered branch")
+    unless evidence matches .error "unanswered reply branch" do
+      throw (IO.userError "accepted a stop missed by approval")
+  else
+    let .throw (.str "closed") late := outcome decline | throw (IO.userError "lost guard throw")
+    unless late.cellAt touched == some ⟨some (.bool true), true⟩ &&
+        late.cellAt request.site.result == some ⟨some (.str "no"), false⟩ && late.world.state.isEmpty do
+      throw (IO.userError "guard did not preserve the public write")
+    let cert ← IO.ofExcept evidence
+    let _both := cert.installed files files.installed
+    let short ← IO.ofExcept (locate cut approval state.startupDisplay 0 5 spec)
+    unless check short spec.allowed matches .error "reply exhausted fuel" do
+      throw (IO.userError "exhaustion did not block the protocol")
+
+private def branching (mutated : Bool) : IO Unit := do
+  let denial := if mutated then "unanswered();" else "throw 'closed';"
+  let text := "export const ticket = 'ticket'; let live = false; " ++
+    "function receive(value) { live = value; return live; } " ++
+    "export let touched = false; const question = choose; const saved = keep; " ++
+    "const choice = question(ticket); if (choice === 'no') { touched = true; " ++ denial ++ " } " ++
+    "export const result = saved(receive); export const seen = live; export { live as current };"
+  stage text approval (alternatives mutated)
+
 public def main : IO Unit := do
   exercise false
   exercise true
+  branching false
+  branching true
