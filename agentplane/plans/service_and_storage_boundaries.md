@@ -697,7 +697,12 @@ object enforces workload isolation and the single acting Identity? Giving storag
 lifetime need not allow moving or forking workspaces between Environments. Neither operation
 is a current requirement.
 
-**Replace the workspace while keeping the harness stores.** An operator wants to reclaim
+**Preferred storage unit:** one harness storage object per Environment that hosts Sessions.
+One Codex app-server already serves multiple Sessions there. A single PVC could hold both
+its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
+files, but the operator manages their storage together, separately from the workspace.
+
+**Replace the workspace while keeping harness storage.** An operator wants to reclaim
 disk space by deleting a large shared workspace, then resume the same hosted Sessions
 with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
 both compute and workspace files. Would separate objects help express those lifetimes?
