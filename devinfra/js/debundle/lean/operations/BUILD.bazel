@@ -2501,6 +2501,43 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_callable_receiver",
+    testonly = True,
+    srcs = ["Operations/CallableReceiver.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_source",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "callable_receiver_axioms_test",
+    modules = ["Operations.CallableReceiver"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallableReceiver.Match.alias",
+        "EsmSplit.Approaches.Operations.CallableReceiver.Match.exact",
+        "EsmSplit.Approaches.Operations.CallableReceiver.Replay.normal",
+        "EsmSplit.Approaches.Operations.CallableReceiver.Run.live",
+        "EsmSplit.Approaches.Operations.CallableReceiver.keyAt_closure",
+    ],
+    deps = [":operations_callable_receiver"],
+)
+
+executable_test(
+    name = "callable_receiver_test",
+    src = "Operations/CallableReceiverTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callable_receiver",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
