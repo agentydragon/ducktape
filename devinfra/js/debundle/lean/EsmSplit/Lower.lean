@@ -46,8 +46,8 @@ abbrev M :=
 /-- Why a statement is outside what the model covers, if it is.
 
 - A top-level `await` (an `await`, a `for await` or an `await using` outside every function): module evaluation is no
-  longer one sequence, since a module that is imported later can run before the awaiting one finishes. `Plan.visit`
-  does not model that.
+  longer one sequence, since a module that is imported later can run before the awaiting one finishes.
+  `ModulePlan.visit` does not model that.
 - A top-level `using`: its disposal runs when the module ends, which no statement stands for.
 - A direct `eval`, anywhere: the code it runs reaches the bindings around it by their spelling, so a split can part it
   from a name that no statement mentions. An `eval` that is shadowed or optional is refused with it. -/

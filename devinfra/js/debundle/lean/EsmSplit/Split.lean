@@ -106,7 +106,7 @@ def ModuleAssignment.picked (S : ModuleAssignment) (B : Bundle) : List (ModName 
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
 def finishPlan (B : Bundle) (S : ModuleAssignment) (base : List Module) (rank : ModName → Nat) :
-    Plan × Std.TreeMap ModName (List Name) :=
+    ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
     base.foldl
@@ -116,7 +116,7 @@ def finishPlan (B : Bundle) (S : ModuleAssignment) (base : List Module) (rank : 
   let withExports :=
     base.map fun md =>
       { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) }
-  let p1 : Plan := { entry := S.entry, mods := withExports }
+  let p1 : ModulePlan := { entry := S.entry, mods := withExports }
   -- a module nobody imports still has to run: the entry imports it for its effects
   let evalOrder := p1.evalOrder
   let orphans := withExports.filter fun md => !evalOrder.contains md.name
@@ -132,7 +132,7 @@ def finishPlan (B : Bundle) (S : ModuleAssignment) (base : List Module) (rank : 
 
 /-- The actual plan and the map of names consumed by its import edges, before
 adding import-only orphan edges. The latter have no names. -/
-def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : Plan × Std.TreeMap ModName (List Name) :=
+def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
   let picked := S.pickedWithIndex decl B.length
@@ -194,7 +194,7 @@ def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : Plan × Std.TreeMap 
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
-def mkPlan (B : Bundle) (S : ModuleAssignment) : Plan :=
+def mkPlan (B : Bundle) (S : ModuleAssignment) : ModulePlan :=
   (mkPlanWithImports B S).1
 
 end EsmSplit

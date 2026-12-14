@@ -10,7 +10,7 @@ public section
 
     evalorder <graph.json>     {"entry": "a.mjs", "modules": {"a.mjs": ["b.mjs", "c.mjs"], "b.mjs": [], …}}
 
-Prints `Plan.evalOrder`, one module per line. `es_order/check.mjs` compares it with the order
+Prints `ModulePlan.evalOrder`, one module per line. `es_order/check.mjs` compares it with the order
 in which Node runs the module bodies of random import graphs, cycles included.
 -/
 
@@ -25,7 +25,7 @@ private def graphOrder (j : Lean.Json) : IO (List String) := do
           (← IO.ofExcept v.getArr?).toList.mapM fun x => do
               pure ((← IO.ofExcept x.getStr?), ([] : List Name))
         pure ({ name, stmts := [], imports, exports := [] } : Module)
-  return ({ entry, mods := modules } : Plan).evalOrder
+  return ({ entry, mods := modules } : ModulePlan).evalOrder
 
 def main (args : List String) : IO Unit := do
   match args with
