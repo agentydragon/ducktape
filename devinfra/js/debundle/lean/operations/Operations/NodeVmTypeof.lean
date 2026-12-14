@@ -25,15 +25,20 @@ private theorem typeGuard {ps : List HostPromise} {name : String}
     exact ⟨id, List.mem_flatMap.mpr ⟨_, included, List.mem_filterMap.mpr ⟨_, row, rfl⟩⟩⟩
   | _ => contradiction
 
-/-- Installing the optional method and source observations can change
-property reads or calls, but cannot supply an ambient binding. -/
+/-- Measuring a global data property, method or source cannot supply
+an ambient binding, even for a constructor with the same name. -/
 private theorem nodeVm_binding (ps : List HostPromise) (o : NodeObservations) (name : String) :
     let facts := HostPromise.premisesFor ps
     (facts.specialize (nodeVmWorld ps o)).hostRef (.binding name) =
       (facts.specialize (referenceWorld ps none true)).hostRef (.binding name) := by
+  have absent : o.globals.find? (fun c => c.ref == .binding name) = none := by
+    apply List.find?_eq_none.mpr
+    intro c _ same
+    have eq : c.ref = .binding name := by simpa using same
+    cases eq
   simp only [HostPremises.specialize, nodeVmWorld, NodeObservations.world, NativeSource.world,
-    NodeObservations.install]
-  cases o.inheritedCall <;> rfl
+    NodeObservations.install, NativeSource.withToStringCall, withVmConstructors]
+  cases o.inheritedCall <;> simp [absent, nodeVmBase]
 
 /-- At any linked prefix, including an abrupt exit, the initially missing
 prototype key is still absent. The ambient type probe leaves the whole

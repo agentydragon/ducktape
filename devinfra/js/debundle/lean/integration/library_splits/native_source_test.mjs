@@ -1847,7 +1847,16 @@ function observeDataView(context, previous) {
   assert.ok(typeof ctor === "function" && !isProxy(ctor) && (!previous || previous.ctor === ctor), "changed DataView");
   assert.ok(descriptor.writable && !descriptor.enumerable && descriptor.configurable, "changed DataView descriptor");
   assert.ok(Reflect.getPrototypeOf(ctor) === vm.native.functionProto, "changed DataView prototype");
-  return { vm, ctor };
+  const { writable, enumerable, configurable } = descriptor;
+  const DataView = {
+    receiver: "globalThis",
+    value: "%DataView%",
+    writable,
+    enumerable,
+    configurable,
+    prototype: "%Function.prototype%",
+  };
+  return { vm, ctor, deployment: { ...vm.deployment, globalConstructors: { DataView } } };
 }
 
 test("the global DataView data property is independent of lexical resolution", () => {
@@ -1865,4 +1874,64 @@ test("the global DataView data property is independent of lexical resolution", (
     assert.equal(reference.end, "stopped");
     assert.match(reference.reason, /DataView/);
   }
+});
+
+test("only a measured VM property supplies the constructor through aliases and shadowing", async () => {
+  const file = input(`
+    const root = Function("return this")();
+    const saved = root.DataView;
+    function local(DataView) { return DataView; }
+    if (typeof saved !== "function" || saved !== globalThis.DataView || local(7) !== 7) throw 1;
+    export const result = saved === root.DataView;
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeDataView });
+  const profile = observations.deployment;
+  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeDataView });
+  assert.equal(installed.api.result, api.result);
+  assert.deepEqual(installed.observations.deployment, profile);
+  for (const expr of ["DataView", "typeof DataView", "globalThis.ArrayBuffer"]) {
+    const read = input(`const value = ${expr}; if (!value) throw 1;`);
+    assert.equal(move(read, profile, 1, vmFlags).verdict.reference.end, "stopped");
+  }
+  const plain = input("const ctor = globalThis.DataView; if (!ctor) throw 1;");
+  const { globalConstructors } = profile;
+  for (const changed of [
+    { receiver: "Object" },
+    { value: "%Map%" },
+    { enumerable: true },
+    { prototype: "%Object.prototype%" },
+  ]) {
+    const missing = { DataView: { ...globalConstructors.DataView, ...changed } };
+    assert.equal(move(plain, { ...profile, globalConstructors: missing }, 1, vmFlags).verdict.reference, undefined);
+  }
+  assert.equal(move(plain, { ...deployment, globalConstructors }, 1).verdict.reference, undefined);
+  const denied = [...vmFlags, "--host-promise", "global-property-undefined:DataView"];
+  assert.equal(move(plain, profile, 1, denied).verdict.reference, undefined);
+});
+
+test("a changed constructor, getter or prototype cannot stand in for the measured data property", async () => {
+  for (const setup of [
+    "delete this.DataView;",
+    "Object.setPrototypeOf(DataView, null);",
+    "Object.defineProperty(this, 'DataView', {get(){ throw 37; }});",
+    "this.DataView = function DataView() {};",
+  ]) {
+    const context = createContext({});
+    const original = observeDataView(context);
+    runInContext(setup, context);
+    assert.throws(() => observeDataView(context, original), /DataView/);
+  }
+  const file = input(`
+    const root = globalThis;
+    const saved = root.DataView;
+    root.DataView = function DataView() {};
+    export const changed = root.DataView !== saved;
+    Object.defineProperty(root, "DataView", { value: saved, writable: true, configurable: true, enumerable: false });
+  `);
+  const { api, observations } = await entryGraph(file, { observe: observeDataView });
+  assert.equal(api.changed, true);
+  assert.equal(move(file, observations.deployment, 1, vmFlags).verdict.reference.end, "stopped");
 });

@@ -9,11 +9,40 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
+/-- A closed set of original constructors that may be observed as
+own data properties of the isolated VM's global object. -/
+inductive VmConstructor where
+  | dataView
+  deriving DecidableEq
+
+def VmConstructor.all : List VmConstructor := [.dataView]
+
+def VmConstructor.key : VmConstructor → String
+  | .dataView => "DataView"
+
+def VmConstructor.identity (c : VmConstructor) : String := IntrinsicName.ofPath c.key
+
+def VmConstructor.ref (c : VmConstructor) : HostRef := .property "globalThis" c.key
+
+/-- A global property measurement grants neither an ambient binding nor
+a call. Record only that exact read and the identity of its result. -/
+def withVmConstructors (base : World) (measured : List VmConstructor) : World :=
+  { base with
+    hostRef := fun ref state =>
+      match measured.find? (fun c => c.ref == ref) with
+      | some c => some (.identity c.identity, state)
+      | none => base.hostRef ref state
+    hostTypeof := fun name =>
+      if measured.any (fun c => c.identity == name) then some "function" else base.hostTypeof name
+    hostObject := fun name =>
+      if measured.any (fun c => c.identity == name) then some { identity := name } else base.hostObject name }
+
 structure MethodTag where
   own : Bool
   ordinaryCallable : Bool
 
 structure NodeObservations where
+  globals : List VmConstructor
   weakMapTag : Bool
   tags : List (NativeSource.Receiver × MethodTag)
   inheritedCall : Bool
@@ -30,6 +59,7 @@ def installTags (base : World) (tags : List (NativeSource.Receiver × MethodTag)
 /-- Tag and inherited method observations refine independent operations on the
 same host state. No tag observation authorizes a source or a method lookup. -/
 def NodeObservations.install (o : NodeObservations) (base : World) : World :=
+  let base := withVmConstructors base o.globals
   let tagged := if o.weakMapTag then NativeSource.withWeakMapTag base o.weakMapToString else base
   let tagged := installTags tagged o.tags
   { base with

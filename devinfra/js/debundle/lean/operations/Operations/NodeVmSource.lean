@@ -9,6 +9,19 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
+/-- A changed reference reply is exactly a measured global property,
+without any change to host state. No identifier read can be changed. -/
+theorem vmConstructor_read {base : World} {globals : List VmConstructor}
+    {ref : HostRef} {state : base.σ}
+    (changed : (withVmConstructors base globals).hostRef ref state ≠ base.hostRef ref state) :
+    ∃ c ∈ globals, ref = .property "globalThis" c.key ∧
+      (withVmConstructors base globals).hostRef ref state = some (.identity c.identity, state) := by
+  cases found : globals.find? (fun c => c.ref == ref) with
+  | none => exact False.elim (changed (by simp [withVmConstructors, found]))
+  | some c =>
+    have eq : c.ref = ref := by simpa using List.find?_some found
+    exact ⟨c, List.mem_of_find?_eq_some found, eq.symm, by simp only [withVmConstructors, found]⟩
+
 /-- Adding any number of other observations leaves an unmeasured receiver
 unchanged, even if two measured functions have the same prototype. -/
 theorem installTags_frame (base : World) (tags : List (NativeSource.Receiver × MethodTag))

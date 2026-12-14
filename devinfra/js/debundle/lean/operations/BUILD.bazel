@@ -2390,6 +2390,13 @@ lean_library(
 )
 
 lean_proof_test(
+    name = "node_vm_global_constructor_axioms_test",
+    modules = ["Operations.NodeVmSource"],
+    required_theorems = ["EsmSplit.Approaches.Operations.vmConstructor_read"],
+    deps = [":operations_node_vm_source"],
+)
+
+lean_proof_test(
     name = "node_vm_constructor_axioms_test",
     modules = ["Operations.NodeVmSource"],
     required_theorems = ["EsmSplit.Approaches.Operations.installTags_frame"],
