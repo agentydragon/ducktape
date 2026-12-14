@@ -1010,6 +1010,13 @@ have a Session execute a command through Agentplane and read back a file it wrot
 the process and verify that the target becomes unreachable. Restart it and verify that
 the Session can use the same workspace through the new authenticated attachment.
 
+**Decided for trusted tests (2026-12-14).** The Runtime and local proxy can run as
+ordinary processes without Docker or Kubernetes. Use test credentials only. A request
+sent through the proxy can exercise authentication and egress policy. This fixture
+provides no isolation from host files or processes and cannot enforce proxy use or
+protect the proxy's credential from the workload. Use an isolated fixture to test
+those guarantees. Support for this mode outside tests remains open.
+
 Build on the [standalone Runtime tests](../env/e2e/README.md). Move command, file and
 reconnect tests that need only this path off the cluster. Keep cluster tests for Pod
 provisioning, credential mounts and volume lifecycle.
