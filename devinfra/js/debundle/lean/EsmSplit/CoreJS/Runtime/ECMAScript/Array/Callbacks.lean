@@ -1,15 +1,14 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.Runtime.ECMAScript.LengthOfArrayLike
 
 @[expose] public section
 
 /-! Callback traversal for map, filter, reduce, forEach, some and every on modeled Arrays.
 As in [Array.prototype.map](https://tc39.es/ecma262/#sec-array.prototype.map),
 all six methods run LengthOfArrayLike before IsCallable, even on a borrowed
-receiver. Objects need no boxing and strings have their own length. A getter
-can run JS or throw. Object-to-number conversion and traversal of non-Arrays
-remain unsupported. -/
+receiver. Objects need no boxing and strings have their own length. Both the
+length getter and conversion can run JS or throw. Only Arrays support traversal. -/
 
 namespace CoreJS.ArrayCallbacks
 
@@ -32,7 +31,7 @@ structure Traversal where
 
 inductive Pending where
   | brand (t : Traversal)
-  | length (t : Traversal)
+  | length (t : Traversal) (pending : LengthOfArrayLike.Pending)
   | callable (t : Traversal)
   | constructor (t : Traversal)
   | present (t : Traversal)
@@ -70,7 +69,7 @@ def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
   match array with
   | .prim .null | .prim .undef => return (.throw (.error .type "nullish array method receiver"), none)
   | .handle _ | .host _ | .error .. | .prim (.str _) =>
-    return (.get array (.prim (.str "length")), some (.length traversal))
+    return LengthOfArrayLike.start array (.length traversal)
   | _ => return (.unknown "array method receiver requires boxing", none)
 
 def key (t : Traversal) : WVal := .prim (.str (toString t.index))
@@ -88,13 +87,9 @@ def next (t : Traversal) : Next :=
 
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
-  | .length t, .prim p =>
-    match toLength p with
-    | .ok length => (.prim .valueTypeof [t.callback], some (.callable {t with length}))
-    | .error (.error kind message) => (.throw (.error kind message), none)
-    | .error (.unknown reason) => (.unknown reason, none)
-  | .length _, .wellKnownSymbol _ => (.throw (.error .type "cannot convert a symbol to a number"), none)
-  | .length _, _ => (.unknown "array method requires primitive length conversion", none)
+  | .length t p, v =>
+    LengthOfArrayLike.resume (.length t)
+      (fun length => (.prim .valueTypeof [t.callback], some (.callable {t with length}))) p v
   | .callable t, .prim (.str "function") =>
     -- Only traversal requires an Array and a representable result length.
     -- A borrowed method can throw for the callback even above this bound.
