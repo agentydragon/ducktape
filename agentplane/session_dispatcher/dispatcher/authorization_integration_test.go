@@ -105,6 +105,7 @@ func (i *authorityInventory) failSandboxRead(err error) {
 }
 
 type authorityPeers struct {
+	owner             *identitypb.Identity
 	component         dispatcherpb.SessionDispatcherClient
 	sameNamedIdentity dispatcherpb.SessionDispatcherClient
 	otherIdentity     dispatcherpb.SessionDispatcherClient
@@ -126,7 +127,8 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	service := &Service{
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
 		Sandboxes: inventory, Hub: hub, WatchLease: 10 * time.Second,
-		EnvironmentRules: access.NewIndex(), PolicyReady: func() error { return nil },
+		SubscriptionLimits: &store.SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1},
+		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
 	}
 	ca := transporttesting.NewCA(t)
 	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
@@ -140,7 +142,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Helper()
 		return authoritySVIDClient(t, serverAddr, uri, ca, ca.Issue(t, uri))
 	}
-	return authorityPeers{component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
+	return authorityPeers{owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
 }
 
 func authoritySVIDContext(t *testing.T) context.Context {

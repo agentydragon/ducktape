@@ -5,6 +5,7 @@ syntax = "proto3";
 package agentplane.runner_gateway.dispatcher;
 
 import "agentplane/harness_host/harness_host.proto";
+import "agentplane/notification_service/api/notifications/notifications.proto";
 import "agentplane/proto/command.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
@@ -20,6 +21,18 @@ import "google/protobuf/empty.proto";
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcher {
+  // The destination Session determines ownership. Source authorization happens
+  // asynchronously at the provider. A successful create can still be pending.
+  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {}
+  rpc GetSubscription(SubscriptionRef) returns (MailboxSubscription) {}
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc CancelSubscription(SubscriptionRef) returns (MailboxSubscription) {}
+  // Start at zero for current state. Apply upserts by ID through caught_up,
+  // then follow changes. Intermediate states can coalesce. Resume after the
+  // last version received on lease expiry (EOF) or transport failure.
+  rpc WatchSubscriptions(ListSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {}
+
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:submitInput" body: "*"};
   }
@@ -779,4 +792,47 @@ message MailboxSentMessage {
   bool covered = 5;
   // The Session acknowledged its mailbox through the message.
   bool acknowledged = 6;
+}
+
+message MailboxSubscription {
+  string subscription_id = 1;
+  string session_id = 2;
+  agentplane.notification_service.Source source = 3;
+  string idempotency_key = 4;
+  int64 version = 5;
+  // Eligibility ends at this instant, without a separate watch update.
+  google.protobuf.Timestamp expires_at = 6;
+  bool cancelled = 7;
+  // Absent until the provider decides. The cursor points to its explanation.
+  optional bool accepted = 8;
+  optional int64 decision_cursor = 9;
+}
+
+message SubscriptionRef {
+  string session_id = 1;
+  string subscription_id = 2;
+}
+
+message RenewSubscriptionRequest {
+  SubscriptionRef subscription = 1;
+  int64 version = 2;
+  // From the time of renewal, 1 to 30 days. Defaults to 7.
+  optional int32 lifetime_days = 3;
+}
+
+message ListSubscriptionsRequest {
+  string session_id = 1;
+  // Exclusive. Pages hold at most 128 current records in increasing version order.
+  int64 after_version = 2;
+}
+
+message ListSubscriptionsResponse {
+  repeated MailboxSubscription subscriptions = 1;
+}
+
+message WatchSubscriptionsResponse {
+  oneof frame {
+    MailboxSubscription upsert = 1;
+    CaughtUp caught_up = 2;
+  }
 }

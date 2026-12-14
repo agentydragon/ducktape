@@ -170,6 +170,31 @@ text-dependent binary requires an isolated pre-00034 database backup and the mat
 binary; restoring that backup over later writes would lose data. Historical migration tests
 retain the mixed-version coverage for the rollout.
 
+## Subscription management
+
+Migration 49 adds per-Session creation keys and revisions to the subscriptions from migration 48.
+Leave `subscription_limits` absent while the old Notification Service owns watches. The Dispatcher
+then refuses subscription management with `UNAVAILABLE`. Before enabling the field, deploy readers
+on every replica and verify the provider can discover watches, authorize their sources and deliver
+decisions. The current service uses 64 active subscriptions per Session and 64 Sessions per account.
+The equivalent Dispatcher configuration counts distinct Sessions per Identity UID.
+
+```yaml
+subscription_limits:
+  active_per_session: 64
+  sessions_per_identity: 64
+```
+
+Only the Session's owning Identity can manage its subscriptions. Creation retries compare the
+normalized source and original lifetime within the Session, even after renewal or cancellation.
+Pending and accepted watches consume quota until expiry or cancellation. Rejection releases the
+slot. Renew with the last observed version. An expired watch must reacquire quota.
+
+List and watch return current rows ordered by revision. Start at zero and upsert by subscription ID.
+Resume within the same Session after the latest version on disconnect or lease expiry. Expiry is
+the supplied absolute timestamp, so clients can mark it locally without another write or wakeup.
+Closing admission cancels live watches. Reopening leaves those watches cancelled.
+
 ## Mailbox storage
 
 Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a

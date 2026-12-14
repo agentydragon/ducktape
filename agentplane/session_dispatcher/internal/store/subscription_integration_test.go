@@ -4,21 +4,20 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 )
 
 func pendingSubscription(t *testing.T, s *Store, session string) uuid.UUID {
 	t.Helper()
-	id, err := s.CreateSubscription(t.Context(), session, SubscriptionSpec{
+	sub, err := s.CreateSubscription(t.Context(), session, SubscriptionSpec{
 		Provider: "github", ProviderSPIFFEID: testStoreCaller().SPIFFEID,
-		Source: []byte{10, 1, 'a'}, ExpiresAt: time.Now().Add(time.Hour),
-	}, ownerCaller())
+		Source: []byte{10, 1, 'a'}, Key: uuid.NewString(), Days: 1,
+	}, SubscriptionLimits{PerSession: 64, SessionsPerIdentity: 2}, ownerCaller())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return sub.ID
 }
 
 func TestSubscriptionDecision(t *testing.T) {
@@ -76,7 +75,7 @@ func TestLateSubscriptionDecision(t *testing.T) {
 	cancelled := pendingSubscription(t, s, session)
 	expired := pendingSubscription(t, s, session)
 	closed := pendingSubscription(t, s, session)
-	if err := s.CancelSubscription(ctx, session, cancelled, ownerCaller()); err != nil {
+	if _, err := s.UpdateSubscription(ctx, session, cancelled, nil, ownerCaller()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.ExecContext(ctx, `UPDATE mailbox_subscription SET created_at = now() - interval '2 hours',
@@ -126,5 +125,34 @@ func TestSubscriptionDecisionRollback(t *testing.T) {
 	}
 	if entry, err := s.DecideSubscription(ctx, id, accept, testStoreCaller()); err != nil || entry.Cursor != 1 {
 		t.Fatalf("retry: %+v %v", entry, err)
+	}
+}
+
+func TestSubscriptionExpiryReclaimsQuotaAndRenewalRechecksIt(t *testing.T) {
+	ctx := t.Context()
+	const session = "renew-expired"
+	s := mailboxFixture(t, session)
+	id := pendingSubscription(t, s, session)
+	if _, err := s.DB.ExecContext(ctx, `UPDATE mailbox_subscription SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE subscription_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	expired, err := s.GetSubscription(ctx, session, id, ownerCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1}
+	newer, err := s.CreateSubscription(ctx, session, SubscriptionSpec{Key: "other", Days: 7, Provider: "actions", ProviderSPIFFEID: testStoreCaller().SPIFFEID, Source: []byte("target")}, limits, ownerCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewal := &Renewal{Version: expired.Version, Days: 1, Limits: limits}
+	if _, err := s.UpdateSubscription(ctx, session, id, renewal, ownerCaller()); !errors.Is(err, ErrSubscriptionQuota) {
+		t.Fatalf("renewal exceeded quota: %v", err)
+	}
+	if _, err := s.DecideSubscription(ctx, newer.ID, SubscriptionDecision{Detail: "no access"}, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if renewed, err := s.UpdateSubscription(ctx, session, id, renewal, ownerCaller()); err != nil || renewed.Version <= expired.Version {
+		t.Fatalf("renew after rejection: %v %v", renewed, err)
 	}
 }

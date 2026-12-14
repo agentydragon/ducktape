@@ -93,7 +93,8 @@ type Service struct {
 	WatchLease         time.Duration
 	CentralTarget      *CentralTarget
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
-	MailboxLimits store.MailboxLimits
+	MailboxLimits      store.MailboxLimits
+	SubscriptionLimits *store.SubscriptionLimits
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
 	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
@@ -125,6 +126,12 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
