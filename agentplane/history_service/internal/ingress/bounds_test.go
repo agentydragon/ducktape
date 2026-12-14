@@ -11,9 +11,12 @@ import (
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // acknowledgementSink is the server side of a call whose frames the test has already queued.
@@ -130,5 +133,36 @@ func assertEntryTransactions(t *testing.T, db *sql.DB, id uuid.UUID, count, want
 	}
 	if stored != count || transactions != wantTransactions {
 		t.Errorf("stored %d entries in %d transactions, want %d in %d", stored, transactions, count, wantTransactions)
+	}
+}
+
+func TestRejectInvalidBatchBeforeCommit(t *testing.T) {
+	first := testEntry(1, "first")
+	for _, tc := range []struct {
+		name    string
+		sampler bool
+		entries []*eventlogpb.EventEntry
+	}{
+		{"runner", false, []*eventlogpb.EventEntry{first}},
+		{"empty", true, nil},
+		{"too many", true, make([]*eventlogpb.EventEntry, commitEntryLimit+1)},
+		{"too large", true, []*eventlogpb.EventEntry{first, testEntry(2, strings.Repeat("x", commitByteLimit))}},
+		{"gap", true, []*eventlogpb.EventEntry{first, testEntry(3, "third")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frames := &frameReader{queue: make(chan received, 2)}
+			frames.queue <- received{frame: &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Batch{
+				Batch: &session_ingresspb.EventBatch{Entries: tc.entries},
+			}}}
+			frames.queue <- received{err: io.EOF}
+			c := &pushCall{frames: frames, silenceLimit: testSilenceLimit}
+			j := &journal{sampler: tc.sampler, revalidate: func(context.Context) error {
+				t.Fatal("attempted to commit an invalid batch")
+				return nil
+			}}
+			if err := c.receive(t.Context(), j); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("got %v, want InvalidArgument", err)
+			}
+		})
 	}
 }

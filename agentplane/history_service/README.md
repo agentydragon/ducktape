@@ -72,10 +72,15 @@ authorization metadata. For runner writes the WorkloadCredential must name an Id
 follows its commit. The ingress queues at most 16 decoded frames and commits at most 128 entries
 or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
 A full queue applies backpressure to the stream. Runtime pushes commit when the queue drains
-so a writer waiting for an acknowledgement can make progress. Central Sampler sends a heartbeat
-at the end of every page before waiting for the page acknowledgement. History can therefore
-accumulate entries across short gaps in delivery until the heartbeat, a transaction limit,
-a seal or a clean end of stream. A failed stream resumes from the durable cursor.
+so a writer waiting for an acknowledgement can make progress. On a Central Sampler stream, History advertises
+the transaction limits in the initial acknowledgement. Sampler divides each export page into
+consecutive `EventBatch` frames that fit both limits. History commits and acknowledges each
+batch as a unit. Sampler reads acknowledgements concurrently and waits for the page's final
+cursor before sending another page. A failed stream resumes from the durable cursor.
+
+Older receivers omit `batch_limits`, so Sampler sends individual entries followed by a page
+heartbeat. It also uses this framing for a single oversized entry. History accepts older
+senders and flushes their pending entries on a heartbeat, transaction limit, seal or clean EOF.
 
 For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
 History committed the retention decision through the acknowledged cursor. Set

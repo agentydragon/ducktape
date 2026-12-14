@@ -19,6 +19,7 @@ import (
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/client-go/util/workqueue"
 )
 
@@ -133,7 +134,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				tasks, pageCtx := errgroup.WithContext(callCtx)
 				// A reader failure must also interrupt a sender blocked in gRPC flow control.
 				tasks.Go(func() error {
-					err := sendExportPage(call, entries)
+					err := sendExportPage(call, entries, first.GetBatchLimits())
 					if err != nil {
 						cancel()
 					}
@@ -201,7 +202,40 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 	return false, nil
 }
 
-func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry) error {
+func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
+	if limits == nil {
+		return sendIndividualEntries(call, entries)
+	}
+	if limits.MaxEntries == 0 || limits.MaxEntryBytes == 0 {
+		return errors.New("History advertised empty batch limits")
+	}
+	for len(entries) > 0 {
+		n, size := 0, 0
+		for n < len(entries) && n < int(limits.MaxEntries) {
+			size += proto.Size(entries[n])
+			if size > int(limits.MaxEntryBytes) {
+				break
+			}
+			n++
+		}
+		if n == 0 {
+			// Keep the original wire envelope for entries near the gRPC size limit.
+			if err := sendIndividualEntries(call, entries[:1]); err != nil {
+				return err
+			}
+			n = 1
+		} else {
+			batch := &ingresspb.EventBatch{Entries: entries[:n]}
+			if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Batch{Batch: batch}}); err != nil {
+				return err
+			}
+		}
+		entries = entries[n:]
+	}
+	return nil
+}
+
+func sendIndividualEntries(call grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry) error {
 	for _, entry := range entries {
 		if err := call.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Entry{Entry: entry}}); err != nil {
 			return err
