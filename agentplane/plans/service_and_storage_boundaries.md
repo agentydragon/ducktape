@@ -693,9 +693,7 @@ distinguish that from a requested instance that has not started yet?
 
 Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
 replacement. What still identifies its host, where does its harness storage live, and which
-object enforces workload isolation and the single acting Identity? Giving storage a separate
-lifetime need not allow moving or forking workspaces between Environments. Neither operation
-is a current requirement.
+object enforces workload isolation and the single acting Identity?
 
 **Preferred storage unit:** one harness storage object per Environment that hosts Sessions.
 One Codex app-server already serves multiple Sessions there. A single PVC could hold both
@@ -707,6 +705,8 @@ disk space by deleting a large shared workspace, then resume the same hosted Ses
 with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
 both compute and workspace files. Would separate objects help express those lifetimes?
 How would each resumed Session learn that files it remembers may no longer exist?
+Attaching a different existing workspace would be a useful option later, but has no
+immediate use case. A fresh workspace requires neither moving nor forking an existing one.
 
 Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
 boundaries. For each part we could replace or delete independently, ask which work must stop
