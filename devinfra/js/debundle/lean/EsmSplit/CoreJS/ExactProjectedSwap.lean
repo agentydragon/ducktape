@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.PrefixProjection
@@ -1116,6 +1117,99 @@ private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (localPivotOk_sound valid.2.2 n) nofun nofun⟩
   else none
 
+/-- States a successful linked prefix reaches at bound `n`. -/
+private def Reached (ready : State World.probe) (w : World) (n : Nat) (s : State w) : Prop :=
+  ∃ display pre, runUnits n pre (linkState w display ready) = .ok () s
+
+private theorem reached_keeps {ready : State World.probe} {w : World} {n : Nat} (u : LinkedUnit) :
+    IndepSwap.Keeps (Reached ready w n) (unitStep n u : M w Flow) := by
+  rintro s f t ⟨display, pre, run⟩ step
+  refine ⟨display, pre ++ [u], ?_⟩
+  rw [runUnits_append, M.bind_apply, run]
+  show runUnits n [u] s = _
+  rw [runUnits_cons_apply, step]
+  rfl
+
+/-- After every successful linked prefix the unit completes or exhausts its bound:
+it never throws or stops, so it exchanges with an independent unit in every outcome. -/
+private def Settles (ready : State World.probe) (u : LinkedUnit) : Prop :=
+  ∀ w n, IndepSwap.OkOrFuel (Reached ready w n) (unitStep n u : M w Flow)
+
+private theorem Uniform.settles {ready : State World.probe} {u : LinkedUnit} (h : Uniform ready u) :
+    Settles ready u := by
+  intro w n s ⟨display, pre, run⟩
+  rcases h w n with stop | done
+  · exact .inr (stop display pre s run)
+  · exact .inl (done display pre s run)
+
+private theorem unitStep_le {w : World} {n m : Nat} (le : n ≤ m) (u : LinkedUnit) :
+    M.le (unitStep n u : M w Flow) (unitStep m u) := by
+  unfold unitStep runUnit inRegion
+  exact M.le_bind (M.le_refl _) fun _ =>
+    M.le_bind ((mono n m le).stmt _ _) fun _ =>
+      M.le_bind (M.le_refl _) fun _ => M.le_refl _
+
+/-- A total allocating declaration that reads no binding completes above its
+syntactic bound; below it, fuel monotonicity leaves only exhaustion. -/
+private theorem settlesTotal {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (total : e.total = true) (allocOnly : e.allocOnly = true)
+    (reads : e.readsNow = []) (keys : e.keyReads = []) :
+    Settles ready (id, .decl kind name e, env) := by
+  intro w n s ⟨display, pre, run⟩
+  have initial : kind = .var → Writable (linkState w display ready) cell := writable
+  have own : DeclReady env kind name { s with region := id + 1 } :=
+    ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+  obtain ⟨f, t, h, _⟩ := decl_completes total allocOnly (n := max n (e.need + 1)) (by omega) env _
+    (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
+  have big : (unitStep (max n (e.need + 1)) (id, .decl kind name e, env) : M w Flow) s =
+      .ok f { t with region := 0 } := runUnit_of h
+  rcases unitStep_le (Nat.le_max_left n (e.need + 1)) (id, .decl kind name e, env) s with stop | same
+  · exact .inr stop
+  · exact .inl ⟨f, _, same.trans big⟩
+
+private def settles? (ready : State World.probe) (u : LinkedUnit) : Option (PLift (Settles ready u)) :=
+  ((uniform? ready u).map fun ⟨h⟩ => ⟨h.settles⟩) <|>
+    match u with
+    | (id, .decl kind name e, env) =>
+      match linked : env.vars.lookup name with
+      | none => none
+      | some c => do
+        let ⟨writable⟩ ← declWritable? kind ready c
+        if valid : (id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) ∧ e.total = true ∧
+            e.allocOnly = true ∧ e.readsNow = [] ∧ e.keyReads = [] then
+          return ⟨settlesTotal linked writable valid.1 valid.2.1 valid.2.2.1 valid.2.2.2.1 valid.2.2.2.2⟩
+        else none
+    | _ => none
+
+/-- Two local units that each settle after every linked prefix are independent
+(`IndepSwap.Indep`), so they exchange in every outcome. -/
+private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
+    let ⟨first⟩ ← settles? ready a
+    let ⟨second⟩ ← settles? ready b
+    return ⟨by
+      intro w display n
+      simp only [runUnits_append, M.bind_apply]
+      cases run : runUnits n pre (linkState w display ready) with
+      | throw | unknown | fuel | violated => rfl
+      | ok _ s =>
+        change runUnits n [a, b] s = runUnits n [b, a] s
+        have indep : IndepSwap.Indep (Reached ready w n) n a b :=
+          { uv := fun t _ => local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
+              (localPivotOk_sound valid.2.2 n) nofun nofun t
+            vu := fun t _ => local_units_commute (Ne.symm valid.1) (localPivotOk_sound valid.2.2 n)
+              (localPivotOk_sound valid.2.1 n) nofun nofun t
+            uTotal := first w n
+            vTotal := second w n
+            uKeeps := reached_keeps a
+            vKeeps := reached_keeps b }
+        exact indep.swap [] s ⟨display, pre, run⟩⟩
+  else none
+
 /-- A numeric supplier may be in another unit. Prove its reads against
 both actual prefixes; only exchange the resulting identical literal arrays.
 The prefix and the unprojected suffix are never evaluated by this check. -/
@@ -1228,6 +1322,7 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
+    checkIndepSwap ready pre a b <|>
     checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b <|>
