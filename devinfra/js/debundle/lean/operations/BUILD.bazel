@@ -127,6 +127,13 @@ js_test(
 )
 
 js_test(
+    name = "prefix_outcomes_node_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "prefix_outcomes_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "retained_alias_test",
     data = [
         "fixtures/retained_alias/entry.mjs",
