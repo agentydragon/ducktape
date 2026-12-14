@@ -1,9 +1,9 @@
-import "./before.mjs";
+import { record, trace } from "./before.mjs";
 import { advance, current } from "./lib/api.mjs";
 
-console.log("consumer starts", current);
+record("consumer starts " + current);
 advance();
-console.log("after first call", current);
+record("after first call " + current);
 advance();
-console.log("after second call", current);
-export { current };
+record("after second call " + current);
+export { current, trace };

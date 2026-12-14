@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certify, certifyWindow } from "./exchange_checks.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -183,7 +183,7 @@ test("split a provider, an importer and its worker while the original consumer o
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
   const out = path.join(tmp, "emitted");
-  const verdict = certifyWindow(path.join(input, "consumer.mjs"), path.join(input, "operations.json"), out);
+  const verdict = certify(path.join(input, "consumer.mjs"), path.join(input, "operations.json"), out);
   assert.deepEqual(verdict.modules.sort(), [
     "before.mjs",
     "consumer.mjs",
@@ -196,13 +196,15 @@ test("split a provider, an importer and its worker while the original consumer o
   for (const name of ["before.mjs", "consumer.mjs"]) {
     assert.deepEqual(readFileSync(path.join(out, name)), readFileSync(path.join(input, name)));
   }
-  const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "consumer.mjs")], { encoding: "utf8" });
-  const original = execute(input);
+  const execute = (tree) => import(pathToFileURL(path.join(tree, "consumer.mjs")));
+  const original = await execute(input);
+  const consumer = await execute(out);
   assert.equal(
-    original,
+    original.trace,
     "before provider\nprovider ready 0\nconsumer starts 0\nafter first call 3\nafter second call 6\n"
   );
-  assert.equal(execute(out), original);
+  assert.equal(consumer.trace, original.trace);
+  assert.equal(original.current, 6);
   const worker = await import(pathToFileURL(path.join(out, "shared/next-value.mjs")));
   assert.deepEqual(Object.keys(worker), ["nextValue"]);
   assert.equal(worker.nextValue(20), 23);
@@ -212,7 +214,6 @@ test("split a provider, an importer and its worker while the original consumer o
   assert.deepEqual(Object.keys(api), ["advance", "current"]);
   const provider = await import(pathToFileURL(path.join(out, "lib/provider.mjs")));
   assert.deepEqual(Object.keys(provider), ["advance", "current"]);
-  const consumer = await import(pathToFileURL(path.join(out, "consumer.mjs")));
   assert.equal(consumer.current, 6);
   api.advance();
   assert.equal(consumer.current, 9);
@@ -299,11 +300,18 @@ for (const [name, change, refusal] of [
 }
 
 test("a single file keeps the relative logical entry name from its operation", async () => {
-  const input = copyInput("singleton");
-  const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
-  writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
+  const input = path.join(tmp, "singleton");
+  mkdirSync(path.join(input, "lib"), { recursive: true });
+  writeFileSync(
+    path.join(input, "lib/provider.mjs"),
+    `function nextValue(value) { return value + 3; }
+     export let current = 0;
+     export function advance() { current = nextValue(current); }`
+  );
+  const [request] = JSON.parse(readFileSync(path.join(fixtures, "static_graph/operations.json")));
+  writeFileSync(path.join(input, "operations.json"), JSON.stringify([request]));
   const out = path.join(tmp, "emitted-singleton");
-  const verdict = certifyWindow(path.join(input, "lib/provider.mjs"), path.join(input, "operations.json"), out);
+  const verdict = certify(path.join(input, "lib/provider.mjs"), path.join(input, "operations.json"), out);
   assert.deepEqual(verdict.modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
   for (const tree of [input, out]) {
     const provider = await import(pathToFileURL(path.join(tree, "lib/provider.mjs")));
