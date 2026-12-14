@@ -34,11 +34,6 @@ def dedup {α : Type} [Ord α] (l : List α) : List α :=
 def Bundle.declIdx (B : Bundle) : Std.TreeMap Name (List Nat) :=
   B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
 
-/-- The statements a unit ref picks. -/
-def UnitRef.picks (decl : Std.TreeMap Name (List Nat)) (n : Nat) : UnitRef → List Nat
-  | .name u => decl.getD u []
-  | .stmt k => if k < n then [k] else []
-
 /-- The `k`-th other name for `u`. -/
 def aliasName (u : Name) (k : Nat) : Name :=
   s!"{u}${k}"
@@ -90,18 +85,10 @@ def nest (seq : List ModName) (need : Std.TreeMap Nat Nat) :
       ([], ∅)
   (kids, pending.reverse.map fun (e : Nat × Nat × ModName) => e.2.2)
 
-/-- Module that holds statement `i` (first claimant). -/
-def ModuleAssignment.moduleOf (S : ModuleAssignment) (B : Bundle) (i : Nat) : Option ModName :=
-  (S.modules.find? fun (_, sels) => sels.any (·.claims B i)).map (·.1)
-
-def ModuleAssignment.pickedWithIndex (S : ModuleAssignment) (decl : Std.TreeMap Name (List Nat)) (unitCount : Nat) :
-    List (ModName × List Nat) :=
-  S.modules.map fun (m, sels) =>
-    (m, ((sels.flatMap (·.picks decl unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
-
-/-- For each entry of the spec, the statements its unit refs pick, ascending. -/
-def ModuleAssignment.picked (S : ModuleAssignment) (B : Bundle) : List (ModName × List Nat) :=
-  S.pickedWithIndex B.declIdx B.length
+/-- For each entry of the spec, its statements that exist in a bundle of `unitCount`, ascending. -/
+def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (ModName × List Nat) :=
+  S.modules.map fun (m, ids) =>
+    (m, ((ids.filter (· < unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
 /-- Attach glue based on the actual named imports, then add import-only orphan
 edges. The returned map records the consumed local names used for glue. -/
@@ -135,7 +122,7 @@ adding import-only orphan edges. The latter have no names. -/
 def mkPlanWithImports (B : Bundle) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
-  let picked := S.pickedWithIndex decl B.length
+  let picked := S.picked B.length
   -- a module name means its first entry in the spec
   let stmtsOf : Std.TreeMap ModName (List Nat) := picked.foldr (fun e acc => acc.insert e.1 e.2) ∅
   -- the module that first claims each statement

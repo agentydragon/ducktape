@@ -26,8 +26,8 @@ private def bundle : EsmSplit.Bundle :=
 private def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs"
     modules :=
-      [("part1.mjs", [.stmt 0, .stmt 1]), ("part2.mjs", [.stmt 2]),
-        ("entry.mjs", [.stmt 3, .stmt 4])]
+      [("part1.mjs", [0, 1]), ("part2.mjs", [2]),
+        ("entry.mjs", [3, 4])]
     order := ["part1.mjs", "part2.mjs"]
     sequential := true }
 

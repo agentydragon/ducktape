@@ -829,7 +829,7 @@ theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
     ∃ owner j a,
       P.find e.1 = some owner ∧
         j ∈ owner.stmts ∧
-        S.claimants B j = [owner.name] ∧
+        S.claimants j = [owner.name] ∧
         u ∈ (B.stmt j).defs ∧
         (splitProgram ss B P).importCell frames e.1
             (EsmSplit.exportNameFor (P.namedExports B e.1) u) =

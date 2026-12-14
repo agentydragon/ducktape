@@ -58,7 +58,7 @@ theorem output_assignments (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.
 /-- A faithful plan labels each unit with its unique authored claimant. -/
 theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan}
     (faithful : EsmSplit.Faithful B S P) {id : Nat} {owner : String}
-    (member : (id, owner) ∈ assignments P) : S.claimants B id = [owner] := by
+    (member : (id, owner) ∈ assignments P) : S.claimants id = [owner] := by
   unfold assignments at member
   obtain ⟨m, hm, hrow⟩ := List.mem_flatMap.mp member
   obtain ⟨i, hi, eq⟩ := List.mem_map.mp hrow
@@ -103,7 +103,7 @@ theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmS
     Places (assignments (EsmSplit.mkPlan B S))
         ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩
         (splitProgram ss B (EsmSplit.mkPlan B S)) ∧
-      ∀ id owner, (id, owner) ∈ assignments (EsmSplit.mkPlan B S) → S.claimants B id = [owner] := by
+      ∀ id owner, (id, owner) ∈ assignments (EsmSplit.mkPlan B S) → S.claimants id = [owner] := by
   exact
     ⟨planned_places ss B (EsmSplit.mkPlan B S) name exports sourceSafe safe coverage,
       fun _ _ member => authored_owner faithful member⟩

@@ -287,131 +287,31 @@ theorem ModulePlan.linkableB_iff (B : Bundle) (P : ModulePlan) :
 
 /-! ## Faithful, with tables -/
 
-def UnitRef.claimsT (arr : Array UnitSummary) (i : Nat) : UnitRef → Bool
-  | .name u => (arr.getD i default).defs.contains u
-  | .stmt k => k == i
+theorem contains_foldl_insert (l : List Nat) (a : Nat) :
+    (l.foldl (·.insert ·) (∅ : Std.TreeSet Nat)).contains a = decide (a ∈ l) := by
+  rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert]
+  simp
 
-theorem UnitRef.claimsT_eq (B : Bundle) (i : Nat) (sel : UnitRef) :
-    sel.claimsT B.toArray i = sel.claims B i := by
-  cases sel <;> simp [UnitRef.claimsT, UnitRef.claims, Bundle.stmt]
+def indexedClaimants (mods : List (ModName × Std.TreeSet Nat)) (i : Nat) : List ModName :=
+  (mods.filter fun (_, ids) => ids.contains i).map (·.1)
 
-/-- `ModuleAssignment.claimants`, reading statements from an array. -/
-def ModuleAssignment.claimantsT (S : ModuleAssignment) (arr : Array UnitSummary) (i : Nat) : List ModName :=
-  (S.modules.filter fun (_, sels) => sels.any (·.claimsT arr i)).map (·.1)
-
-theorem ModuleAssignment.claimantsT_eq (S : ModuleAssignment) (B : Bundle) (i : Nat) :
-    S.claimantsT B.toArray i = S.claimants B i := by
-  simp only [ModuleAssignment.claimantsT, ModuleAssignment.claimants, UnitRef.claimsT_eq]
-
-/-- Index a module's statement refs once; retain name refs independently. -/
-def unitRefIndex (sels : List UnitRef) : Std.TreeSet Nat × List Name :=
-  ((sels.filterMap fun s =>
-          match s with
-          | .stmt i => some i
-          | _ => none).foldl
-      (·.insert ·) ∅,
-    sels.filterMap fun s =>
-      match s with
-      | .name u => some u
-      | _ => none)
-
-def indexedClaims (arr : Array UnitSummary) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
-  idx.1.contains i || idx.2.any fun u => (arr.getD i default).defs.contains u
-
-theorem indexedClaims_eq (arr : Array UnitSummary) (i : Nat) (sels : List UnitRef) :
-    indexedClaims arr i (unitRefIndex sels) = sels.any (·.claimsT arr i) := by
-  apply Bool.eq_iff_iff.mpr
-  simp only [indexedClaims, unitRefIndex, Bool.or_eq_true, ← Std.TreeSet.mem_iff_contains,
-    mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or, List.any_eq_true, List.mem_filterMap]
-  constructor
-  · rintro (⟨s, hs, h⟩ | ⟨u, ⟨s, hs, h⟩, hu⟩)
-    · cases s with
-      | name u => simp at h
-      | stmt k =>
-        simp only [Option.some.injEq] at h
-        subst k
-        exact ⟨.stmt i, hs, by simp [UnitRef.claimsT]⟩
-    · cases s with
-      | stmt k => simp at h
-      | name v =>
-        simp only [Option.some.injEq] at h
-        subst v
-        exact ⟨.name u, hs, by simpa [UnitRef.claimsT] using hu⟩
-  · rintro ⟨s, hs, h⟩
-    cases s with
-    | stmt k =>
-      left; exact ⟨.stmt k, hs, by simpa [UnitRef.claimsT, beq_iff_eq] using h⟩
-    | name u =>
-      right; exact ⟨u, ⟨.name u, hs, rfl⟩, h⟩
-
-def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
-    (arr : Array UnitSummary) (i : Nat) : List ModName :=
-  (mods.filter fun (_, idx) => indexedClaims arr i idx).map (·.1)
-
-theorem indexedClaimants_eq (S : ModuleAssignment) (arr : Array UnitSummary) (i : Nat) :
-    indexedClaimants (S.modules.map fun (m, sels) => (m, unitRefIndex sels)) arr i =
-      S.claimantsT arr i := by
-  unfold indexedClaimants ModuleAssignment.claimantsT
+theorem indexedClaimants_eq (S : ModuleAssignment) (i : Nat) :
+    indexedClaimants (S.modules.map fun (m, ids) => (m, ids.foldl (·.insert ·) ∅)) i = S.claimants i := by
+  unfold indexedClaimants ModuleAssignment.claimants
   generalize S.modules = mods
   induction mods with
   | nil => rfl
   | cons x xs ih =>
-    rcases x with ⟨m, sels⟩
-    simp only [List.map_cons, List.filter_cons, indexedClaims_eq]
+    rcases x with ⟨m, ids⟩
+    simp only [List.map_cons, List.filter_cons, contains_foldl_insert, List.contains_iff_mem]
     split <;> simp_all
 
-/-- Every name some statement declares. -/
-def Bundle.allDefs (B : Bundle) : NameSet :=
-  B.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) ∅
-
-theorem mem_foldl_allDefs :
-    ∀ (L : List UnitSummary) (acc : NameSet) (u : Name),
-      u ∈ L.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) acc ↔ u ∈ acc ∨ ∃ s ∈ L, u ∈ s.defs
-  | [], acc, u => by simp
-  | s :: L, acc, u => by
-    rw [List.foldl_cons, mem_foldl_allDefs L, mem_foldl_insert]
-    simp only [List.mem_cons]
-    constructor
-    · rintro ((h | h) | ⟨t, ht, h⟩)
-      · exact Or.inl h
-      · exact Or.inr ⟨s, Or.inl rfl, h⟩
-      · exact Or.inr ⟨t, Or.inr ht, h⟩
-    · rintro (h | ⟨t, rfl | ht, h⟩)
-      · exact Or.inl (Or.inl h)
-      · exact Or.inl (Or.inr h)
-      · exact Or.inr ⟨t, ht, h⟩
-
-theorem Bundle.mem_allDefs (B : Bundle) (u : Name) : u ∈ B.allDefs ↔ ∃ s ∈ B, u ∈ s.defs := by
-  simp only [Bundle.allDefs, mem_foldl_allDefs, Std.TreeSet.not_mem_emptyc, false_or]
-
-/-- Does the ref pick some statement of a bundle of `n` statements that declare `defs`? -/
-def UnitRef.picksSomeT (n : Nat) (defs : NameSet) : UnitRef → Bool
-  | .name u => defs.contains u
-  | .stmt k => decide (k < n)
-
-theorem UnitRef.picksSomeT_iff (B : Bundle) (sel : UnitRef) :
-    sel.picksSomeT B.length B.allDefs = true ↔
-      ∃ i ∈ List.range B.length, sel.claims B i = true := by
-  cases sel with
-  | name
-    u =>
-    simp only [UnitRef.picksSomeT, ← Std.TreeSet.mem_iff_contains, Bundle.mem_allDefs,
-      UnitRef.claims, List.contains_iff_mem, List.mem_range, Bundle.stmt]
-    constructor
-    · rintro ⟨s, hs, hu⟩
-      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hs
-      exact ⟨i, hi, by simpa [hi] using hu⟩
-    · rintro ⟨i, hi, hu⟩
-      exact ⟨B[i], List.getElem_mem hi, by simpa [hi] using hu⟩
-  | stmt k => simp [UnitRef.picksSomeT, UnitRef.claims]
-
 /-- `Faithful`, with the claimants of each statement computed once and statement sets for the modules. -/
-def faithfulB (B : Bundle) (arr : Array UnitSummary) (S : ModuleAssignment) (P : ModulePlan) : Bool :=
+def faithfulB (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Bool :=
   let n := B.length
-  let indexed := S.modules.map fun (m, sels) => (m, unitRefIndex sels)
+  let indexed := S.modules.map fun (m, ids) => (m, ids.foldl (·.insert ·) (∅ : Std.TreeSet Nat))
   let cl : List (Nat × List ModName) :=
-    (List.range n).map fun i => (i, indexedClaimants indexed arr i)
-  let allDefs := B.allDefs
+    (List.range n).map fun i => (i, indexedClaimants indexed i)
   decide (P.entry = S.entry) && decide (P.mods.map (·.name) = S.modules.map (·.1)) &&
         nodupB (P.mods.map (·.name)) &&
         cl.all (fun e => e.2.length == 1) &&
@@ -420,19 +320,13 @@ def faithfulB (B : Bundle) (arr : Array UnitSummary) (S : ModuleAssignment) (P :
             let ms := m.stmts.foldl (·.insert ·) (∅ : Std.TreeSet Nat)
             cl.all fun e => ms.contains e.1 == decide (e.2 = [m.name])) &&
       P.mods.all (fun m => m.stmts.all (· < n)) &&
-    S.modules.all (fun e => e.2.all (·.picksSomeT n allDefs))
-
-theorem contains_foldl_insert (l : List Nat) (a : Nat) :
-    (l.foldl (·.insert ·) (∅ : Std.TreeSet Nat)).contains a = decide (a ∈ l) := by
-  rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert]
-  simp
+    S.modules.all (fun e => e.2.all (· < n))
 
 theorem faithfulB_iff (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) :
-    faithfulB B B.toArray S P = true ↔ Faithful B S P := by
+    faithfulB B S P = true ↔ Faithful B S P := by
   simp only [faithfulB, Faithful, Bool.and_eq_true, decide_eq_true_eq, nodupB_iff, List.all_eq_true,
     List.mem_map, beq_iff_eq, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂,
-    indexedClaimants_eq, ModuleAssignment.claimantsT_eq, UnitRef.picksSomeT_iff, and_assoc,
-    contains_foldl_insert, decide_eq_decide]
+    indexedClaimants_eq, and_assoc, contains_foldl_insert, decide_eq_decide]
 
 /-! ## ExportsUnique, with a set -/
 
@@ -452,7 +346,7 @@ def orderOkB (arr : Array UnitSummary) (tab : Array NameSet) (ord : List Nat) : 
 /-! ## The instances -/
 
 instance (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Decidable (Faithful B S P) :=
-  decidable_of_iff (faithfulB B B.toArray S P = true) (faithfulB_iff B S P)
+  decidable_of_iff (faithfulB B S P = true) (faithfulB_iff B S P)
 
 instance (B : Bundle) (P : ModulePlan) : Decidable (Linkable B P) :=
   decidable_of_iff _ (ModulePlan.linkableB_iff B P)

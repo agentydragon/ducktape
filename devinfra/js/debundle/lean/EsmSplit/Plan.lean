@@ -23,16 +23,10 @@ namespace EsmSplit
 
 /-! ## ModuleAssignment: what the user writes -/
 
-inductive UnitRef
-  /-- the statement that declares this name -/
-  | name (u : Name)
-  /-- the statement at this position in the bundle (for statements that declare nothing) -/
-  | stmt (i : Nat)
-  deriving Repr
-
 structure ModuleAssignment where
   entry : ModName
-  modules : List (ModName × List UnitRef)
+  /-- Each module with the bundle positions of the units it holds. -/
+  modules : List (ModName × List Nat)
   /-- Import priority. When given, the entry imports every other module in this order and
   every module orders its imports by it. When empty, imports follow where each module's code
   first appeared in the bundle. -/
@@ -44,13 +38,9 @@ structure ModuleAssignment where
   privateEntryBody : Bool := false
   deriving Repr
 
-def UnitRef.claims (B : Bundle) (i : Nat) : UnitRef → Bool
-  | .name u => (B.stmt i).defs.contains u
-  | .stmt k => k == i
-
-/-- Modules whose unit refs pick statement `i`. A faithful spec has exactly one. -/
-def ModuleAssignment.claimants (S : ModuleAssignment) (B : Bundle) (i : Nat) : List ModName :=
-  (S.modules.filter fun (_, sels) => sels.any (·.claims B i)).map (·.1)
+/-- Modules that list statement `i`. A faithful spec has exactly one. -/
+def ModuleAssignment.claimants (S : ModuleAssignment) (i : Nat) : List ModName :=
+  (S.modules.filter fun (_, ids) => ids.contains i).map (·.1)
 
 /-! ## ModulePlan: the split program -/
 
@@ -159,10 +149,10 @@ def Faithful (B : Bundle) (S : ModuleAssignment) (P : ModulePlan) : Prop :=
   P.entry = S.entry ∧
     P.mods.map (·.name) = S.modules.map (·.1) ∧
     (P.mods.map (·.name)).Nodup ∧
-    (∀ i ∈ List.range B.length, (S.claimants B i).length = 1) ∧
-    (∀ m ∈ P.mods, ∀ i ∈ List.range B.length, i ∈ m.stmts ↔ S.claimants B i = [m.name]) ∧
+    (∀ i ∈ List.range B.length, (S.claimants i).length = 1) ∧
+    (∀ m ∈ P.mods, ∀ i ∈ List.range B.length, i ∈ m.stmts ↔ S.claimants i = [m.name]) ∧
     (∀ m ∈ P.mods, ∀ i ∈ m.stmts, i < B.length) ∧
-    (∀ ms ∈ S.modules, ∀ sel ∈ ms.2, ∃ i ∈ List.range B.length, sel.claims B i = true)
+    (∀ ms ∈ S.modules, ∀ i ∈ ms.2, i < B.length)
 
 /-- Every `import` names real exports of a real other module, each a binding that module declares; no name is bound
 twice in a module; every glue `export` names a local declaration. With `ExportsUnique`, an ES engine would link these

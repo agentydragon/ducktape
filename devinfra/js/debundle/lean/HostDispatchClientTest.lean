@@ -18,7 +18,7 @@ private def bundle : EsmSplit.Bundle :=
 
 private def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs", sequential := true, order := ["reader.mjs"]
-    modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2])] }
+    modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2])] }
 
 private def check (name : String) : IO Unit := do
   let body := statements name
@@ -105,7 +105,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
     .decl .const "result" (.call (.host "register") [.var "read"]), suffix]
   let defs := if mode == .suffixThrow then [] else ["seen"]
   let rows := bundle ++ [{ src := "", defs, eager := ["value"], effect := true }]
-  let layout := { spec with modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2, .stmt 3])] }
+  let layout := { spec with modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2, 3])] }
   let plan := EsmSplit.mkPlan rows layout
   unless decide (EsmSplit.Valid rows layout plan ∧ FootprintsOfSyntax body rows ∧ OrderKept body plan) do
     throw (IO.userError "invalid reentrant split")

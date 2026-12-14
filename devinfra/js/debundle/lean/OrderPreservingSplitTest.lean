@@ -27,7 +27,7 @@ private def source : Program :=
 
 private def spec : EsmSplit.ModuleAssignment :=
   { entry
-    modules := [(worker, [.name "seed", .name "read"]), (entry, [.stmt 2, .stmt 3])] }
+    modules := [(worker, [0, 1]), (entry, [2, 3])] }
 
 private def checkValue (p : Program) : IO Unit := do
   let some [("result", address)] :=
@@ -56,16 +56,15 @@ def source (initial : Expr) : Program :=
 
 def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs"
-    modules := [("worker.mjs", [.name "seed"]), ("entry.mjs", [.name "result"])] }
+    modules := [("worker.mjs", [0]), ("entry.mjs", [1])] }
 
 /-- The existing checked split assigns positions in the compact executable
 list, which differs from the original CoreJS unit IDs after the metadata gap. -/
 theorem compactPlacement :
     requestedPlacement (source (.num 42)) spec = [(0, "worker.mjs"), (1, "entry.mjs")] := by cbv
 
-/-! Name selectors refer to compact executable positions in #20061. Resolve
-each selected position back to its original unit ID before checking placement.
-This example does not interpret ordinal selectors for metadata positions. -/
+/-! Module lists hold compact executable positions (#20061). Resolve each
+position back to its original unit ID before checking placement. -/
 
 def requestedSourcePlacement (input : Program) (request : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   match input.modules with
@@ -112,14 +111,8 @@ def build (initial : Expr) (input : Program) (request : EsmSplit.ModuleAssignmen
   unless
     request.entry == "entry.mjs" && request.order.isEmpty && !request.sequential &&
       !request.privateEntryBody &&
-      request.modules.map Prod.fst == ["worker.mjs", "entry.mjs"] &&
-      request.modules.all
-        (fun (_, selectors) =>
-          selectors.all fun selector =>
-            match selector with
-            | .name name => name == "seed" || name == "result"
-            | .stmt _ => false) do
-    throw "sparse fixture requires the two named-selector modules"
+      request.modules == [("worker.mjs", [0]), ("entry.mjs", [1])] do
+    throw "sparse fixture requires one executable unit per module"
   let output : Program :=
     ⟨"entry.mjs",
       [⟨"worker.mjs", [], [(0, .decl .const "seed" initial)], [("seed", "seed")]⟩,
@@ -200,9 +193,9 @@ def test : IO Unit := do
   let extra :=
     { spec with
       modules :=
-        [("worker.mjs", [.name "seed", .name "missing"]), ("entry.mjs", [.name "result"])] }
+        [("worker.mjs", [0, 2]), ("entry.mjs", [1])] }
   match build (.num 42) original extra with
-  | .error "sparse fixture requires the two named-selector modules" =>
+  | .error "sparse fixture requires one executable unit per module" =>
     pure ()
   | _ =>
     throw (IO.userError "an unsupported selector was not refused")
@@ -244,7 +237,7 @@ public def main : IO Unit := do
   let normal ← IO.ofExcept (checkedSplit source spec .normalCompletion)
   let _ ← IO.ofExcept (checkOutput normal output)
   let rejected :=
-    { spec with modules := [(worker, [.name "read", .name "result"]), (entry, [.stmt 0, .stmt 3])] }
+    { spec with modules := [(worker, [1, 2]), (entry, [0, 3])] }
   for guarantee in [Guarantee.allOutcomes, .normalCompletion] do
     match checkedSplit source rejected guarantee with
     | .error "requested placement changes the source unit order" =>
