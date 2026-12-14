@@ -12,6 +12,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 )
 
+const (
+	livePartialTargetDivisor = 4
+	// Leave larger frames in the ordinary cut stream so related payloads
+	// have a wider compression window.
+	livePartialMaxFrame = eventcodec.GzipThreshold / 2
+)
+
 const insertJournalBlock = `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) VALUES($1,$2,$3,$4)`
 
 // Fetch payloads only when the combined tail might seal. The pending run
@@ -73,19 +80,29 @@ func readLiveTail(ctx context.Context, q journalQueryer, sessionID string, throu
 }
 
 // A zero byte budget disables the small-tail guard when pending rows can
-// already seal or their stored lengths do not tell us their framed size.
+// already seal a full or early block, or their stored lengths do not tell us
+// their framed size.
 func liveTailByteBudget(profile eventblock.Profile, pending [][]byte) int {
 	if len(pending) >= profile.TargetEntries {
 		return 0
 	}
 	remaining := profile.TargetBytes
+	canSealPartial := len(pending) >= livePartialEntryTarget(profile)
 	for _, wire := range pending {
 		if len(wire)+4 >= remaining || eventcodec.IsGzip(wire) {
 			return 0
 		}
 		remaining -= len(wire) + 4
+		canSealPartial = canSealPartial && len(wire) <= livePartialMaxFrame
+	}
+	if canSealPartial {
+		return 0
 	}
 	return remaining
+}
+
+func livePartialEntryTarget(profile eventblock.Profile) int {
+	return max(8, (profile.TargetEntries+livePartialTargetDivisor-1)/livePartialTargetDivisor)
 }
 
 // writeLiveJournalBlocks advances through the last installed block, inserting
@@ -116,7 +133,7 @@ func (s *Store) writeLiveJournalBlocks(ctx context.Context, tx *sql.Tx, session 
 		}
 	}
 	written := through
-	err = s.packLiveJournal(entries, session.Cursor, func(source []packingEntry, payload []byte) error {
+	err = s.packLiveJournal(entries, through, session.Cursor, func(source []packingEntry, payload []byte) error {
 		stored, comparable := standaloneBytes(source)
 		if payload == nil || !comparable || len(payload) >= stored {
 			return nil
@@ -138,7 +155,7 @@ func (s *Store) writeLiveJournalBlocks(ctx context.Context, tx *sql.Tx, session 
 
 // Keep one idle encoder per store. An overlapping flush can allocate its own
 // instead of waiting for another transaction's block writes.
-func (s *Store) packLiveJournal(entries iter.Seq[packingEntry], through uint64, emit func([]packingEntry, []byte) error) error {
+func (s *Store) packLiveJournal(entries iter.Seq[packingEntry], persistedThrough, through uint64, emit func([]packingEntry, []byte) error) error {
 	packer := s.idleJournalPacker.Swap(nil)
 	if packer == nil || packer.Profile() != s.eventBlockProfile {
 		var err error
@@ -184,7 +201,36 @@ func (s *Store) packLiveJournal(entries iter.Seq[packingEntry], through uint64, 
 			}
 		}
 	}
-	return packPage()
+	if err := packPage(); err != nil || len(page) == 0 {
+		return err
+	}
+
+	// The remaining page is the contiguous suffix left by the normal cuts.
+	// Prior rows can join it, but only new input qualifies it for an early seal.
+	firstPending := len(page)
+	for firstPending > 0 && page[firstPending-1].sequence > persistedThrough {
+		firstPending--
+	}
+	if len(page)-firstPending < livePartialEntryTarget(packer.Profile()) {
+		return nil
+	}
+	frames := make([][]byte, len(page))
+	for i, entry := range page {
+		if len(entry.frame) > livePartialMaxFrame {
+			return nil
+		}
+		frames[i] = entry.frame
+	}
+	payload, err := packer.Encode(frames)
+	if err != nil {
+		return err
+	}
+	// The block must pay for itself from the ordinary writes it avoids now.
+	pendingStoredBytes, _ := standaloneBytes(page[firstPending:])
+	if len(payload)*2 >= pendingStoredBytes {
+		return nil
+	}
+	return emit(page, payload)
 }
 
 func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, source []packingEntry, payload []byte) error {

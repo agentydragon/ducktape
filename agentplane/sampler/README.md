@@ -288,9 +288,11 @@ With `event_block_v2_writes` enabled, each append combines pending events with t
 persisted tail in the same transaction. It seals a contiguous run when the byte or entry target
 is reached, or a gap or unpackable frame ends the run. If the block is smaller than the
 standalone encoding, it writes the block directly and removes any rows the block replaces.
-Events outside such a block stay in standalone rows, including a partial tail when a Session
-goes idle. An event larger than the byte target can still fit within the 8 MiB hard limit,
-including framing.
+A final partial run can seal early when it has at least eight new events and those events
+fill a quarter of the entry target. Every frame in the run must be at most 2 KiB. The block
+must use less than half the bytes needed for the new standalone encodings. Other events stay
+in standalone rows. An event larger than the byte target can still fit within the 8 MiB
+hard limit, including framing.
 
 The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
 For each Session, it captures a fixed opening cursor and processes batches
