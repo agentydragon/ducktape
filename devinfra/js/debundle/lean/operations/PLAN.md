@@ -6,9 +6,9 @@ the intended files, and the emitted program preserves observable behavior
 under the stated host and loader assumptions. Check both on the files we
 actually write. A re-export alone earns no credit for placing an implementation.
 
-## Progress and next steps (2026-12-13)
+## Progress and next steps (2026-12-14)
 
-**D1 is open.** [Devel at adfb41caaa](https://github.com/agentydragon/ducktape/commit/adfb41caaab032e949c3978db9b31b73b7af9ad8)
+**D1 is open.** [Devel at 207e674774](https://github.com/agentydragon/ducktape/commit/207e6747744f6b3e78704edb6c688da90a17e9c9)
 checks the program decoded from staged files after template installation.
 The proofs use the final accepted names.
 
@@ -44,39 +44,44 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 [Strict publication](Operations/Main.lean) still requires `all-outcomes` and
 normal synchronous startup in an admitted world.
 
-**Across registration (#24548, #24576).** [Reentry](Operations/GraphRetainedReplyTest.lean)
-can change a public sample even when both runs return normally. For a private
-Boolean `const`, the [frame check](Operations/RegistrationFrame.lean) verifies
-both linked schedules, matching initial states and exports, and an uninitialized
-cell in its own region. Public roots and reachable state must exclude that
-region. The prefix and call must neither capture it nor allocate there.
-This proves normal equivalence only. In the [controls](Operations/RegistrationFrameTest.lean),
-the same host throw leaves `flag` initialized on just one side, refuting
-`all-outcomes`. The idempotent store `var flag = undefined` preserves its
-link-time value and passes the exact check even on a throw.
+**Registration.** A [private Boolean initializer](Operations/RegistrationFrame.lean)
+can cross registration under isolation for normal runs only. On a host throw,
+[one side alone initializes the flag](Operations/RegistrationFrameTest.lean).
+The [staged split](staged_registration_test.mjs) instead crosses an idempotent
+`var flag = undefined`. Given an admitted source run ending normally or
+throwing with a public write, [test-only readback](Operations/RegistrationReadback.lean)
+transfers the cell and final state through an `all-outcomes` layout.
 
-**Next:** Carry the idempotent crossing through a staged split with the
-callback and writer in separate modules. Check the live write on return and
-throw. Reject a lost write or changed public cell; refuse the private frame
-if the callback captures the flag.
+The [retained alias theorem](Operations/RetainedAlias.lean) is also test-only.
+It assumes ordered links and a source execution that reaches the registration
+call. For finite replies including reentry, it preserves the handed slot and
+export address. Given a normal or throwing ending, both programs start
+the next delivery in the same state.
 
-The idempotent control is only a step toward [D1](#the-first-theorem).
-Split the writer from its cell, keep a public alias, and replay accepted IDs
-across a refusal and rename. After an effectful prefix, cover every reply and
-reentry, call the retained handle again and check that only the handled path
-reaches confirmation. Separately reject a branch mutation missed by one
-recording and a dropped write. Run the published entry in Node, verify that
-refusals leave no output or certificate, and audit the Lean axioms.
+In the [fixture](fixtures/retained_alias/README.md), the writer calls a
+source-defined setter that stays with the cell. Moving the assignment
+would write to an import and is refused. The [CLI test](retained_alias_test.mjs)
+replays the accepted batch and rename. Node checks that a later `false` changes
+`current` but not `seen`, exposing a constant write missed at startup.
 
-**Exact swaps (#24577).** [Local proof search](../EsmSplit/CoreJS/ExactProjectedSwap.lean)
-now tries a literal allocation beside a scalar. Both units still need independent
-regions and uniform bounded runs. The [strict split](graph_exchange_test.mjs)
-certifies an array and scalar in either order. Advancing an array that reads
-the scalar would enter its temporal dead zone.
+**Next:** After an exchange, derive matching registration requests from
+the installed programs for every admitted reply to an earlier host call
+that lets the source reach registration. Check that only the handled
+callback failure reaches confirmation. Reject a changed
+callback handle or a dropped write on the unrecorded branch. A stop before
+registration cannot witness a reached call.
 
-**Next:** Move a literal across two independent scalars and check both swaps
-against the emitted graph. If either scalar supplies an element, refuse the
-move before publication, even if the other swap succeeds.
+**Exact swaps.** [Readback](Operations/GraphRealizationTest.lean) checks both
+exchanges when a literal array crosses two independent scalars in either
+direction. [Prefix projection](../EsmSplit/CoreJS/ExactProjectedSwap.lean)
+also permits an array to read an initialized numeric constant, including
+an imported alias, if both linked prefixes yield the same literal array.
+[Strict tests](graph_exchange_test.mjs) refuse crossing either supplier.
+
+**Next:** Close the [local call gap](all_outcomes_crossing_test.mjs).
+Certify moving a marker across a call that returns a constant by proving
+the callee returns independently or exhausts fuel at each bound. Refuse a callee
+that reads the marker or can throw before it initializes.
 
 **Queued work.** The [job observer](../EsmSplit/CoreJS/JobObservation.lean)
 compares queue order and the heap reachable from jobs separately from the
@@ -87,23 +92,19 @@ distinguishes two otherwise identical synchronous views. The
 an empty queue for user throws and engine-error stops. An `unknown` stop
 has no such premise.
 
-**Bounded reactions (#24575, #24587).** After normal startup the
-[test-only step](Operations/GraphReadbackThenStep.lean) checks the FIFO head,
-closure capture and resolving functions. A [throwing handler](Operations/GraphReadbackRejection.lean)
-writes and throws `43`, rejecting its derived promise. The
-[bounded continuation](Operations/GraphReadbackContinuation.lean) preserves
-intermediate states across staged decode and template installation. In the
-[executable check](Operations/GraphReadbackTraceTest.lean), `progress` goes
-3 → 34 → 345. The waiting job fulfills its promise with `undefined`. The
-rejection listener then fulfills its own promise with `43`, leaving the queue
-empty in this example.
-[Node](exchanged_export_read_test.mjs) confirms the public results on both
-entries. The CLI does not schedule jobs.
+**Bounded reactions.** After normal startup, a [handler](Operations/GraphReadbackRejection.lean)
+queues a job before throwing `43`. The [test-only continuation](Operations/GraphReadbackContinuation.lean)
+checks each actual FIFO head and uses its capability’s resolver. In the
+[decoded split](Operations/GraphReadbackTraceTest.lean), the waiting job,
+new job and rejection listener update `progress` in order: 3 → 34 → 345 → 3456.
+[Node](exchanged_export_read_test.mjs) agrees on both entries. The CLI
+certifies startup only.
 
-**Next:** Have the throwing handler enqueue another job before it throws.
-Require the waiting job, new job and rejection listener in that order.
-Fail on a reordered queue, changed capture or wrong resolver. Neither
-`unknown` nor exhausted fuel counts as a throw or a successful step.
+**Next:** Let the waiting handler call a retained handle before returning.
+For both a return and a throw from that callback, check the live cell,
+derived promise and residual FIFO after each step. Reject a substituted
+handle or a skipped job. Neither a model stop nor exhausted fuel counts
+as a completed delivery.
 
 The [discarded await](../EsmSplit/CoreJS/AwaitFulfillment.lean) has no result
 capability. [Settling its outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
@@ -213,11 +214,11 @@ still stops at the callback write. Its Node controls show a live callback
 and why sampling before and after startup can miss a temporary setter.
 
 Keep Zod’s public `parse` and `safeParse` comparisons separate from the
-observations bracketing startup. For Lodash, reduce the [2026-12-13 staging
-stop at 642](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-to a native comparison of `Function.prototype.toString` on a lowered
-closure without a source site. The `constructorBindings` profile still
-stops at 422 without `DataView` tag evidence.
+observations bracketing startup. For Lodash, reproduce the [earlier staging
+stops](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
+with independent tests for `DataView` tag lookup and `Function.prototype.toString`
+on a lowered closure. [Measured builtin source](README.md#isolated-node-vm)
+covers neither operation.
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
