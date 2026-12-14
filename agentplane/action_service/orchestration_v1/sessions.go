@@ -16,8 +16,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,11 +43,14 @@ func dispatchResult(response interface{ GetDispatch() *dispatcherpb.Dispatch }, 
 // the current UID too.
 func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, ref contract.SandboxRef) (*environmentpb.EnvironmentDescriptor, error) {
 	environment, err := backend.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: e.binding.Namespace, Name: ref.Name, Uid: string(ref.UID)},
+		Environment: &environmentpb.EnvironmentSelector{Uid: string(ref.UID)},
 	})
 	switch {
 	case err == nil:
-		return environment, nil
+		target := environment.GetTarget()
+		if target.GetUid() == string(ref.UID) && target.GetNamespace() == e.binding.Namespace && (ref.Name == "" || target.GetName() == ref.Name) {
+			return environment, nil
+		}
 	case status.Code(err) != codes.NotFound:
 		return nil, environmentError("reading the Sandbox", err)
 	}

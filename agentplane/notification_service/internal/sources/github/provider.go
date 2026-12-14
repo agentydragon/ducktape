@@ -138,6 +138,14 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		retryAt = earlierRetryAt(retryAt, reviewRetry)
 	}
 
+	for _, event := range source.CommentEvents() {
+		commentRetry, err := p.refreshComments(ctx, subject, base, event)
+		if err != nil {
+			return err
+		}
+		retryAt = earlierRetryAt(retryAt, commentRetry)
+	}
+
 	filters := source.Filters()
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
 		SubscriptionID: due.ID, Subject: subject,
@@ -158,7 +166,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, subject githubstate.SubjectKey, refresh func(context.Context, githubstate.RefreshLease) error) (*time.Time, error) {
 	lease, err := p.state.Acquire(ctx, key)
 	if err == nil && lease != nil {
-		err = refresh(p.budgetOperation(ctx), *lease)
+		err = refresh(p.budgetOperation(ctx, *lease), *lease)
 	}
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {

@@ -168,16 +168,16 @@ fn chunk_fact_purity_rules() {
             &[PurityRule::UnknownNew],
         ),
         (
-            "new Map of fresh-spread registry entries with plain-data members",
+            "new Map of fresh-spread entries with plain-data members",
             r#"
-    const m = {
-        systemToolWebSearchId: "SYS_FN16",
-        dataTypeUrlId: "SYS_D10",
+    const ids = {
+        searchTool: "search",
+        recordType: "json",
     };
-    const includeUrl = true;
+    const includeRecord = true;
     const registry = new Map([
-        ...[[m.systemToolWebSearchId, () => io()]],
-        ...(includeUrl ? [[m.dataTypeUrlId, function () { globalThis.touched = true; }]] : []),
+        ...[[ids.searchTool, () => io()]],
+        ...(includeRecord ? [[ids.recordType, function () { globalThis.touched = true; }]] : []),
     ]);
 "#,
             "registry",
@@ -187,7 +187,7 @@ fn chunk_fact_purity_rules() {
             "fresh-spread registry does not bless an unknown member read",
             r#"
     const registry = new Map([
-        ...[[m.systemToolWebSearchId, () => 1]],
+        ...[[ids.searchTool, () => 1]],
     ]);
 "#,
             "registry",
@@ -1105,40 +1105,37 @@ fn plain_data_ts_enum_iife_member_reads_classify_pure() {
 }
 
 #[test]
-fn plain_data_default_param_write_to_shadowed_m_keeps_system_ids_plain() {
-    // an upstream Vite-style shape: the chunk also has a top-level `const m`
-    // plain-data systemIds table, while Vite emits a helper with
-    // a default parameter named `m` and a later default param
-    // writes `m.f = [...]`. That write targets the parameter
-    // binding, not the top-level systemIds object, so it must
-    // not disqualify top-level `m` from PlainData.
+fn plain_data_default_param_write_to_shadowed_ids_keeps_table_plain() {
+    // A helper's default parameter shadows a top-level table with the same
+    // name. Its default expression writes only the parameter, so the table
+    // remains PlainData.
     let src = r#"
-    const m = {
-        systemToolWebSearchId: "SYS_FN16",
-        dataTypeUrlId: "SYS_D10",
+    const ids = {
+        search: "search",
+        dataType: "json",
     };
-    const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [0, 1])) => d;
-    const readSystemToolId = () => m.systemToolWebSearchId;
-    const readDataTypeUrlId = () => m.dataTypeUrlId;
+    const dependencyPaths = (indices, ids = dependencyPaths, paths = ids.paths || (ids.paths = ["a.js", "b.js"])) => indices.map((index) => paths[index]);
+    const readSearchId = () => ids.search;
+    const readDataType = () => ids.dataType;
 "#;
     let graph = TestGraph::new(src);
-    assert!(graph.is_plain_data("m"));
-    assert_eq!(graph.function_rules("readSystemToolId"), Some(vec![]));
-    assert_eq!(graph.function_rules("readDataTypeUrlId"), Some(vec![]));
+    assert!(graph.is_plain_data("ids"));
+    assert_eq!(graph.function_rules("readSearchId"), Some(vec![]));
+    assert_eq!(graph.function_rules("readDataType"), Some(vec![]));
 }
 
 #[test]
 fn plain_data_rest_and_destructuring_param_writes_shadow_top_level_candidate() {
     let src = r#"
-    const m = { systemToolWebSearchId: "SYS_FN16" };
-    function viaRest(...m) { m.f = [0]; }
-    function viaObject({ m }) { m.f = [1]; }
-    function viaArray([m]) { m.f = [2]; }
-    const readSystemToolId = () => m.systemToolWebSearchId;
+    const ids = { searchTool: "search" };
+    function viaRest(...ids) { ids.f = [0]; }
+    function viaObject({ ids }) { ids.f = [1]; }
+    function viaArray([ids]) { ids.f = [2]; }
+    const readSearchToolId = () => ids.searchTool;
 "#;
     let graph = TestGraph::new(src);
-    assert!(graph.is_plain_data("m"));
-    assert_eq!(graph.function_rules("readSystemToolId"), Some(vec![]));
+    assert!(graph.is_plain_data("ids"));
+    assert_eq!(graph.function_rules("readSearchToolId"), Some(vec![]));
 }
 
 #[test]
@@ -1188,17 +1185,17 @@ fn plain_data_object_keys_arg_on_param_shadowed_name_is_not_pure() {
 }
 
 #[test]
-fn plain_data_real_top_level_m_write_still_disqualifies_after_vite_helper() {
+fn plain_data_real_top_level_ids_write_still_disqualifies_after_shadowed_helper() {
     let src = r#"
-    const m = { systemToolWebSearchId: "SYS_FN16" };
-    const __vite__mapDeps = (i, m = __vite__mapDeps, d = m.f || (m.f = [0, 1])) => d;
-    function mutateRealM() { m.f = [2]; }
-    const readSystemToolId = () => m.systemToolWebSearchId;
+    const ids = { search: "search" };
+    const dependencyPaths = (indices, ids = dependencyPaths, paths = ids.paths || (ids.paths = ["a.js", "b.js"])) => indices.map((index) => paths[index]);
+    function mutateIds() { ids.paths = ["c.js"]; }
+    const readSearchId = () => ids.search;
 "#;
     let graph = TestGraph::new(src);
-    assert!(!graph.is_plain_data("m"));
+    assert!(!graph.is_plain_data("ids"));
     assert_eq!(
-        graph.function_rules("readSystemToolId"),
+        graph.function_rules("readSearchId"),
         Some(vec![PurityRule::UnknownMember])
     );
 }
@@ -1206,28 +1203,27 @@ fn plain_data_real_top_level_m_write_still_disqualifies_after_vite_helper() {
 #[test]
 fn plain_data_unshadowed_default_param_write_disqualifies_top_level_candidate() {
     let src = r#"
-    const m = { systemToolWebSearchId: "SYS_FN16" };
-    const helper = (d = (m.f = [0, 1])) => d;
-    const readSystemToolId = () => m.systemToolWebSearchId;
+    const ids = { searchTool: "search" };
+    const helper = (paths = (ids.paths = ["a.js", "b.js"])) => paths;
+    const readSearchToolId = () => ids.searchTool;
 "#;
     let graph = TestGraph::new(src);
-    assert!(!graph.is_plain_data("m"));
+    assert!(!graph.is_plain_data("ids"));
     assert_eq!(
-        graph.function_rules("readSystemToolId"),
+        graph.function_rules("readSearchToolId"),
         Some(vec![PurityRule::UnknownMember])
     );
 }
 
 #[test]
 fn plain_data_let_with_plain_literal_replacement_is_tracked() {
-    // The `applySystemConfigOverrides` shape from gaffer-private:
     // `let envConfig = {…}` with every reassignment being
     // `envConfig = { ...envConfig, ...n }`. Object spread in the
     // RHS is admitted — `CopyDataProperties` writes data
     // descriptors regardless of source shape, so the post-write
     // value still has no accessor channels.
     let src = r#"
-    let envConfig = { REACT_APP_ENV: "production", FOO: 1 };
+    let envConfig = { APP_MODE: "production", FOO: 1 };
     const applyOverrides = (n) => {
         envConfig = { ...envConfig, ...n };
     };
@@ -1478,18 +1474,20 @@ fn body_shadowed_declared_pure_binding_is_not_pure() {
 
 #[test]
 fn body_shadowed_pure_member_binding_is_not_pure() {
-    // SOUNDNESS: same for `pure_members` — `b.forwardRef(...)` on
+    // SOUNDNESS: same for `pure_members` — `b.wrapCallback(...)` on
     // a param `b` is not the annotated vendor namespace.
     let src = r#"
     import * as b from "vendor";
-    function f(b) { return b.forwardRef(1); }
-    function g() { return b.forwardRef(1); }
+    function f(b) { return b.wrapCallback(1); }
+    function g() { return b.wrapCallback(1); }
 "#;
     let module = parse(src);
     let body = top_level_item_views(&module.body);
     let shadowed = compute_shadowed_globals(&body);
-    let declared_pure_members: BTreeMap<String, BTreeSet<String>> =
-        BTreeMap::from([("b".to_string(), BTreeSet::from(["forwardRef".to_string()]))]);
+    let declared_pure_members: BTreeMap<String, BTreeSet<String>> = BTreeMap::from([(
+        "b".to_string(),
+        BTreeSet::from(["wrapCallback".to_string()]),
+    )]);
     let graph = ChunkCodeGraph::build_full(
         &body,
         &shadowed,

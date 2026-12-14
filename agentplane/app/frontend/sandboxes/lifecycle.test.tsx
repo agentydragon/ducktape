@@ -8,6 +8,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
 import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
+import {
+  SessionSchema,
+  SessionStatus_Admission as Admission,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { ConfirmDelete } from "./lifecycle";
 
 const mocks = vi.hoisted(() => ({
@@ -133,5 +137,60 @@ it("rechecks the Sandbox's binding UID after the Session inventory returns", asy
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  await unmount();
+});
+
+const environment = { name: "sandbox", uid: "sandbox-uid" };
+const hosted = create(SessionSchema, {
+  sessionId: "hosted",
+  placement: { kind: { case: "environmentHosted", value: { environment } } },
+  status: { admission: Admission.OPEN },
+});
+const central = create(SessionSchema, {
+  sessionId: "central",
+  placement: { kind: { case: "centralSamplerV1", value: { executorEnvironment: environment } } },
+  status: { admission: Admission.OPEN },
+});
+
+it("links to both kinds of open Session even without a verified Identity", async () => {
+  mocks.sessions.mockResolvedValueOnce([hosted, central]);
+  const { button, unmount } = await mountConfirmation(undefined);
+  expect(button("Delete").disabled).toBe(true);
+  for (const id of ["hosted", "central"]) {
+    expect(document.querySelector(`[role="dialog"] a[href="/threads/${id}"]`)?.textContent).toBe(id);
+  }
+  await unmount();
+});
+
+it("ignores closed Sessions and a different incarnation, but catches a late attachment", async () => {
+  mocks.sessions.mockResolvedValueOnce([
+    create(SessionSchema, {
+      sessionId: hosted.sessionId,
+      placement: hosted.placement,
+      status: { admission: Admission.CLOSED },
+    }),
+    create(SessionSchema, {
+      sessionId: central.sessionId,
+      status: central.status,
+      placement: {
+        kind: { case: "centralSamplerV1", value: { executorEnvironment: { ...environment, uid: "other" } } },
+      },
+    }),
+  ]);
+  const { button, unmount } = await mountConfirmation("reader-uid");
+  expect(button("Delete").disabled).toBe(false);
+  mocks.sessions.mockResolvedValueOnce([central]);
+  await act(async () => button("Delete").click());
+  expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
+  expect(button("Delete").disabled).toBe(true);
+  expect(document.body.textContent).toContain("central");
+  await unmount();
+});
+
+it("blocks deletion if the Session inventory fails", async () => {
+  mocks.sessions.mockRejectedValueOnce(new Error("inventory unavailable"));
+  const { button, unmount } = await mountConfirmation(undefined);
+  expect(button("Delete").disabled).toBe(true);
+  expect(document.body.textContent).toContain("inventory unavailable");
   await unmount();
 });

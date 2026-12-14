@@ -28,13 +28,13 @@ The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-
 
 ## Recorded requests and outcomes
 
-| Existing request family                                                                 | Certified | Refused, no output | Evidence                                                                                                                                                 |
-| --------------------------------------------------------------------------------------- | --------: | -----------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full readable library halves, one per library                                           |       0/4 |                  4 | [Cohort](https://app.buildbuddy.io/invocation/a7d2a9ee-85c0-4497-bc62-d3306cbc5f73)                                                                      |
-| Additional full Acorn and semver requests (advance second; also Acorn's first function) |       0/3 |                  3 | [Library ladder](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550)                                                              |
-| Excalidraw scroll pair on unchanged editor bytes                                        |       0/1 |                  1 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550), [pinned wrapper control](../excalidraw/scroll_refusal.md) |
-| Debundle corpus ordinary adapter                                                        |     0/122 |                122 | [Corpus replay](https://app.buildbuddy.io/invocation/70bcd72d-a120-442f-a1ad-6652cc5b8ea9)                                                               |
-| Dedicated corpus catchall export request                                                |       1/1 |                  0 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550): emitted, disk rechecked, Node matched                     |
+| Existing request family                                                                 | Certified | Refused, no output | Evidence                                                                                                                             |
+| --------------------------------------------------------------------------------------- | --------: | -----------------: | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Full readable library halves, one per library                                           |       0/4 |                  4 | [Cohort](https://app.buildbuddy.io/invocation/a7d2a9ee-85c0-4497-bc62-d3306cbc5f73)                                                  |
+| Additional full Acorn and semver requests (advance second; also Acorn's first function) |       0/3 |                  3 | [Library ladder](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550)                                          |
+| Excalidraw scroll pair on unchanged editor bytes                                        |       0/1 |                  1 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550)                                        |
+| Debundle corpus ordinary adapter                                                        |     0/122 |                122 | [Corpus replay](https://app.buildbuddy.io/invocation/70bcd72d-a120-442f-a1ad-6652cc5b8ea9)                                           |
+| Dedicated corpus catchall export request                                                |       1/1 |                  0 | [Same focused run](https://app.buildbuddy.io/invocation/7218de38-c37b-4034-a207-4c0b63036550): emitted, disk rechecked, Node matched |
 
 The unsafe read-before-initialization control, wrong-owner control, tampered
 artifact, and projected Excalidraw examples are outside the denominators.

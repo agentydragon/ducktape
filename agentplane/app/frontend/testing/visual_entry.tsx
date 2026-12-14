@@ -127,7 +127,6 @@ import {
 import { DurationSchema, TimestampSchema, ValueSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { SubjectSchema } from "../../../policy/api/v1alpha1/policy_types_pb";
 import {
-  EnvironmentTargetSchema,
   IdentitySchema as PrincipalIdentitySchema,
   ServiceAccountIdentitySchema,
   ServiceAccountSchema,
@@ -394,6 +393,18 @@ function notificationFrames(session: string, delta: boolean): unknown[] {
         },
       ],
       subject: { repositoryId: "102", subject: { pullRequest: { number } }, lastSuccessAt: ago(60000) },
+      ...(number === 2
+        ? {
+            issueComments: {
+              errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+              error: "Conversation comments denied (HTTP 403)",
+              errorSince: ago(30000),
+              errorObservedAt: ago(10000),
+              retryAt: ago(-60000),
+            },
+            reviewComments: { lastSuccessAt: ago(60000) },
+          }
+        : {}),
     },
   });
   const subscriptions = first
@@ -1834,14 +1845,9 @@ routes.push(
   ],
   [
     "GET",
-    /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):resources$/,
-    (match, query) => {
-      const sandbox = SANDBOXES.find(
-        ({ target }) =>
-          target?.namespace === decodeURIComponent(match[1]) &&
-          target?.name === decodeURIComponent(match[2]) &&
-          target?.uid === query.get("target.uid")
-      );
+    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):resources$/,
+    (match) => {
+      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
       return sandbox ? toJson(EnvironmentResourcesSchema, visualResources(sandbox)) : undefined;
     },
   ],
@@ -1850,18 +1856,17 @@ routes.push(
     /^\/upstream\/environments\/v1\/environments:batchGetResourceSummaries$/,
     (_match, _query, _signal, request) => {
       if (!request) throw new Error("Missing resource summary request");
-      const { targets } = fromJson(BatchGetEnvironmentResourceSummariesRequestSchema, JSON.parse(request) as JsonValue);
+      const { environments } = fromJson(
+        BatchGetEnvironmentResourceSummariesRequestSchema,
+        JSON.parse(request) as JsonValue
+      );
       return toJson(
         BatchGetEnvironmentResourceSummariesResponseSchema,
         create(BatchGetEnvironmentResourceSummariesResponseSchema, {
-          items: targets.map((target) => {
-            const sandbox = SANDBOXES.find(
-              ({ target: candidate }) =>
-                candidate?.uid === target.uid &&
-                candidate.namespace === target.namespace &&
-                candidate.name === target.name
-            );
-            if (!sandbox) return { target, status: ResourceStatus.NOT_FOUND };
+          items: environments.map(({ uid }) => {
+            const sandbox = SANDBOXES.find((item) => item.target?.uid === uid);
+            if (!sandbox?.target) return { target: { uid }, status: ResourceStatus.NOT_FOUND };
+            const target = sandbox.target;
             const resources = visualResources(sandbox);
             return {
               target,
@@ -1875,38 +1880,31 @@ routes.push(
   ],
   [
     "GET",
-    /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):runtime-diagnostics$/,
-    (match, query) =>
-      runtimeDiagnosticsFixture(
-        create(EnvironmentTargetSchema, {
-          namespace: decodeURIComponent(match[1]),
-          name: decodeURIComponent(match[2]),
-          uid: query.get("target.uid") ?? "",
+    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/,
+    (match) =>
+      runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!))!.target!, {
+        environmentRuntimeBootId: "visual-runner-boot-01",
+        lifecycle: acknowledgedQuiescingLifecycleFixture({
+          generation: 3n,
+          sessionId: "ready-session",
+          journalSealUid: "visual-incarnation-01",
+          journalSealCursor: 19n,
+          acknowledgementCursor: 18n,
         }),
-        {
-          environmentRuntimeBootId: "visual-runner-boot-01",
-          lifecycle: acknowledgedQuiescingLifecycleFixture({
-            generation: 3n,
-            sessionId: "ready-session",
-            journalSealUid: "visual-incarnation-01",
-            journalSealCursor: 19n,
-            acknowledgementCursor: 18n,
-          }),
-          processes: [
-            {
-              processId: "visual-claude-process-01",
-              pid: 18001n,
-              harness: Harness.CLAUDE,
-              state: ProcessState.RUNNING,
-              assignedSessionIds: ["ready-session"],
-            },
-          ],
-        }
-      ),
+        processes: [
+          {
+            processId: "visual-claude-process-01",
+            pid: 18001n,
+            harness: Harness.CLAUDE,
+            state: ProcessState.RUNNING,
+            assignedSessionIds: ["ready-session"],
+          },
+        ],
+      }),
   ],
   [
     "POST",
-    /^\/sandboxes\/([^/]+)\/sessions$/,
+    /^\/environment-uids\/([^/]+)\/sessions$/,
     (_match, _query, _signal, body) => {
       if (!queueCreateResponses || body === undefined)
         throw new Error("No queued Session Create fixture is configured");
@@ -2570,11 +2568,10 @@ routes.unshift(
   ],
   [
     "GET",
-    /^\/upstream\/environments\/v1\/environments\/agentplane-visual\/([^/]+):identity-record$/,
-    (match, query) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
-      if (!sandbox || sandbox.target?.uid !== query.get("target.uid"))
-        return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity-record$/,
+    (match) => {
+      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
+      if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.target.name);
       const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
       return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
@@ -2582,37 +2579,32 @@ routes.unshift(
   ],
   [
     "PATCH",
-    /^\/upstream\/environments\/v1\/environments\/agentplane-visual\/([^/]+):identity$/,
+    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
-      const request = body
-        ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string; identityUid?: string })
-        : {};
-      if (!sandbox?.target || sandbox.target.uid !== request.target?.uid)
-        return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
+      const request = body ? (JSON.parse(body) as { actingIdentity?: { uid: string } }) : {};
+      if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
-      const identity = request.identityName
-        ? identities.find(
-            (item) => item.identity?.name === request.identityName && item.identity?.uid === request.identityUid
-          )?.identity
+      const identity = request.actingIdentity?.uid
+        ? identities.find((item) => item.identity?.uid === request.actingIdentity?.uid)?.identity
         : undefined;
-      if ((request.identityName && !identity) || (!request.identityName && request.identityUid))
+      if (request.actingIdentity?.uid && !identity)
         return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
-      if (request.identityName === "git-origin-identity") {
+      if (identity?.name === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
-        publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
+        publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.target.uid}:watch`);
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
       }
-      if (request.identityName === "credential-referenced-identity")
+      if (identity?.name === "credential-referenced-identity")
         return Response.json(
           { code: 9, message: "environment identity is still named by Sessions: session-001" },
           { status: 400 }
         );
-      sandbox.identityName = request.identityName || undefined;
+      sandbox.identityName = identity?.name || undefined;
       sandbox.identityUid = identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
-      publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
+      publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.target.uid}:watch`);
       return {};
     },
   ]
@@ -2687,15 +2679,10 @@ routes.unshift(
 
 routes.unshift([
   "GET",
-  /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+):watch$/,
-  (match, query, signal) => {
+  /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):watch$/,
+  (match, _query, signal) => {
     const frames = (): unknown[] => {
-      const environment = SANDBOXES.find(
-        (item) =>
-          item.target?.namespace === decodeURIComponent(match[1]) &&
-          item.target.name === decodeURIComponent(match[2]) &&
-          item.target.uid === query.get("target.uid")
-      );
+      const environment = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
       return environment ? [{ environment: toJson(EnvironmentDescriptorSchema, environment) }] : [];
     };
     return liveNdjsonWatch(match[0], frames(), frames, signal, flags.has("watchStale"));
@@ -2742,14 +2729,9 @@ routes.unshift([
 routes.unshift(
   [
     "DELETE",
-    /^\/upstream\/environments\/v1\/environments\/([^/]+)\/([^/]+)$/,
-    (match, query) => {
-      const sandbox = SANDBOXES.find(
-        (item) =>
-          item.target?.namespace === decodeURIComponent(match[1]!) &&
-          item.target.name === decodeURIComponent(match[2]!) &&
-          item.target.uid === query.get("target.uid")
-      );
+    /^\/upstream\/environments\/v1\/environment-uids\/([^/]+)$/,
+    (match) => {
+      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
       if (!sandbox) return Response.json({ message: "Sandbox changed" }, { status: 409 });
       // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
       return {};
@@ -2760,9 +2742,9 @@ routes.unshift(
     /^\/upstream\/egress\/v1\/decisions:watch$/,
     (_match, query, signal) => {
       const identity = identities.find(
-        (item) => item.identity?.uid === query.get("filter.exactIdentity.uid")
+        (item) => item.identity?.uid === query.get("filter.identitySelector.uid")
       )?.identity;
-      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+      if (!identity?.uid || query.get("filter.identitySelector.uid") !== identity.uid) {
         return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
       }
       return window.matchMedia("(max-width: 600px)").matches
@@ -2892,11 +2874,15 @@ routes.unshift(
   ],
   [
     "DELETE",
-    /^\/upstream\/policy\/v1\/identities\/agentplane-visual\/([^/]+)$/,
-    (match, query) =>
-      deleteIdentity(decodeURIComponent(match[1]!), query.get("uid"), query.get("validateOnly") === "true"),
+    /^\/upstream\/policy\/v1\/identity-uids\/([^/]+)$/,
+    (match, query) => deleteIdentity(decodeURIComponent(match[1]!), query.get("validateOnly") === "true"),
   ],
-  ["GET", /^\/upstream\/dispatcher\/v1\/sessions$/, () => Response.json({ sessions: [] })],
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions$/,
+    () =>
+      Response.json({ sessions: [...unrecordedSessions.values()].map((session) => toJson(SessionSchema, session)) }),
+  ],
   [
     "GET",
     /^\/upstream\/policy\/v1\/policy-sets:watch$/,
@@ -2927,11 +2913,12 @@ routes.unshift(
           toJson(
             GetActionPolicyResponseSchema,
             actionPolicy(
-              query.has("identity.uid")
+              query.has("identitySelector.uid")
                 ? {
                     name:
-                      identities.find((item) => item.identity?.uid === query.get("identity.uid"))?.identity?.name ?? "",
-                    uid: query.get("identity.uid") ?? "",
+                      identities.find((item) => item.identity?.uid === query.get("identitySelector.uid"))?.identity
+                        ?.name ?? "",
+                    uid: query.get("identitySelector.uid") ?? "",
                   }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )

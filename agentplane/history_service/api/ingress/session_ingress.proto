@@ -15,6 +15,26 @@ service SessionJournalIngress {
   rpc Push(stream PushFrame) returns (stream Acknowledgement);
 }
 
+// Temporary, read-only proof for pruning legacy inline Sampler bodies. Only the
+// configured Sampler service can call this method, without Identity delegation.
+service HTTPBodyMaintenance {
+  rpc GetHTTPBodyHandoff(GetHTTPBodyHandoffRequest) returns (GetHTTPBodyHandoffResponse);
+}
+
+message GetHTTPBodyHandoffRequest {
+  string session_id = 1;
+  string source_id = 2;
+  // Both bindings must match the retained journal, even after retirement.
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.EnvironmentTarget executor = 4;
+}
+
+message GetHTTPBodyHandoffResponse {
+  // The same durable prefix as a Push acknowledgement. No writer is bound,
+  // seal reopened, or snapshot committed by this lookup.
+  Acknowledgement acknowledgement = 1;
+}
+
 message PushFrame {
   oneof frame {
     // First frame, exactly once: the Session's snapshot. Its `session_id` is the UUID the client
@@ -30,7 +50,22 @@ message PushFrame {
     Heartbeat heartbeat = 4;
     // Alternative first frame for an explicitly authorized central sampler.
     SamplerAnnouncement sampler_announce = 5;
+    // Only after the initial acknowledgement advertises batch_limits. A nonempty
+    // batch follows the same ordering and replay rules as individual entries.
+    // It starts at a commit boundary and is committed and acknowledged as a unit.
+    EventBatch batch = 6;
   }
+}
+
+message EventBatch {
+  repeated agentplane.proto.EventEntry entries = 1;
+}
+
+message BatchLimits {
+  uint32 max_entries = 1;
+  // Sum of serialized EventEntry sizes, excluding batch framing. Send an
+  // oversized entry alone using PushFrame.entry followed by a heartbeat.
+  uint32 max_entry_bytes = 2;
 }
 
 // Sent after each commit, and in answer to every heartbeat.
@@ -44,6 +79,9 @@ message Acknowledgement {
   // committed the body or a retention decision for each fragment through cursor.
   // Only this acknowledgement permits the sender to release its pending bytes.
   bool http_body_handoff = 3;
+  // Initial Sampler acknowledgement only. Absence selects individual entries
+  // with a heartbeat at the end of each page for the lifetime of this call.
+  BatchLimits batch_limits = 4;
 }
 
 message SamplerAnnouncement {

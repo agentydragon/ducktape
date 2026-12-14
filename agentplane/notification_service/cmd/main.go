@@ -20,6 +20,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
@@ -136,7 +137,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcher, publisher)
+	var delivery mailbox.Appender = dispatcher
+	var scans []string
+	if c.DispatcherSubscriptions {
+		if err := subscriptions.RetireLegacyWatches(ctx); err != nil {
+			return fmt.Errorf("retire legacy watches: %w", err)
+		}
+	}
+	if c.DiscoverDispatcherWatches || c.DispatcherSubscriptions {
+		delivery = mailbox.Observations{Client: dispatcher, Legacy: !c.DispatcherSubscriptions}
+		scans = []string{"actions", "github"}
+	}
+	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
@@ -144,7 +156,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
-		Mailbox: dispatcher,
+		Mailbox: delivery,
 	}
 	options := rpc.Options{
 		Store: subscriptions, Wakeups: hub,
@@ -173,6 +185,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
+		prRefreshMetrics, err := provider.RegisterPRRefreshMetrics(otel.Meter("agentplane/notification_service/github"))
+		if err != nil {
+			return fmt.Errorf("initialize GitHub PR refresh metrics: %w", err)
+		}
+		defer prRefreshMetrics.Unregister()
 		options.GitHub = provider
 		providers["github"] = provider
 		maintenance.Provider = provider
@@ -198,6 +215,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
+	if c.DispatcherSubscriptions {
+		notifications.UseDispatcher(dispatcher)
+	}
 	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	routes := newRoutes(webhookHandler)
@@ -220,11 +240,14 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	failed := make(chan error, workers+4)
+	failed := make(chan error, workers+4+len(scans))
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+2, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+2+len(scans), failed, func(ctx context.Context, index int) error {
+		if index >= workers+2 {
+			return notifications.RunProvider(ctx, dispatcher, scans[index-workers-2])
+		}
 		if index == workers+1 {
 			return githubFanout.RunReceipts(ctx, receipts)
 		}

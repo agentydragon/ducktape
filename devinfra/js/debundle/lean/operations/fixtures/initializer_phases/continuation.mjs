@@ -1,11 +1,11 @@
-import { configure, createContext, createIcon } from "./runtime.mjs";
+import { configure, createContext, createIcon, phases } from "./runtime.mjs";
 
 configure();
 const context = createContext();
 context.readTail = () => tail;
 const icon = createIcon(context);
 const tail = { value: "continuation" };
-console.log("continuation");
+phases.push("continuation");
 
 export function readContext() {
   return context;

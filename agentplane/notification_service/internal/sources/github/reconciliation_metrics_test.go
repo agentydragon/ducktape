@@ -119,3 +119,22 @@ func TestReconciliationOutcomeClassifiesDeferredAndSupersededWork(t *testing.T) 
 		})
 	}
 }
+
+func TestCommentRepairMetricCountsVersionsByCategory(t *testing.T) {
+	provider, reader := metrics.New(t)
+	instruments, err := newReconciliationMetrics(provider.Meter(reconciliationMeterName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	instruments.comments(t.Context(), "issue_comment", 2)
+	instruments.comments(t.Context(), "issue_comment", 0)
+	counter := metrics.Collect(t, reader)[commentRepairsMetric]
+	data, ok := counter.Data.(metricdata.Sum[int64])
+	if !ok || len(data.DataPoints) != 1 || data.DataPoints[0].Value != 2 {
+		t.Fatalf("comment versions = %#v, want 2", counter.Data)
+	}
+	attrs := data.DataPoints[0].Attributes.ToSlice()
+	if len(attrs) != 1 || attrs[0] != attribute.String("event", "issue_comment") {
+		t.Fatalf("comment attributes = %v, want only event", attrs)
+	}
+}

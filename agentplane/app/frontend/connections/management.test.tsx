@@ -323,7 +323,7 @@ it.each([
   expect(rebinds()).toMatchObject([
     {
       path: `${CONNECTIONS}/${row.id}/rebind`,
-      body: { expectedVersion: row.version.toString(), identity: { name: OTHER.name, uid: OTHER.uid } },
+      body: { expectedVersion: row.version.toString(), identitySelector: { uid: OTHER.uid } },
     },
   ]);
   await vi.waitFor(() => expect(container.textContent).toContain("View grants"));

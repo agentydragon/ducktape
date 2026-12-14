@@ -87,12 +87,16 @@ private def hoistedProgram (kind : OpaqueHoistKind) (free : List Name) : Program
 private def outsidePivot (node : HeapNode) : Bool :=
   node.addr.region != 1
 
+/-- Region 0 holds the realm (`builtins`), several hundred objects that `outsidePivot` allows and these checks do
+not exercise, so it is emptied before the check and never evaluated. -/
 def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
   match link p (initialState W p.regions []) with
-  | .ok _ s => some (accessOk s [] outsidePivot)
+  | .ok _ s => some (accessOk { s with heap := s.heap.set! 0 #[] } [] outsidePivot)
   | _ => none
+
+attribute [local cbv_opaque] builtins
 
 -- The linker sorts a pair of statements and checks rows by their array indices.
 attribute [local cbv_eval] List.mergeSort_pair

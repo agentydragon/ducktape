@@ -1,4 +1,5 @@
-import { Base, Child, log } from "./entry.mjs";
+import { Base, Child, log, startup } from "./entry.mjs";
+console.log(...startup);
 const child = new Child();
 console.log(log.join(","), child.run(), Child.describe());
 Base.prototype.greet = function () {

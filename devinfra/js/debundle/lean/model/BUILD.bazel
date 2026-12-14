@@ -2,16 +2,6 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
-js_library(
-    name = "to_core",
-    srcs = ["to_core.mjs"],
-    visibility = ["//devinfra/js/debundle/lean/translation:__pkg__"],
-    deps = [
-        "//:node_modules/acorn",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-)
-
 # Include first-party runfile helpers as lint sources.
 js_library(
     name = "lint_sources",
@@ -31,10 +21,9 @@ _DIFFERENTIAL_DATA = [
     "host_request_cases.mjs",
     "module_cases.mjs",
     "opaque_cases.mjs",
-    ":to_core",
     "//devinfra/js/debundle/lean:seeded_random",
+    "//devinfra/js/debundle/lean/frontend:parser",
     "//devinfra/js/debundle/lean/translation/testing/gen:program_generator",
-    "//devinfra/js/debundle/lean/translation:split_dump",
     "//devinfra/js/debundle/lean:corejs",
     "//devinfra/js/debundle/lean/x/es_order:evalorder",
 ]
@@ -827,6 +816,37 @@ js_test(
     data = [":global_env_test_runner"],
     entry_point = "global_env_differential.mjs",
     env = {"GLOBAL_ENV_TEST": "$(rootpath :global_env_test_runner)"},
+)
+
+# The frame-stack machine that suspends at `await` and runs the queued jobs, against Node, on the broad suite's
+# programs and the cases whose continuations print.
+js_test(
+    name = "corejs_suspend_differential_test",
+    size = "medium",
+    args = [
+        "--suspend",
+        "--count",
+        "40",
+    ],
+    data = _DIFFERENTIAL_DATA,
+    entry_point = "differential.mjs",
+    env = _DIFFERENTIAL_ENV,
+    shard_count = 2,
+)
+
+# The frame-stack machine against the evaluator, on the broad suite's programs.
+js_test(
+    name = "corejs_machine_differential_test",
+    size = "medium",
+    args = [
+        "--machine",
+        "--count",
+        "40",
+    ],
+    data = _DIFFERENTIAL_DATA,
+    entry_point = "differential.mjs",
+    env = _DIFFERENTIAL_ENV,
+    shard_count = 2,
 )
 
 js_test(

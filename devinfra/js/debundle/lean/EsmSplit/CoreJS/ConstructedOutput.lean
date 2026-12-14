@@ -68,8 +68,8 @@ boundary: the authored spec and supplied plan determine ownership, while the
 constructed program determines the realized CoreJS syntax and live-cell
 identity. In particular, equal values in two cells do not make a retargeted
 export acceptable. -/
-def checkRealizedOutput (files : ESTree.Files) (source : Program) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) (constructed : Program) :
+def checkRealizedOutput (files : ESTree.Files) (source : Program) (B : EsmSplit.UnitSummaries)
+    (S : EsmSplit.ModuleAssignment) (candidate : EsmSplit.ModulePlan) (constructed : Program) :
     Except String
       (PLift
         (decodeConstructedOutput files constructed = .ok constructed ∧
@@ -95,8 +95,8 @@ theorem checkConstructedOutput_sound {files : ESTree.Files} {constructed : Progr
   | ok witness => exact witness.down
   | error reason => simp [h, Except.isOk, Except.toBool] at accepted
 
-theorem checkRealizedOutput_sound {files : ESTree.Files} {source : Program} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {candidate : EsmSplit.Plan} {constructed : Program}
+theorem checkRealizedOutput_sound {files : ESTree.Files} {source : Program} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {candidate : EsmSplit.ModulePlan} {constructed : Program}
     (accepted : (checkRealizedOutput files source B S candidate constructed).isOk = true) :
     decodeConstructedOutput files constructed = .ok constructed ∧
       Places (PlanPlacement.assignments candidate) source constructed ∧

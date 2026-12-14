@@ -53,11 +53,11 @@ function ManageBindings({
     );
   }
   async function revoke(binding: PolicyBinding): Promise<void> {
-    if (!binding.identity?.name || !binding.identity.uid || !id.name || !id.uid) return;
+    if (!binding.identity?.uid) return;
     const owner = sandboxOwner(binding);
-    const path = owner
-      ? `/sandboxes/${encodeURIComponent(binding.identity.namespace)}/${encodeURIComponent(owner.name)}/policy-bindings/${encodeURIComponent(binding.identity.name)}?${new URLSearchParams({ sandboxUid: owner.uid, bindingUid: binding.identity.uid })}`
-      : `/identities/${encodeURIComponent(id.name)}/policy-bindings/${encodeURIComponent(binding.identity.name)}?${new URLSearchParams({ identityUid: id.uid, bindingUid: binding.identity.uid })}`;
+    const uid = owner ? owner.uid : id.uid;
+    if (!uid) return;
+    const path = `/${owner ? "sandbox-uids" : "identity-uids"}/${encodeURIComponent(uid)}/policy-bindings/${encodeURIComponent(binding.identity.uid)}`;
     try {
       await fetchText(`/upstream/policy/v1${path}`, { method: "DELETE" });
       setError(null);

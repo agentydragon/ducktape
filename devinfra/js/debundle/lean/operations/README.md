@@ -140,7 +140,10 @@ answers only an ordinary zero-argument call on those two intrinsic identities.
 A same-named function has a different identity. The record adds no binding
 observations or permission to compile strings. The example uses
 `--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
-a different record or a conflicting `window-startup` promise.
+a different record or a conflicting `window-startup` or `ecmascript-global`
+promise. For a program requiring both native source and string compilation,
+see the [isolated Node VM](#isolated-node-vm). Measuring them in separate
+runs does not establish that one deployment supports both.
 
 The tests measure the call in separate fresh realms for the original and
 emitted entries. They check the own data descriptors and identities again
@@ -207,6 +210,20 @@ a getter. A direct tag read, a change to the observed host method or a
 different prototype chain remains unsupported. The method observation and
 the WeakMap observation are independent.
 
+For the original method, a deployment may additionally include
+`"ordinaryCallable": true` inside `definePropertyTag`. This asserts that
+the receiver is callable, is neither an array nor an arguments object
+and is not a proxy. These facts justify the builtin Function tag before
+[Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
+reads `Symbol.toStringTag`. They supply no source text or tag value.
+The Node tests check these facts separately from the call result.
+
+For `Object.prototype.toString.call(Object.defineProperty)` the inherited
+`call` lookup below must also succeed. CoreJS answers only a zero-argument
+invocation with no own or inherited tag descriptor at that point. Even a
+getter returning `undefined` can run code. The callable classification
+does not authorize skipping that getter or reading the tag directly.
+
 The independent `inheritedCall` field records one other prototype link.
 
 ```json
@@ -247,6 +264,110 @@ this case. Direct symbol access on the constructor remains unsupported.
 The [lookup proof](../EsmSplit/CoreJS/WeakMapTag.lean) and
 [dispatch proof](../EsmSplit/CoreJS/WeakMapToString.lean) relate the
 guard to the actual inherited read and the ordinary evaluator call.
+
+## Isolated Node VM
+
+Use this separate deployment only when **one fresh Node VM context** supplies
+both observations. Its original `Function` constructor must permit string
+compilation, and the original source method must return the recorded text
+for that realm's own `Object.prototype.hasOwnProperty`.
+
+```json
+{
+  "version": 1,
+  "profile": "node-isolated-vm",
+  "node": "22.23.5",
+  "codeGeneration": { "strings": true },
+  "callee": "%Function.prototype.toString%",
+  "receiver": "Object.prototype.hasOwnProperty",
+  "source": "function hasOwnProperty() { [native code] }"
+}
+```
+
+Pass `--deployment vm.json --host-promise ecmascript --host-promise ecmascript-global`.
+The record supplies compilation permission. The CLI rejects the reference-only
+flags `--reference-string-compilation`, `--reference-fresh-global` and
+`--reference-absent-global` with this deployment. Window’s `features.stringCompilation`
+applies only to that Window and supplies no Node source observations.
+The ordinary `node-native-source` deployment still rejects `ecmascript-global`.
+
+The [Node test](../integration/library_splits/native_source_test.mjs)
+checks the own data descriptors and identities in each original and emitted
+realm. It calls the observed constructor and checks that the resulting
+function returns that realm's global. Another context can return identical
+native text while denying string compilation or providing a different global.
+The CLI validates the record's shape and values. It cannot authenticate the
+VM that supplied it. The deployment must maintain the promised reads, original
+identities and compilation policy throughout initialization. Before and after
+observations cannot rule out a temporary replacement.
+
+Only the [closed bodies](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
+supported in the isolated reference world can compile. Each source record
+covers an ordinary zero-argument call on its own builtin. No source is
+supplied for JavaScript functions. The [proof](Operations/NodeVmSource.lean)
+shows that reading any measured source preserves the compilation state for the
+next unobserved request, including calls to previously compiled functions.
+
+The [optional Node observations](#pinned-node-function-source) above can be
+included when measured in this same VM. For example, the constructor's
+`tagLookup` is independent of its `weakMapSource`. Omitting either leaves
+that operation unsupported. The base record supplies neither. Declare a
+missing binding or property separately only with evidence for that exact read.
+
+For example, check `typeof exports` in the same fresh VM before selecting
+`--host-promise typeof-undefined:exports`. A global lexical binding can
+shadow an absent property. An inherited getter can throw or have effects.
+Check for own and inherited properties before probing the identifier, and
+check each loader name independently. The VM supplies no loader observations
+by default.
+
+For these explicit type promises the isolated VM also guards the named keys
+on `Object.prototype` during startup. Installing even a temporary inherited
+property stops the run. This conservative check still applies if a different
+binding would hide that property. Writes through the host global itself
+remain unsupported. The type promise grants neither a direct binding read
+nor a global property read.
+
+Only `node-isolated-vm` accepts the optional `definePropertySource`,
+`createSource` and `createTag` records. For `definePropertySource`,
+measure the source by applying the realm's original `Function.prototype.toString` to
+its own `Object.defineProperty` with no arguments. Verify both identities
+through own data descriptors before using the result.
+
+```json
+{
+  "callee": "%Function.prototype.toString%",
+  "receiver": "%Object.defineProperty%",
+  "arguments": [],
+  "source": "function defineProperty() { [native code] }"
+}
+```
+
+For the original `Object.create`, measure `createSource` the same way with
+receiver `%Object.create%` and source `function create() { [native code] }`.
+The separate `createTag` record follows the `definePropertyTag` schema
+with receiver `%Object.create%`. It covers only presence of the well-known
+tag and, with `ordinaryCallable: true`, the builtin fallback classification.
+The fallback still requires a live tag-free chain and the original inherited
+`call` method. Neither record supplies a direct symbol read.
+
+For the original `Object` constructor, `objectSource` records the separate
+zero-argument observation `function Object() { [native code] }` with receiver
+`%Object%`. It supplies no tag or symbol lookup.
+
+The isolated VM accepts `mapTag` and `mapSource` for `%Map%`, and `setTag`
+and `setSource` for `%Set%`. Measure each constructor from its own global
+data property in the same realm. A source record and a tag record can
+each be supplied independently.
+For example, `mapSource` records the zero-argument result
+`function Map() { [native code] }`. None of these records covers another
+constructor. WeakMap retains its existing `tagLookup`, `weakMapToString`
+and `weakMapSource` records.
+
+Each source observation follows the original function through aliases. A
+replacement with the same name cannot use it. Each method's source and
+tag observations are independent. Neither authorizes an
+unmeasured key or an additional receiver.
 
 ## Window deployment configuration
 
@@ -300,6 +421,14 @@ an object with `available` and optional presence observations for `readText`,
 `writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
 `features.outsideEvent` supplies an undefined `window.event` when the entry runs
 outside event dispatch.
+`features.stringCompilation` states whether the Window permits
+`HostEnsureCanCompileStrings`, for example under its Content Security Policy.
+With `"allowed"`, `Function` accepts the same closed bodies as
+[`--reference-string-compilation`](#host-promises), and a plain call of
+`return this` returns `window`. With `"blocked"`, `Function` throws an
+`EvalError` when every argument is a primitive string. Other arguments stop
+startup. When the field is omitted, every `Function` call or construction
+stops startup.
 
 The optional `dom` object supplies `windowInterfaces` as an array of interface
 names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
@@ -1681,6 +1810,51 @@ Each `guarantees` entry gets a `coverage`: `covered` when the run returns normal
 does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
 world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
 
+### Fresh global properties in the reference run
+
+Use `--reference-fresh-global KEY` (repeatable) to exercise startup in a
+fresh ECMAScript realm with writable scratch properties on `globalThis`.
+For example, `--reference-fresh-global __cache` lets startup observe that
+`"__cache" in globalThis` is false, install an object and read the same
+object back. Assigning `undefined` leaves the property present. The verdict
+lists these keys in `referenceFreshGlobals`. This selects a startup witness;
+it does not promise that the property stays absent or describe a preloaded
+host. Check initial absence in the intended realm before using this witness.
+
+Keys must start with `__`, contain only ASCII letters, digits and underscores,
+and end in a letter or digit. These names exclude standard globals and legacy
+Object.prototype accessors. Adding a selected key to Object.prototype stops
+startup. Other global properties still need independent evidence. This option
+cannot be combined with deployment or callback profiles and grants no string
+compilation permission.
+
+A bare identifier read can return a stored number or an explicitly stored
+`undefined`. Missing identifiers and values the binding protocol cannot
+represent stop the run. Read objects and functions through `globalThis` to
+preserve their identity. For selected names, `typeof` follows the latest
+write, including whether an object is callable. The permitted host promises
+are `ecmascript`, `native-object-freeze` and, alongside `ecmascript`,
+`ecmascript-global`. Stable observations may not override a selected name.
+
+When the isolated reference realm permits string compilation, select both
+`ecmascript` and `ecmascript-global` and explicitly pass
+`--reference-string-compilation`. A supported function returning `this`
+then sees the same writable slots and absent names as `globalThis`.
+Omitting compilation permission still stops a Function constructor call.
+
+For a clean realm that lacks an optional host global, use
+`--reference-absent-global NAME` (repeatable). This selects an absence
+condition for `navigator`, `window`, `document` or `process` in the reference
+run only. The verdict lists the selected names in `referenceAbsentGlobals`.
+Check the intended realm: a fresh Node VM context may lack `navigator`
+even when an ordinary Node ES module can read it.
+
+For a selected name, `typeof` yields `"undefined"`, property access on
+`globalThis` yields `undefined`, and `in` returns false. A direct identifier
+read stops the run. Assigning the property, even to `undefined`, or adding
+it to Object.prototype also stops the run. The same host restrictions apply
+as for writable scratch properties; the two sets of names are disjoint.
+
 ## Host promises
 
 Without promises, every guarantee holds in every modeled host: ambient names
@@ -1738,8 +1912,9 @@ their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
 The profile also observes the initial `Symbol.prototype.toString` and
 `valueOf` methods. These are separate observations from reading the
 corresponding identifiers.
-Use this profile only in the reference world. It conflicts with `--deployment`
-(including pinned Node and Window) and the `window-startup` promise.
+Use these promises in the reference world or the [isolated Node VM](#isolated-node-vm).
+They conflict with the pinned Node source and Window deployments and the
+`window-startup` promise.
 
 Reading the global object gives no evidence that the host permits string
 compilation. Only add `--reference-string-compilation` when the reference

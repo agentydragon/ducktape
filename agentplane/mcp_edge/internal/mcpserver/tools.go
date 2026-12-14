@@ -339,11 +339,15 @@ func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput)
 		if err != nil || id == uuid.Nil || id.String() != input.Target {
 			return nil, toolError("target must be self or a canonical Identity UID")
 		}
-		request.Identity = &identitypb.Identity{Uid: input.Target}
+		request.IdentitySelector = &identitypb.IdentitySelector{Uid: input.Target}
 	}
 	response, err := t.core.GetActionPolicy(ctx, request)
 	if err != nil {
 		return nil, err
+	}
+	// Older Action services ignore unknown selectors and default to self.
+	if selected := request.GetIdentitySelector(); selected != nil && response.GetActionPolicy().GetIdentity().GetUid() != selected.GetUid() {
+		return nil, toolError("Action Service did not confirm the selected Identity")
 	}
 	d := &viewDecoder{}
 	view := d.policyView(response.GetActionPolicy(), input.IncludeFields)

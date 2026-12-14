@@ -63,9 +63,17 @@ func NewSubjectKey(repositoryID int64, subject githubmodel.Subject) (SubjectKey,
 
 // RefreshKey identifies a shared access, subject, or pull request resource refresh row.
 type RefreshKey interface {
+	// ResourceName is a bounded category for refresh metrics, never a row identifier.
+	ResourceName() string
 	// refresh is the table holding the key's row, with the refresh lease's columns, and the row's key values.
 	refresh() (lease.Table, []any)
 }
+
+func (AccessKey) ResourceName() string           { return "access" }
+func (k SubjectKey) ResourceName() string        { return k.Kind }
+func (k CommitRefreshKey) ResourceName() string  { return string(k.Event) }
+func (ReviewRefreshKey) ResourceName() string    { return string(githubmodel.EventPullRequestReview) }
+func (k CommentRefreshKey) ResourceName() string { return string(k.Event) }
 
 // refreshTable is a table of shared refresh rows identified by key; each row's claim/claim_until is a lease.
 func refreshTable(name string, key ...string) lease.Table {
@@ -98,8 +106,9 @@ func (k SubjectKey) refresh() (lease.Table, []any) {
 // RefreshLease is a claim on refreshing a shared row. Whoever holds it may call GitHub for the row and
 // record the outcome, until the claim expires or the row is invalidated.
 type RefreshLease struct {
-	Key  RefreshKey
-	held lease.Lease
+	Key   RefreshKey
+	held  lease.Lease
+	waits apiWaits
 	// Generation is the row's generation when claimed: an invalidating event moves it on.
 	Generation int64
 	// InstallationGeneration is the installation's generation when claimed, for an access row, and nil for a
@@ -137,10 +146,11 @@ type AccessFence struct {
 	InstallationGeneration int64
 }
 
-// RefreshDeferredError is a refresh that cannot go on now. The shared row owns the diagnostic, so only the time
-// to try again is carried.
+// RefreshDeferredError is a refresh that cannot go on now. The shared row owns the diagnostic.
 type RefreshDeferredError struct {
 	Until time.Time
+	// Set only on a budget denial. Zero identifies App discovery.
+	budgetInstallation *int64
 }
 
 func (e *RefreshDeferredError) Error() string { return "GitHub shared refresh deferred" }
@@ -156,6 +166,7 @@ type refreshRow struct {
 	nextAttempt     sql.NullTime
 	claim           uuid.NullUUID
 	claimUntil      sql.NullTime
+	waits           apiWaits
 
 	// Read the current installation generation alongside the grant it validates.
 	installationGeneration          int64
@@ -165,21 +176,21 @@ type refreshRow struct {
 }
 
 const refreshColumns = `generation, last_success_at, error_kind, error, error_since, error_observed_at, next_attempt,
-	claim, claim_until`
+	claim, claim_until, api_wait_since`
 
-const accessColumns = refreshColumns + `, validated_installation_generation, checked_at, valid_until,
+const accessColumns = refreshColumns + `, app_api_wait_since, validated_installation_generation, checked_at, valid_until,
 	(SELECT i.generation FROM github_installation i
 	 WHERE i.app_id = github_repository_access.app_id AND i.installation_id = github_repository_access.installation_id)`
 
 func (row *refreshRow) refreshDestinations() []any {
 	return []any{
 		&row.generation, &row.lastSuccessAt, &row.errorKind, &row.errorMessage, &row.errorSince,
-		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil,
+		&row.errorObservedAt, &row.nextAttempt, &row.claim, &row.claimUntil, &row.waits.installation,
 	}
 }
 
 func (row *refreshRow) accessDestinations() []any {
-	return append(row.refreshDestinations(), &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
+	return append(row.refreshDestinations(), &row.waits.app, &row.validatedInstallationGeneration, &row.checkedAt, &row.validUntil, &row.installationGeneration)
 }
 
 func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
@@ -191,7 +202,7 @@ func readRefresh(ctx context.Context, q Querier, key RefreshKey, requireResource
 	table, where, args := refreshWhere(key)
 	if requireResourceParent {
 		switch key.(type) {
-		case CommitRefreshKey, ReviewRefreshKey:
+		case CommitRefreshKey, feedbackResource:
 			where += ` AND EXISTS (SELECT 1 FROM github_pull_request p
 				WHERE p.repository_id = ` + table + `.repository_id AND p.number::text = ` + table + `.subject_key`
 			if _, ok := key.(CommitRefreshKey); ok {
@@ -315,11 +326,11 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			commitHeadSHA = headSHA
 		}
 		var reviewGeneration *int64
-		if review, ok := key.(ReviewRefreshKey); ok {
-			if err := ensureGitHubReviewRefresh(ctx, tx, review); err != nil {
+		if review, ok := key.(feedbackResource); ok {
+			if err := review.ensure(ctx, tx); err != nil {
 				return err
 			}
-			generation, exists, err := githubReviewParent(ctx, tx, review)
+			generation, exists, err := githubReviewParent(ctx, tx, review.parent())
 			if err != nil {
 				return err
 			}
@@ -349,7 +360,7 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			return err
 		}
 		acquired = &RefreshLease{
-			Key: key, held: held, Generation: row.generation,
+			Key: key, held: held, Generation: row.generation, waits: row.waits,
 			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA,
 		}
 		if _, ok := key.(AccessKey); ok {
@@ -421,8 +432,8 @@ func leased(ctx context.Context, tx transaction.Tx, refresh RefreshLease) (refre
 		}
 		current = refresh.SubjectGeneration != nil && generation == *refresh.SubjectGeneration && headSHA == refresh.HeadSHA
 	}
-	if review, ok := refresh.Key.(ReviewRefreshKey); ok && current {
-		generation, exists, err := githubReviewParent(ctx, tx, review)
+	if review, ok := refresh.Key.(feedbackResource); ok && current {
+		generation, exists, err := githubReviewParent(ctx, tx, review.parent())
 		if err != nil {
 			return refreshRow{}, err
 		}

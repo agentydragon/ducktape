@@ -402,8 +402,7 @@ async def fresh_workspace_storage_survives_replacement(
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=name,
                     template=template,
-                    identity=identity["name"],
-                    identity_uid=identity["uid"],
+                    acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
                     bootstrap=bootstrap,
                 )
             )

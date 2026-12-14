@@ -60,7 +60,10 @@ controller_crds(
     name = "crds",
     gopath = ":gopath",
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
-    visibility = ["//cluster:__subpackages__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster:__subpackages__",
+    ],
 )
 
 py_test(

@@ -290,7 +290,7 @@ test("converting defineProperty preserves identity without answering symbol pres
   }
 });
 
-test("boxing, allocation, other host objects and exotic objects stay on the host path", () => {
+test("boxing, allocation and other host objects stay on the host path", () => {
   const call = "unimplemented host function %Object%";
   for (const body of [
     "if (typeof convert() !== 'object') throw 1;",
@@ -300,13 +300,21 @@ test("boxing, allocation, other host objects and exotic objects stay on the host
     "if (convert(false) === false) throw 1;",
     "if (convert('WeakMap') === 'WeakMap') throw 1;",
     "if (convert(Math) !== Math) throw 1;",
+  ]) {
+    check(body, { refusal: call });
+  }
+});
+
+test("an exotic heap object, including a proxy, is returned unchanged without traps", () => {
+  for (const body of [
     "const array = []; if (convert(array) !== array) throw 1;",
+    "const map = new Map(); if (convert(map) !== map) throw 1;",
     "const promise = Promise.resolve(42); if (convert(promise) !== promise) throw 1;",
     "const pattern = /example/; if (convert(pattern) !== pattern) throw 1;",
     "const proxy = new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; } }); if (convert(proxy) !== proxy) throw 3;",
     "const f = new Proxy(() => 0, { get() { throw 1; } }); if (convert(f) !== f) throw 2;",
   ]) {
-    check(body, { refusal: call });
+    check(body);
   }
 });
 

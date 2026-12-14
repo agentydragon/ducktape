@@ -76,12 +76,13 @@ type recordingDispatcher struct {
 
 // namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
 type namedEnvironment struct {
+	target *identitypb.EnvironmentTarget
 	environmentpb.UnimplementedEnvironmentServiceServer
 	identity *identitypb.Identity
 }
 
 func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{Target: request.GetTarget(), IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
+	return &environmentpb.EnvironmentDescriptor{Target: s.target, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
 }
 
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
@@ -162,7 +163,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
 	environmentServer := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity})
+	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity, target: inventory[owner.Sandbox.Name].environment.GetTarget()})
 	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)

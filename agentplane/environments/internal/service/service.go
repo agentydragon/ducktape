@@ -133,11 +133,12 @@ func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.
 			return nil, err
 		}
 	}
-	target, err := s.exactTarget(ctx, request.GetTarget())
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	request = proto.CloneOf(request)
+	request.Environment = nil
 	request.Target = target
 	return s.lifecycle.ResumeEnvironment(ctx, request)
 }
@@ -153,12 +154,23 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
-	target, err := s.exactTarget(ctx, request.GetTarget())
+	request = proto.CloneOf(request)
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	request = proto.CloneOf(request)
+	request.Environment = nil
 	request.Target = target
+	if selector := request.GetRequesterIdentity(); selector != nil {
+		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: selector.GetUid()}}
+	}
+	if identity := request.GetIdentity(); identity != nil && identity.Name == "" {
+		name, err := s.identityName(identity.Uid)
+		if err != nil {
+			return nil, err
+		}
+		identity.Name = name
+	}
 	return s.lifecycle.WakeEnvironment(ctx, request)
 }
 
@@ -380,7 +392,7 @@ func (s *Service) getEnvironment(
 	request *environmentpb.GetEnvironmentRequest,
 	identity environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, string, error) {
-	target, err := s.exactTarget(ctx, request.GetTarget())
+	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, "", err
 	}
@@ -657,4 +669,20 @@ func (s *Service) exactTarget(ctx context.Context, target *identitypb.Environmen
 		}
 	}
 	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: target.GetUid()}, nil
+}
+
+type environmentRequest interface {
+	GetTarget() *identitypb.EnvironmentTarget
+	GetEnvironment() *environmentpb.EnvironmentSelector
+}
+
+func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
+	target := request.GetTarget()
+	if selector := request.GetEnvironment(); selector != nil {
+		if target != nil {
+			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
+		}
+		target = &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
+	}
+	return s.exactTarget(ctx, target)
 }

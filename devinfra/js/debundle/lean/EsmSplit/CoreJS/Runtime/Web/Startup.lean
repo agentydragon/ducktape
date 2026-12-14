@@ -22,6 +22,14 @@ structure Expando where
   key : String
   kind : ExpandoKind
 
+/-- Whether [HostEnsureCanCompileStrings](https://tc39.es/ecma262/#sec-hostensurecancompilestrings)
+permits the Function constructor, for example under a Content Security Policy
+without `'unsafe-eval'`. -/
+inductive StringCompilation where
+  | allowed
+  | blocked
+  deriving BEq
+
 /-- A Window realm adds DOM observations and app bindings to the standard
 ECMAScript runtime. The parent configuration contains the ECMAScript inputs. -/
 structure Config extends ECMAScriptStartup.Config where
@@ -32,6 +40,8 @@ structure Config extends ECMAScriptStartup.Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
+  /-- `none` leaves every Function constructor call unanswered. -/
+  stringCompilation : Option StringCompilation := none
 
 /-- Argument shape recorded by the browser wrapper without reading option properties. -/
 structure ListenerArguments where
@@ -62,6 +72,7 @@ structure State extends ECMAScriptStartup.State where
   mutationObservers : MutationObserver.State := {}
   microtasks : Array WVal := #[]
   dom : DOM.State := {}
+  functions : Array DynamicFunction.Body := #[]
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
 structure RealmState (Input : Type) extends toWindow : State where
@@ -121,6 +132,23 @@ def windowCall? : String → Option WindowCall
   | _ => none
 
 def callable (name : String) : Bool := (windowCall? name).isSome
+
+/-- The Function constructor and the functions it made. Runs before the
+ECMAScript dispatcher so that no other handler answers `%Function%`. A blocked
+realm throws EvalError only once every argument is a primitive string: then no
+coercion can run first, whichever order the engine coerces and checks in. -/
+def startFunction (config : Config) (msg : Told) (s : State) : Option Next := do
+  let .host name _ args _ := msg | none
+  match config.stringCompilation with
+  | some .allowed =>
+    let (request, functions) ← DynamicFunction.start "window" msg s.functions
+    return ⟨request, {s with functions}, none⟩
+  | some .blocked =>
+    guard (name == IntrinsicName.function)
+    unless args.all (· matches .prim (.str _)) do
+      return ⟨.unknown "a blocked Function constructor call coerces a non-string argument", s, none⟩
+    return ⟨.throw (.error .eval "Function: string compilation is blocked"), s, none⟩
+  | none => none
 
 def start (config : Config) (msg : Told) (s : State) : Option Next := do
   if let some (next, dom) := DOM.talk msg s.dom then
@@ -216,10 +244,11 @@ def windowObject (config : Config) (name : String) : Option HostObjectIdentity :
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       name == MutationObserver.observe then some {identity := name}
+  else if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then some {identity := name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
 
 def windowTypeof (config : Config) (name : String) : Option String :=
-  if callable name then some "function"
+  if callable name || (config.stringCompilation == some .allowed && DynamicFunction.isIdentity name) then some "function"
   else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       (MessageChannels.identity? name).isSome then some "object"
   else DOM.hostTypeof config.dom name
@@ -264,6 +293,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
   talk := HostDispatch.talk
     (fun msg s =>
+      ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
       ((ECMAScriptStartup.start services callable msg s.toWindow.toState s.input).map fun next =>
         next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
         (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)

@@ -94,7 +94,7 @@ def functionTag? (s : State W) (name : String) : Option Bool := do
   let key := PropertyKey.symbol (.wellKnown .toStringTag)
   return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
 
-/-- Only the WeakMap constructor has a separate builtin toString observation. -/
+/-- Specialize the live lookup to the observed WeakMap constructor. -/
 def weakMapTag? (s : State W) (name : String) : Option Bool :=
   if name == CollectionKind.weakMap.identity then functionTag? s name else none
 

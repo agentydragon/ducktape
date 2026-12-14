@@ -410,6 +410,7 @@ def regionAccessPath {w : World} (ready : State w) (root : RegionPathRoot)
         match code with
         | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ | .awaitResume _ env _ _ _ =>
           (envCaptureOf? env node).map .closureCapture
+        | .awaitContinuation .. => none
         | .opaque _ _ cells _ => do
           let .cell addr := node | none
           let slot ← cells.findIdx? (· == some addr)

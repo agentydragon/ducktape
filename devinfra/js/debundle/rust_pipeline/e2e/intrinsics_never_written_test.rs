@@ -5,8 +5,8 @@
 use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
-/// zod's shape: a descriptor installed on an instance's prototype under a
-/// caller-supplied key, so the receiver may be any native object.
+/// A descriptor installed on an instance's prototype under a caller-supplied
+/// key, so the receiver may be any native object.
 const INSTALL: &str = "function install(instance, name, value) { Object.defineProperty(Object.getPrototypeOf(instance), name, { value }); }";
 
 fn source(extra: &str) -> String {

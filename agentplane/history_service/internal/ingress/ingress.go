@@ -26,19 +26,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	// frameQueueLimit bounds the decoded frames held while a commit or acknowledgement holds up the receiver;
-	// gRPC's default receive limit is 4 MiB per frame.
-	frameQueueLimit  = 16
-	commitEntryLimit = 128
-	commitByteLimit  = 1024 * 1024
-)
-
 // Service is the SessionJournalIngress server. Each call uses the subject admitted by the RPC method, and the
 // Session it announces is bound to the ServiceAccount or Identity that first pushed it.
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
-	History *storage.Store
+	History          *storage.Store
+	CommitEntryLimit int
+	CommitByteLimit  int
+	FrameQueueLimit  int
 	// SilenceLimit is how long a call may go without a frame before the ingress ends it. Journal writers
 	// heartbeat on an idle call, so it exceeds the heartbeat interval the protocol names.
 	SilenceLimit        time.Duration
@@ -96,7 +91,7 @@ func (s *Service) Push(stream pushStream) error {
 	default:
 		return status.Error(codes.PermissionDenied, "caller cannot write a Session journal")
 	}
-	frames := readFrames(stream)
+	frames := readFrames(stream, s.FrameQueueLimit)
 	defer frames.stop()
 	c := &pushCall{history: s.History, silenceLimit: s.SilenceLimit, stream: stream, frames: frames, log: slog.Default(), service: s}
 	return c.failure(c.run(ctx, caller))
@@ -258,10 +253,14 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return err
 		}
 	}
-	httpBodyHandoff := sampler != nil
-	if err := c.stream.Send(&session_ingresspb.Acknowledgement{
-		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: httpBodyHandoff,
-	}); err != nil {
+	isSampler := sampler != nil
+	initial := &session_ingresspb.Acknowledgement{
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
+	}
+	if isSampler {
+		initial.BatchLimits = c.service.batchLimits()
+	}
+	if err := c.stream.Send(initial); err != nil {
 		return err
 	}
 	if checkpoint.Seal != nil {
@@ -269,12 +268,22 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	j := &journal{
 		history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor,
-		last: checkpoint.Cursor, revalidate: c.revalidateStream, httpBodyHandoff: httpBodyHandoff,
+		last: checkpoint.Cursor, revalidate: c.revalidateStream, sampler: isSampler,
 	}
 	if err := j.commit(ctx); err != nil {
 		return err
 	}
 	return c.receive(ctx, j)
+}
+
+// Reserve a field tag and up to four length bytes for each nested entry
+// and the enclosing batch inside the default 4 MiB gRPC receive limit.
+func (s *Service) batchLimits() *session_ingresspb.BatchLimits {
+	maxPayload := (4 << 20) - 5*(s.CommitEntryLimit+1)
+	return &session_ingresspb.BatchLimits{
+		MaxEntries:    uint32(s.CommitEntryLimit),
+		MaxEntryBytes: uint32(min(s.CommitByteLimit, maxPayload)),
+	}
 }
 
 func (c *pushCall) receive(ctx context.Context, j *journal) error {
@@ -298,12 +307,30 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false, j.httpBodyHandoff); err != nil {
+			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
+				return err
+			}
+		case *session_ingresspb.PushFrame_Batch:
+			limits := c.service.batchLimits()
+			entries := body.Batch.GetEntries()
+			if !j.sampler || len(j.batch) != 0 || len(entries) == 0 || len(entries) > int(limits.MaxEntries) {
+				return status.Error(codes.InvalidArgument, "expected a bounded Sampler batch at a commit boundary")
+			}
+			for _, entry := range entries {
+				size := proto.Size(entry)
+				if j.batchBytes+size > int(limits.MaxEntryBytes) {
+					return status.Error(codes.InvalidArgument, "Sampler batch exceeds the byte limit")
+				}
+				if err := j.take(entry, size); err != nil {
+					return err
+				}
+			}
+			if err := c.commitAndAcknowledge(ctx, j); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:
 			size := proto.Size(body.Entry)
-			if len(j.batch) > 0 && j.batchBytes+size > commitByteLimit {
+			if len(j.batch) > 0 && j.batchBytes+size > c.service.CommitByteLimit {
 				if err := j.commit(ctx); err != nil {
 					return err
 				}
@@ -311,8 +338,10 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.take(body.Entry, size); err != nil {
 				return err
 			}
-			// Keep transactions bounded even if the sender never pauses.
-			if len(j.batch) >= commitEntryLimit || !c.frames.ready() {
+			// Legacy Sampler streams end each page with a heartbeat.
+			// An empty receive queue mid-page is just a scheduling gap. Runners
+			// can wait for an ACK before sending more, so drain them immediately.
+			if len(j.batch) >= c.service.CommitEntryLimit || j.batchBytes >= c.service.CommitByteLimit || (!j.sampler && !c.frames.ready()) {
 				if err := c.commitAndAcknowledge(ctx, j); err != nil {
 					return err
 				}
@@ -321,7 +350,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true, j.httpBodyHandoff)
+			return c.acknowledge(j.committed, true, j.sampler)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
@@ -332,7 +361,7 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal) error {
 	if err := j.commit(ctx); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false, j.httpBodyHandoff)
+	return c.acknowledge(j.committed, false, j.sampler)
 }
 
 func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
@@ -367,12 +396,12 @@ func (c *pushCall) failure(err error) error {
 
 // journal is one call's view of a Session: what it committed and what the writer may send next.
 type journal struct {
-	history         *storage.Store
-	sessionID       uuid.UUID
-	announce        *sessionpb.Attached
-	httpBodyHandoff bool
-	revalidate      func(context.Context) error
-	committed       uint64
+	history    *storage.Store
+	sessionID  uuid.UUID
+	announce   *sessionpb.Attached
+	sampler    bool
+	revalidate func(context.Context) error
+	committed  uint64
 	// last is the cursor of the last entry this call carried, or the committed cursor before it carried any.
 	last uint64
 	// started is set by the call's first entry, which may start anywhere through one past the committed
@@ -444,7 +473,7 @@ type frameReader struct {
 	done  chan struct{}
 }
 
-func readFrames(stream pushStream) *frameReader {
+func readFrames(stream pushStream, frameQueueLimit int) *frameReader {
 	f := &frameReader{queue: make(chan received, frameQueueLimit), done: make(chan struct{})}
 	go func() {
 		for {

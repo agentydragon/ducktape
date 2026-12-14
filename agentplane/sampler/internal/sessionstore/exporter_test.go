@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
@@ -429,14 +430,20 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before, err := store.CurrentCursor(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.eventBlockV2Writes = true
+	// The provider read appends two references and a progress event.
+	store.eventBlockProfile = eventblock.DefaultProfile(int(before) + 3)
+	traceLiveJournalInserts(t, store)
 	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intent}
 	frame := protocol.WireBytes{Bytes: bytes.Repeat([]byte{0, 0xff, 'x'}, BoundaryBytes/2)}
 	if err := evidence.Record(ctx, frame, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CompactJournal(ctx, session.ID, true); err != nil {
-		t.Fatal(err)
-	}
+	assertLiveJournalInserts(t, store)
 	read := func() []*eventlogpb.EventEntry {
 		t.Helper()
 		entries, err := store.Events(ctx, session.ID, 0, 64)

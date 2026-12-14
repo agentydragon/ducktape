@@ -16,13 +16,14 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const notificationsHelp = `Subscriptions call the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer). Inbox, send and message commands call
+const notificationsHelp = `With AGENTPLANE_SUBSCRIPTION_BACKEND=dispatcher, subscriptions use the Session Dispatcher. Otherwise subscriptions call the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer). Inbox, send and message commands call
 the Session Dispatcher, which owns every Session's inbox (AGENTPLANE_SESSIONS_URL; optional AGENTPLANE_SESSIONS_CREDENTIAL bearer).
 
 Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; send puts a message in
@@ -34,8 +35,15 @@ const (
 	failureKindPrefix = "SOURCE_FAILURE_KIND_"
 )
 
-func (a *commands) notificationCall(run func(context.Context, notificationspb.NotificationsClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "NOTIFICATIONS_GRPC", notificationspb.NewNotificationsClient, run)
+func (a *commands) notificationCall(run func(context.Context, subscriptionClient, []string) error) func(*cobra.Command, []string) error {
+	if a.dispatcherSubscriptions() {
+		return a.mailboxCall(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+			return run(ctx, dispatcherSubscriptions{client: client, session: func() (string, error) { return a.notificationSessionID(a.target) }}, args)
+		})
+	}
+	return invocation.GRPCCommand(a.Invocation, "NOTIFICATIONS_GRPC", notificationspb.NewNotificationsClient, func(ctx context.Context, client notificationspb.NotificationsClient, args []string) error {
+		return run(ctx, client, args)
+	})
 }
 
 var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
@@ -63,7 +71,7 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 		Short: "Create a subscription from a protobuf JSON request",
 		Long:  "Read a CreateSubscriptionRequest as protobuf JSON from FILE, or - for stdin. Supply sessionId, idempotencyKey and source; retry with the identical request.",
 		Args:  cobra.NoArgs,
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, _ []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, _ []string) error {
 			var data []byte
 			var err error
 			if filename == "-" {
@@ -257,7 +265,7 @@ func addGitHubSubscriptionFlags(command *cobra.Command, events *[]string, checks
 	command.Flags().StringVar(session, "session", "", "Session ID, instead of AGENTPLANE_SESSION_ID")
 }
 
-func (a *commands) createGitHubSubscription(ctx context.Context, svc notificationspb.NotificationsClient, source *notificationspb.GitHubSource, key, sessionFlag string, lifetime optionalInt) error {
+func (a *commands) createGitHubSubscription(ctx context.Context, svc subscriptionClient, source *notificationspb.GitHubSource, key, sessionFlag string, lifetime optionalInt) error {
 	sessionID, err := a.notificationSessionID(sessionFlag)
 	if err != nil {
 		return err
@@ -302,7 +310,7 @@ and a transient failure (3) is retried by running it again. Pass --key to overri
 Exit 4 when a changed --lifetime-days (1-30, default 7) meets the same key, because renew changes the
 lifetime. A cancelled subscription also exits 4, and requires a new --key.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			match := pullRequestPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO#NUMBER, got %q", args[0])
@@ -349,7 +357,7 @@ unfiltered check_run and status webhook activity. The flags combine, so --checks
 without ref events. Branch and commit CI activity is webhook-backed and is not periodically repaired.
 --event adds granular selectors with interest flags and replaces the defaults when used alone.`,
 		Args: cobra.ExactArgs(2),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			match := repositoryPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO, got %q", args[0])
@@ -386,7 +394,7 @@ func (a *commands) subscribeCommitCommand() *cobra.Command {
 is webhook-backed and is not periodically repaired. --event adds granular selectors with --checks and
 replaces the defaults when used alone.`,
 		Args: cobra.ExactArgs(2),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			match := repositoryPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO, got %q", args[0])
@@ -428,7 +436,7 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 		Long: `Notifications.ListSubscriptions, following server pages (128) until --limit items (default 50; 0 is unlimited).
 To continue, pass the last item's id as --after.`,
 		Args: cobra.NoArgs,
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, _ []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, _ []string) error {
 			fetch := func(after string, _ int) ([]*notificationspb.Subscription, error) {
 				request := &notificationspb.ListSubscriptionsRequest{}
 				if after != "" {
@@ -440,21 +448,31 @@ To continue, pass the last item's id as --after.`,
 				}
 				return response.GetSubscriptions(), nil
 			}
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*notificationspb.Subscription).GetId, subscriptionLine, notificationJSONOptions)
+			cursor := (*notificationspb.Subscription).GetId
+			if a.dispatcherSubscriptions() {
+				cursor = func(sub *notificationspb.Subscription) string { return strconv.FormatInt(sub.GetVersion(), 10) }
+			}
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, subscriptionLine, notificationJSONOptions)
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
 	command.Flags().StringVar(&after, "after", "", "continue after this subscription id")
+	if a.dispatcherSubscriptions() {
+		command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
+		command.Short = "List this Session's subscriptions"
+		command.Long = "List the Session's subscriptions in revision order. To continue, pass the last version as --after."
+		command.Flags().Lookup("after").Usage = "continue after this subscription version"
+	}
 	return command
 }
 
 func (a *commands) subscriptionCommand() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "subscription ID",
 		Short: "Show one subscription",
 		Long:  "Notifications.GetSubscription: its source, version, expiry and any source error. Exit 5 if it is not this account's.",
 		Args:  cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			response, err := svc.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -462,6 +480,10 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 			return a.showSubscription(response.GetSubscription())
 		}),
 	}
+	if a.dispatcherSubscriptions() {
+		command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
+	}
+	return command
 }
 
 func (a *commands) renewCommand() *cobra.Command {
@@ -472,7 +494,7 @@ func (a *commands) renewCommand() *cobra.Command {
 		Long: `Notifications.GetSubscription, then RenewSubscription with the version just read and the lifetime (1-30 days,
 default 7). A version that changed in between exits 4: read the subscription and decide again.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			current, err := svc.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -486,17 +508,20 @@ default 7). A version that changed in between exits 4: read the subscription and
 		}),
 	}
 	command.Flags().Var(&lifetime, "lifetime-days", "new lifetime in days (service default 7)")
+	if a.dispatcherSubscriptions() {
+		command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
+	}
 	return command
 }
 
 func (a *commands) cancelSubscriptionCommand() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "cancel ID",
 		Short: "Cancel a subscription",
 		Long: `Notifications.CancelSubscription. Idempotent. It does not cancel an Action, and accepted notices stay in
 the inbox.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
+		RunE: a.notificationCall(func(ctx context.Context, svc subscriptionClient, args []string) error {
 			response, err := svc.CancelSubscription(ctx, &notificationspb.CancelSubscriptionRequest{SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -504,6 +529,10 @@ the inbox.`,
 			return a.showSubscription(response.GetSubscription())
 		}),
 	}
+	if a.dispatcherSubscriptions() {
+		command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
+	}
+	return command
 }
 
 // readBody reads --body-file: a file, or stdin for -.
@@ -549,7 +578,11 @@ func subscriptionLine(subscription *notificationspb.Subscription) (string, error
 			name   string
 			status *notificationspb.GitHubRefreshStatus
 		}{
-			{"checks", github.GetCheckRuns()}, {"statuses", github.GetCommitStatuses()}, {"reviews", github.GetReviews()},
+			{"checks", github.GetCheckRuns()},
+			{"statuses", github.GetCommitStatuses()},
+			{"reviews", github.GetReviews()},
+			{"conversation comments", github.GetIssueComments()},
+			{"inline comments", github.GetReviewComments()},
 		} {
 			if component.status != nil {
 				line = invocation.Fields(line, githubHealth(component.name, component.status))
@@ -611,7 +644,14 @@ func subjectLabel(subject *notificationspb.GitHubSubject) string {
 	}
 }
 
-type commands struct{ *invocation.Invocation }
+type commands struct {
+	*invocation.Invocation
+	target string
+}
+
+func (a *commands) dispatcherSubscriptions() bool {
+	return a.Getenv("AGENTPLANE_SUBSCRIPTION_BACKEND") == "dispatcher"
+}
 
 func Command(in *invocation.Invocation) *cobra.Command {
 	return (&commands{Invocation: in}).notificationsCommand()

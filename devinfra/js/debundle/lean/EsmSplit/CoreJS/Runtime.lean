@@ -32,13 +32,12 @@ variable {W : World}
 
 /-- An ordinary [Object(value)](https://tc39.es/ecma262/#sec-object-value)
 call on an object returns it unchanged via [ToObject](https://tc39.es/ecma262/#sec-toobject).
-All arguments have already run. No conversion hooks, getters or prototype
-lookups occur. In addition to the callable cases, recognize live ordinary
-objects and strict arguments by kind. Construction has a separate dispatcher. -/
+All arguments have already run. No conversion hooks, getters, proxy traps or
+prototype lookups occur, so every live heap object qualifies, whatever its
+kind. Construction has a separate dispatcher. -/
 def objectIdentityEligible (s : State W) : Val → Bool
   | .host name => intrinsicType? name == some .function
-  | .obj a => (s.objAt a).any fun o =>
-      o.proxy.isNone && (o.code.isSome || o.kind == .ordinary || o.strictArguments)
+  | .obj a => (s.objAt a).isSome
   | _ => false
 
 def objectIdentity (arg : Val) : M W Val := fun s =>
@@ -69,16 +68,17 @@ def withArgumentsTag (call : Call W) (callee this : Val) (fallback : M W Val) : 
   else fallback
 
 /-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
-first computes a builtin tag, then reads @@toStringTag. Only use the measured
-Function tag when the current lookup cannot reach a descriptor or proxy. -/
-def weakMapToStringEligible (s : State W) (this : Val) (args : List Val) : Bool :=
+first computes a builtin tag, then reads @@toStringTag. Require independent
+evidence of the Function tag on the same receiver, and check that the
+current lookup cannot reach a descriptor or proxy. -/
+def callableToStringEligible (s : State W) (this : Val) (args : List Val) : Bool :=
   match this, args with
   | .host name, [] =>
-    (W.hostObject name).any (·.builtinFunctionTag) && weakMapTag? s name == some false
+    (W.hostObject name).any (·.builtinFunctionTag) && functionTag? s name == some false
   | _, _ => false
 
-def weakMapToString (this : Val) (args : List Val) : M W Val := fun s =>
-  if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
+def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
+  if callableToStringEligible s this args then .ok (.str "[object Function]") s
   else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
 
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
@@ -111,7 +111,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
-  else if name == Object.prototypeToStringHandle then weakMapToString this args
+  else if name == Object.prototypeToStringHandle then callableToString this args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -133,7 +133,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
-     else if name == Object.prototypeToStringHandle then weakMapToStringEligible state this args
+     else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)
 
 /-- Construct the intrinsic Array or a supported collection as its own new
@@ -299,6 +299,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
   | .await _ => unknown "await outside the top level of an async function body"
+  | .awaitValue => unknown "await outside a top-level await statement needs a machine that suspends"
   | .performPromiseThen => do
     let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
     let onFulfilled ← promiseHandler (arg 1)

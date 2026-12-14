@@ -26,7 +26,9 @@ func TestSubscriptionSummaryNamesEachFailedGitHubRefresh(t *testing.T) {
 		"github":{
 			"checkRuns":{"lastSuccessAt":"2026-10-27T10:00:00Z","errorKind":"SOURCE_FAILURE_KIND_RATE_LIMITED","error":"check runs rate limited","retryAt":"2026-10-27T10:02:00Z"},
 			"commitStatuses":{"lastSuccessAt":"2026-10-27T11:00:00Z","errorKind":"SOURCE_FAILURE_KIND_ACCESS_DENIED","error":"statuses denied","retryAt":"2026-10-27T11:02:00Z"},
-			"reviews":{"lastSuccessAt":"2026-10-27T12:00:00Z","errorKind":"SOURCE_FAILURE_KIND_UNAVAILABLE","error":"reviews unavailable","retryAt":"2026-10-27T12:02:00Z","refreshingUntil":"2026-10-27T12:03:00Z"}
+			"reviews":{"lastSuccessAt":"2026-10-27T12:00:00Z","errorKind":"SOURCE_FAILURE_KIND_UNAVAILABLE","error":"reviews unavailable","retryAt":"2026-10-27T12:02:00Z","refreshingUntil":"2026-10-27T12:03:00Z"},
+			"issueComments":{"errorKind":"SOURCE_FAILURE_KIND_ACCESS_DENIED","error":"comments denied"},
+			"reviewComments":{"errorKind":"SOURCE_FAILURE_KIND_UNAVAILABLE","error":"inline unavailable"}
 		}
 	}`)
 	var subscription notificationspb.Subscription
@@ -37,7 +39,13 @@ func TestSubscriptionSummaryNamesEachFailedGitHubRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"checks: rate_limited: check runs rate limited; retry 2026-10-27T10:02:00Z", "statuses: access_denied: statuses denied; retry 2026-10-27T11:02:00Z", "reviews: unavailable: reviews unavailable; retry 2026-10-27T12:02:00Z"} {
+	for _, want := range []string{
+		"conversation comments: access_denied: comments denied",
+		"inline comments: unavailable: inline unavailable",
+		"checks: rate_limited: check runs rate limited; retry 2026-10-27T10:02:00Z",
+		"statuses: access_denied: statuses denied; retry 2026-10-27T11:02:00Z",
+		"reviews: unavailable: reviews unavailable; retry 2026-10-27T12:02:00Z",
+	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("subscription line %q lacks %q", line, want)
 		}

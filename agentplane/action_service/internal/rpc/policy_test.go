@@ -138,7 +138,7 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) {
 	s := serve(t)
 	identity := s.otherCaller.Identity.Proto()
-	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.Uid}}
+	request := &action_servicepb.GetActionPolicyRequest{IdentitySelector: &identitypb.IdentitySelector{Uid: identity.Uid}}
 	for _, tc := range []struct {
 		name, token string
 		operator    bool
@@ -366,6 +366,8 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 	s := serve(t)
 	for name, request := range map[string]*action_servicepb.GetActionPolicyRequest{
+		"mixed Identity forms":          {Identity: s.caller.Identity.Proto(), IdentitySelector: &identitypb.IdentitySelector{Uid: s.caller.Identity.UID}},
+		"empty UID selector":            {IdentitySelector: &identitypb.IdentitySelector{}},
 		"both selectors":                {Subject: accountView(callerAccount), Identity: s.caller.Identity.Proto()},
 		"no namespace":                  {Subject: &identitypb.ServiceAccount{Name: callerAccount.Name}},
 		"no ServiceAccount name":        {Subject: &identitypb.ServiceAccount{Namespace: testNamespace}},
@@ -527,7 +529,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
 		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
 		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.Uid}}},
+		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{IdentitySelector: &identitypb.IdentitySelector{Uid: identity.Uid}}},
 	} {
 		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
 		answered := &action_servicepb.GetActionPolicyResponse{}
@@ -549,6 +551,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"an operator naming no account": {s.operatorToken, "", http.StatusBadRequest},
 		"a subject without a name":      {callerCertificate, "?subject.namespace=" + testNamespace, http.StatusBadRequest},
 		"an Identity without a UID":     {callerCertificate, "?identity.name=" + identity.GetName(), http.StatusBadRequest},
+		"mixed Identity forms":          {callerCertificate, named + "&identitySelector.uid=" + identity.GetUid(), http.StatusBadRequest},
 		"both selectors":                {callerCertificate, account + "&" + strings.TrimPrefix(named, "?"), http.StatusBadRequest},
 	} {
 		if code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token); code != tc.code {

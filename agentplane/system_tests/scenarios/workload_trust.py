@@ -312,7 +312,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         cleanup.push_async_callback(templates.delete_template, template)
         target = await environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=name, identity=identity["name"], identity_uid=identity["uid"]
+                name=name, template=name, acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"])
             )
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")

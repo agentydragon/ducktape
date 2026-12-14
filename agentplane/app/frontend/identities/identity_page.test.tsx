@@ -46,7 +46,7 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   if (!revoke) throw new Error("no revoke button");
   await act(async () => revoke.click());
   expect(fetchMock).toHaveBeenCalledWith(
-    "/upstream/policy/v1/identities/shared/policy-bindings/own-launch?identityUid=uid-shared&bindingUid=uid-own-launch",
+    "/upstream/policy/v1/identity-uids/uid-shared/policy-bindings/uid-own-launch",
     expect.objectContaining({ method: "DELETE" })
   );
 });

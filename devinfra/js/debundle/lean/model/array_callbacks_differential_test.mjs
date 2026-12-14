@@ -91,6 +91,30 @@ for (const name of ["some", "every", "map", "filter", "forEach", "reduce"]) {
       }
     );
   }
+  for (const abrupt of [true, false]) {
+    const length = {
+      valueOf() {
+        this.seen = true;
+        if (abrupt) throw this;
+        return 4294967296;
+      },
+    };
+    const borrowed = {
+      check: [][name],
+      length,
+      get 0() {
+        throw new Error("index");
+      },
+    };
+    assert.throws(
+      () => borrowed.check(null),
+      (error) => {
+        assert.equal(length.seen, true);
+        native.push(error === length ? "length" : error.name);
+        return abrupt ? error === length : error instanceof TypeError;
+      }
+    );
+  }
 }
 const model = execFileSync(process.env.ARRAY_CALLBACKS_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, native.map(String));

@@ -66,14 +66,58 @@ test("an uncaught missing callback prevents graph publication", async () => {
   });
 });
 
-test("object length conversion remains unsupported even with an invalid callback", async () => {
+test("a throw from object length conversion wins over an invalid callback", async () => {
   await split(
     `
     const receiver = { check: [].some, length: { valueOf() { throw 17; } } };
     try { receiver.check(null); } catch (e) { return e; }
     `,
     'if (result !== 17) throw "wrong throw";',
-    async (url) => assert.equal((await import(url)).result, 17),
-    { end: "stopped", cause: "reference-world", reason: "array method requires primitive length conversion" }
+    async (url) => assert.equal((await import(url)).result, 17)
+  );
+});
+
+for (const method of ["map", "filter", "reduce", "forEach", "some", "every"]) {
+  test(`${method} runs the length getter and conversion before rejecting the callback`, async () => {
+    await split(
+      `
+      let log = "";
+      const marker = {};
+      const length = {
+        get valueOf() {
+          log += "get ";
+          return function () {
+            if (this !== length) throw "wrong receiver";
+            log += "call ";
+            throw marker;
+          };
+        }
+      };
+      const receiver = {
+        check: [].${method},
+        get length() { log += "length "; return length; },
+        get 0() { log += "index "; }
+      };
+      try { receiver.check(null); } catch (e) {
+        if (e !== marker) throw "wrong exception";
+        log += "caught";
+      }
+      return log;
+      `,
+      'if (result !== "length get call caught") throw "wrong order";',
+      async (url) => assert.equal((await import(url)).result, "length get call caught")
+    );
+  });
+}
+
+test("successful length conversion does not enable traversal of non-Arrays", async () => {
+  await split(
+    `
+    const receiver = { check: [].some, length: { valueOf() { return 1; } }, 0: 7 };
+    return receiver.check(item => item === 7);
+    `,
+    'if (!result) throw "wrong result";',
+    async (url) => assert.equal((await import(url)).result, true),
+    { end: "stopped", cause: "reference-world", reason: "unsupported array receiver, callback or species constructor" }
   );
 });

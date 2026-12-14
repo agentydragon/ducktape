@@ -419,3 +419,111 @@ func TestAccessRequiresCurrentInstallationGeneration(t *testing.T) {
 	invalidate()
 	requireDeferred(t, g.state.CompleteAccess(t.Context(), *lease, nil))
 }
+
+func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	fence := g.validate(t, g.access())
+	key := CommentRefreshKey{
+		ReviewRefreshKey: ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject},
+		Event:            githubmodel.EventIssueComment,
+	}
+	if claim, err := g.state.Acquire(ctx, key); claim != nil || err != nil {
+		t.Fatalf("missing parent: %v, %v", claim, err)
+	}
+	parent, err := g.state.Acquire(ctx, subject)
+	if err != nil || parent == nil {
+		t.Fatalf("subject lease: %v, %v", parent, err)
+	}
+	pr := githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40), State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown}
+	if err := g.state.CompleteSubject(ctx, *parent, fence, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.state.Acquire(ctx, key)
+	if err != nil || first == nil {
+		t.Fatalf("comment lease: %v, %v", first, err)
+	}
+	requireDeferredAcquire(t, g, key)
+	key.Event = githubmodel.EventPullRequestReviewComment
+	other, err := g.state.Acquire(ctx, key)
+	if err != nil || other == nil {
+		t.Fatalf("independent inline lease: %v, %v", other, err)
+	}
+	at := time.Now().UTC()
+	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
+	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
+	_, err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	postgres.Exec(t, g.db, `UPDATE github_comment_refresh SET last_success_at = now() WHERE event='issue_comment'`)
+	g.invalidateInstallation(t)
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_refresh WHERE event='issue_comment'
+        AND last_success_at IS NOT NULL AND next_attempt <= now() AND claim IS NULL`); got != 1 {
+		t.Fatal("installation change must revoke the lease and schedule a read without losing the comment cursor")
+	}
+	_, err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	if n := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event`); n != 0 {
+		t.Fatalf("stale refreshes stored %d comments", n)
+	}
+}
+
+func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	acquire := func() RefreshLease {
+		t.Helper()
+		held, err := g.state.Acquire(ctx, g.access())
+		if err != nil || held == nil {
+			t.Fatalf("acquire access = %v, %v", held, err)
+		}
+		return *held
+	}
+	deferScope := func(held RefreshLease, installation int64) {
+		t.Helper()
+		if err := g.state.ReleaseDeferred(ctx, held, &RefreshDeferredError{budgetInstallation: &installation}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkWait := func(held RefreshLease, installation int64, want bool) {
+		t.Helper()
+		wait, err := g.state.FinishAPIWait(ctx, held, installation)
+		if err != nil || (wait > 0) != want {
+			t.Fatalf("installation %d wait = %v, %v, want sample = %v", installation, wait, err, want)
+		}
+	}
+
+	deferScope(acquire(), 0)
+	old := acquire()
+	checkWait(old, g.installation, false)
+	postgres.Exec(t, g.db, "UPDATE github_repository_access SET claim_until = now() - interval '1 second'")
+	current := acquire()
+	deferScope(old, g.installation)
+	checkWait(old, 0, false)
+	checkWait(current, 0, true)
+	checkWait(current, 0, false)
+	deferScope(current, g.installation)
+	next := acquire()
+	checkWait(next, 0, false)
+	checkWait(next, g.installation, true)
+}
+
+func TestAPIWaitDoesNotSpanSuccessByOlderWriter(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	postgres.Exec(t, g.db, `UPDATE github_repository_access
+		SET api_wait_since = now() - interval '2 hours', last_success_at = now() - interval '1 hour'`)
+	held, err := g.state.Acquire(ctx, g.access())
+	if err != nil || held == nil {
+		t.Fatalf("acquire = %v, %v", held, err)
+	}
+	if wait, err := g.state.FinishAPIWait(ctx, *held, g.installation); err != nil || wait != 0 {
+		t.Fatalf("wait after a newer success = %v, %v", wait, err)
+	}
+	if err := g.state.ReleaseDeferred(ctx, *held, &RefreshDeferredError{budgetInstallation: &g.installation}); err != nil {
+		t.Fatal(err)
+	}
+	if count := postgres.Count(t, g.db, "SELECT count(*) FROM github_repository_access WHERE api_wait_since > last_success_at"); count != 1 {
+		t.Fatal("first denial after a newer success did not start a new wait")
+	}
+}

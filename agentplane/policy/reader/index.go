@@ -29,6 +29,7 @@ type Index[R any] struct {
 	expiries map[string]*time.Timer
 	// identities holds the UID of each live Identity in the policy namespace, by name.
 	identities map[string]string
+	namesByUID map[string]string
 	// Keep the last observed identities through a watch outage for egress revocation checks.
 	identitiesStale bool
 	changed         chan struct{}
@@ -41,9 +42,9 @@ func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), ext
 		catalog:    resolution.New(ruleType, parse, extraTypes...),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
-		identities: map[string]string{},
-		changed:    make(chan struct{}),
-		now:        time.Now,
+		identities: map[string]string{}, namesByUID: map[string]string{},
+		changed: make(chan struct{}),
+		now:     time.Now,
 	}
 }
 
@@ -176,13 +177,16 @@ func (i *Index[R]) PutIdentity(identity auth.Identity) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
+	delete(i.namesByUID, i.identities[identity.Name])
 	i.identities[identity.Name] = identity.UID
+	i.namesByUID[identity.UID] = identity.Name
 }
 
 func (i *Index[R]) DeleteIdentity(name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
+	delete(i.namesByUID, i.identities[name])
 	delete(i.identities, name)
 }
 
@@ -239,12 +243,7 @@ func (i *Index[R]) KnownGrants(caller Subject) []Grant[R] {
 func (i *Index[R]) IdentityByUID(uid string) Identity {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	for name, live := range i.identities {
-		if live == uid {
-			return Identity{Name: name, UID: uid}
-		}
-	}
-	return Identity{UID: uid}
+	return Identity{Name: i.namesByUID[uid], UID: uid}
 }
 
 // KnowsIdentity reports whether the last observed view contains this Identity incarnation.

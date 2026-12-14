@@ -1,6 +1,7 @@
 # Session lifecycle: stopped and restartable Sessions
 
-> The [subscription policy](#2-what-does-stop-do-to-subscriptions) is decided and awaits implementation.
+> Closing a Session is reversible. The [subscription policy](#2-what-does-stop-do-to-subscriptions)
+> is decided and awaits implementation.
 > Other lifecycle decisions remain open. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
@@ -172,6 +173,14 @@ to match is a detail for the build PR.
 
 ## Decisions and open questions
 
+**Close versus delete (decided 2026-12-14).** Closing stops further sampling and preserves
+the Session's full context and execution log. Reopening lets the same Session continue
+its rollout. Losing a required Sandbox can independently prevent restart.
+
+[Deleting a Session](service_and_storage_boundaries.md#delete-one-session-by-id) removes
+that context and log and prevents reopening. Any Thread the Session participated in keeps
+its authored messages. Another participant can pick up the work from the Thread.
+
 ### 1. Is "cannot continue" derived or stored?
 
 - **A, suggested.** One Stopped state; restartability derived as above.
@@ -197,14 +206,14 @@ Reopening leaves these subscriptions cancelled. The agent uses the existing
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 
-**Proposed implementation.** Dispatcher records each close in the admission transaction so it
-can proceed even when Notifications is down. A watch of current state alone can miss a close
-followed by a quick reopen. Notifications cancels the affected subscriptions and saves the list
-in one transaction in its own database, then sends the summary to Dispatcher for delivery on
-reopen. Keep ordinary mailbox appends blocked while closed.
+**Preferred implementation.** With [Dispatcher owning subscriptions](service_and_storage_boundaries.md#who-matches-observations-and-who-delivers-them),
+close admission, cancel active subscriptions and record any cancellation summary in the
+mailbox in one transaction. No provider needs to be online. Keep ordinary mailbox appends
+blocked while closed. On reopen, the usual inbox notice can start a turn automatically.
 
 - Key cancellation and the summary by Session and close generation. Reject creation and renewal
-  while closed. Cover races with both operations, including delayed cleanup after a reopen.
+  while closed. Check that a provider delivering against an old subscription ID after
+  reopen cannot reach the new subscription.
 - Verify that retries and service restarts neither duplicate the message nor cancel new
   subscriptions. Closing an already closed Session and unarchiving it produce no extra notice.
 - Plan a separate catch-up pass for Sessions already closed at rollout. Recheck that each is

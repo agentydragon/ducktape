@@ -320,16 +320,7 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 		VALUES (1, 'pull_request', '7', 1, $1), (1, 'pull_request', '7', 2, $1), (2, 'branch', 'main', 2, $1)
 		ON CONFLICT DO NOTHING`
 	postgres.Exec(t, db, oldInsert, strings.Repeat("a", 40))
-	postgres.Exec(t, db, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES (1, 2, 0)`)
-	postgres.Exec(t, db, `INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation)
-		VALUES (1, 2, 1, 0)`)
-	id := uuid.New()
-	postgres.Exec(t, db, `INSERT INTO subscription
-		(id, idempotency_key, version, cancelled, expires_at, generation, github_start_position,
-		 github_app_id, github_installation_id, github_repository_id, github_subject_kind, github_subject_key,
-		 creation_proto, source_provider, session_id, owner_identity_name, owner_identity_uid)
-		VALUES ($1, 'follow', 1, false, now() + interval '1 day', 0, 0, 1, 2, 1, 'pull_request', '7',
-		 'fixture', 'github', 'session', 'owner', 'uid')`, id)
+	id := seedPullRequestWatch(t, db)
 	postgres.Exec(t, db, `INSERT INTO github_commit_subscription_snapshot
 		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
 		VALUES ($1, 1, 2, 1, 'status', 1, '{}'), ($1, 1, 3, 2, 'status', 2, '{}')`, id)
@@ -373,5 +364,61 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 	}
 	if got := postgres.Count(t, db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = 2`); got != 2 {
 		t.Fatalf("direct branch retained %d commits after cutover, want two", got)
+	}
+}
+
+func TestCommentRepairMigrationPreservesSubscriptionsAndOpaqueFeedback(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 47)
+	_, old := seedSubscription(t, db, "active-before-roll")
+	migratetest.UpTo(t, db, schema, 48)
+	if err := migratetest.Through(t, schema, 47).Up(t.Context(), db); err != nil {
+		t.Fatal("previous binary startup:", err)
+	}
+	_, current := seedSubscription(t, db, "created-during-roll")
+	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id IN ($1,$2) AND github_comments_since IS NOT NULL`, old.ID, current.ID); got != 2 {
+		t.Fatalf("subscriptions with repair boundaries = %d, want 2", got)
+	}
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id,full_name) VALUES (1,'owner/repo')`)
+	const payload = `{"body":"\u0000\ud800"}`
+	postgres.Exec(t, db, `INSERT INTO github_comment_event
+        (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload)
+        VALUES (1,2,1,7,'issue_comment',10,now(),'digest',$1::json)`, payload)
+	var stored string
+	if err := db.QueryRowContext(t.Context(), `SELECT payload::text FROM github_comment_event`).Scan(&stored); err != nil || stored != payload {
+		t.Fatalf("opaque comment payload = %q, error = %v", stored, err)
+	}
+}
+
+func seedPullRequestWatch(t *testing.T, db *sql.DB) uuid.UUID {
+	t.Helper()
+	postgres.Exec(t, db, `INSERT INTO github_installation (app_id, installation_id, generation) VALUES (1, 2, 0)`)
+	postgres.Exec(t, db, `INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation)
+		VALUES (1, 2, 1, 0)`)
+	id := uuid.New()
+	postgres.Exec(t, db, `INSERT INTO subscription
+		(id, idempotency_key, version, cancelled, expires_at, generation, github_start_position,
+		 github_app_id, github_installation_id, github_repository_id, github_subject_kind, github_subject_key,
+		 creation_proto, source_provider, session_id, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'follow', 1, false, now() + interval '1 day', 0, 0, 1, 2, 1, 'pull_request', '7',
+		 'fixture', 'github', 'session', 'owner', 'uid')`, id)
+	return id
+}
+
+func TestCommentActivationSkipsMixedWriterHistory(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 48)
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id, full_name) VALUES (1, 'owner/repo')`)
+	postgres.Exec(t, db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+        VALUES (1, 'pull_request', '7', 0)`)
+	id := seedPullRequestWatch(t, db)
+	postgres.Exec(t, db, `UPDATE subscription SET github_comments_since = '2020-01-01', github_start_position = 42 WHERE id=$1`, id)
+	migratetest.UpTo(t, db, schema, 49)
+	if err := migratetest.Through(t, schema, 48).Up(t.Context(), db); err != nil {
+		t.Fatal("reader from the previous release:", err)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id=$1 AND github_start_position=42
+        AND github_comments_since > '2020-01-01' AND github_comments_since <= now()`, id); got != 1 {
+		t.Fatal("activation must advance the comment boundary and preserve the raw delivery cursor")
 	}
 }

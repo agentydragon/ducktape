@@ -218,7 +218,7 @@ rate limits, unavailability, backoff, or an unavailable Session, and retention a
 Branch CI and fixed-commit subscriptions do not get periodic CI fact repair from this feature.
 
 Active PR subscriptions periodically reconcile the current head, lifecycle and mergeability, as well as
-selected check runs, commit statuses and reviews. Followers of the same PR share refreshes.
+selected check runs, commit statuses, reviews and PR comments. Followers of the same PR share refreshes.
 [Periodic repair](../README.md#periodic-pull-request-repair) can be delayed by API budgets,
 provider backoff or unavailability. Earlier triggers can reuse recent observations. Recovering
 missed webhook actions requires GitHub redelivery, even when repair finds the current state.
@@ -226,8 +226,23 @@ PR defaults report completed check runs and all commit statuses. An unfiltered `
 follows all observed states. Explicit action filters such as `check_run:created` and
 `check_run:completed` select only actual webhook actions.
 
+For PRs, unfiltered `issue_comment` and `pull_request_review_comment` selectors include periodic
+reads of the conversation and inline comment lists. An explicit action filter alone selects
+webhooks only. The service reports each recovered version as an observation with `pullRequestNumber`,
+`id`, `body`, `htmlUrl`, `createdAt`, `updatedAt`, `observedAt` and any available `user` and inline
+location fields. A version is scoped to the App, installation, repository, PR and event category
+and identified by comment ID, update time and text. A webhook processed first keeps its delivery
+identity. A poll that wins suppresses a matching late creation or edit for the followers eligible
+for that observation. A deletion remains a webhook event. Deduplication lasts for the configured
+source retention period.
+
+Repair starts at subscription creation, or at rollout for subscriptions already active. It skips
+versions with an earlier GitHub update time, including any updates rounded down before that boundary
+in the same second. Renewals keep the original boundary. An edit to an older comment can qualify.
+No deletion is inferred from a comment missing from a page. Issue subjects continue to use webhooks.
+
 Each generated `event.githubObservation` identifies the GitHub App, repository, event category and durable sequence
-ordered within that category; it has no webhook delivery ID. A normalized fact uses the same identity whether a
+ordered within that category; it has no webhook delivery ID. A normalized CI fact uses the same identity whether a
 webhook or targeted catch-up observes it first. The check-run or commit-status payload mirrors the native GitHub
 object and carries no `event` or `action`; the event category is in the identity. Check-run payloads contain
 `repositoryId`, `headSha`, `id`, optional `appId` for the check's owning App, `name`, `status`, optional
@@ -311,6 +326,10 @@ can produce mergeability observations. A scheduled refresh alone implies no pend
 pull request: last success, any refresh error and its observation time, the next retry, and an in-flight refresh
 lease. A failure refreshing one category does not hide the other's state or block its repair. These statuses are
 separate from webhook-subscription processing and do not promise complete event history or runner delivery.
+
+`github.issueComments` and `github.reviewComments` report independent conversation and inline
+comment refresh times, failures and retry deadlines. Either list can succeed while the other
+backs off. The worker still processes webhook activity when a list request fails.
 
 `github.reviews` reports independent refresh state for currently exposed, non-pending review facts. Lifecycle
 refresh uses the existing `github.subject` state. Generated review and lifecycle entries use the existing

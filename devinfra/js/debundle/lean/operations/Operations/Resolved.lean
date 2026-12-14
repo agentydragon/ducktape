@@ -179,7 +179,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
-    let declared := EsmSplit.Bundle.declIdx summaries.toList
+    let declared := EsmSplit.UnitSummaries.declIdx summaries.toList
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
@@ -196,9 +196,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       if let some requests := chunkImports then
         let _ ← accept { moves := [], imports := [(file, requests)] }
     let selectedOf (owner : String) : List Nat :=
-      ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
-        | .stmt i => some i
-        | .name _ => none
+      (spec.modules.lookup (owner ++ ".mjs")).getD []
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
     let target (k : Nat) := moduleTarget file chunk order[k]!

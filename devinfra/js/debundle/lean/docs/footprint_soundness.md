@@ -12,7 +12,7 @@ accesses and updates attributed to its statements. Disjoint certified footprints
 then justify commutation, and commutation justifies a valid reordered split.
 
 The first implementation checks the actual summaries supplied by `Effects.footprints`
-after conversion to an `EsmSplit.Bundle`. It may reject a summary. Its theorem
+after conversion to `EsmSplit.UnitSummaries`. It may reject a summary. Its theorem
 says that every accepted summary covers the supported statement's behavior; it
 does not say that every invocation of Effects produces an acceptable summary.
 Overestimated reads, writes, or effects are conservative.

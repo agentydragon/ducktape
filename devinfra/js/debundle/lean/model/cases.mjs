@@ -1504,10 +1504,15 @@ export const cases = [
     },
   },
   {
-    name: "the conversion of an object to a primitive is not modelled",
+    name: "object addition converts an object through valueOf",
     source: `console.log("before"); const o = { valueOf() { return 1; } }; console.log(o + 1);`,
+    end: "normal",
+  },
+  {
+    name: "object addition stops when valueOf reads an unanswered host property",
+    source: `console.log("before"); const o = { valueOf() { return Math.E; } }; console.log(o + 1);`,
     end: "unknown",
-    expectedStop: { region: 3, detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+    expectedStop: { region: 3, detail: "unsupported host reference %Math%.E", left: 0, out: ["before"] },
   },
   {
     name: "console.log of an object is the host's formatting",
@@ -1578,6 +1583,107 @@ export const cases = [
       left: 0,
       out: ["before"],
     },
+  },
+];
+
+// Programs whose `await` continuations run: only the machine that suspends (`differential.mjs --suspend`) runs the
+// queued jobs, so only it prints what they print, as Node does.
+export const suspendCases = [
+  {
+    name: "await expressions inside larger expressions resume in order",
+    source: `
+      async function add(a) {
+        console.log("in", a);
+        const b = (await a) + (await 2);
+        console.log("sum", b);
+        return b;
+      }
+      async function main() {
+        const r = await add(1);
+        console.log("result", r);
+      }
+      main();
+      console.log("sync end");
+    `,
+    end: "normal",
+  },
+  {
+    name: "a rejection resumes into the catch and finally frames of the awaiting function",
+    source: `
+      async function fail() {
+        await 0;
+        throw "boom";
+      }
+      async function run() {
+        try {
+          await fail();
+          console.log("not reached");
+        } catch (e) {
+          console.log("caught", e);
+        } finally {
+          console.log("finally");
+        }
+        return "done";
+      }
+      async function main() { console.log(await run()); }
+      main();
+      console.log("first");
+    `,
+    end: "normal",
+  },
+  {
+    name: "await inside a loop keeps the loop's frames",
+    source: `
+      async function count() {
+        let s = 0;
+        for (let i = 0; i < 3; i++) {
+          s += await i;
+          console.log("step", i, s);
+        }
+        return s;
+      }
+      async function main() { console.log("total", await count()); }
+      main();
+      console.log("start");
+    `,
+    end: "normal",
+  },
+  {
+    name: "two async functions interleave through the job queue",
+    source: `
+      async function a() { console.log("a1"); await null; console.log("a2"); await null; console.log("a3"); }
+      async function b() { console.log("b1"); await null; console.log("b2"); }
+      a();
+      b();
+      console.log("sync");
+    `,
+    end: "normal",
+  },
+  {
+    name: "await statements write their targets when they resume",
+    source: `
+      async function targets(p) {
+        const c = await p;
+        let l = await (c + 1);
+        var v = await (l + 1);
+        let assigned = 0;
+        assigned = await (v + 1);
+        await console.log("discarded");
+        console.log(c, l, v, assigned);
+      }
+      targets(1);
+      console.log("caller");
+    `,
+    end: "normal",
+  },
+  {
+    name: "an async arrow with an expression body awaits",
+    source: `
+      const double = async (x) => (await x) * 2;
+      async function main() { console.log("doubled", await double(4)); }
+      main();
+    `,
+    end: "normal",
   },
 ];
 

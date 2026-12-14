@@ -12,6 +12,7 @@ go_library(
         "compact_journal.go",
         "main.go",
         "ownership.go",
+        "prune_http_bodies.go",
         "verify_journal.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd",
@@ -19,6 +20,8 @@ go_library(
     deps = [
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/httpbody/maintenance",
+        "//agentplane/httpbody/maintenance/progress",
         "//agentplane/journalstats",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
@@ -51,6 +54,7 @@ go_test(
     srcs = [
         "compact_journal_test.go",
         "main_test.go",
+        "prune_http_bodies_test.go",
     ],
     embed = [":main_lib"],
     deps = [

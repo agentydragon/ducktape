@@ -43,9 +43,9 @@ async def test_stopped_environment_can_change_identity(view: VisualPage, app: Ag
 async def test_running_environment_patch_is_refused(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
     response = await view.page.evaluate("""async () => {
-      const result = await fetch('/upstream/environments/v1/environments/agentplane-visual/ready-sandbox:identity', {
+      const result = await fetch('/upstream/environments/v1/environment-uids/0f9c1d2e-0000-4000-8000-00000000a1b2:identity', {
         method: 'PATCH', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({target: {namespace: 'agentplane-visual', name: 'ready-sandbox', uid: '0f9c1d2e-0000-4000-8000-00000000a1b2'}, identityName: 'unreferenced-identity'})
+        body: JSON.stringify({actingIdentity: {uid: 'unreferenced-uid'}})
       });
       return {status: result.status, body: await result.json()};
     }""")

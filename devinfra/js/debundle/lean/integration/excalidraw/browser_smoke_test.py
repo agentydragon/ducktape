@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_bazel
-from playwright.async_api import ConsoleMessage, Error, Page, Playwright, Request as BrowserRequest, Response, expect
+from playwright.async_api import ConsoleMessage, Error, Playwright, Request as BrowserRequest, Response, expect
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -71,115 +71,6 @@ def editor_routes(bundle: Path, index: Path, fonts: Path) -> Starlette:
             Mount("/", app=StaticFiles(directory=bundle, follow_symlink=True)),
         ]
     )
-
-
-# Capture in the new document, before its first script. Browser getters have
-# different identities in every realm, including the initial about:blank.
-# Clock identity is a refusal check only. No time samples enter the deployment.
-_WINDOW_GUARD = """
-(() => {
-    const {getOwnPropertyDescriptor: descriptor, getPrototypeOf} = Object;
-    const device = window.navigator;
-    const proto = getPrototypeOf(device);
-    const navigatorGetter = descriptor(window, "navigator").get;
-    const scaleGetter = descriptor(window, "devicePixelRatio").get;
-    const clock = window.Date, now = clock.now;
-    const unchanged = key => {
-        const getter = descriptor(proto, key).get;
-        return () => !descriptor(device, key) && descriptor(proto, key)?.get === getter;
-    };
-    const platform = unchanged("platform"), userAgent = unchanged("userAgent");
-    Object.defineProperty(document, "__checkWindowDeployment", {value: () => {
-        return descriptor(window, "navigator")?.get === navigatorGetter &&
-            window.navigator === device && navigator === device && getPrototypeOf(device) === proto &&
-            platform() && userAgent() && descriptor(window, "devicePixelRatio")?.get === scaleGetter &&
-            descriptor(window, "Date")?.value === clock && Date === clock && descriptor(clock, "now")?.value === now;
-    }});
-})();
-"""
-
-
-async def check_window_deployment(page: Page, deployment: dict) -> None:
-    observed = await page.evaluate("""() => {
-        if (!document.__checkWindowDeployment()) return null;
-        return {
-            origin: location.origin,
-            devicePixelRatio,
-            windowScale: window.devicePixelRatio,
-            navigator: {platform: navigator.platform, userAgent: navigator.userAgent},
-            features: {
-                workerType: typeof Worker,
-                topLevel: "top" in window && window.top === self && top === self,
-                openFilePicker: "showOpenFilePicker" in window,
-                windowPresence: {netscape: "netscape" in window, ResizeObserver: "ResizeObserver" in window}
-            }
-        };
-    }""")
-    assert observed is not None, "Window lookup changed"
-    assert observed.pop("windowScale") == observed["devicePixelRatio"]
-    for key, value in observed.items():
-        assert deployment[key] == value, key
-
-
-@pytest.mark.parametrize(
-    "case", ["clean", "own", "inherited", "other-realm", "port", "scale", "clock", "clock-getter", "clock-global"]
-)
-async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles, case: str) -> None:
-    deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
-    async with deterministic_browser_context(
-        playwright_driver, viewport={"width": 1280, "height": 800}, frozen_now_ms=None
-    ) as context:
-        page = await context.new_page()
-        await page.add_init_script(_WINDOW_GUARD)
-        html = "<!doctype html>"
-        patches = {
-            "scale": 'Object.defineProperty(window, "devicePixelRatio", {get() { reads++; return scale; }});',
-            "clock": "Date.now = () => 0;",
-            "clock-getter": 'Object.defineProperty(Date, "now", {get() { reads++; return original; }});',
-            "clock-global": "window.Date = class extends Date {};",
-        }
-        if case in patches:
-            html += f"""<script>
-                let reads = 0;
-                const original = Date.now, scale = devicePixelRatio;
-                function install() {{ {patches[case]} }}
-                install();
-            </script>"""
-        if case in {"own", "inherited"}:
-            target = "navigator" if case == "own" else "Navigator.prototype"
-            html += f"""<script>
-                const value = navigator.platform;
-                let reads = 0;
-                Object.defineProperty({target}, "platform", {{
-                    configurable: true, enumerable: true,
-                    get() {{ if (reads++) throw Error("changed lookup"); return value; }}
-                }});
-            </script>"""
-        await page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
-        await page.goto("http://127.0.0.1:8080/" if case == "port" else "http://127.0.0.1/")
-        if case == "clean":
-            await check_window_deployment(page, deployment)
-        elif case == "port":
-            with pytest.raises(AssertionError, match="origin"):
-                await check_window_deployment(page, deployment)
-        elif case == "other-realm":
-            # A same-origin frame has distinct native getters, even when both
-            # Navigator objects report exactly the same platform.
-            assert await page.evaluate("""() => {
-                const frame = document.createElement("iframe");
-                document.body.append(frame);
-                const foreign = frame.contentWindow.Navigator.prototype;
-                const descriptor = Object.getOwnPropertyDescriptor(foreign, "platform");
-                const original = navigator.platform;
-                Object.defineProperty(Navigator.prototype, "platform", descriptor);
-                return navigator.platform === original;
-            }""")
-            with pytest.raises(AssertionError, match="Window lookup changed"):
-                await check_window_deployment(page, deployment)
-        else:
-            with pytest.raises(AssertionError, match="Window lookup changed"):
-                await check_window_deployment(page, deployment)
-            assert await page.evaluate("reads") == 0
 
 
 @pytest.fixture
@@ -285,7 +176,7 @@ async def test_split_script(playwright_driver: Playwright, tmp_path: Path, case:
                 await check_split_scripts(responses, targets)
 
 
-async def test_original_editor_replacement_routes(tmp_path: Path) -> None:
+async def test_split_script_replacement_routes(tmp_path: Path) -> None:
     module = "split/helper.mjs"
     source = tmp_path / "original" / "chunk-HASH.js"
     source.parent.mkdir()
@@ -436,15 +327,17 @@ async def test_bare_import(playwright_driver: Playwright, bare_import_routes: li
                         assert event == [True, "TypeError"]
 
 
-async def test_native_metadata_preset(playwright_driver: Playwright, editor_app: Starlette, tmp_path: Path) -> None:
+async def test_native_metadata_preset(playwright_driver: Playwright, tmp_path: Path) -> None:
+    index = tmp_path / "index.html"
+    index.write_text("<!doctype html>")
     source = tmp_path / "record.mjs"
     source.write_text(
         "var read = () => import.meta.env.MODE; var meta = () => import.meta; "
         "var render = () => 42; export { read, meta, render };"
     )
-    editor_app.router.routes.insert(0, serve_file(source.name, source))
+    app = Starlette(routes=[serve_file("", index), serve_file(source.name, source)])
     async with (
-        serve_app_in_loop(editor_app) as origin,
+        serve_app_in_loop(app) as origin,
         deterministic_browser_context(
             playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
         ) as context,

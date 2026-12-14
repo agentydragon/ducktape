@@ -101,6 +101,8 @@ type Service struct {
 	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
 	// in which case no claim call is made.
 	Claims *SessionClaims
+	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
+	SubscriptionLimits *store.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -125,6 +127,12 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,

@@ -5,6 +5,10 @@ import (
 	"errors"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -16,6 +20,7 @@ import (
 // and the watch of their status.
 type Notifications struct {
 	notificationspb.UnimplementedNotificationsServer
+	reader           dispatcherpb.SessionDispatcherClient
 	store            *subscriptionstore.Store
 	actions          Actions
 	github           GitHub
@@ -39,6 +44,9 @@ func NewNotifications(options Options) *Notifications {
 		draining: draining, drain: drain,
 	}
 }
+
+// UseDispatcher switches this endpoint to read-only diagnostics before serving.
+func (s *Notifications) UseDispatcher(reader dispatcherpb.SessionDispatcherClient) { s.reader = reader }
 
 // Drain ends ongoing watches before graceful server shutdown.
 func (s *Notifications) Drain() { s.drain() }
@@ -65,6 +73,9 @@ func serve[Request, Response any](
 	ctx context.Context, s *Notifications, request *Request,
 	handle func(context.Context, identityActor, *Request) (*Response, error),
 ) (*Response, error) {
+	if s.reader != nil {
+		return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	caller, err := s.admittedActor(ctx)

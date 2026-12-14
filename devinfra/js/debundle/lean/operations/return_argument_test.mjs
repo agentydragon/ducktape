@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const spelling = "function () { /* live */ return value; }";
+for (const [control, expected] of [
+  ["normal", "L" + spelling + spelling + "R|psf"],
+  ["missing", "missing"],
+  ["early", "p"],
+  ["late", "ps"],
+]) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, control));
+  const source = `
+    function marker() {}
+    function make(value){ return ${spelling}; }
+    export const selected = make(7);
+    export const other = make(9);
+    export let events = "";
+    function prefix(){events += "p"; ${control === "early" ? "throw events;" : ""} return "L";}
+    function suffix(){events += "s"; ${control === "late" ? "throw events;" : ""} return "R";}
+    function finish(a,b,c){events += "f"; return a+b+c;}
+    function again(a,b,c){return finish(a+b, selected + "", c);}
+    function present(x){return again(prefix(), x + "", suffix());}
+    export const result = present(${control === "missing" || control === "early" ? "marker" : "selected"});
+  `;
+  writeFileSync(path.join(root, "entry.mjs"), source);
+  execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [root, control], { stdio: "inherit" });
+  assert.equal(readFileSync(path.join(root, "result"), "utf8"), expected);
+  assert.equal(existsSync(path.join(root, "split")), control === "normal");
+  if (control === "missing") continue;
+  for (const dir of control === "normal" ? ["", "split"] : [""]) {
+    const loaded = import(pathToFileURL(path.join(root, dir, "entry.mjs")).href);
+    if (control !== "normal") {
+      await assert.rejects(loaded, (error) => error === expected);
+      continue;
+    }
+    const mod = await loaded;
+    assert.equal(mod.result + "|" + mod.events, expected);
+    assert.notEqual(mod.selected, mod.other);
+    assert.deepEqual([mod.selected(), mod.other()], [7, 9]);
+    assert.equal(String(mod.selected), spelling);
+  }
+}

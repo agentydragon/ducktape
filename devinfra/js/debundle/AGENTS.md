@@ -56,10 +56,13 @@ of a matcher bug — reduce the range/pattern and establish a supported control 
 
 ## Testing
 
+- Use either a complete, unchanged entry workload or a minimal, standalone synthetic
+  fixture in every test, including `manual` targets. Never test a package subgraph in
+  isolation or extract, copy, transcribe or inline package code as a fixture.
 - Whole libraries and apps are rungs on the [E2E complexity ladder](lean/integration/library_splits/COMPLEXITY_LADDER.md).
   Run the real workload, require a genuine split, load the emitted entry and exercise a small
   public behavior (parse a snippet, draw a rectangle without browser errors). Keep recovery
-  counts and placement inventories in benchmark reports. A different valid layout should pass.
+  counts and placement inventories in separate diagnostic reports. A different valid layout should pass.
 - When a rung exposes a bug, reduce it to a minimal, package-independent reproducer. Test
   rejection of an unsafe move in its own fixture through the actual checker, with a safe
   control where useful. Never mine a library for a convenient expression or mutate its

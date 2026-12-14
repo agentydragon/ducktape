@@ -128,7 +128,7 @@ func (f AccessFence) matches(appID, installationID int64, subject SubjectKey) bo
 // settleRefresh records a successful refresh of the row at `at`, clearing its failure and retry.
 func settleRefresh(ctx context.Context, tx transaction.Tx, key RefreshKey, at time.Time) error {
 	table, where, args := refreshWhere(key)
-	_, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET last_success_at = $%d, error_kind = NULL, error = NULL,
+	_, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET last_success_at = $%d, api_wait_since = NULL, error_kind = NULL, error = NULL,
 		error_since = NULL, error_observed_at = NULL, next_attempt = NULL WHERE %s`, table, len(args)+1, where), append(args, at)...)
 	return err
 }
@@ -276,7 +276,7 @@ func (g *State) CompleteAccess(ctx context.Context, lease RefreshLease, reposito
 		at := now()
 		successPlaceholder := len(args) + 1
 		settledArgs := append(append([]any(nil), args...), at)
-		settled := fmt.Sprintf(`last_success_at = $%d, error_kind = NULL, error = NULL, error_since = NULL,
+		settled := fmt.Sprintf(`last_success_at = $%d, api_wait_since = NULL, app_api_wait_since = NULL, error_kind = NULL, error = NULL, error_since = NULL,
    error_observed_at = NULL, next_attempt = NULL`, successPlaceholder)
 		if lease.InstallationGeneration == nil {
 			return errors.New("an access lease holds the installation generation it was claimed under")

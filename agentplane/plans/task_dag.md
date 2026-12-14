@@ -1393,14 +1393,22 @@ sense as a natural home at least initially". The spike's scope is in
 other tools, inputs and outputs without a user-facing conversation object; the app can expose their
 relatively raw transcripts/logs. Do not make this component a prerequisite for running a Session.
 
-Recommendation for review: distinguish the authored conversation, harness continuation state and
-retained evidence of harness activity. Today's History conversation view is already a lossy
+**Decided, 2026-12-14:** The Thread owns authored messages. Closing a Session preserves its
+continuation state and execution log. [Deleting it](service_and_storage_boundaries.md#delete-one-session-by-id)
+removes both while leaving the Thread available to other participants.
+
+Today's History conversation view is already a lossy
 projection and cannot resume a rollout; central-sampler evidence and native app-server observations
 also arrive at different levels of detail. Consider adding authored conversations and participant
 relationships alongside existing projected threads, with reasoning, tool calls and raw harness
 evidence accessible through a debug view. Keep the ability to retain harness evidence. Evaluate
 OTel/Langfuse as a possible destination, including fidelity and retention; do not assume ordinary
 telemetry replaces durable evidence or continuation state.
+
+For the [Sampler journal reclamation proposal](sampler_journal_retention.md), first measure
+how much of each exported prefix History can reproduce exactly. Gate local deletion on durable
+protection, recovery independence and old-cursor reads. A cumulative export acknowledgement
+alone cannot prove that every original event is still available.
 
 **TODO (operator, 2026-11-12):** Follow the
 [storage representation and compression plan](storage_representations.md), including shared content
@@ -1795,6 +1803,11 @@ the image, settings and template rollout gates. R0 starts with a fresh inventory
 retained relay consumers.
 
 ### `RUNNER_HARNESS_DELIVERY_DESIGN` — choose how runners obtain harness binaries
+
+**Scope (2026-12-14).** Leave OS composition, package installation and dependency
+resolution to existing tools. Agentplane needs to make the selected harness available
+to its runner. For example, an Action box should be able to skip the Claude Code download
+without Agentplane having to manage a catalog of installable software.
 
 **Decision; operator, 2026-10-16 PDT: investigate for k3s test latency.** Decide how a runner obtains
 a needed harness independently of its image: digest-pinned downloads from an independent
@@ -3831,7 +3844,6 @@ flowchart LR
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
-    IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_SERVICE_SOLE_OWNER[EnvironmentService is the only reader and writer of Sandbox records]
@@ -3888,14 +3900,6 @@ Session release also depends on the [archive contract](#session_archive_contract
 The [record colocation decision](#record_colocation_design--which-records-share-a-database-or-service)
 covers which live references should block deletion.
 
-### `IDENTITY_CROSSPLANE_PROVIDER` — exercise the Identity provider in k3s
-
-The provider reconciles declared Identities through PolicyService. Its unit tests use a fake service.
-The remaining [provider test](../../cluster/providers/agentplane/README.md#todo) runs against the real
-services in k3s. Apply a declaration, compare its reported UID to the record, and reapply it. The UID
-must stay stable. While a live claim blocks deletion, the finalizer must hold. Release the claim and
-verify reconciliation finishes.
-
 ### `IDENTITY_DB_CUTOVER` — verify Identity consumers on staging
 
 Identities serve from the PostgreSQL record store; the replacement GitOps declarations reported
@@ -3908,7 +3912,8 @@ Ready and Synced after the cutover ([#21211](https://github.com/agentydragon/duc
 - Check the launcher's Identity-create, grant and Environment-create flow and the intended
   same-principal Session creation path under its required grant.
 
-The k3s provider test owns UID stability on reapply and refusal and release under a claim.
+The [k3s provider test](../../cluster/providers/agentplane/README.md#identity-acceptance-test)
+covers UID stability on reapply and refusal and release under a claim.
 For the five staging Identity declarations, confirm each reported UID matches the PolicyService record.
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
@@ -3983,6 +3988,36 @@ them. Do not invent UIDs for historical rows.
 - Remove mandatory sender Sandbox names as part of the
   [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
 
+**Caller and rollout audit, 2026-12-14 (Ducktape base `1d0bfb5451`).** The production paths checked
+carry the Identity UID wherever a stored reference or service handoff must preserve an incarnation:
+
+- `CreateEnvironment` and `BindEnvironment` require `identity_uid`; an optional name is a checked
+  projection. `Sandbox.spec.identity` and Crossplane declarations keep names as authored inputs.
+  Environment records persist the acting UID, and `sandboxreader` resolves the spec name only to
+  confirm that the live UID still matches.
+- Delegated Identity messages and `WorkloadCredential` subjects carry name and UID. Their readers
+  resolve the name and reject a different live UID. `GetIdentity(name)` remains a lookup API, not a
+  reference that follows a replacement.
+- The browser Session form sends `identity_name` to the App as a user selection. The App compares
+  the live PolicyService UID with the Sandbox record's UID, then sends the complete pair to
+  Dispatcher. `/identities/:name` and `/sandboxes/:name` remain lookup/display routes; Identity
+  deletion targets the UID.
+- The Sandbox cleanup helper compares Session UIDs exactly. It uses the name only when a retained
+  Session has no UID, and labels that case unknown; a known prior same-name UID does not block the
+  current Identity. Never fill a missing historical UID from the current name. The related
+  [UI follow-up](identity_ownership.md#follow-ups) still needs the PolicyService dry-run before the
+  Sandbox dialog's optional Identity delete.
+
+The callers checked above use names for lookup, configuration and display. `IDENTITY_DB_CUTOVER`
+still needs staging checks on the post-cutover Connection, Sandbox credentials, standing callers and
+launch-to-Session path. Existing Environment schema 10 and Policy schema 23 postflight checks cover
+only the recorded rows and writers. Keep `8eb639d` as the direct-reference rollback boundary until
+the supported-reader contract is confirmed.
+
+The `identity_ownership.md` unknown-UID UI behavior is an explicit legacy-data question, not a reason
+to resolve names to new UIDs. The mandatory mailbox Sandbox-name dependency remains with
+`IDENTITY_SUBJECT_AUDIT`.
+
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.
 
@@ -3991,12 +4026,12 @@ names remain in lookups, display copies and Git declarations.
 **Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
 likewise refuse or cascade or something on the deletion you quoted". PolicyService currently deletes
 a PolicySet, EgressCredential or KubernetesRoleSet without checking its referrers; it refuses only
-an owned EgressCredential. Bindings and grants now carry UID references as well as legacy name
-lists and UID maps, while credential rules carry UID pins. A UID-aware reader treats a deleted
-target as missing, and a same-name record does not satisfy that pin. Older name-based readers can
-still follow the compatibility representation. Keep deletion and name reuse paused during that
-client and rollback-image cutover. The delete policy for dangling UID references remains an open
-decision, with no recommendation yet:
+an owned EgressCredential. Bindings and grants store ordered `{name, uid}` references for sets; the
+name remains for authoring and diagnostics, and matching uses the UID. Migration 23 removed the
+parallel legacy name lists and UID maps; its 2026-12-12 postflight found no legacy fields or
+incompatible rows. A same-name record does not satisfy a dangling UID pin. Keep `8eb639d` as the
+documented direct-reference rollback boundary until supported readers are confirmed. The delete
+policy for a dangling UID reference remains an open decision, with no recommendation yet:
 
 - **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
   same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
@@ -4004,9 +4039,9 @@ decision, with no recommendation yet:
 - **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
   restore a Git-declared referrer on its next reconcile.
 - **Allow:** the UID reference dangles. Recreating the record under the same name does not satisfy
-  the pin; each referrer must explicitly adopt the new UID. This behavior depends on the client
-  cutover above, so keep name-reuse operations paused until old readers and supported rollback
-  images are gone.
+  the pin; each referrer must explicitly adopt the new UID. The remaining gate is the supported
+  direct-reference writer/reader rollback contract, not migration of the retired name-list/map
+  representation.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
 alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
@@ -4108,7 +4143,9 @@ the registration, credential binding, runtime attachment and optional provisioni
 the managed Pod and local process traces in the
 [Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).
 Also test the split against [shutdown and deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
-Use one model for [Action-created Pods and hosted Environments](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
+Share the compute resource type and Identity binding across
+[Action boxes and Session hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
+Keep workspace and harness storage independently manageable.
 Decide whether Session hosting needs a separate lifetime and what depends on it.
 
 ### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
@@ -4121,6 +4158,10 @@ contract, Certificate admission and the receivers that require a Sandbox owner (
 Dispatcher mailbox). Receivers accept the new form before issuers write it. The URI's contents and
 how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Its
 prerequisite, workload registrations in PostgreSQL, landed on 2026-12-05.
+
+Exercise [local process attachment](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment)
+with the real Runtime and no Kubernetes API. Use the same startup path for an operator
+running an Environment on a separate machine and for tests of command delivery and reconnect.
 
 ### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
 

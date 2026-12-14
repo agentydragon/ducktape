@@ -22,29 +22,62 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- How a statement ends, when it does not throw. -/
-inductive Flow where
-  | normal
-  | ret (v : Val)
-  | brk
-  | cont
-  | breakTo (label : Name)
-  | continueTo (label : Name)
+/-- A symbol is a valid ToPrimitive result. An opaque host value may
+lack even a known type; never turn that uncertainty into a TypeError. -/
+def primitiveResult (result : Val) (onObject : M W Val) : M W Val :=
+  match result with
+  | .obj _ | .error .. => onObject
+  | .host _ => unknown "unsupported host conversion result"
+  | _ => pure result
 
+def conversionFailure : M W Val :=
+  throwErr .type "cannot convert object to primitive value"
+
+/-- One step of [OrdinaryToPrimitive](https://tc39.es/ecma262/#sec-ordinarytoprimitive).
+The continuation performs its own lookup in the state left by this step.
+The original Object.prototype.valueOf returns this object unchanged. -/
+def ordinaryPrimitiveStep (call : Call W) (a : Addr) (name : String) (next : M W Val) : M W Val := do
+  let method ← getOrdinaryFromWith (fun x => x) call a (.obj a) (.str name)
+  match method with
+  | .obj f =>
+    if (← getNonProxyObj f).code.isSome then
+      primitiveResult (← call method (.obj a) []) next
+    else next
+  | .host id =>
+    if id == IntrinsicName.prototypeMethod "Object.prototype" "valueOf" then next
+    else unknown "unsupported host conversion method"
+  | _ => next
+
+/-- [ToPrimitive](https://tc39.es/ecma262/#sec-toprimitive) with no preferred
+type. An exotic method gets "default"; only a missing method selects the
+number order. Do not fall back after an exotic method returns an object. -/
+def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
+  match v with
+  | .obj a => do
+    let hook ← getOrdinaryFromWith (fun x => x) call a v (.symbol (.wellKnown .toPrimitive))
+    match hook with
+    | .undef | .null =>
+      ordinaryPrimitiveStep call a "valueOf" (ordinaryPrimitiveStep call a "toString" conversionFailure)
+    | .host _ => unknown "unsupported host @@toPrimitive"
+    | _ => primitiveResult (← call hook v [.str "default"]) conversionFailure
+  | .error .. | .host _ => unknown "unsupported conversion receiver"
+  | _ => pure v
+
+def objectAddition (op : BinOp) (x y : Val) : Bool :=
+  ((x matches .obj _) || (y matches .obj _)) && op == .add
+
+/-- ApplyStringOrNumericBinaryOperator converts both values, left first,
+only after both operand expressions have run. -/
+def applyBinary (call : Call W) (op : BinOp) (x y : Val) : M W Val := do
+  if objectAddition op x y then
+    let left ← defaultPrimitive call x
+    let right ← defaultPrimitive call y
+    lift (binop op left right W.hostObject)
+  else lift (binop op x y W.hostObject)
 /-- The value of a completed ordinary function body. -/
 def Flow.functionResult : Flow → M W Val
   | .ret v => pure v
   | _ => pure .undef
-
-/-- What an assignment writes to. -/
-inductive Ref where
-  | name (x : Name)
-  /-- A name that an `import` binds. -/
-  | frozen (x : Name)
-  | prop (base key : Val)
-  /-- A super reference: the home object, its prototype when the reference was made (`none` for
-  null), the receiver and the raw key. -/
-  | superProp (home : Addr) (parent : Option Addr) (receiver key : Val)
 
 def getRef (call : Call W) (env : Env) : Ref → M W Val
   | .name x | .frozen x => readVar env x
@@ -300,7 +333,7 @@ def fixedParameterBindings (names : List Name) (args : List Val) : List (Name ×
 Packing performs no iterator lookup and does not read the ambient Array binding. -/
 def parameterBindings (f : Func) (args : List Val) : M W (List (Name × Binding)) :=
   match f with
-  | .withRest _ _ _ fixed rest _ => do
+  | .withRest _ _ _ fixed rest _ _ => do
     let packed ← alloc (arrayObject (args.drop fixed.length))
     return fixedParameterBindings fixed args ++
         [(rest, { value := some (.obj packed), mutable := true })]
@@ -374,7 +407,7 @@ def isConstructor (v : Val) : M W Bool := do
         unknown "host constructor capability"
     | some (.opaque _ _ _ constructor) =>
       pure constructor
-    | some (.awaitResume ..) | none =>
+    | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
       pure false
   | .host name =>
     if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
@@ -442,7 +475,7 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
   let statements :=
     if captured then .decl .let_ derivedReceiverName .undef :: statements else statements
   match body with
-  | .withRest name _ _ fixed rest _ => .withRest name .classCtor false fixed rest statements
+  | .withRest name _ _ fixed rest _ _ => .withRest name .classCtor false fixed rest statements
   | _ => .mk body.display .classCtor false body.params statements
 
 /-- Build the class after evaluating and checking its heritage. -/
@@ -682,7 +715,7 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     | some (.opaque code part cells _) =>
       opaqueBody code cells
           (.run code part (← sync (toW callee)) (← sync (toW this)) (← sync (args.mapM toW)) false)
-    | some (.awaitResume ..) =>
+    | some (.awaitResume ..) | some (.awaitContinuation ..) =>
       sync (unknown "resuming an async function runs only as a job")
     | none =>
       sync (throwErr .type "not a function")
@@ -917,7 +950,7 @@ def evalExpr : Nat → Env → Expr → M W Val
     | .assignOp t op rhs => do
       let r ← evalTarget n env t
       let old ← getRef (callFn n) env r
-      let v ← lift (binop op old (← evalExpr n env rhs) W.hostObject)
+      let v ← applyBinary (callFn n) op old (← evalExpr n env rhs)
       putRef (callFn n) env r v
       pure v
     | .assignLogical t op rhs => do
@@ -966,7 +999,7 @@ def evalExpr : Nat → Env → Expr → M W Val
       lift (unop (← getState) op v)
     | .binary op a b => do
       let x ← evalExpr n env a
-      lift (binop op x (← evalExpr n env b) W.hostObject)
+      applyBinary (callFn n) op x (← evalExpr n env b)
     | .logical op a b => do
       let x ← evalExpr n env a
       if ← lift (shortCircuits op x W.hostObject) then
@@ -1232,7 +1265,7 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
           baseConstructorResult (.obj this) result
       | some (.host name) =>
         hostNew (converse n) name newTarget args
-      | some (.awaitResume ..) | none =>
+      | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
     | _ => throwErr .type "not a constructor"

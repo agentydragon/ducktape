@@ -110,6 +110,10 @@ only the published provider changes. Three previews still need console:
 the hoisted function already has an exact proof, but the crossed reader
 and alias also need stronger exchange proofs. All three test strict refusal first.
 
+The [parent replacement fixture](../lean/operations/class_parent_replacement_test.mjs)
+now lives in Operations. It distinguishes a throw during class definition
+from normal heritage evaluation.
+
 ## Integration and frontend
 
 - [library_splits](../lean/integration/library_splits/BUILD.bazel):
@@ -134,7 +138,7 @@ and alias also need stronger exchange proofs. All three test strict refusal firs
   opaque code. Node throws TypeError for both. Retire those extra calls
   when the strict gate reports the binding error alongside startup failure.
 
-[Excalidraw integration](../lean/integration/excalidraw/BUILD.bazel) contributes ten:
+[Excalidraw integration](../lean/integration/excalidraw/BUILD.bazel) included these cases:
 
 - `react_order_fixture.mjs` supplies `react_context_order` (S: opaque code,
   also T) and `react_interop_order` (S: opaque code). Lower the factory
@@ -143,12 +147,6 @@ and alias also need stronger exchange proofs. All three test strict refusal firs
   `icon_same_site_initializer` (S: opaque code), `icon_exception_order`
   (S: runtime). Cover cache writes and JSX runtime effects before promoting
   the successful order checks.
-- `roughjs_heritage` (T and normal) needs the throw distinguished from
-  normal heritage evaluation. `roughjs_terminal_exports` needs W resolved
-  even though the reference completes.
-- `operations_font_subset.mjs` supplies both a binary and
-  `:operations_font_subset_test` (S: Object). Keep the two real glyph
-  comparisons when the complete graph certifies.
 - `editor_init_runner_certificate` exercises deployment replay with a
   normal preview and exact random-input refusals (exhausted and unused).
   Keep the separate strict cases; a preview replay is not a publication test.

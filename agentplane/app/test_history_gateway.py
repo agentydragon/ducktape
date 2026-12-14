@@ -49,11 +49,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     model: ScriptedModel,
 ) -> None:
     session = await Client(http).create_session(
-        sandbox.name,
-        uuid4(),
-        sandbox_uid=sandbox.uid,
-        identity_name=sandbox.execution_identity_name,
-        overrides=MessageToDict(spec),
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
     )
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()

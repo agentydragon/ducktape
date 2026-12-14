@@ -42,13 +42,14 @@ def validThenHandler (expectedHandler progressCell : Addr)
 
 /-- Validate the actual head before removing it. Both normal and abrupt
 handler completions use the same capability and closure checks. -/
-def takeThenHead {w : World}
+def takeReactionHead {w : World} (expected : ReactionType)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool) : M w (Addr × PromiseCapability × Addr × Val) := do
   let before ← getState
-  let .reaction .fulfill (some capability) (some (.obj handler)) argument :: later :=
+  let .reaction kind (some capability) (some (.obj handler)) argument :: later :=
       before.jobs.toList
-    | unknown "the FIFO head is not a supported fulfilled then reaction"
+    | unknown "the FIFO head is not an ordinary then reaction"
+  unless kind == expected do unknown "unexpected reaction type at the FIFO head"
   let .obj promise := capability.promise
     | unknown "the then reaction capability does not contain a modeled Promise"
   let promiseObject ← getNonProxyObj promise
@@ -61,6 +62,8 @@ def takeThenHead {w : World}
 
   modifyState fun state => { state with jobs := later.toArray }
   pure (promise, capability, handler, argument)
+
+abbrev takeThenHead {w : World} := @takeReactionHead w .fulfill
 
 /-- Run only one ordinary fulfilled `.then` job whose handler returns
 `undefined`. The queue head is removed before the handler runs, and the

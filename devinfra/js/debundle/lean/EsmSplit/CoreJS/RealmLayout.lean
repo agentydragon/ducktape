@@ -64,7 +64,7 @@ inductive ChromiumRealmSlot where
   | nativeErrorConstructor (kind : NativeErrorKind)
   deriving DecidableEq, BEq, Repr
 
-/-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
+/-- Slots reserved after the existing prototype objects. -/
 inductive RealmSlot where
   | errorPrototype
   | errorConstructor
@@ -124,7 +124,7 @@ def errorProto : Addr :=
 def errorConstructor : Addr :=
   realmSlotAddr .errorConstructor (by decide)
 
-/-- An empty synthetic global object. Hosts must supply a complete snapshot before use. -/
+/-- The realm's global object, with the properties ECMA-262 gives it (`SpecRealm.globalObjectObj`). -/
 def globalObject : Addr :=
   realmSlotAddr .globalObject (by decide)
 

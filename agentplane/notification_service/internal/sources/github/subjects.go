@@ -20,7 +20,7 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 	if err != nil {
 		return p.refreshFailed(ctx, *lease, err)
 	}
-	readCtx := p.budgetOperation(ctx)
+	readCtx := p.budgetOperation(ctx, *lease)
 	observation, err := p.readSubject(readCtx, name, source.Subject, base.Key)
 	if err != nil {
 		return p.refreshFailed(ctx, *lease, err)

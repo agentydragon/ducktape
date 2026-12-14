@@ -18,7 +18,7 @@ function split(name, run, operations, flags = []) {
     JSON.stringify(operations ?? JSON.parse(readFileSync(path.join(fixtures, name, "operations.json"), "utf8")))
   );
   const out = path.join(tmp, run);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, file, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, file, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -37,6 +37,8 @@ const observe = (file) =>
 function accepted(name, run, operations) {
   const { entry, out, status, verdict } = split(name, run, operations);
   assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(observe(path.join(out, "entry.mjs")), observe(entry));
   return out;
 }
@@ -51,13 +53,20 @@ function refused(name, run, operations, reason) {
 const batch = (imports, moves) => [{ op: "batch", imports, moves }];
 const move = (target, units, importOrder) => ({ source: "entry.mjs", target, units, importOrder });
 
-// `a.mjs` and `b.mjs` read each other only inside arrows. The entry enters the
-// cycle at `b.mjs`, whose first import is `a.mjs`, so `a.mjs` runs first.
-const twoModule = (entry, a = ["b.mjs"]) =>
-  batch({ "entry.mjs": entry }, [move("a.mjs", [0, 1], a), move("b.mjs", [2, 3], ["a.mjs"])]);
+// `a.mjs` and `b.mjs` read each other only inside arrows, and each records that it
+// ran in the leaf `log.mjs`. The entry enters the cycle at `b.mjs`, whose first
+// cycle import is `a.mjs`, so `a.mjs` runs first.
+const twoModule = (entry, a = ["log.mjs", "b.mjs"]) =>
+  batch({ "entry.mjs": ["log.mjs", ...entry] }, [
+    move("log.mjs", [0], []),
+    move("a.mjs", [1, 2], a),
+    move("b.mjs", [3, 4], ["log.mjs", "a.mjs"]),
+  ]);
 
-test("a lazy two-module cycle runs in source order", () => {
+test("a lazy two-module cycle runs in source order", async () => {
   const out = accepted("two_module", "two-module");
+  const { log } = await import(path.join(out, "entry.mjs"));
+  assert.deepEqual(log, ["a ready", "b ready"]);
   assert.match(
     readFileSync(path.join(out, "entry.mjs"), "utf8"),
     /import "\.\/b\.mjs";\s*import \{[^}]*\} from "\.\/a\.mjs"/
@@ -69,18 +78,33 @@ test("entering the cycle at a.mjs runs b.mjs first, which the schedule check ref
   refused("two_module", "two-module-entered-early", twoModule(["a.mjs"]), /source order|cannot exchange/);
 });
 
+test("an earlier consumer chooses the cycle entry before the facade reaches its bare imports", async () => {
+  // Both layouts put b before a in the facade. The result module reads only
+  // isA, but needs a bare request for b first to preserve the two log writes.
+  const viaResult = (requests) => {
+    const [{ imports, moves }] = twoModule(["result.mjs", "b.mjs", "a.mjs"]);
+    return batch(imports, [...moves, move("result.mjs", [5], requests)]);
+  };
+  const out = accepted("two_module", "indirect", viaResult(["b.mjs", "a.mjs"]));
+  const { log, result } = await import(path.join(out, "entry.mjs"));
+  assert.deepEqual(log, ["a ready", "b ready"]);
+  assert.equal(result, true);
+  refused("two_module", "indirect-reversed", viaResult(["a.mjs", "b.mjs"]), /source order|cannot exchange/);
+});
+
 test("a declared list that omits a dependency is refused, never extended", () => {
   refused(
     "two_module",
     "two-module-missing",
-    twoModule(["b.mjs", "a.mjs"], []),
-    /a\.mjs: imports: missing b\.mjs \(read by units \[0\]\)/
+    twoModule(["b.mjs", "a.mjs"], ["log.mjs"]),
+    /a\.mjs: imports: missing b\.mjs \(read by units \[1\]\)/
   );
 });
 
 test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
   const [{ moves }] = twoModule(["b.mjs", "a.mjs"]);
-  refused("two_module", "two-module-sequential", moves, /^operation 1: /);
+  // Operation 1 peels the leaf `log.mjs`; operation 2 is the first cycle owner.
+  refused("two_module", "two-module-sequential", moves, /^operation 2: a\.mjs: imports: missing entry\.mjs/);
 });
 
 // Each owner reads the other while it initializes, so either order reads a binding in its TDZ.

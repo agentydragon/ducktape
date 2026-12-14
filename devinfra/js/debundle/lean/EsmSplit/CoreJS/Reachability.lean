@@ -37,12 +37,103 @@ def Env.nodes (env : Env) : List HeapNode :=
 def Env.Safe (A : HeapNode → Prop) (env : Env) : Prop :=
   ∀ node ∈ env.nodes, A node
 
+def Flow.nodes : Flow → List HeapNode
+  | .ret v => v.nodes
+  | _ => []
+
+def Ref.nodes : Ref → List HeapNode
+  | .prop base key => base.nodes ++ key.nodes
+  | .superProp home parent receiver key => .obj home :: (parent.toList.map .obj ++ receiver.nodes ++ key.nodes)
+  | .name _ | .frozen _ => []
+
+def IteratorCursor.nodes : IteratorCursor → List HeapNode
+  | .array source _ => [.obj source]
+  | .object receiver next => .obj receiver :: next.nodes
+
+/-- What a paused activation's frame references. -/
+def Frame.nodes : Machine.Frame → List HeapNode
+  | .objectDone a => [.obj a]
+  | .arrayDone => []
+  | .baseClassMembers env _ _ _ _ c closed => env.nodes ++ [.obj c] ++ closed.nodes
+  | .derivedParent env _ _ _ _ => env.nodes
+  | .derivedMembers env _ _ _ _ c ctorEnv => env.nodes ++ [.obj c] ++ ctorEnv.nodes
+  | .getBase env _ => env.nodes
+  | .getKey base => base.nodes
+  | .superGetKey env => env.nodes
+  | .chainBase env _ _ => env.nodes
+  | .chainGet env _ value => env.nodes ++ value.nodes
+  | .chainCall env _ value receiver => env.nodes ++ value.nodes ++ receiver.nodes
+  | .hasKey env _ => env.nodes
+  | .hasBase key => key.nodes
+  | .deleteBase env _ => env.nodes
+  | .deleteKey base => base.nodes
+  | .assignTarget env _ => env.nodes
+  | .assignPut env r => env.nodes ++ r.nodes
+  | .assignOpTarget env _ _ => env.nodes
+  | .assignOpRhs env r _ old => env.nodes ++ r.nodes ++ old.nodes
+  | .assignLogicalTarget env _ _ => env.nodes
+  | .updateTarget env _ _ => env.nodes
+  | .callCallee env _ => env.nodes
+  | .callArgs callee this => callee.nodes ++ this.nodes
+  | .methodBase env _ _ => env.nodes
+  | .methodKey env base _ => env.nodes ++ base.nodes
+  | .superCallKey env _ => env.nodes
+  | .newCallee env _ => env.nodes
+  | .newArgs callee => callee.nodes
+  | .primArgs _ => []
+  | .unaryOperand _ => []
+  | .binaryLeft env _ _ => env.nodes
+  | .binaryRight _ x => x.nodes
+  | .logicalLeft env _ _ => env.nodes
+  | .condTest env _ _ => env.nodes
+  | .seqLeft env _ => env.nodes
+  | .argHead env _ _ => env.nodes
+  | .argTail vs => vs.flatMap Val.nodes
+  | .targetBase env _ => env.nodes
+  | .targetKey base => base.nodes
+  | .targetSuperKey env => env.nodes
+  | .propsRest env a _ => env.nodes ++ [.obj a]
+  | .propKey env a _ => env.nodes ++ [.obj a]
+  | .propValue a _ => [.obj a]
+  | .propSpread a _ => [.obj a]
+  | .propProto a => [.obj a]
+  | .memberKey env proto c _ _ => env.nodes ++ [.obj proto] ++ [.obj c]
+  | .membersCons _ => []
+  | .fieldValue env a _ _ _ => env.nodes ++ [.obj a]
+  | .bindPropKey env _ _ _ value => env.nodes ++ value.nodes
+  | .bindPropsRest env _ _ value => env.nodes ++ value.nodes
+  | .bindElemGuard env _ _ cursor _ => env.nodes ++ cursor.toList.flatMap IteratorCursor.nodes
+  | .bindDefault env _ _ => env.nodes
+  | .exprStmt => []
+  | .declStmt env _ _ => env.nodes
+  | .bindStmt env _ _ => env.nodes
+  | .unitNormal => []
+  | .retStmt => []
+  | .iteTest env _ _ => env.nodes
+  | .loopInit env _ _ _ _ _ => env.nodes
+  | .loopTest env _ _ _ _ _ => env.nodes
+  | .loopBody env _ _ _ _ _ => env.nodes
+  | .loopPostTest env _ _ _ _ _ => env.nodes
+  | .loopUpdate env _ _ _ _ _ => env.nodes
+  | .breakScope => []
+  | .forOfSource env _ _ _ => env.nodes
+  | .forOfBound env _ => env.nodes
+  | .forOfTurn env _ _ _ cursor => env.nodes ++ cursor.nodes
+  | .labelScope _ => []
+  | .labelContinue _ => []
+  | .throwStmt => []
+  | .catch env _ _ => env.nodes
+  | .finally env _ => env.nodes
+  | .afterFinally body => (match body with | .ok f => f.nodes | .error v => v.nodes)
+  | .stmtsRest env _ => env.nodes
+
 def Code.nodes : Code → List HeapNode
   | .derived => []
   | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ => env.nodes
   | .opaque _ _ cells _ => cells.filterMap (fun a => a.map HeapNode.cell)
   | .host _ => []
   | .awaitResume _ env _ promise _ => env.nodes ++ [.obj promise]
+  | .awaitContinuation frames promise _ => frames.flatMap Frame.nodes ++ [.obj promise]
 
 def Property.nodes : Property → List HeapNode
   | .data v _ _ _ => v.nodes

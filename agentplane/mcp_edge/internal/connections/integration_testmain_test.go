@@ -258,3 +258,13 @@ func (s *served) get(t *testing.T, id uuid.UUID) *pb.Connection {
 	}
 	return got.GetConnection()
 }
+
+func (c *testIdentities) LookupUID(uid string) (auth.Identity, bool, error) {
+	identities, _ := c.ConnectionIdentities()
+	for _, id := range identities {
+		if id.UID == uid {
+			return id, true, nil
+		}
+	}
+	return auth.Identity{}, false, nil
+}

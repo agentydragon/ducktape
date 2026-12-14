@@ -69,9 +69,21 @@ authorization metadata. For runner writes the WorkloadCredential must name an Id
 [Session writer binding](#session-writer-and-execution-sandbox) for announcement and reconnect checks.
 
 `Store.Append` accepts exact replays and refuses gaps and conflicting entries. Each acknowledgement
-follows its commit. The ingress queues at most 16 decoded frames and commits at most 128 entries
-or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
-A full queue applies backpressure to the stream.
+follows its commit. The required `ingress.frame_queue_limit` bounds decoded frames waiting per stream.
+A full queue applies backpressure. Each transaction accepts up to `ingress.commit_entry_limit`
+entries or `ingress.commit_byte_limit` serialized entry bytes. One oversized entry commits alone.
+Staging configures these to 16 frames, 512 entries and 4 MiB. The advertised byte budget is capped
+to leave room for protobuf framing within the 4 MiB gRPC receive limit. Sampler controls its own reads
+and scheduling with `history_export_page_entries` and `history_export_pages_per_turn`. Runtime pushes commit when the queue drains
+so a writer waiting for an acknowledgement can make progress. On a Central Sampler stream, History advertises
+the transaction limits in the initial acknowledgement. Sampler divides each export page into
+consecutive `EventBatch` frames that fit both limits. History commits and acknowledges each
+batch as a unit. Sampler reads acknowledgements concurrently and waits for the page's final
+cursor before sending another page. A failed stream resumes from the durable cursor.
+
+Older receivers omit `batch_limits`, so Sampler sends individual entries followed by a page
+heartbeat. It also uses this framing for a single oversized entry. History accepts older
+senders and flushes their pending entries on a heartbeat, transaction limit, seal or clean EOF.
 
 For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
 History committed the retention decision through the acknowledged cursor. Set
@@ -94,8 +106,8 @@ apply their previous window until they stop.
 `none` hides and removes detached bodies. `indefinite` keeps surviving copies. Omitting
 the setting preserves deadlines recorded at initial acceptance and keeps new digest-bearing
 copies indefinitely. Under a timed policy, History skips already expired or undated bodies
-on arrival. Their cursor and SHA-256 reference still commit. No policy scans or rewrites
-existing inline journals.
+on arrival. Their cursor and SHA-256 reference still commit. The serving process leaves existing
+inline journals in place.
 
 The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
 It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
@@ -119,6 +131,50 @@ A replacement Runtime can continue a sealed journal if its announcement names a 
 incarnation and reaches the committed seal cursor. History drops the prior seal and acknowledges
 that cursor as unsealed. An announcement from the sealing incarnation, or one without an
 incarnation UID, receives the existing seal. Runtime-generated seals carry the incarnation UID.
+
+### Temporary cleanup of inline HTTP bodies
+
+The read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` RPC on the ingress listener admits only
+the configured Sampler service SVID, without delegation. One database read matches the Session,
+writer, source ID, executor namespace/name/UID and execution Identity name/UID. History returns
+the committed cursor and seal status for this journal even after the Identity retires or a body
+expires. A missing or mismatched binding yields no acknowledgement. The RPC cannot create a
+binding or reopen a seal. Normal `Push` authorization still checks live delegated Identities.
+
+`history-service prune-http-bodies` applies the deployed `ingress.http_body_retention` to legacy
+inline `provider_wire` / `received` fragments from `ingress.sampler_service_actor`. It reads
+`AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` and `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. Both ingress
+settings must be explicit. A timed policy measures age from the original capture time using the
+database clock at run start. `none` clears every eligible inline body. `indefinite` keeps them.
+Missing or invalid capture timestamps and invalid digest references require manual review.
+
+Run a single-Session preview with the deployed settings and database secret. Check the counts and
+the aggregate payload bytes before applying to that Session.
+
+```sh
+history-service prune-http-bodies --session "$SESSION_ID" --dry-run
+history-service prune-http-bodies --session "$SESSION_ID" --apply \
+  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
+```
+
+Use `--all` in place of `--session` to include inactive Sessions. The [maintenance guard](../httpbody/maintenance/README.md)
+describes the health file and pause thresholds. Apply checks the guard before acquiring the Session
+writer lock. A transaction updates at most 64 ordinary rows totaling 8 MiB of input or one APB
+block of at most 256 frames and 8 MiB decoded. Unexpired inline bodies remain inline. The cleanup
+replaces expired payloads with SHA-256 references and preserves metadata, sparse cursors and the
+projection state. Batches compare the original bytes and index under the writer lock. Restarting
+the command scans from the beginning and leaves previously rewritten entries alone.
+
+The result counts body fragments, ordinary rows, APB blocks and original body bytes. The before
+and applied after totals use PostgreSQL's physical payload column sizes. A preview estimates the
+after total from encoded replacements before TOAST compression. The totals exclude table/index
+overhead and dead tuples. `skipped_retained_bodies` counts fragments still inside the configured
+window. For malformed, oversized, changed or busy data, each affected Session emits one warning
+with the affected cursor bounds. Rerun changed or busy Sessions and investigate malformed or
+over-limit inputs before declaring cleanup complete. Verify the canary with a History page or
+Follow read before expanding to `--all`. For a timed policy, run again after the remaining inline
+bodies reach their capture-time deadlines. Remove the temporary command after the final dry-run
+reports zero eligible bodies and every exceptional skip is resolved or accounted for.
 
 ## Read and follow one Session
 
@@ -226,11 +282,25 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
 `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
-event kind can be packed into bounded blocks. Existing completion-based settlement applies
-independently to packed and ordinary storage.
+event kind can be packed into bounded blocks.
 
-This packs retained events; it does not share bodies across raw history and projection tables or
-backfill old Sessions. Ordinary insertion/deletion still generates WAL.
+Under the Session lock, [Append](internal/storage/store.go) checks replays against both the
+committed prefix and the pending batch. A completion can settle deltas across that boundary.
+History records the settlement and skips writing the new deltas it covers.
+
+[Live packing](internal/storage/pack.go) combines each kind’s eligible ordinary tail with its
+new frames. Complete groups that save space go straight into APB blocks. Only previously
+committed rows consumed by a block need deletion. The size comparison uses PostgreSQL’s stored
+size for existing rows and wire length for new ones, which can overestimate the cost of a
+TOAST-compressible row. A partial group can also seal when the append contributes at least
+eight same-kind frames, the group has at least half the profile’s target entry count, and the
+whole block is small relative to those new frames. The partial seal caps wire data at 64 KiB and
+reads at most as many bytes from the tail as the append supplies.
+Other incomplete groups commit immediately as ordinary rows that a later append can pack.
+
+HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notification all
+commit together. The change uses the existing block format and leaves historical repacking
+to the separate maintenance command.
 
 ### Online historical repack
 
