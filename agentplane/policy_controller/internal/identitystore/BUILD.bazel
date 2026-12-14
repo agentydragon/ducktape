@@ -3,13 +3,14 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "identitystore",
     srcs = [
-        "account_use.go",
         "claims.go",
         "credential_refs.go",
         "identities.go",
         "migrations.go",
         "policies.go",
         "reference_backfill.go",
+        "retire_set_projections.go",
+        "set_references.go",
         "singleton.go",
         "store.go",
         "workload_registrations.go",
@@ -35,7 +36,7 @@ go_library(
         "@com_github_pressly_goose_v3//:goose",
         "@io_k8s_apimachinery//pkg/api/equality",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@io_k8s_apimachinery//pkg/runtime/schema",
+        "@io_k8s_apimachinery//pkg/types",
     ],
 )
 
@@ -47,6 +48,7 @@ go_test(
         "identities_integration_test.go",
         "integration_testmain_test.go",
         "reference_backfill_integration_test.go",
+        "retire_set_projections_integration_test.go",
         "singleton_integration_test.go",
         "store_integration_test.go",
         "workload_registrations_integration_test.go",
@@ -56,6 +58,7 @@ go_test(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
+        "//agentplane/postgres/migrate",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",

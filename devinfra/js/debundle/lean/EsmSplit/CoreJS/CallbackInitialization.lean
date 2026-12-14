@@ -107,6 +107,9 @@ private theorem of_ready {propagate : Bool} {r : Res (host propagate) WVal} (n :
     · exact False.elim ready
   · exact False.elim ready
 
+-- Handing over the reader leaves the intrinsic heap untouched.
+attribute [local cbv_opaque] builtins
+
 /-- The host may propagate the exact exception or catch it. Only the
 caught case resumes the declaration. Later delivery uses the saved slot. -/
 theorem registration (propagate : Bool) (n : Nat) :

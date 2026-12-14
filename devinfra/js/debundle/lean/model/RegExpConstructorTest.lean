@@ -32,8 +32,10 @@ private def scenario : M World.probe (List Val) := do
   let anchoredSequence ← callFn 30 regexpConstructor .undef [.str "^[A-Z][a-z]*$"]
   let composedSource := "^(?:" ++ "cat|dog" ++ ")$"
   let composed ← construct 30 regexpConstructor [.str composedSource, .str "i"]
+  let slash ← construct 30 regexpConstructor [.str "[/]", .str "g"]
+  let escaped ← callFn 30 regexpConstructor .undef [.str "[\\]/]", .str "i"]
   return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence) ++
-    (← observe composed)
+    (← observe composed) ++ (← observe slash) ++ (← observe escaped)
 
 private def render : Val → String
   | .str value => value.toString?.getD "ill-formed string"

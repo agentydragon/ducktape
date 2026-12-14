@@ -1,20 +1,18 @@
 import type { ActionPresentation } from "../presentation";
-import { haAction } from "./secondary_common";
+import { haActions } from "./secondary_common";
 
-export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const homeAssistantOperationsRenderers: readonly [string, ActionPresentation][] = haActions([
   [
     "ha_eval_template",
-    haAction({
-      title: "Evaluate Home Assistant template",
+    {
       fields: ["report_errors", "template", "timeout"],
       required: ["template"],
       result: { fields: ["error"], text: ["result"] },
-    }),
+    },
   ],
   [
     "ha_get_app",
-    haAction({
-      title: "Read Home Assistant apps",
+    {
       target: ["slug"],
       fields: ["include_stats", "query", "repository", "slug", "source"],
       result: {
@@ -23,12 +21,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
         objects: ["addon", "stats", "summary"],
       },
       modeTitle: (args) => (args.slug ? "Read Supervisor app" : "List Supervisor apps"),
-    }),
+    },
   ],
   [
     "ha_get_blueprint",
-    haAction({
-      title: "Read Home Assistant blueprint",
+    {
       target: ["domain", "path"],
       fields: ["domain", "path"],
       result: {
@@ -38,12 +35,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
         text: ["content"],
       },
       modeTitle: (args) => (args.path ? "Read blueprint" : "List blueprints"),
-    }),
+    },
   ],
   [
     "ha_get_hacs_info",
-    haAction({
-      title: "Read HACS repository information",
+    {
       target: ["query", "repository_id"],
       fields: ["action", "category", "installed_only", "max_results", "offset", "query", "repository_id"],
       required: ["action"],
@@ -53,33 +49,30 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
         text: ["readme"],
       },
       modeTitle: (args) => (args.action === "search" ? "Search HACS repositories" : "Read HACS repository"),
-    }),
+    },
   ],
   [
     "ha_get_skill_guide",
-    haAction({
-      title: "Read Home Assistant guide",
+    {
       target: ["skill", "file"],
       fields: ["file", "skill"],
       result: { fields: ["degraded", "description", "how_to_use"], rows: ["skills", "files"], text: ["content"] },
       modeTitle: (args) =>
         args.file ? "Read guide reference" : args.skill ? "Read skill guide" : "List Home Assistant guides",
-    }),
+    },
   ],
   [
     "ha_import_blueprint",
-    haAction({
-      title: "Import Home Assistant blueprint",
+    {
       target: ["url"],
       fields: ["overwrite", "url"],
       required: ["url"],
       result: { fields: ["url", "overrides_existing"], objects: ["imported_blueprint"] },
-    }),
+    },
   ],
   [
     "ha_manage_app",
-    haAction({
-      title: "Manage Home Assistant Supervisor app",
+    {
       target: ["slug", "repository"],
       fields: [
         "action",
@@ -137,12 +130,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                             : args.action
                               ? "Review Supervisor app operation"
                               : "Change Supervisor app configuration",
-    }),
+    },
   ],
   [
     "ha_manage_backup",
-    haAction({
-      title: "Manage Home Assistant backup",
+    {
       target: ["scope", "backup_id", "backup_name", "entity_id"],
       fields: [
         "action",
@@ -178,12 +170,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                   : args.action === "diff"
                     ? "Compare backup to current configuration"
                     : "Review backup operation",
-    }),
+    },
   ],
   [
     "ha_manage_energy_prefs",
-    haAction({
-      title: "Manage Home Assistant energy preferences",
+    {
       target: ["name"],
       fields: [
         "config",
@@ -214,12 +205,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                 : args.dry_run === true
                   ? "Preview energy preferences replacement"
                   : "Replace energy preferences",
-    }),
+    },
   ],
   [
     "ha_manage_hacs",
-    haAction({
-      title: "Manage HACS repository",
+    {
       target: ["repository", "repository_id"],
       fields: ["action", "category", "repository", "repository_id", "version"],
       required: ["action"],
@@ -236,12 +226,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
             : args.action === "remove"
               ? "Remove HACS repository"
               : "Refresh HACS release information",
-    }),
+    },
   ],
   [
     "ha_manage_pipeline",
-    haAction({
-      title: "Manage Home Assistant voice pipeline",
+    {
       target: ["pipeline_id", "name"],
       fields: [
         "action",
@@ -282,12 +271,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                 : args.action === "set_preferred"
                   ? "Set preferred voice pipeline"
                   : "Process a sentence with the voice pipeline",
-    }),
+    },
   ],
   [
     "ha_manage_radio",
-    haAction({
-      title: "Manage Home Assistant radio",
+    {
       target: ["radio", "device_id", "entity_id"],
       fields: ["action", "confirm", "device_id", "entity_id", "params", "radio"],
       required: ["radio", "action"],
@@ -309,12 +297,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                 : args.action === "network_status"
                   ? "Read radio network status"
                   : "Review radio operation",
-    }),
+    },
   ],
   [
     "ha_manage_theme",
-    haAction({
-      title: "Manage Home Assistant theme",
+    {
       target: ["theme_name"],
       fields: ["action", "expected_current", "force", "mode", "theme_name", "value"],
       required: ["action"],
@@ -327,12 +314,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
             : args.action === "set_engine_theme"
               ? "Set screenshot account theme"
               : "Set default Home Assistant theme",
-    }),
+    },
   ],
   [
     "ha_manage_updates",
-    haAction({
-      title: "Manage Home Assistant updates",
+    {
       target: ["entity_ids"],
       fields: ["action", "backup", "categories", "entity_ids", "include_release_notes", "include_skipped"],
       result: {
@@ -353,12 +339,11 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
                 : args.action == null || args.action === "list"
                   ? "List Home Assistant updates"
                   : "Review update operation",
-    }),
+    },
   ],
   [
     "ha_reload_core",
-    haAction({
-      title: "Reload Home Assistant components",
+    {
       target: ["target", "entry_id"],
       fields: ["entry_id", "target"],
       result: {
@@ -368,28 +353,26 @@ export const homeAssistantOperationsRenderers: ReadonlyMap<string, ActionPresent
       },
       modeTitle: (args) =>
         args.target === "all" ? "Reload all reloadable Home Assistant components" : "Reload Home Assistant component",
-    }),
+    },
   ],
   [
     "ha_report_issue",
-    haAction({
-      title: "Prepare Home Assistant diagnostic report",
+    {
       fields: ["fields", "tool_call_count"],
       result: {
         fields: ["suggested_title", "log_count", "startup_log_count"],
         objects: ["diagnostic_info"],
         text: ["formatted_report"],
       },
-    }),
+    },
   ],
   [
     "ha_restart",
-    haAction({
-      title: "Review Home Assistant restart",
+    {
       fields: ["confirm"],
       result: { fields: ["message", "warnings"], outcome: "Restart initiated" },
       modeTitle: (args) =>
         args.confirm === true ? "Restart Home Assistant" : "Review Home Assistant restart confirmation",
-    }),
+    },
   ],
 ]);

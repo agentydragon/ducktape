@@ -22,6 +22,13 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 	sub := h.follow(source, "branch")
 	claim := h.claim()
 	h.reconcile(claim)
+	// Recording the first head wakes overlapping followers, including this claim. The
+	// generation fence requires one more pass, which must reuse the cached head.
+	requests := h.fake.Total()
+	h.reconcile(claim)
+	if h.fake.Total() != requests {
+		t.Fatal("draining the branch wake repeated the GitHub read")
+	}
 	view := h.subscription(sub.ID)
 	if view.NextSourceCheckAt == nil || !view.NextSourceCheckAt.After(time.Now()) {
 		t.Fatalf("branch next source check = %v, want a future reconciliation", view.NextSourceCheckAt)
@@ -86,6 +93,9 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 // A shared observation is appended once to the same Session even with overlapping followers.
 func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	h := newHarness(t)
+	h.settings.FreshnessSeconds = 120
+	h.settings.PRRepairIntervalSeconds = new(900)
+	h.restart()
 	source := githubmodel.Source{
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
 		Events: []githubmodel.EventFilter{{Event: githubmodel.EventPush}},
@@ -100,11 +110,19 @@ func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	}
 	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
 	h.world.update(func(w *world) { w.head = nextSHA })
-	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '3 minutes'
 		WHERE repository_id = $1 AND kind = 'branch' AND subject_key = 'devel'`, baseRepository)
-	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '11 minutes'
+	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = NULL, last_success_at = now() - interval '3 minutes'
 		WHERE id IN ($1, $2)`, first.ID, second.ID)
-	if err := h.provider.fanout.ScheduleIdleBranches(t.Context(), time.Now().Add(-10*time.Minute)); err != nil {
+	maintenance := Maintenance{Fanout: h.provider.fanout}
+	if err := maintenance.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if next := h.subscription(first.ID).NextSourceCheckAt; next != nil {
+		t.Fatalf("retention alone scheduled a branch check at %v", next)
+	}
+	maintenance.Provider = h.provider
+	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.reconcileAll(claim)
@@ -165,7 +183,7 @@ func TestBranchReconciliationRetriesAfterGitHubRateLimit(t *testing.T) {
 	postgres.Exec(t, h.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, sub.ID)
 	due := h.next(claim)
 	retryAt := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due)).Until
-	if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
 	if entries := h.entries(sub.SessionID); len(entries) != 1 {

@@ -1,24 +1,18 @@
 // @vitest-environment happy-dom
-import { MantineProvider } from "@mantine/core";
-import { act, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { cleanupMounted, renderWithMantine } from "../../../../../util/frontend/testing/react";
 
 import { ServedWatch } from "../../testing/watch";
 import { PushSettings } from "./settings";
 
 const PUSH_PATH = "/upstream/actions/v1/operator/push";
-const mounts: { container: HTMLDivElement; root?: Root }[] = [];
 let restoreServiceWorker: (() => void) | undefined;
 
 afterEach(async () => {
-  const mounted = mounts.splice(0);
   try {
-    for (const { root } of mounted) {
-      if (root) await act(async () => root.unmount());
-    }
+    await cleanupMounted();
   } finally {
-    for (const { container } of mounted) container.remove();
     try {
       vi.unstubAllGlobals();
     } finally {
@@ -28,25 +22,8 @@ afterEach(async () => {
   }
 });
 
-async function mount(element: ReactNode): Promise<{ container: HTMLDivElement; root: Root }> {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const mounted: (typeof mounts)[number] = { container };
-  mounts.push(mounted);
-  const root = createRoot(container);
-  mounted.root = root;
-  await act(async () => root.render(element));
-  return { container, root };
-}
-
-async function mountPushSettings(): Promise<HTMLDivElement> {
-  return (
-    await mount(
-      <MantineProvider env="test">
-        <PushSettings />
-      </MantineProvider>
-    )
-  ).container;
+function mountPushSettings(): Promise<HTMLDivElement> {
+  return renderWithMantine(<PushSettings />);
 }
 
 function watch(url: string, options?: RequestInit, subscriptions: unknown[] = []): ServedWatch {

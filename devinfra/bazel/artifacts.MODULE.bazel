@@ -1034,6 +1034,14 @@ http_archive(
     urls = ["https://codeload.github.com/tc39/test262/tar.gz/a0d14da652463c0e3f2c8503d0f164a39ba6787d"],
 )
 
+# ECMAScript 2025 (tag es2025): the Lean CoreJS realm is generated from its built-in object clauses.
+http_file(
+    name = "ecma262_spec",
+    downloaded_file_path = "spec.html",
+    sha256 = "525626fffc5737ad2eab8898f36e2a29189ada2d31316cc5beffeea1b4122321",
+    urls = ["https://raw.githubusercontent.com/tc39/ecma262/84b38ad852ff426795fa29cebc06949027336c64/spec.html"],
+)
+
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.
 http_archive(
     name = "visual_fallback_fonts",

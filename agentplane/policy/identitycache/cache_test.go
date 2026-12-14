@@ -217,16 +217,46 @@ func TestCacheTreatsDeletingAndUIDlessIdentitiesAsGone(t *testing.T) {
 	waitFor(t, "the deletion", func() bool { _, ok, _ := cache.Lookup("live-agent"); return !ok })
 }
 
+func TestWaitForUIDFollowsReplacementAndHonorsCancellation(t *testing.T) {
+	cache, fake, _ := start(t, time.Minute)
+	session := open(fake)
+	send(session, snapshot(identity("fake-agent", "uid-old"))...)
+	if err := cache.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	send(session, upsert(identity("fake-agent", "uid-new")))
+	got, err := cache.WaitForUID(ctx, "uid-new")
+	if err != nil || got.Name != "fake-agent" || got.UID != "uid-new" {
+		t.Fatalf("replacement: %+v, %v", got, err)
+	}
+	cancel()
+	if _, err := cache.WaitForUID(ctx, "uid-old"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting for old UID: %v", err)
+	}
+}
+
 func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
 	send(session, snapshot(identity("fake-agent", "uid-old"))...)
 	waitFor(t, "the snapshot", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return ok })
+	before := cache.Snapshot()
 	// A same-name replacement can arrive before the old incarnation's removal.
 	send(session, upsert(identity("fake-agent", "uid-new")), removed("fake-agent", "uid-old"), upsert(identity("other-agent", "uid-other")))
 	waitFor(t, "the upserts", func() bool { _, ok, _ := cache.Lookup("other-agent"); return ok })
 	if got, ok, _ := cache.Lookup("fake-agent"); !ok || got.UID != "uid-new" {
 		t.Fatalf("after replacement: %v %v, want uid-new", got, ok)
+	}
+	if _, found, err := cache.LookupUID("uid-old"); err != nil || found {
+		t.Fatalf("old UID still selectable: found=%v, err=%v", found, err)
+	}
+	if got, ok, err := before.LookupUID("uid-old"); err != nil || !ok || got.Name != "fake-agent" {
+		t.Fatalf("old snapshot changed: %v, %v", got, err)
+	}
+	if got, ok, err := cache.LookupUID("uid-new"); err != nil || !ok || got.Name != "fake-agent" {
+		t.Fatalf("missing successor: %v, %v", got, err)
 	}
 	send(session, removed("fake-agent", "uid-new"))
 	waitFor(t, "the removal", func() bool { _, ok, _ := cache.Lookup("fake-agent"); return !ok })

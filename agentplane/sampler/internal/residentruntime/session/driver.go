@@ -350,7 +350,10 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		if release, err := r.drainReleases(ctx, sessionID, owner, activeCommand, &drainContinued); err != nil || release {
 			return activeCommand, err
 		}
-		command, err := r.store.NextCommand(ctx, owner, sessionID)
+		// A new input commits the first checkpoint. Keep it for host setup and
+		// the first advance, but start the turn deadline only after pickup.
+		commandCtx := sessionstore.WithTurnCheckpoint(ctx, owner)
+		command, err := r.store.NextCommand(commandCtx, owner, sessionID)
 		if errors.Is(err, protocol.ErrPrecondition) {
 			return nil, nil
 		}
@@ -481,12 +484,11 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				timedCommand = command.ID
 				turnDeadline = time.Now().Add(time.Duration(*seconds) * time.Second)
 			}
-			turnCtx, cancel = context.WithDeadline(ctx, turnDeadline)
+			turnCtx, cancel = context.WithDeadline(commandCtx, turnDeadline)
 		} else {
-			turnCtx, cancel = context.WithCancel(ctx)
+			turnCtx, cancel = context.WithCancel(commandCtx)
 		}
 		turnCtx = samplermetrics.WithTurn(turnCtx)
-		turnCtx = sessionstore.WithTurnCheckpoint(turnCtx)
 		var result sessionstore.TurnResult
 		if payload.GetCompact() != nil {
 			conversation, readErr := r.store.Read(turnCtx, owner)

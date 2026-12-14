@@ -35,6 +35,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
+    standing_account,
     wait_for_kubernetes_probe,
 )
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
@@ -166,9 +167,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
     credential = f"k8s-account-{account}"
     accounts = kubernetes_accounts_namespace(cluster.namespace)
     username = f"system:serviceaccount:{accounts}:{account}"
-    async with PolicyObjects(cluster=cluster) as policies:
-        # The worker creates the native ServiceAccount and owns the credential/rule pair.
-        await policies.create_managed_service_account(account)
+    async with standing_account(cluster, account, credential) as policies:
         revoked = await policies.create_binding(f"{credential}-first", sandbox=first, policy_sets=[credential])
         await policies.create_binding(f"{credential}-second", sandbox=second, policy_sets=[credential])
 
@@ -343,7 +342,11 @@ async def a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
         namespace=cluster.namespace, name=name, declaration_uid=str(uuid4())
     )
     async with policy_manager_client(cluster) as policy:
-        registration = await policy.ensure_standing_registration(owner, identity_name=view.identity_name)
+        identity = await policy.get_identity(view.identity_name)
+        assert identity is not None
+        registration = await policy.ensure_standing_registration(
+            owner, identity_name=view.identity_name, identity_uid=identity.identity.uid
+        )
         try:
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(_STANDING_SECONDS), wait=wait_fixed(1), reraise=True

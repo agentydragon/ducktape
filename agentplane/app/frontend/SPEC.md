@@ -4,6 +4,10 @@
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open.
 
+## Notification diagnostics
+
+Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
+
 ## Service responses
 
 Action, MCP linkage, and Connection adapters use the generated protobuf readers. Unknown numeric MCP
@@ -155,13 +159,17 @@ replacement explicitly. Launching with a newly created Identity uses the UID Pol
 
 ## Sandbox deletion and identity cleanup
 
+Before offering deletion and again on confirmation, the app reads all Dispatcher Session
+pages. It links to hosted and central Sessions using this exact Environment and blocks
+deletion until all are closed. An unavailable Session inventory also blocks deletion.
+Recorded threads remain readable, but hosted Sessions lose their harness data.
+
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
 selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
 recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
 incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
 still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
-Identity's UID or reports the same name without a UID. Deleting the Sandbox alone remains
-available. A selected cleanup waits for the Sandbox to disappear from the live inventory before
+Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Sandbox alone. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
 The browser's paginated Session scan and live watches are advisory, not an atomic reference snapshot.
@@ -275,13 +283,15 @@ to an older generation, it is labeled as last progress and its blocker and error
 
 A reader's refusal applies only to the binding generation it observed. A condition for another
 generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
-missing selected PolicySet still shows "Refused".
+missing or recreated selected PolicySet still shows "Refused". Binding views follow each ordered
+PolicySet reference by both name and UID; a same-named replacement does not inherit a binding, and
+missing or unpinned references contribute no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
 Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
-name and UID. A missing or replaced binding never selects a successor's policy. Only a Sandbox
-without a bound Identity uses its execution ServiceAccount. A disconnected watch labels the
+UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
+a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.
 Egress catalog details come from PolicyService diagnostics.
 Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name

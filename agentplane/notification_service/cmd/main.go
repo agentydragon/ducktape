@@ -4,17 +4,11 @@ package main
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -26,6 +20,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
@@ -45,6 +40,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
@@ -53,16 +49,9 @@ import (
 )
 
 const (
-	migrationOnlyDatabaseURLEnv = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
-	// workers is how many goroutines claim source work.
-	workers = 4
-	// databaseConnections bounds the pool the workers, the servicers and the webhook handler share.
-	databaseConnections = 16
 )
 
 // run serves on the configured address, authenticating workload and service SVIDs.
@@ -81,14 +70,6 @@ func run(ctx context.Context, c config) error {
 	}
 	defer httpListener.Close()
 	return serve(ctx, c, grpcListener, httpListener)
-}
-
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, databaseConnections, databaseConnections/2)
-	if err != nil {
-		return nil, fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
-	}
-	return db, nil
 }
 
 // newRoutes keeps the HTTP listener for the signed GitHub webhook only. Workload methods are gRPC.
@@ -112,17 +93,17 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.DatabaseURL)
+	db, err := postgres.Open(ctx, c.DatabaseURL, c.DatabaseMaxOpen, c.DatabaseMaxIdle)
 	if err != nil {
-		return err
+		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
-	poolMetrics, err := registerDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), "agentplane_notifications", db.Stats)
 	if err != nil {
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
+	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
@@ -133,6 +114,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer dispatcherConnection.Close()
+	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
 	actionEndpoint, err := c.Actions.grpcEndpoint()
 	if err != nil {
 		return err
@@ -149,37 +131,71 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
+	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
+	if err != nil {
+		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
+	}
+	defer retryMetrics.Unregister()
+	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
+	var delivery mailbox.Appender = dispatcher
+	var scans []string
+	if c.DispatcherSubscriptions {
+		if err := subscriptions.RetireLegacyWatches(ctx); err != nil {
+			return fmt.Errorf("retire legacy watches: %w", err)
+		}
+	}
+	if c.DiscoverDispatcherWatches || c.DispatcherSubscriptions {
+		delivery = mailbox.Observations{Client: dispatcher, Legacy: !c.DispatcherSubscriptions}
+		scans = []string{"actions", "github"}
+	}
+	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
+	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
+	if err != nil {
+		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
+	}
+	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
-		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
+		Mailbox: delivery,
+	}
+	options := rpc.Options{
+		Store: subscriptions, Wakeups: hub,
+		// The Action Service source authorizes a subscription the same way it reads one.
+		Actions:                actionsSource,
+		Sessions:               dispatcher,
+		OperatorReaderServices: c.OperatorReaderServices,
+		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
-	var githubAPI rpc.GitHub
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
+		if publisher.Mode == "app" {
+			if err := githubFanout.CatchUp(ctx, c.GitHub.AppID); err != nil {
+				return fmt.Errorf("schedule GitHub catch-up: %w", err)
+			}
+		}
 		githubClient, err := githubclient.New(c.GitHub.Settings)
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publication.Adapter{})
+		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publisher)
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
 		if err != nil {
 			return err
 		}
-		githubAPI, providers["github"] = provider, provider
+		prRefreshMetrics, err := provider.RegisterPRRefreshMetrics(otel.Meter("agentplane/notification_service/github"))
+		if err != nil {
+			return fmt.Errorf("initialize GitHub PR refresh metrics: %w", err)
+		}
+		defer prRefreshMetrics.Unregister()
+		options.GitHub = provider
+		providers["github"] = provider
+		maintenance.Provider = provider
 		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
 
-	options := rpc.Options{
-		Store: subscriptions, Wakeups: hub,
-		// The Action Service source authorizes a subscription the same way it reads one.
-		Actions: actionsSource, GitHub: githubAPI,
-		Sessions:               dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
-		OperatorReaderServices: c.OperatorReaderServices,
-		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
-	}
 	// A worker that stops ends the process, so a ready replica's workers are running.
 	health := probes.New(db, hub)
 	methods := auth.HealthMethods()
@@ -199,12 +215,16 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
+	if c.DispatcherSubscriptions {
+		notifications.UseDispatcher(dispatcher)
+	}
 	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
 	// Each worker follows the commits on its own signal.
+	workers := c.SourceWorkers
 	signals := make([]<-chan struct{}, workers)
 	for i := range signals {
 		changes, unsubscribe, err := hub.Subscribe(wakeup.WorkChannel)
@@ -215,15 +235,22 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		signals[i] = changes
 	}
 	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
-	if c.githubEnabled() {
-		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
+	receipts, unsubscribeReceipts, err := hub.Subscribe(wakeup.GitHubReceiptChannel)
+	if err != nil {
+		return err
 	}
-	failed := make(chan error, workers+4)
+	defer unsubscribeReceipts()
+	failed := make(chan error, workers+4+len(scans))
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+1, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+2+len(scans), failed, func(ctx context.Context, index int) error {
+		if index >= workers+2 {
+			return notifications.RunProvider(ctx, dispatcher, scans[index-workers-2])
+		}
+		if index == workers+1 {
+			return githubFanout.RunReceipts(ctx, receipts)
+		}
 		if index == workers {
 			return maintenance.Run(ctx)
 		}
@@ -234,50 +261,19 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(grpcListener)) }()
 	go func() { failed <- fmt.Errorf("HTTP listener: %w", server.Serve(httpListener)) }()
 
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	notifications.Drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
-	// Stop the webhook listener before draining workload and backend gRPC calls.
-	if err := server.Shutdown(stopped); err != nil {
-		server.Close()
-	}
-	graceful.Stop(stopped, grpcServer)
+	_ = graceful.StopAfterHTTP(stopped, server, grpcServer)
 	return result
 }
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	handled, err := migrate.RunOnly(ctx, os.Args[1:], migrationOnlyDatabaseURLEnv, migrations.Up)
-	if err != nil {
-		slog.Error("Notification Service migration failed", "error", err)
-		os.Exit(1)
-	}
-	if handled {
-		return
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid Notification Service configuration", "error", err)
-		os.Exit(2)
-	}
-	shutdownTracing, err := observability.Init(ctx, "notification-service")
-	if err != nil {
-		slog.Error("Notification Service tracing setup failed", "error", err)
-		os.Exit(1)
-	}
-	err = run(ctx, c)
-	shutdownTracing()
-	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("Notification Service stopped", "error", err)
-		os.Exit(1)
-	}
+	servicecmd.Command[config]{
+		Name: "Notification Service", TelemetryName: "notification-service",
+		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,
+		Load: loadConfig, Run: run,
+	}.Main()
 }

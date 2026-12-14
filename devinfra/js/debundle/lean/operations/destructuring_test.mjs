@@ -5,20 +5,20 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
-function run(entry, ops) {
+function run(entry, ops, flags = []) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(result.error);
   return { out, result };
 }
 
-function split(source, units) {
+function split(source, units, flags = []) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
   writeFileSync(entry, source);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return { entry, ...run(entry, ops) };
+  return { entry, ...run(entry, ops, flags) };
 }
 
 // Getters and iterators log each step, so the output pins evaluation order.
@@ -27,42 +27,50 @@ const iterable =
 const getters =
   "const log = []; const source = { get a() { log.push('a'); return 1; }, get b() { log.push('b'); return 2; } };";
 
-for (const [name, source, units] of [
+// Each case observes through the exported `seen` instead of the console, so
+// certified startup runs to the end of the module. Iterator protocols read the
+// global `Symbol`, which needs the ECMAScript host promise.
+for (const [name, source, units, flags = []] of [
   [
     "an object pattern with a rename and a default",
-    "const a = 2; const { x, y: renamed, z = a + 1 } = { x: a, y: [a] }; console.log(x, renamed, z); export { x, renamed, z };",
+    "const a = 2; const { x, y: renamed, z = a + 1 } = { x: a, y: [a] }; export const seen = [x, renamed, z]; export { x, renamed, z };",
     [0, 1],
   ],
   [
     "an array pattern with a hole and a rest element over an observable iterator",
-    `${iterable} let [p, , q, ...rest] = items; console.log(p, q, rest, log); export { p, q, rest };`,
+    `${iterable} let [p, , q, ...rest] = items; export const seen = [p, q, rest, log]; export { p, q, rest };`,
     [0, 1, 2],
+    ["--host-promise", "ecmascript"],
   ],
   [
     "an array pattern that closes its iterator early",
-    `${iterable} const [p, , q] = items; console.log(p, q, log); export { p, q };`,
+    `${iterable} const [p, , q] = items; export const seen = [p, q, log]; export { p, q };`,
     [0, 1, 2],
+    ["--host-promise", "ecmascript"],
   ],
   [
     "getters read in pattern order with an effect after them",
-    `${getters} const { b, a } = source; log.push('after'); console.log(log, a, b); export { a, b };`,
+    `${getters} const { b, a } = source; log.push('after'); export const seen = [log, a, b]; export { a, b };`,
     [0, 1, 2],
   ],
   [
     "a default that writes to its source",
-    "const o = { x: 1 }; const { x, z = (o.x = 5) } = o; console.log(x, z, o.x); export { x, z };",
+    "const o = { x: 1 }; const { x, z = (o.x = 5) } = o; export const seen = [x, z, o.x]; export { x, z };",
     [0, 1],
   ],
   [
     "one declarator list mixing patterns and a name",
-    "const o = { x: 1, y: [2, 3] }; const { x } = o, [p, r] = o.y, s = x + 1; console.log(x, p, r, s); export { x, p, s };",
+    "const o = { x: 1, y: [2, 3] }; const { x } = o, [p, r] = o.y, s = x + 1; export const seen = [x, p, r, s]; export { x, p, s };",
     [0, 1],
   ],
 ]) {
   test(`move ${name}`, () => {
-    const { entry, out, result } = split(source, units);
+    const { entry, out, result } = split(source, units, flags);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+    const verdict = JSON.parse(result.stdout);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
 }
@@ -93,9 +101,12 @@ test("a consumer imports several names a moved pattern binds", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "destructuring");
   const { out, result } = run(path.join(fixture, "consumer.mjs"), path.join(fixture, "operations.json"));
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["bindings.mjs", "consumer.mjs", "provider.mjs"]);
+  const verdict = JSON.parse(result.stdout);
+  assert.deepEqual(verdict.modules.toSorted(), ["bindings.mjs", "consumer.mjs", "provider.mjs"]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
-  assert.deepEqual(original, { output: "1 2 3 11 pair,first,provider done\n", exports: {} });
+  assert.deepEqual(original, { output: "", exports: { seen: [1, 2, 3, 11, "pair,first,provider done"] } });
   assert.deepEqual(readFileSync(path.join(out, "consumer.mjs")), readFileSync(path.join(fixture, "consumer.mjs")));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

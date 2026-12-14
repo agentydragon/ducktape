@@ -46,10 +46,7 @@ fi
 func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "branch", "changes")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	branch := gitBranch{ref: "refs/heads/changes", tip: repo.mainTip}
 	finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, nil)
 	if finding.verdict != candidate {
@@ -69,10 +66,7 @@ func TestGitDoesNotDeleteBranchThatMovedAfterInspection(t *testing.T) {
 func TestGitDoesNotDeleteBranchThatBecameSymbolicAfterInspection(t *testing.T) {
 	root := createGitRepository(t)
 	fixtureGit(t, root, "branch", "changes")
-	repo, err := openGitRepository(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, root)
 	branch := gitBranch{ref: "refs/heads/changes", tip: repo.mainTip}
 	const target = "refs/heads/devel"
 	fixtureGit(t, root, "symbolic-ref", branch.ref, target)
@@ -143,10 +137,7 @@ func TestGitProofOfLandedWork(t *testing.T) {
 	fixtureGit(t, wt, "commit", "-am", "feature two")
 	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
 
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	branch := gitBranch{ref: "refs/heads/squashed", tip: tip}
 	closed := []pullRequest{{Number: 1, State: "CLOSED", Head: tip, Base: "devel"}}
 	if finding := findLandedGitItem(t.Context(), repo, gitTarget{branch: branch}, closed); finding.verdict != review {
@@ -156,10 +147,7 @@ func TestGitProofOfLandedWork(t *testing.T) {
 	fixtureGit(t, path, "merge", "--squash", branch.ref)
 	fixtureGit(t, path, "commit", "-m", "features from squash")
 	setFixtureDefault(t, path)
-	repo, err = openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo = openFixtureRepository(t, path)
 	if reason := repo.landed(t.Context(), tip, nil); !strings.Contains(reason, "tree unchanged") {
 		t.Fatalf("squash merge was not recognized using local proof: %q", reason)
 	}
@@ -200,10 +188,7 @@ func TestGitLandedPatchesPreserveWhitespace(t *testing.T) {
 			writeFixture(t, filepath.Join(path, "code.py"), []byte(contextLines+"value = 'later'\n"))
 			fixtureGit(t, path, "commit", "-am", "edit value again")
 			setFixtureDefault(t, path)
-			repo, err := openGitRepository(t.Context(), path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			repo := openFixtureRepository(t, path)
 			if repo.sameTreeAfterMerge(t.Context(), tip) {
 				t.Fatal("the fixture must exercise the patch-equivalence fallback")
 			}
@@ -227,10 +212,7 @@ func TestMergeProofBatchContinuesAfterConflict(t *testing.T) {
 	fixtureGit(t, path, "add", "--", name)
 	fixtureGit(t, path, "commit", "-m", "main")
 	setFixtureDefault(t, path)
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	repo.mergeBatch = new(mergeProofBatch)
 	defer repo.mergeBatch.close()
 	if repo.sameTreeAfterMerge(t.Context(), conflict) {
@@ -260,10 +242,7 @@ func TestGitLandedPatchesCompareBinaryPaths(t *testing.T) {
 	}
 	fixtureGit(t, path, "commit", "-am", "change a and c")
 	setFixtureDefault(t, path)
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	if reason := repo.landed(t.Context(), tip, nil); reason != "" {
 		t.Fatalf("changes to different binary paths must not match: %s", reason)
 	}
@@ -279,10 +258,7 @@ func TestBatchedGitPatchPathsPreserveOpaquePathnames(t *testing.T) {
 	}
 	first := fixtureGit(t, path, "rev-parse", "HEAD^")
 	second := fixtureGit(t, path, "rev-parse", "HEAD")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	paths, err := repo.patchPaths(t.Context(), []string{first, second, first})
 	if err != nil {
 		t.Fatal(err)
@@ -309,10 +285,7 @@ func TestGitLandedPatchesExcludeSharedHistoryEvenWhenCached(t *testing.T) {
 	fixtureGit(t, wt, "commit", "-m", "reintroduce feature on branch")
 	tip := fixtureGit(t, wt, "rev-parse", "HEAD")
 
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	ids, err := repo.patchIDs(t.Context(), []string{shared, tip})
 	if err != nil || ids[shared] == "" || ids[shared] != ids[tip] {
 		t.Fatalf("expected matching cached patches, got %v, %v", ids, err)
@@ -325,13 +298,10 @@ func TestGitLandedPatchesExcludeSharedHistoryEvenWhenCached(t *testing.T) {
 func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 	path := createGitRepository(t)
 	wt := fixtureWorktree(t, path, "changes")
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := repo.worktrees(t.Context())
-	if err != nil || len(trees) != 2 {
-		t.Fatalf("list worktrees: %v, %v", trees, err)
+	repo := openFixtureRepository(t, path)
+	trees := fixtureWorktrees(t, repo)
+	if len(trees) != 2 {
+		t.Fatalf("expected two worktrees, got %v", trees)
 	}
 	tree := trees[1]
 	if finding := inspectWorktree(t.Context(), tree, false, worktreeUse{}); finding.verdict != "" {
@@ -351,10 +321,7 @@ func TestWorktreeRemovalRejectsNewChanges(t *testing.T) {
 
 func TestPausedRebaseAtLandedTipPreventsWorktreeRemoval(t *testing.T) {
 	root := createGitRepository(t)
-	repo, err := openGitRepository(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, root)
 	worktree := filepath.Join(canonicalTemp(t), "worktree")
 	fixtureGit(t, root, "worktree", "add", "--detach", worktree, repo.mainTip)
 	unrelated := fixtureWorktree(t, root, "unrelated")
@@ -371,10 +338,7 @@ func TestPausedRebaseAtLandedTipPreventsWorktreeRemoval(t *testing.T) {
 	if err != nil || operation != "" {
 		t.Fatalf("paused rebase leaked into an unrelated worktree: %q, %v", operation, err)
 	}
-	trees, err := repo.worktrees(t.Context())
-	if err != nil {
-		t.Fatalf("list paused worktrees: %v", err)
-	}
+	trees := fixtureWorktrees(t, repo)
 	var paused gitWorktree
 	for _, tree := range trees {
 		if tree.path == worktree {
@@ -409,13 +373,10 @@ func TestWorktreeIndexFlagsPreventPrune(t *testing.T) {
 			fixtureGit(t, root, "commit", "-m", "track file")
 			setFixtureDefault(t, root)
 			wt := fixtureWorktree(t, root, "landed")
-			repo, err := openGitRepository(t.Context(), root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			trees, err := repo.worktrees(t.Context())
-			if err != nil || len(trees) != 2 {
-				t.Fatalf("list worktrees: %v, %v", trees, err)
+			repo := openFixtureRepository(t, root)
+			trees := fixtureWorktrees(t, repo)
+			if len(trees) != 2 {
+				t.Fatalf("expected two worktrees, got %v", trees)
 			}
 			tree := trees[1]
 			target := gitTarget{worktree: &tree}
@@ -784,10 +745,7 @@ func TestBatchGitAncestry(t *testing.T) {
 	path := createGitRepository(t)
 	fixtureGit(t, path, "commit", "--allow-empty", "-m", "landed")
 	setFixtureDefault(t, path)
-	repo, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, path)
 	ancestor := fixtureGit(t, path, "rev-parse", "HEAD~")
 	side := fixtureGit(t, path, "commit-tree", "-m", "side", "-p", ancestor, ancestor+"^{tree}")
 	sideDescendant := fixtureGit(t, path, "commit-tree", "-m", "descendant", "-p", side, side+"^{tree}")
@@ -873,14 +831,8 @@ fi
 func TestGitWorktreeProofRunsWhileBranchProofsAreBusy(t *testing.T) {
 	root := createGitRepository(t)
 	landed := fixtureWorktree(t, root, "landed")
-	repo, err := openGitRepository(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := repo.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, root)
+	trees := fixtureWorktrees(t, repo)
 	first := fixtureGit(t, root, "commit-tree", "-m", "one", "-p", repo.mainTip, repo.mainTip+"^{tree}")
 	second := fixtureGit(t, root, "commit-tree", "-m", "two", "-p", repo.mainTip, repo.mainTip+"^{tree}")
 	bin := canonicalTemp(t)
@@ -949,8 +901,8 @@ fi
 func TestTerminalProgressFitsAndAligns(t *testing.T) {
 	var out bytes.Buffer
 	report := newReport(&out, &out, true, false, false)
-	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.addInventory(gitWorktrees, 2)
+	report.addInventory(gitBranches, 6)
 	report.gitInspected(gitFinding{kind: gitWorktrees, item: "a", verdict: candidate})
 	report.gitFinished(gitOutcome{kind: gitWorktrees, item: "a", status: removed})
 	for _, prune := range []bool{false, true} {
@@ -1068,7 +1020,7 @@ func TestProgressBarFitsWhenFatesRoundToFractionalCells(t *testing.T) {
 
 func TestInlineProgressViewResizesAndClearsWithBubbleTea(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false)
-	report.addGitInventory(gitInventory{kind: gitWorktrees, total: 2})
+	report.addInventory(gitWorktrees, 2)
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: keep})
 	model := progressModel{frame: report.progressFrame("Workspace cleanup"), width: 80}
 	report.gitInspected(gitFinding{kind: gitWorktrees, verdict: candidate})
@@ -1115,7 +1067,7 @@ func TestProgressReportsActivePhaseBeforeInventory(t *testing.T) {
 
 func TestProgressActivityKeepsTableInPlace(t *testing.T) {
 	report := newReport(io.Discard, io.Discard, false, false, false)
-	report.addGitInventory(gitInventory{kind: gitBranches, total: 6})
+	report.addInventory(gitBranches, 6)
 	report.addInventory(repoCacheEntries, 9)
 	for _, width := range []int{30, 100} {
 		report.checkingPRs = 0

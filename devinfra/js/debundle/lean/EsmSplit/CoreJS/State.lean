@@ -18,6 +18,24 @@ structure Host (W : World) where
   state : W.σ
   handed : Array Addr
 
+/-- The kind of a PromiseReaction Record (ECMA-262 § 27.2.1.2). -/
+inductive ReactionType where
+  | fulfill
+  | reject
+  deriving DecidableEq
+
+/-- A job the program enqueued (HostEnqueuePromiseJob, § 9.5.5). These are the two Job Abstract Closures
+ECMAScript creates (§ 27.2.2). An `await` continuation is a `reaction` whose handler resumes the async function,
+as in Await (§ 27.7.5.3). -/
+inductive Job where
+  /-- NewPromiseReactionJob (§ 27.2.2.1). `handler` is `none` for an empty handler, which passes `argument`
+  through. Without a capability the job only calls the handler. -/
+  | reaction (type : ReactionType) (capability : Option PromiseCapability) (handler : Option Val) (argument : Val)
+  /-- NewPromiseResolveThenableJob (§ 27.2.2.2): call `then_` on `thenable` with resolving functions for the
+  promise `promise`. -/
+  | resolveThenable (promise : Addr) (thenable then_ : Val)
+  deriving DecidableEq
+
 structure State (W : World) where
   heap : Array (Array Obj)
   cells : Array (Array Binding)
@@ -25,6 +43,8 @@ structure State (W : World) where
   region : Nat
   /-- One entry for each `console.log`. -/
   out : Array String
+  /-- The realm's job queue, oldest first. A synchronous run only enqueues: nothing here runs a job. -/
+  jobs : Array Job := #[]
   /-- The state of the world. -/
   world : Host W
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
@@ -102,6 +122,20 @@ def getState : M W (State W) := fun s => .ok s s
 def modifyState (f : State W → State W) : M W Unit := fun s => .ok () (f s)
 
 def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
+
+/-- HostEnqueuePromiseJob (§ 9.5.5): the job runs after every earlier one. -/
+def enqueueJob (job : Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.push job }
+
+/-- HostEnqueuePromiseJob for each of `jobs`, in order. -/
+def enqueueJobs (jobs : List Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs ++ jobs.toArray }
+
+/-- The NewPromiseReactionJob (§ 27.2.2.1) for the `type` side of `reaction`. -/
+def PromiseReaction.job (reaction : PromiseReaction) (type : ReactionType) (argument : Val) : Job :=
+  .reaction type reaction.capability
+    (match type with
+      | .fulfill => reaction.onFulfilled
+      | .reject => reaction.onRejected)
+    argument
 
 def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)

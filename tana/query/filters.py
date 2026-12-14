@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 
-from tana.domain.nodes import BaseNode
+from tana.domain.nodes import Node
 from tana.domain.types import NodeId
 from tana.graph.graph import TanaGraph
 from tana.query.nodes import get_field_values, is_in_deleted_nodes
 
 
 def filter_nodes(
-    store: TanaGraph, predicate: Callable[[BaseNode], bool], *, skip_trash: bool = True, skip_deleted: bool = True
-) -> Iterator[BaseNode]:
+    store: TanaGraph, predicate: Callable[[Node], bool], *, skip_trash: bool = True, skip_deleted: bool = True
+) -> Iterator[Node]:
     for node in store.values():
         if skip_trash and node.is_trash:
             continue
@@ -24,10 +24,10 @@ def filter_nodes(
 
 def filter_by_tag(
     store: TanaGraph, tag_name: str, *, skip_trash: bool = True, skip_deleted: bool = True
-) -> Iterator[BaseNode]:
+) -> Iterator[Node]:
     """Filter nodes by supertag. Requires the graph to provide supertag indexes (built by TanaGraph)."""
 
-    def has_tag(node: BaseNode) -> bool:
+    def has_tag(node: Node) -> bool:
         return store.has_supertag(node.id, tag_name)
 
     return filter_nodes(store, has_tag, skip_trash=skip_trash, skip_deleted=skip_deleted)
@@ -41,9 +41,9 @@ def filter_by_field_value(
     *,
     skip_trash: bool = True,
     skip_deleted: bool = True,
-) -> Iterator[BaseNode]:
+) -> Iterator[Node]:
 
-    def matches_criteria(node: BaseNode) -> bool:
+    def matches_criteria(node: Node) -> bool:
         values = set(get_field_values(node, field_name, store))
 
         if not values:

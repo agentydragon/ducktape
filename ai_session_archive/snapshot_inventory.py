@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session as DbSession
 
 from ai_session_archive.database import ResticSnapshotRow, SessionRow, SnapshotFileRow
-from ai_session_archive.restic import ResticChange, ResticFile, ResticRepository, ResticSnapshot
+from ai_session_archive.restic import ResticFile, ResticRepository, ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot, SourceLocation, classify_source_path
 from ai_session_archive.statuses import (
     RETRYABLE_FILES,
@@ -21,7 +21,14 @@ from ai_session_archive.statuses import (
     SnapshotProcessingStatus,
 )
 
-SnapshotInventoryEntry = tuple[str, str, str, int, datetime | None, str, str | None, SourceLocation | None]
+
+@dataclass(frozen=True, slots=True)
+class SnapshotInventoryEntry:
+    file: ResticFile
+    location: SourceLocation | None
+    change_kind: str
+    status: SnapshotFileStatus
+    error: str | None = None
 
 
 def assert_snapshot_identity(row: ResticSnapshotRow, snapshot: ResticSnapshot) -> None:
@@ -195,11 +202,7 @@ class SnapshotInventory:
                         return
                     comparison_snapshot_id = self._usable_parent(db, snapshot, available_snapshot_ids)
 
-                if comparison_snapshot_id is None:
-                    entries = self._initial_entries(self._restic.list_files(snapshot.id))
-                else:
-                    changes = self._restic.diff_snapshots(comparison_snapshot_id, snapshot.id)
-                    entries = self.changed_entries(changes)
+                entries = self._read_entries(snapshot.id, comparison_snapshot_id)
 
                 with self._session_factory() as db, db.begin():
                     row = db.get(ResticSnapshotRow, (self._machine_id, snapshot.id), with_for_update=True)
@@ -218,26 +221,23 @@ class SnapshotInventory:
 
                     row.comparison_snapshot_id = comparison_snapshot_id
                     row.inventory_error = None
-                    for path, modifier, file_type, size, modified_at, status, error, location in entries:
-                        existing = db.get(SnapshotFileRow, (self._machine_id, snapshot.id, path))
-                        if existing is not None:
+                    for entry in entries:
+                        file = entry.file
+                        if db.get(SnapshotFileRow, (self._machine_id, snapshot.id, file.path)) is not None:
                             continue
-                        session_id = None
-                        if location is not None:
-                            session_row = self._ensure_session(db, location)
-                            session_id = session_row.id
+                        session_id = self._ensure_session(db, entry.location).id if entry.location is not None else None
                         db.add(
                             SnapshotFileRow(
                                 machine_id=self._machine_id,
                                 snapshot_id=snapshot.id,
-                                path=path,
+                                path=file.path,
                                 session_id=session_id,
-                                change_kind=modifier,
-                                file_type=file_type,
-                                byte_size=size,
-                                modified_at=modified_at,
-                                status=status,
-                                error=error,
+                                change_kind=entry.change_kind,
+                                file_type=file.file_type,
+                                byte_size=file.byte_size,
+                                modified_at=file.modified_at,
+                                status=entry.status,
+                                error=entry.error,
                             )
                         )
                     row.inventory_status = SnapshotInventoryStatus.COMPLETE
@@ -264,45 +264,37 @@ class SnapshotInventory:
             return None
         return parent_id
 
-    def _initial_entries(self, files: Iterable[ResticFile]) -> list[SnapshotInventoryEntry]:
-        entries: list[SnapshotInventoryEntry] = []
-        for file in files:
-            if not file.path.endswith(".jsonl"):
-                continue
-            location = classify_source_path(file.path, self.roots)
-            if location is None:
-                status, error = SnapshotFileStatus.UNCLASSIFIED, None
-            elif file.file_type != "file":
-                status, error = (
-                    SnapshotFileStatus.NOT_INDEXED,
-                    f"JSONL path is a {file.file_type}, not a regular file",
-                )
-            else:
-                status, error = SnapshotFileStatus.PENDING, None
-            entries.append(
-                (file.path, "inventory", file.file_type, file.byte_size, file.modified_at, status, error, location)
-            )
-        return entries
+    def _read_entries(self, snapshot_id: str, comparison_snapshot_id: str | None) -> list[SnapshotInventoryEntry]:
+        if comparison_snapshot_id is None:
+            return [self._entry(file) for file in self._restic.list_files(snapshot_id) if file.path.endswith(".jsonl")]
 
-    def changed_entries(self, changes: Iterable[ResticChange]) -> list[SnapshotInventoryEntry]:
         combined: dict[str, list[str]] = {}
-        for change in changes:
+        for change in self._restic.diff_snapshots(comparison_snapshot_id, snapshot_id):
             if change.path.endswith(".jsonl"):
                 combined.setdefault(change.path, []).append(change.modifier)
-        entries: list[SnapshotInventoryEntry] = []
-        for path, modifiers in sorted(combined.items()):
-            modifier = ",".join(dict.fromkeys(modifiers))
-            location = classify_source_path(path, self.roots)
-            if location is None:
-                status, error = SnapshotFileStatus.UNCLASSIFIED, None
-            elif modifier == "-":
-                status, error = SnapshotFileStatus.DELETED, None
-            elif any(part not in KNOWN_DIFF_MODIFIERS for part in modifiers):
-                status, error = SnapshotFileStatus.FAILED, f"unrecognized Restic diff modifier: {modifier}"
-            else:
-                status, error = SnapshotFileStatus.PENDING, None
-            entries.append((path, modifier, "file", 0, None, status, error, location))
-        return entries
+        # Diffs give paths and modifiers only. Extraction fills in the byte size.
+        return [
+            self._entry(ResticFile(path=path, file_type="file", byte_size=0, modified_at=None), modifiers)
+            for path, modifiers in sorted(combined.items())
+        ]
+
+    def _entry(self, file: ResticFile, modifiers: list[str] | None = None) -> SnapshotInventoryEntry:
+        change_kind = "inventory" if modifiers is None else ",".join(dict.fromkeys(modifiers))
+        location = classify_source_path(file.path, self.roots)
+        error = None
+        if location is None:
+            status = SnapshotFileStatus.UNCLASSIFIED
+        elif file.file_type != "file":
+            status = SnapshotFileStatus.NOT_INDEXED
+            error = f"JSONL path is a {file.file_type}, not a regular file"
+        elif change_kind == "-":
+            status = SnapshotFileStatus.DELETED
+        elif modifiers is not None and any(part not in KNOWN_DIFF_MODIFIERS for part in modifiers):
+            status = SnapshotFileStatus.FAILED
+            error = f"unrecognized Restic diff modifier: {change_kind}"
+        else:
+            status = SnapshotFileStatus.PENDING
+        return SnapshotInventoryEntry(file=file, location=location, change_kind=change_kind, status=status, error=error)
 
     def mark_failed(self, snapshot: ResticSnapshot, exc: Exception) -> None:
         with self._session_factory() as db, db.begin():

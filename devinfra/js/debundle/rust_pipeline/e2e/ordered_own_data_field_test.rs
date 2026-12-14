@@ -4,8 +4,8 @@ use analysis_vocabulary::report_schema::{
     BindingEffectAuthorityReport, EffectCellReport, SynchronousExecutionReport,
 };
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, node_at_ordinal, node_declaring, source_unit_for_binding,
-    source_unit_for_ordinal,
+    FixtureGraphExt, execution_for, node_at_ordinal, node_declaring, node_execution,
+    source_unit_for_binding, source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
 use graph::report::{DependencyEdgeReport, DependencyGraphReport};
@@ -55,16 +55,6 @@ fn assert_property_frontier(
         "property ordering {later} -> {earlier}: {:#?}",
         graph.edges
     );
-}
-
-fn execution_for<'a>(
-    graph: &'a DependencyGraphReport,
-    binding: &str,
-) -> &'a SynchronousExecutionReport {
-    let node = node_declaring(graph, binding);
-    node.synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} execution evidence: {node:#?}"))
 }
 
 // These fixtures are small enough to check every read. A truncated sample
@@ -265,10 +255,7 @@ fn root_member_callee_is_selected_before_a_mutating_argument() {
     assert_preserved_entry_output(&fixture, "7 42\n");
     let graph = fixture.dependency_graph();
     let result = node_declaring(&graph, "result");
-    let execution = result
-        .synchronous_execution
-        .as_ref()
-        .expect("root execution report");
+    let execution = node_execution(result);
     assert!(execution.complete, "{execution:#?}");
     let Some(BindingEffectAuthorityReport::OperationReceipt { receipt }) =
         execution.binding_effect_authority.as_ref()
@@ -387,13 +374,7 @@ fn an_own_getter_keeps_its_callback_effects() {
     ));
     assert_preserved_entry_output(&fixture, "7 get\n");
     let graph = fixture.dependency_graph();
-    assert!(
-        !node_at_ordinal(&graph, 2)
-            .synchronous_execution
-            .as_ref()
-            .unwrap()
-            .complete
-    );
+    assert!(!node_execution(node_at_ordinal(&graph, 2)).complete);
 }
 
 #[test]

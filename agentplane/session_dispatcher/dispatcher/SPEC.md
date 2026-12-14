@@ -82,9 +82,9 @@ The Dispatcher owns a durable admission state per Session (`session.closed_at`; 
 independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
 queue. It does not imply an active turn, an attached harness, or a running Sandbox.
 
-`CloseSession` and `ReopenSession` are served to the app's service identity alone (an explicit rule at
-the server, not the shared Dispatcher caller list); every other caller, including other services, is
-refused `PERMISSION_DENIED`. Both are idempotent.
+The app's service identity may close, reopen, archive and unarchive a Session. An Identity may
+also call `CloseSession` on its own Sessions and those it has `control` access to. Other Dispatcher
+services receive `PERMISSION_DENIED` on all four operations. Each operation is idempotent.
 
 `CLOSED`:
 
@@ -105,8 +105,7 @@ refused `PERMISSION_DENIED`. Both are idempotent.
 
 `ArchiveSession` atomically closes admission and marks the Session archived. `UnarchiveSession`
 clears the archive mark without reopening. Reopening an archived Session fails with
-`FAILED_PRECONDITION`; the database also enforces that archived Sessions are closed. Archive and
-unarchive are restricted to the App's service identity, like close and reopen.
+`FAILED_PRECONDITION`. The database also enforces that archived Sessions are closed.
 
 `ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
 close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices
@@ -125,9 +124,16 @@ Session creation creates one mailbox record in the Dispatcher transaction. Dispa
 admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
 Notification Service owns provider subscriptions and source-specific authorization and retry state.
 
-`AppendInboxEvent` is the provider-ingestion path. It accepts a source identity, provider event key,
-matched subscription identifiers, and immutable payload. Dispatcher deduplicates the provider key
-and assigns the mailbox cursor. `AppendInboxMessage` is the direct-message path. It accepts sender
+[`AppendMailboxEvent`](api/session/session_dispatcher.proto) accepts a provider, event key,
+matched subscription identifiers, and immutable payload. Within a Session, the provider and event key
+identify one entry. Replaying the same payload adds any new subscription IDs at the original cursor.
+The Dispatcher rejects different payload bytes under the same key.
+
+Acknowledging an entry advances the acknowledgement cursor and keeps the payload. Mailbox entries have no
+time-based expiry or total entry cap. Expiring a provider's source data leaves the mailbox copy intact.
+See [mailbox limits and retention](../../plans/task_dag.md#dispatcher_mailbox_limits--consider-mailbox-entry-limits-and-retention).
+
+`AppendMailboxMessage` is the direct-message path. It accepts sender
 identity, sender idempotency key, and message body, then applies sender access policy and the
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.
@@ -268,7 +274,6 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   another command's wake authority. Requested and uncertain wake outcomes, and an unexpired rate limit,
   block other downstream wake attempts while the opening remains queued, including after cancellation or
   process restart. A wake call's uncertainty is persisted before calling lifecycle; cancellation retains it.
-  A later observed generation permits reassessing an uncertain wake under the existing generation rule.
 - `Dispatch` and `Session` keep materialization state separate from wake state. `Session.status.materialization`
   maps queued, delivering, admitted, failed and unknown outcomes to
   `SESSION_MATERIALIZATION_WAITING`, `SESSION_MATERIALIZATION_IN_PROGRESS`,
@@ -278,8 +283,8 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
   its observation time, observed generation, optional retry time and structured status details. The shared lifecycle
-  budget charges caller namespace/name/UID plus Sandbox UID and generation. An uncertain patch result is not retried
-  during the same observed generation; a later generation triggers a fresh assessment.
+  budget charges caller namespace/name/UID plus Sandbox UID and generation. After an uncertain patch result,
+  only a strictly newer observed generation permits retrying that wake.
 - Both placements use one HarnessHost client for creation and the four commands. Central delivery
   selects the configured sampler target; hosted delivery selects Environments and sends the exact
   Sandbox routing metadata. Both present the Sessions service SVID.

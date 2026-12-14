@@ -33,19 +33,6 @@ import (
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
 
-func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
-	return &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID,
-		Identity:  identity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID},
-				Harness:     sessionpb.Harness_HARNESS_CODEX,
-			},
-		}}},
-	}
-}
-
 func addEnvironmentGrant(
 	rules *reader.Index[access.Rule],
 	name string,
@@ -54,8 +41,9 @@ func addEnvironmentGrant(
 	selector policyapi.EnvironmentSelector,
 	expiresAt *metav1.Time,
 ) {
+	policySetUID := uuid.NewString()
 	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
+		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(policySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "environment", Operations: []string{operation}, Environments: []policyapi.EnvironmentSelector{selector},
 		}}},
@@ -63,8 +51,8 @@ func addEnvironmentGrant(
 	rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}},
-			PolicySets: []string{name}, ExpiresAt: expiresAt,
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name, UID: subject.UID}},
+			PolicySetRefs: []policyapi.SetReference{{Name: name, UID: policySetUID}}, ExpiresAt: expiresAt,
 		},
 	})
 }
@@ -109,7 +97,7 @@ func waitForCreateSessionBlockedBySandboxLock(t *testing.T, queueStore *store.St
 
 func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservicetesting.NewFromConfig(t, api.Config, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-owner")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -180,9 +168,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Identity:  ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}},
-		}}},
+		Spec:      sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, sandbox.Name, sandbox.UID),
 	}
 	centralCreated, err := client.CreateSession(t.Context(), central)
 	if err != nil {
@@ -247,7 +233,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 
 func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservicetesting.NewFromConfig(t, api.Config, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-lock-owner")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -255,7 +241,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
-		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName()},
+		BoundIdentity: &policyapi.BoundIdentitySelector{Name: ownerIdentity.GetName(), UID: ownerIdentity.GetUid()},
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(ownerIdentity) })
 	client := dial(owner.URI)
@@ -286,7 +272,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 
 func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservicetesting.NewFromConfig(t, api.Config, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-deleted-owner")
 	identity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -325,7 +311,11 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules := sessionaccess.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: id.Name, UID: id.Uid})
-	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: types.UID(id.GetUid())}}}}})
-	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: id.Name}}, PolicySets: []string{"create"}}})
+	policySetUID := uuid.NewString()
+	rules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "create", UID: types.UID(policySetUID)}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &policyapi.SessionIdentity{Name: id.Name, UID: types.UID(id.GetUid())}}}}})
+	rules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "create"}, Spec: policyapi.PolicyBindingSpec{
+		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: id.Name, UID: id.GetUid()}},
+		PolicySetRefs: []policyapi.SetReference{{Name: "create", UID: policySetUID}},
+	}})
 	return rules
 }

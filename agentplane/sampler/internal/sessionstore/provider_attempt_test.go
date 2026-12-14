@@ -306,7 +306,7 @@ func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (dead
 }
 
 func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
-	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}})
+	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}}, nil)
 }
 
 func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
@@ -410,7 +410,7 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	if err := evidence.RecordBatch(t.Context(), []protocol.EvidenceRecord{
 		{Payload: protocol.WireBytes{Bytes: []byte("first")}, SemanticProgress: true},
 		{Payload: protocol.WireBytes{Bytes: []byte("response bytes")}, Observations: []*eventpb.Event{observation}},
-	}); err == nil || len(observation.GetSourceSequences()) == 0 {
+	}, nil); err == nil || len(observation.GetSourceSequences()) == 0 {
 		t.Fatalf("want observation append failure after raw append, err=%v sources=%v", err, observation.GetSourceSequences())
 	}
 	if got, _ := readProviderAttemptLease(t, store, intentID); !got.Equal(initialLease) {
@@ -465,7 +465,7 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 		}
 		records[i] = protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: []byte(fmt.Sprintf("frame-%d", i))}, Observations: observations}
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records); err != nil {
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records, nil); err != nil {
 		t.Fatal(err)
 	}
 	for table, wantRows := range map[string]int{
@@ -803,8 +803,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			var evidence protocol.WireBytes
-			if err := json.Unmarshal(boundary.GetPayload(), &evidence); err == nil && bytes.Equal(evidence.Bytes, []byte("partial native provider frame")) {
+			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("partial native provider frame")) {
 				rawEvidence = true
 			}
 		}
@@ -1004,8 +1003,7 @@ func TestProviderEvidenceRaceWithAbandonmentIsFenced(t *testing.T) {
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			var evidence protocol.WireBytes
-			if json.Unmarshal(boundary.GetPayload(), &evidence) == nil && bytes.Equal(evidence.Bytes, []byte("frame racing abandonment")) {
+			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("frame racing abandonment")) {
 				evidenceSequence = entry.GetCursor()
 			}
 		}
@@ -1445,16 +1443,22 @@ func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
 			Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: delta}}},
 		}
 	}
-	if err := sink.RecordBatch(t.Context(), records); err != nil {
+	next := make(chan []byte, 1)
+	next <- []byte("next read")
+	if err := sink.RecordBatch(t.Context(), records, next); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 301)
-	if err != nil || len(entries) != 300 {
+	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 303)
+	if err != nil || len(entries) != 302 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
+	}
+	wantWire := []byte("next read")
+	if !bytes.Equal(entries[300].Event.GetBoundaryRecord().GetPayload(), wantWire) || entries[301].Event.GetExecutionProgress() == nil {
+		t.Fatalf("next read was not last in the batch: %v", entries[300:])
 	}
 	for i, r := range records {
 		raw, progress, delta := entries[3*i], entries[3*i+1], entries[3*i+2]
-		want, _ := json.Marshal(r.Payload)
+		want := r.Payload.(protocol.WireBytes).Bytes
 		if !bytes.Equal(raw.Event.GetBoundaryRecord().GetPayload(), want) ||
 			progress.Event.GetExecutionProgress() == nil ||
 			delta.Event.GetTextDelta().GetText() != r.Observations[0].GetTextDelta().GetText() ||

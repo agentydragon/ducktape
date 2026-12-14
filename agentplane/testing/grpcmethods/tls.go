@@ -15,39 +15,64 @@ import (
 
 type callerKey struct{}
 
-// Caller selects a fixture connection presenting this exact client certificate. The
-// selector stays local to the test; authorization metadata is passed unchanged to the server.
-func Caller(ctx context.Context, uri string) context.Context {
-	return context.WithValue(ctx, callerKey{}, uri)
+// Caller selects a fixture connection locally. Authorization metadata reaches the server unchanged.
+func Caller(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, callerKey{}, name)
 }
 
-type tlsConnections struct{ connections map[string]*grpc.ClientConn }
+// Connections routes generated clients to real connections by Caller. The empty name
+// selects TLS without a client certificate. Populate the map before making calls.
+type Connections map[string]*grpc.ClientConn
 
-func (c *tlsConnections) connection(ctx context.Context) *grpc.ClientConn {
-	uri, _ := ctx.Value(callerKey{}).(string)
-	if connection := c.connections[uri]; connection != nil {
-		return connection
+func (c Connections) lookup(name string) *grpc.ClientConn {
+	if conn := c[name]; conn != nil {
+		return conn
 	}
-	panic("unknown fixture caller: " + uri)
+	// A fixture mistake must never pass a test expecting an authentication error.
+	panic("unknown fixture caller: " + name)
 }
 
-func (c *tlsConnections) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	return c.connection(ctx).Invoke(ctx, method, args, reply, opts...)
+func (c Connections) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	name, _ := ctx.Value(callerKey{}).(string)
+	return c.lookup(name).Invoke(ctx, method, args, reply, opts...)
 }
 
-func (c *tlsConnections) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	return c.connection(ctx).NewStream(ctx, desc, method, opts...)
+func (c Connections) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+	name, _ := ctx.Value(callerKey{}).(string)
+	return c.lookup(name).NewStream(ctx, desc, method, opts...)
+}
+
+// TLSServer exposes its address and issuer for tests that need additional clients after startup.
+type TLSServer struct {
+	Connections
+	Address string
+	CA      *peertlstesting.CA
+}
+
+// AsCaller selects a fixed connection even when the call context names another caller.
+func AsCaller(server *TLSServer, uri string) *grpc.ClientConn {
+	return server.lookup(uri)
+}
+
+// Anonymous connects without presenting a client certificate, pinning the server identity.
+func Anonymous(t *testing.T, address, caFile, serverURI string) *grpc.ClientConn {
+	t.Helper()
+	security, err := (&peertls.ClientTLS{CAFile: caFile, ServerURI: serverURI}).Credentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 }
 
 // ServeTLS exercises method policies over real TLS with separately issued client identities.
 // Requests without a Caller selector use server-authenticated TLS without a client leaf.
-func ServeTLS(t *testing.T, serverURI string, methods auth.Methods, register func(*grpc.Server), callers ...string) grpc.ClientConnInterface {
+func ServeTLS(t *testing.T, serverURI string, methods auth.Methods, register func(*grpc.Server), callers ...string) *TLSServer {
 	t.Helper()
 	return ServeTLSWithTimeout(t, 5*time.Second, serverURI, methods, register, callers...)
 }
 
 // ServeTLSWithTimeout serves with the given method-admission timeout, including zero.
-func ServeTLSWithTimeout(t *testing.T, admissionTimeout time.Duration, serverURI string, methods auth.Methods, register func(*grpc.Server), callers ...string) grpc.ClientConnInterface {
+func ServeTLSWithTimeout(t *testing.T, admissionTimeout time.Duration, serverURI string, methods auth.Methods, register func(*grpc.Server), callers ...string) *TLSServer {
 	t.Helper()
 	ca := peertlstesting.NewCA(t)
 	serving := ca.Issue(t, serverURI)
@@ -58,46 +83,11 @@ func ServeTLSWithTimeout(t *testing.T, admissionTimeout time.Duration, serverURI
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	register(server)
 	address := grpcserver.Serve(t, server)
-	connections := &tlsConnections{connections: map[string]*grpc.ClientConn{}}
-	for _, uri := range append([]string{""}, callers...) {
-		if connections.connections[uri] != nil {
-			continue
+	connections := Connections{"": Anonymous(t, address, ca.RootFile, serverURI)}
+	for _, uri := range callers {
+		if connections[uri] == nil {
+			connections[uri] = ca.Connect(t, address, uri, serverURI, grpc.WithNoProxy())
 		}
-		config, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: serverURI}).TLSConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if uri != "" {
-			leaf := ca.Issue(t, uri)
-			config, err = leaf.ClientTLSConfig(serverURI)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(config)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		connections.connections[uri] = connection
-		t.Cleanup(func() { _ = connection.Close() })
 	}
-	return connections
-}
-
-// AsCaller binds a fixture client to one of ServeTLS's client connections.
-func AsCaller(connection grpc.ClientConnInterface, uri string) grpc.ClientConnInterface {
-	return tlsConnection{connection: connection, uri: uri}
-}
-
-type tlsConnection struct {
-	connection grpc.ClientConnInterface
-	uri        string
-}
-
-func (c tlsConnection) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	return c.connection.Invoke(Caller(ctx, c.uri), method, args, reply, opts...)
-}
-
-func (c tlsConnection) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	return c.connection.NewStream(Caller(ctx, c.uri), desc, method, opts...)
+	return &TLSServer{Connections: connections, Address: address, CA: ca}
 }

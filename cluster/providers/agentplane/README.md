@@ -37,7 +37,8 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 
 ## PolicySet and PolicyBinding
 
-- `spec.forProvider` uses the policy API spec, including its rule and subject validation. The record name is `metadata.name`.
+- `spec.forProvider` is the Crossplane declaration form, with the policy API's rule and subject validation plus
+  Crossplane-only set names and UID pin maps. The record name is `metadata.name`.
 - Crossplane creates the policy record through the same CRUD API as any authorized client. It uses the Kubernetes
   object's UID as part of a stable create idempotency key. After an interrupted create it can look up that request's
   record and recover the UID. Updates and deletes require the observed record UID.
@@ -50,22 +51,41 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   resolves each `roleSets` name to a KubernetesRoleSet UID.
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
-  missing. An explicit `uid`, `policySetUids` or `roleSetUids` value pins that UID directly; changing it in the declaration
+  missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
+  Keep the ordered names in `policySets` or `roleSets` consistent with the references. Declarations can also supply
+  `policySetUids` and `roleSetUids` maps. Changing an explicit UID in the declaration
   can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
   replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
   later target. `Always` cannot be combined with an explicit UID.
+- The provider resolves the declaration fields into ordered UID-pinned references. PolicyService stores and returns
+  only those references. If a stored binding or grant lacks those references or a stored reference lacks a UID, the default
+  policy refuses to look up a replacement by name. Supply an explicit UID or select `Always` to resolve it.
 - The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>`, `credentials.<name>` and
   `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
   follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.
 
+## StandingWorkloadRegistration
+
+- `forProvider.identityName` selects the Identity and cannot change on an existing declaration. For a new registration,
+  optional `forProvider.identityUid` explicitly pins a specific Identity record; when omitted, the provider resolves the name with
+  `GetIdentity`. `referencePolicies.identity.resolve` defaults to `IfNotPresent` and can be set to `Always`. The provider
+  sends the resolved UID to PolicyService, which requires and verifies it on every registration write.
+- An existing registration without an Identity UID is refused by authentication and by reconciliation. The provider does
+  not infer a pin from `identityName`; revoke and recreate the registration.
+- The provider checks that PolicyService retained the requested UID before reporting a registration ready. An API server
+  that ignores the pin fields stays unready and reports a reconcile error.
+- Once a registration has an Identity UID, a later same-name Identity with another UID is never adopted. `Always` detects
+  that replacement and reports that the declaration must be replaced. PolicyService rejects an existing registration
+  without a UID pin; recreate it to establish a pin. `status.atProvider.uid` is the registration record UID used to fence
+  updates and deletion.
+
 ## Kubernetes account intent
 
-ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
+ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
 authorization and create recovery rules as policy sets and bindings. Synced records can
-still be waiting for Kubernetes: account and grant Ready reflects PolicyService's
+still be waiting for Kubernetes: grant Ready reflects PolicyService's
 `KubernetesReady` for the current generation. Deletion remains pending until PolicyService
-observes target cleanup. Keep Git declarations free of expiry timestamps for standing accounts
-and grants.
+observes target cleanup. Keep Git declarations free of expiry timestamps for standing grants.
 
 ## EnvironmentTemplate
 
@@ -88,9 +108,13 @@ Add the API type and register it in `apis/v1alpha1/scheme.go`. Add a CRD `genrul
 a `cdk8s_import` in `cluster/cdk8s/providers/crossplane/BUILD.bazel`. Register the reconciler in `cmd/provider/main.go`
 and the kind in `cluster/validation/crd_layering.py`. The service must admit the provider SVID on the kind's RPCs.
 
-## TODO
+## Identity acceptance test
 
-- CLEANUP(added 2026-11-30): k3s system test (provider, database-mode PolicyService and a claim: apply
-  creates the record and reports the UID; re-apply keeps it; delete under a claim stays held and releases when
-  the claim goes). Gate: slice 4.4 (database-backed Identity records) merged. The unit tests here run the
-  real Crossplane reconciler against a fake PolicyService.
+```sh
+bbr test //agentplane/system_tests/deployment:test_identity_provider
+```
+
+The test installs the generated CRDs and runs the provider image against PostgreSQL-backed PolicyService
+in disposable k3s. It compares the reported UID with the API record before and after reapplying the declaration.
+A Session claim registered through the API blocks deletion and holds the Crossplane finalizer. After
+release, the controller deletes the record and clears the finalizer.

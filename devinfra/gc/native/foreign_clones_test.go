@@ -13,20 +13,21 @@ import (
 	"time"
 )
 
-func fixtureCloneDiscovery(t *testing.T, source, clone string) ([]foreignClone, error) {
+func fixtureCloneDiscovery(t *testing.T, trees []gitWorktree, clone string) ([]foreignClone, error) {
 	t.Helper()
-	repo, err := openGitRepository(t.Context(), source)
-	if err != nil {
-		return nil, err
-	}
-	trees, err := repo.worktrees(t.Context())
-	if err != nil {
-		return nil, err
-	}
 	bases := make(chan baseFinding, 1)
 	bases <- baseFinding{workspace: clone}
 	close(bases)
-	return discoverForeignClones(t.Context(), repo, trees, bases)
+	return discoverForeignClones(t.Context(), trees, bases)
+}
+
+func fixtureCloneSnapshot(t *testing.T, clone foreignClone, known []gitWorktree) cloneSnapshot {
+	t.Helper()
+	snapshot, err := clone.snapshot(t.Context(), known)
+	if err != nil {
+		t.Fatalf("snapshot clone %q: %v", clone.root, err)
+	}
+	return snapshot
 }
 
 func installRemoteLookupWrapper(t *testing.T, clone, mode string) {
@@ -65,7 +66,8 @@ func TestForeignCloneDiscoveryUsesEffectiveFetchURLs(t *testing.T) {
 	if sourceURLs["origin"][0] == cloneURLs["origin"][0] {
 		t.Fatalf("Git URL rewrites did not produce distinct effective fetch URLs: %q", sourceURLs["origin"][0])
 	}
-	clones, err := fixtureCloneDiscovery(t, source, clone)
+	trees := fixtureWorktrees(t, openFixtureRepository(t, source))
+	clones, err := fixtureCloneDiscovery(t, trees, clone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,10 +83,11 @@ func TestForeignCloneDiscoveryRejectsFailedOrMalformedEffectiveURLs(t *testing.T
 			const remote = "https://github.example/acme/widgets"
 			fixtureGit(t, source, "remote", "add", "origin", remote)
 			clone := fixtureClone(t, source, remote)
+			trees := fixtureWorktrees(t, openFixtureRepository(t, source))
 			installRemoteLookupWrapper(t, clone, mode)
-			clones, err := fixtureCloneDiscovery(t, source, clone)
-			if err == nil {
-				t.Fatalf("effective URL lookup mode %q unexpectedly succeeded", mode)
+			clones, err := fixtureCloneDiscovery(t, trees, clone)
+			if err == nil || !strings.Contains(err.Error(), clone) {
+				t.Fatalf("expected a discovery error identifying clone %q, got %v", clone, err)
 			}
 			if len(clones) != 0 {
 				t.Fatalf("effective URL lookup mode %q authorized clone removal: %+v", mode, clones)
@@ -101,6 +104,17 @@ func assertClonePath(t *testing.T, path string, present bool) {
 	}
 }
 
+func fixturePrivateBranch(t *testing.T, clone string) string {
+	t.Helper()
+	fixtureGit(t, clone, "switch", "-c", "private")
+	writeFixture(t, filepath.Join(clone, "private"), []byte("unpublished work"))
+	fixtureGit(t, clone, "add", "private")
+	fixtureGit(t, clone, "commit", "-m", "private work")
+	tip := fixtureGit(t, clone, "rev-parse", "HEAD")
+	fixtureGit(t, clone, "switch", "devel")
+	return tip
+}
+
 func TestForeignCloneCleanupCLI(t *testing.T) {
 	source := createGitRepository(t)
 	fixtureGit(t, source, "remote", "add", "origin", "https://github.example/acme/widgets")
@@ -115,13 +129,8 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	dirty := fixtureClone(t, source, remote)
 	writeFixture(t, filepath.Join(dirty, "untracked"), []byte("uncommitted"))
 	unique := fixtureClone(t, source, remote)
-	fixtureGit(t, unique, "switch", "-c", "private")
-	writeFixture(t, filepath.Join(unique, "unique"), []byte("unlanded"))
-	fixtureGit(t, unique, "add", "unique")
-	fixtureGit(t, unique, "commit", "-m", "private work")
-	uniqueTip := fixtureGit(t, unique, "rev-parse", "HEAD")
+	uniqueTip := fixturePrivateBranch(t, unique)
 	fixtureGit(t, unique, "update-ref", "refs/remotes/origin/devel", uniqueTip)
-	fixtureGit(t, unique, "switch", "devel")
 	if _, err := gitOutput(gitCommand(t.Context(), source, "cat-file", "-e", uniqueTip)); err == nil {
 		t.Fatal("source unexpectedly contains the commit from the independent clone")
 	}
@@ -184,19 +193,19 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	assertCacheEntry(t, cacheEntry, false)
 }
 
+func breakPrivateRef(t *testing.T, clone, tip string) {
+	t.Helper()
+	// Git warns and omits this broken local ref, but exits successfully.
+	writeFixture(t, filepath.Join(clone, ".git", "refs", "heads", "private"), []byte(tip[:20]+"z"+tip[21:]+"\n"))
+}
+
 func TestForeignCloneCleanupPreservesBrokenRef(t *testing.T) {
 	source := createGitRepository(t)
 	remote := "https://github.example/acme/widgets"
 	fixtureGit(t, source, "remote", "add", "origin", remote)
 	clone := fixtureClone(t, source, remote)
-	fixtureGit(t, clone, "switch", "-c", "private")
-	writeFixture(t, filepath.Join(clone, "private"), []byte("unpublished work"))
-	fixtureGit(t, clone, "add", "private")
-	fixtureGit(t, clone, "commit", "-m", "private work")
-	tip := fixtureGit(t, clone, "rev-parse", "HEAD")
-	fixtureGit(t, clone, "switch", "devel")
-	// Git warns and omits this broken local ref, but exits successfully.
-	writeFixture(t, filepath.Join(clone, ".git", "refs", "heads", "private"), []byte(tip[:20]+"z"+tip[21:]+"\n"))
+	tip := fixturePrivateBranch(t, clone)
+	breakPrivateRef(t, clone, tip)
 	if _, err := gitOutput(gitCommand(t.Context(), source, "cat-file", "-e", tip)); err == nil {
 		t.Fatal("source unexpectedly contains the unpublished commit")
 	}
@@ -215,27 +224,16 @@ func TestForeignCloneRevalidatesBrokenRef(t *testing.T) {
 	path := createGitRepository(t)
 	remote := "https://github.example/acme/widgets"
 	root := fixtureClone(t, path, remote)
-	fixtureGit(t, root, "switch", "-c", "private")
-	writeFixture(t, filepath.Join(root, "private"), []byte("unpublished work"))
-	fixtureGit(t, root, "add", "private")
-	fixtureGit(t, root, "commit", "-m", "private work")
-	tip := fixtureGit(t, root, "rev-parse", "HEAD")
-	fixtureGit(t, root, "switch", "devel")
+	tip := fixturePrivateBranch(t, root)
 	fixtureGit(t, root, "branch", "-D", "private")
 
-	source, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, path)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	snapshot, err := clone.snapshot(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := fixtureCloneSnapshot(t, clone, nil)
 	if got, reason := inspectForeignClone(t.Context(), source, snapshot, nil, nil); got != candidate {
 		t.Fatalf("initial clone classification = %s (%s), want candidate", got, reason)
 	}
-	writeFixture(t, filepath.Join(root, ".git", "refs", "heads", "private"), []byte(tip[:20]+"z"+tip[21:]+"\n"))
+	breakPrivateRef(t, root, tip)
 	var skip gitSkip
 	if err := clone.remove(t.Context(), source, snapshot, nil, t.TempDir(), path); !errors.As(err, &skip) {
 		t.Fatalf("expected a broken ref to prevent removal during revalidation, got %v", err)
@@ -257,15 +255,9 @@ func TestForeignCloneSourceBranchProof(t *testing.T) {
 	fixtureGit(t, root, "switch", "devel")
 	// Make the object available in the source without adding a retained ref.
 	fixtureGit(t, path, "fetch", "--no-tags", root, ref)
-	source, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, path)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	item, err := clone.snapshot(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	item := fixtureCloneSnapshot(t, clone, nil)
 	classify := func(repo gitRepository, prs pullRequestStatus, want verdict) {
 		t.Helper()
 		if got, reason := inspectForeignClone(t.Context(), repo, item, map[string]pullRequestStatus{ref: prs}, nil); got != want {
@@ -294,10 +286,7 @@ func TestForeignCloneSourceBranchProof(t *testing.T) {
 	fixtureGit(t, path, "commit", "--allow-empty", "-m", "advance source default")
 	fixtureGit(t, path, "cherry-pick", tip)
 	setFixtureDefault(t, path)
-	source, err = openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source = openFixtureRepository(t, path)
 	classify(source, pullRequestStatus{}, candidate)
 	fixtureGit(t, path, "update-ref", source.defaultRef, originalDefault)
 	if err := clone.remove(t.Context(), source, item, nil, t.TempDir(), path); !errors.As(err, &skip) {
@@ -320,15 +309,9 @@ func TestForeignCloneRetainsUnsharedBranchAfterLinkedCheckoutRemoval(t *testing.
 	fixtureGit(t, linked, "commit", "-m", "topic work")
 	tip := fixtureGit(t, linked, "rev-parse", "HEAD")
 	fixtureGit(t, root, "update-ref", "refs/remotes/origin/devel", tip)
-	source, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, path)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	item, err := clone.snapshot(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	item := fixtureCloneSnapshot(t, clone, nil)
 	if got, reason := inspectForeignClone(t.Context(), source, item, nil, nil); got != candidate {
 		t.Fatalf("clone with topic checked out = %s (%s), want candidate", got, reason)
 	}
@@ -508,19 +491,10 @@ func TestPausedRebaseInForeignClonePrimaryCheckoutRequiresReview(t *testing.T) {
 	mainTip := fixtureGit(t, source, "rev-parse", "HEAD")
 	state := pauseBeforeFirstRebaseReplay(t, root, mainTip)
 
-	repo, err := openGitRepository(t.Context(), source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := repo.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := openFixtureRepository(t, source)
+	trees := fixtureWorktrees(t, repo)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	snapshot, err := clone.snapshot(t.Context(), trees)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := fixtureCloneSnapshot(t, clone, trees)
 	if verdict, reason := inspectForeignClone(t.Context(), repo, snapshot, nil, nil); verdict != keep || !strings.Contains(reason, "rebase in progress") {
 		t.Fatalf("foreign clone primary checkout with a paused rebase was not kept: %s: %s", verdict, reason)
 	}
@@ -544,18 +518,9 @@ func TestForeignCloneUsesMatchedGitHubUpstreamForPRProtection(t *testing.T) {
 	fixtureGit(t, root, "symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/devel")
 	fixtureGit(t, root, "switch", "-c", "feature")
 
-	source, err := openGitRepository(t.Context(), sourcePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := source.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bases := make(chan baseFinding, 1)
-	bases <- baseFinding{workspace: root}
-	close(bases)
-	clones, err := discoverForeignClones(t.Context(), source, trees, bases)
+	source := openFixtureRepository(t, sourcePath)
+	trees := fixtureWorktrees(t, source)
+	clones, err := fixtureCloneDiscovery(t, trees, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,10 +531,7 @@ func TestForeignCloneUsesMatchedGitHubUpstreamForPRProtection(t *testing.T) {
 	if clone.upstream != "upstream" || clone.githubRepo != "acme/widgets" {
 		t.Fatalf("clone identity = remote %q, GitHub repo %q; want upstream acme/widgets", clone.upstream, clone.githubRepo)
 	}
-	snapshot, err := clone.snapshot(t.Context(), trees)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := fixtureCloneSnapshot(t, clone, trees)
 	if snapshot.repo.remote != "upstream" || snapshot.repo.githubRepository != "acme/widgets" {
 		t.Fatalf("PR lookup context = remote %q, repo %q", snapshot.repo.remote, snapshot.repo.githubRepository)
 	}
@@ -661,19 +623,10 @@ func TestForeignClonePRLookupFailureRequiresReview(t *testing.T) {
 	remote := "https://github.com/acme/widgets"
 	fixtureGit(t, sourcePath, "remote", "add", "origin", remote)
 	root := fixtureClone(t, sourcePath, remote)
-	source, err := openGitRepository(t.Context(), sourcePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	known, err := source.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, sourcePath)
+	known := fixtureWorktrees(t, source)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote), githubRepo: "acme/widgets"}
-	snapshot, err := clone.snapshot(t.Context(), known)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := fixtureCloneSnapshot(t, clone, known)
 
 	cache := clonePRCache{refs: map[clonePRKey]*clonePRResult{}}
 	lookup := func(_ context.Context, _ gitRepository, refs []string, batches chan<- pullRequestBatch) {
@@ -691,19 +644,10 @@ func TestForeignCloneRevalidatesBeforeRemovingIt(t *testing.T) {
 	remote := "https://github.example/acme/widgets"
 	fixtureGit(t, path, "remote", "add", "origin", remote)
 	root := fixtureClone(t, path, remote)
-	source, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := source.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, path)
+	trees := fixtureWorktrees(t, source)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	item, err := clone.snapshot(t.Context(), trees)
-	if err != nil {
-		t.Fatal(err)
-	}
+	item := fixtureCloneSnapshot(t, clone, trees)
 	if verdict, reason := inspectForeignClone(t.Context(), source, item, nil, nil); verdict != candidate {
 		t.Fatalf("expected a clean landed clone, got %s: %s", verdict, reason)
 	}
@@ -730,19 +674,10 @@ func TestForeignCloneKeepsDetachedTipInMissingWorktree(t *testing.T) {
 	if err := os.Rename(linked, linked+"-moved"); err != nil {
 		t.Fatal(err)
 	}
-	source, err := openGitRepository(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	trees, err := source.worktrees(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := openFixtureRepository(t, path)
+	trees := fixtureWorktrees(t, source)
 	clone := foreignClone{root: root, upstream: "origin", remoteURL: normalizeRemote(root, remote)}
-	item, err := clone.snapshot(t.Context(), trees)
-	if err != nil {
-		t.Fatal(err)
-	}
+	item := fixtureCloneSnapshot(t, clone, trees)
 	if verdict, reason := inspectForeignClone(t.Context(), source, item, nil, nil); verdict != review || !strings.Contains(reason, linked) {
 		t.Fatalf("missing checkout with detached work should require review, got %s: %s", verdict, reason)
 	}

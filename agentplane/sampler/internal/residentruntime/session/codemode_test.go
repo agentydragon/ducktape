@@ -4,10 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,12 +24,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -87,7 +95,7 @@ func TestCodeModeInputErrorsReturnOutputWithoutAHostRequest(t *testing.T) {
 }
 
 func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "existing-process", 77, false); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +132,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			startTurnForStore(t, store, session, owner, "turn-1")
+			requests := serveToolContinuation(t, runtime, false)
 			invocations := make(chan string, 2)
 			code.invokeTool = func(_ context.Context, name string, input json.RawMessage) (any, error) {
 				invocations <- name + ":" + string(input)
@@ -152,8 +161,8 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
-			if err != nil || turnResult != "cell" {
-				t.Fatalf("advance = %q, %v", turnResult, err)
+			if err != nil || turnResult != sessionstore.TurnSample || requests.Load() != 1 {
+				t.Fatalf("advance = %q, %v, requests=%d", turnResult, err, requests.Load())
 			}
 			assertToolResultSucceeded(t, store, owner, call.CallID, true)
 
@@ -183,7 +192,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 			if matching != 1 {
 				t.Fatalf("result boundary records = %d, want one", matching)
 			}
-			runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 			if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +208,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 }
 
 func TestCodeModeStoreFailureIsNotModelInputError(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.DB().Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +264,32 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 	})
 }
 
+func TestConnectHostDoesNotReadTranscript(t *testing.T) {
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	manager, _ := newFakeCodeModeManager(t)
+	manager.store = store
+	driver := &Driver{store: store, settings: fixtureSettings(), newExecutor: executor.New, openCodeSession: manager.OpenSession}
+	// Host setup runs on the resident context, without the turn's transcript checkpoint.
+	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_content RENAME TO unavailable_content`); err != nil {
+		t.Fatal(err)
+	}
+	live, err := driver.connectHost(t.Context(), session.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if live.executor == nil || live.code == nil {
+		t.Fatal("expected both executor and code session")
+	}
+}
+
 func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	atStamp := make(chan struct{})
 	allowStamp := make(chan struct{})
@@ -318,7 +351,7 @@ func openFakeSession(t *testing.T, manager *CodeModeHost, conversation string) *
 }
 
 func TestRecoveryUsesNewLogicalSessionWithoutRestartingSharedHost(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store
 	first, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -567,7 +600,7 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	nextCall := protocol.ToolInvocation{
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "next-call", Input: `{"code":"text(load('retained'))"}`,
 	}
-	runtimetesting.AppendModelToolCall(t, store, owner, nextCall)
+	storetest.AppendModelToolCall(t, store, owner, nextCall)
 	result, advanceErr = advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
 		started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "next-cell"})
 		if err != nil {
@@ -779,7 +812,7 @@ func assertToolResultSucceeded(t *testing.T, store *sessionstore.Store, owner se
 
 func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, sessionstore.Owner, *Driver, *liveHost, *CodeMode, *runtimetesting.CodeModePeer) {
 	t.Helper()
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store
 	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -801,7 +834,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 		}
 		call.Input = string(encoded)
 	}
-	runtimetesting.AppendModelToolCall(t, store, owner, call)
+	storetest.AppendModelToolCall(t, store, owner, call)
 	execEncoding := protocol.ExecEncodingJSON
 	if call.Name == "wait" {
 		execEncoding = protocol.ExecEncodingFreeform
@@ -996,7 +1029,7 @@ func (j blockingStampJournal) StampHost(ctx context.Context, instanceID string) 
 func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testing.T) {
 	for _, phase := range []string{"execute_ack", "execute_observation", "wait_observation"} {
 		t.Run(phase, func(t *testing.T) {
-			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			manager, peers := newFakeCodeModeManagerWithBudgets(t, 2*time.Second, 20*time.Millisecond)
 			manager.store = store
 			code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -1087,4 +1120,154 @@ func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observatio
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
 	return NewCodeModeHost(manager, nil, nil), peers, directory
+}
+
+func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	admitProviderCommand(t, store, owner, session.ID, "turn", false)
+	manager, peers := newFakeCodeModeManager(t)
+	manager.store = store
+	code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer code.Detach(ctx)
+	if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
+		t.Fatal(err)
+	}
+	settings := fixtureSettings()
+	settings.Models[session.Model] = settings.Models["test-model"]
+	runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+	requests := serveToolContinuation(t, runtime, true)
+	peer := peers()[0]
+	result, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+		completeFakeExecution(t, peer, id)
+	})
+	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
+		t.Fatalf("advance=%q err=%v requests=%d", result, err, requests.Load())
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
+		t.Fatalf("expected complete turn after one advance: %v", err)
+	}
+}
+
+func completeFakeExecution(t *testing.T, peer *runtimetesting.CodeModePeer, id int64) {
+	t.Helper()
+	started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "first-cell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+		t.Fatal(err)
+	}
+	observation := json.RawMessage(`{"Result":{"cell_id":"first-cell","content_items":[{"type":"input_text","text":"output-from-execution"}]}}`)
+	if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type settlementDrainSlot struct {
+	testSlot
+	lockConversation func()
+	drain            chan struct{}
+}
+
+func (slot settlementDrainSlot) Drain() <-chan struct{} {
+	slot.lockConversation()
+	return slot.drain
+}
+
+func TestDrainWhileToolSettlementWaitsForConversation(t *testing.T) {
+	for _, keepLive := range []bool{false, true} {
+		t.Run(fmt.Sprintf("live=%t", keepLive), func(t *testing.T) {
+			ctx := t.Context()
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(1)"}`}
+			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			session, err := store.GetSessionForConversation(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const command = "drain-turn"
+			startTurnForStore(t, store, session, owner, command)
+			if keepLive {
+				if err := store.CellResult(ctx, owner, code.CellHandle("background"), executionstate.CellLive); err != nil {
+					t.Fatal(err)
+				}
+			}
+			requests := serveToolContinuation(t, runtime, false)
+
+			// Take the row lock when the driver checks the drain channel after the host
+			// operation, so the host's own journal writes can finish first.
+			gate, err := store.DB().BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback()
+			blocker := postgres.BackendPID(t, ctx, gate)
+			drain := make(chan struct{})
+			runtime.slot = settlementDrainSlot{drain: drain, lockConversation: sync.OnceFunc(func() {
+				if _, err := gate.ExecContext(ctx, `SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID); err != nil {
+					t.Error(err)
+				}
+			})}
+			result, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
+				completeFakeExecution(t, peer, id)
+				eventually.Within(t, 10*time.Second, func() (bool, string) {
+					var blocked bool
+					if err := store.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sampler.finish' AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&blocked); err != nil {
+						t.Fatal(err)
+					}
+					return blocked, "tool settlement did not reach the conversation lock"
+				})
+				close(drain)
+				if err := gate.Commit(); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err != nil || result != sessionstore.TurnCell || requests.Load() != 0 {
+				t.Fatalf("advance=%q err=%v requests=%d, want settled cell only", result, err, requests.Load())
+			}
+			assertToolResultSucceeded(t, store, owner, call.CallID, true)
+			release, err := runtime.drainReleases(ctx, session.ID, owner, new(command), new(bool))
+			if err != nil || release == keepLive {
+				t.Fatalf("release=%t, live=%t err=%v", release, keepLive, err)
+			}
+		})
+	}
+}
+
+// A standalone call only needs its continuation. With issueCall the same
+// server also supplies the original model request to execute the tool.
+func serveToolContinuation(t *testing.T, runtime *Driver, issueCall bool) *atomic.Int32 {
+	t.Helper()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		item := `{"type":"custom_tool_call","id":"ctc_1","status":"completed","call_id":"first","name":"exec","input":"text(1)"}`
+		if !issueCall || n > 1 {
+			if issueCall && (n != 2 || strings.Count(string(body), "output-from-execution") != 1) {
+				t.Errorf("request %d should contain one result: %s", n, body)
+			}
+			item = `{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"done"}]}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, wiretest.SSEEventStream(
+			fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":%s}`, item),
+			fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","status":"completed","output":[%s]}}`, n, item),
+		))
+	}))
+	t.Cleanup(server.Close)
+
+	connection := runtime.settings.Connections["provider"]
+	connection.BaseURL = server.URL
+	runtime.settings.Connections["provider"] = connection
+	runtime.providerClients = samplersettings.NewProviderClients(runtime.settings.Connections)
+	return &requests
 }

@@ -67,24 +67,36 @@ here or in the owning service's `testing/`.
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
-  The Kubernetes client supplied to `New` serves live native Kubernetes objects. Use
+  Keep Kubernetes clients with the tests that manage live resources. Use
   `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
-  `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  `ForTest` shares one fixture for the same test, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
-- [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
-- [`listenertest`](listenertest/): hold a TCP listener and hand an independently owned `fd:` address to a service.
-- [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. Use `StartService` for a
+- [`wakeups`](wakeups/): `NewHub` owns a PostgreSQL listener for the test. `ListenWakeups` subscribes to individual channels. `Observe` and `ObserveKeys` check which channels or keys a committed step woke.
+- [`listenertest`](listenertest/): `Loopback` opens a local TCP listener and closes it at cleanup.
+  `InheritedTCP` hands a service an independently owned `fd:` address.
+  Use `RefusingAddress` when a dial must fail. It holds a bound port without listening until cleanup, so
+  another process cannot claim the port between setup and the dial.
+- [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. `NewClient` closes
+  the connection at test cleanup and leaves dial options to the caller. Use `StartService` for a
   component’s own server loop. `WaitServing` probes health over the test client connection.
+  `RegisterHealthProbe` and `HealthCalls` exercise unary Check and streaming Watch through real interceptors.
   `Wait` observes an independent exit and `Stop` requests cancellation first.
+- [`grpcstream`](grpcstream/): read a watch snapshot through `snapshot_complete`, check the next
+  upsert or frame, and require a clean end or a specific gRPC status. `Gateway` checks HTTP status and reads
+  one protobuf result per line through the HTTP facade.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
-  policy; `ServeTLS` + `Caller`/`AsCaller` per client cert; `WithActionDelegation` delegation envelope.
+  policy. `ServeTLS` issues client certs by URI. Use `AsCaller` for a fixed client or `Caller` to select
+  per call. `Connections` routes by the same selector for custom servers, with `""` for anonymous TLS.
+  `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
-- [`jsonassert`](jsonassert/): JSON equality without number rounding.
+- [`metrics`](metrics/) collects OpenTelemetry measurements with a manual reader. Use `New` for injected meters and `Global` for process-wide instruments.
+- [`jsonassert`](jsonassert/): `RequireEqual` preserves number spelling. `SameValue` compares numeric values exactly.
+  Use `SameMarshaledValue` for Go values and `Decode` to reshape fixtures without rounding large IDs.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
 ## Per-service helpers used across services
@@ -140,7 +152,8 @@ here or in the owning service's `testing/`.
 - [Action Service fixtures](../action_service/testing/README.md) cover execution results, recording peers and
   choosing the MCP server for linkage, harness or OAuth tests.
 - Go:
-  - [`net/peertls/testing`](../net/peertls/testing/): short-lived mTLS CAs and leaves; most Go services' tests.
+  - [`net/peertls/testing`](../net/peertls/testing/): use `CA.Connect` for a gRPC connection,
+    `CA.IssueClientTLS` for service client settings, or `ClientTLS` to reuse an existing certificate.
   - [`identity/auth/testing`](../identity/auth/testing/): live Sandbox workload credentials on an envtest API server.
   - [`identity/credentials/testing`](../identity/credentials/testing/): plays the workload-identity issuer and
     cert-manager for requesters' tests.

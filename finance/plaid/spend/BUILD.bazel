@@ -1,5 +1,3 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
@@ -101,15 +99,27 @@ py_library(
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
-        ":rules",
         ":statement_queries",
+        ":statement_views",
         ":sustainability",
         ":transaction_views",
         "//finance/plaid/db:models",
         "@pypi//anyio",
         "@pypi//asyncpg",
-        "@pypi//babel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "statement_views",
+    srcs = ["statement_views.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
+    deps = [
+        ":allowance",
+        ":configuration",
+        ":models",
+        ":rules",
+        "@pypi//babel",
     ],
 )
 
@@ -230,9 +240,8 @@ py_test(
         ":settings",
         ":sustainability",
         "//:conftest",
-        "//util:oidc_login",
+        "//testing:oidc_session",
         "@pypi//httpx",
-        "@pypi//itsdangerous",
         "@pypi//pydantic",
         "@pypi//pytest_bazel",
     ],
@@ -332,24 +341,14 @@ genrule(
     visibility = ["//finance/plaid/spend/ui:__pkg__"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//finance/plaid/spend/ui:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
 py_oci_image(
     name = "server_image",
     binary_name = "server_bin",
+    data = ["//finance/plaid/spend/ui:bundle"],
     layer_name = "server_layers",
+    local_repo = "plaid-spend",
+    module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["plaid-spend:latest"],
 )
 
 py_library(

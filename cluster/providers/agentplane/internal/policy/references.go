@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -54,9 +55,6 @@ func resolveNamedUIDs(
 			continue
 		}
 		uid, present := previous[name]
-		if uid == "" {
-			present = false
-		}
 		uid, err := resolveReferenceUID(ctx, name, uid, present, policies[name], get)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s %q: %w", description, name, err)
@@ -77,17 +75,19 @@ func resolveReferenceUID(
 	policy v1alpha1.ReferencePolicy,
 	get getReferenceUID,
 ) (string, error) {
-	previousPresent = previousPresent && previousUID != ""
 	always, err := resolvesAlways(policy)
 	if err != nil {
 		return "", err
 	}
 	if previousPresent && !always {
+		if previousUID == "" {
+			return "", fmt.Errorf("stored reference %q lacks a UID, supply one explicitly or use Always", name)
+		}
 		return previousUID, nil
 	}
 	uid, err := get(ctx, name)
 	if status.Code(err) == codes.NotFound {
-		if previousPresent {
+		if previousPresent && previousUID != "" {
 			return previousUID, nil
 		}
 		// Do not create a record with an unresolved name-only reference. Retrying the
@@ -128,4 +128,44 @@ func validateReferencePolicies(configured map[string]v1alpha1.ReferencePolicy, n
 		}
 	}
 	return nil
+}
+
+// A record without direct references may predate the UID migration. Never
+// interpret it (or a stored reference missing its UID) as a new name lookup.
+func resolveSetReferences(
+	ctx context.Context,
+	names []string,
+	explicit map[string]string,
+	existing bool,
+	previous []*resourcepb.SetReference,
+	policies map[string]v1alpha1.ReferencePolicy,
+	description string,
+	get getReferenceUID,
+) ([]*resourcepb.SetReference, error) {
+	prior := make(map[string]string, len(previous))
+	for _, ref := range previous {
+		name, uid := ref.GetName(), ref.GetUid()
+		if name == "" {
+			return nil, fmt.Errorf("stored %s reference lacks a name", description)
+		}
+		if known, ok := prior[name]; ok && known != uid {
+			return nil, fmt.Errorf("stored %s reference %q has conflicting UIDs", description, name)
+		}
+		prior[name] = uid
+	}
+	if existing && len(previous) == 0 {
+		// Without a stored list, no requested name is known to be new.
+		for _, name := range names {
+			prior[name] = ""
+		}
+	}
+	pins, err := resolveNamedUIDs(ctx, names, prior, explicit, policies, description, get)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]*resourcepb.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = &resourcepb.SetReference{Name: name, Uid: pins[name]}
+	}
+	return refs, nil
 }

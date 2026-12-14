@@ -6,17 +6,17 @@ public section
 
 open CoreJS
 
-private def newView (memory : TypedArrays.Memory) (name : String) (args : List WVal) :
+private def newView (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) :
     Except String (String × TypedArrays.Memory) := do
   let some (request, memory) :=
-    TypedArrays.talk (.host name (.host name) args true) memory
-    | throw s!"{name} constructor was not modeled"
+    TypedArrays.talk (.host kind.identity.handle (.handle 0) args true) memory
+    | throw s!"{kind.name} constructor was not modeled"
   match request with
   | .newIntegerView _ identity _ _ => pure (identity, memory)
-  | .throw (.error .range message) => throw s!"{name} threw RangeError: {message}"
-  | .throw _ => throw s!"{name} threw an unexpected value"
-  | .unknown reason => throw s!"{name} stopped: {reason}"
-  | _ => throw s!"{name} returned an unexpected request"
+  | .throw (.error .range message) => throw s!"{kind.name} threw RangeError: {message}"
+  | .throw _ => throw s!"{kind.name} threw an unexpected value"
+  | .unknown reason => throw s!"{kind.name} stopped: {reason}"
+  | _ => throw s!"{kind.name} returned an unexpected request"
 
 private def showHostValue : HostValue → String
   | .identity name => name
@@ -44,15 +44,15 @@ private def write (memory : TypedArrays.Memory) (receiver key : String) (value :
   | .unknown reason => throw s!"typed-array write stopped: {reason}"
   | .ret _ => throw "typed-array write returned an unexpected value"
 
-private def rangeError (memory : TypedArrays.Memory) (name : String) (args : List WVal) : Bool :=
-  match TypedArrays.talk (.host name (.host name) args true) memory with
+private def rangeError (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) : Bool :=
+  match TypedArrays.talk (.host kind.identity.handle (.handle 0) args true) memory with
   | some (.throw (.error .range _), _) => true
   | _ => false
 
 private def copyArray : Except String String := do
   let memory : TypedArrays.Memory := { littleEndian := true }
   let some (.numericArray (.handle 0), pending) :=
-    TypedArrays.talk (.host "Int32Array" (.host "Int32Array") [.handle 0] true) memory
+    TypedArrays.talk (.host IntegerViewKind.int32.identity.handle (.handle 1) [.handle 0] true) memory
     | throw "typed-array array constructor did not request its numeric snapshot"
   let input : List Float := [-1.9, 2147483648, 4294967297, 0.0 / 0.0, 1.0 / 0.0]
   let some (.newIntegerView _ identity _ _, memory) := TypedArrays.talk (.numbers input) pending
@@ -61,31 +61,30 @@ private def copyArray : Except String String := do
   pure s!"copy:{String.intercalate ":" values}"
 
 private def typeMetadata : Except String (List String) := do
-  let kinds := ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]
   let mut memory : TypedArrays.Memory := { littleEndian := true }
   let mut lines := []
-  for name in kinds do
-    let (view, next) ← newView memory name [.prim (.num 2)]
+  for kind in IntegerViewKind.all do
+    let (view, next) ← newView memory kind [.prim (.num 2)]
     memory := next
     let length ← readText memory view "length"
     let byteLength ← readText memory view "byteLength"
     let byteOffset ← readText memory view "byteOffset"
     let first ← readText memory view "0"
-    lines := lines ++ [s!"type:{name}:{length}:{byteLength}:{byteOffset}:{first}"]
+    lines := lines ++ [s!"type:{kind.name}:{length}:{byteLength}:{byteOffset}:{first}"]
   pure lines
 
 private def aliasAndBounds : Except String (List String) := do
   let mut memory : TypedArrays.Memory := { littleEndian := true }
-  let (bytes, next) ← newView memory "Uint8Array" [.prim (.num 8)]
+  let (bytes, next) ← newView memory .uint8 [.prim (.num 8)]
   memory := next
   let buffer ← readIdentity memory bytes "buffer"
-  let (signed, next) ← newView memory "Int32Array" [.host buffer]
+  let (signed, next) ← newView memory .int32 [.host buffer]
   memory := next
-  let (unsigned, next) ← newView memory "Uint32Array" [.host buffer]
+  let (unsigned, next) ← newView memory .uint32 [.host buffer]
   memory := next
-  let (words, next) ← newView memory "Uint16Array" [.host buffer]
+  let (words, next) ← newView memory .uint16 [.host buffer]
   memory := next
-  let (offsetView, next) ← newView memory "Uint16Array"
+  let (offsetView, next) ← newView memory .uint16
     [.host buffer, .prim (.num 2), .prim (.num 2)]
   memory := next
   let start ← readText memory signed "0"
@@ -134,16 +133,50 @@ private def aliasAndBounds : Except String (List String) := do
   let before := readText memory bytes "8"
   memory ← write memory bytes "8" (.num 42)
   let after := readText memory bytes "8"
-  let outOfBounds := rangeError memory "Int32Array" [.host buffer, .prim (.num 4), .prim (.num 2)]
-  let misaligned := rangeError memory "Uint16Array" [.host buffer, .prim (.num 1)]
-  let beyondEnd := rangeError memory "Uint32Array" [.host buffer, .prim (.num 9)]
+  let outOfBounds := rangeError memory .int32 [.host buffer, .prim (.num 4), .prim (.num 2)]
+  let misaligned := rangeError memory .uint16 [.host buffer, .prim (.num 1)]
+  let beyondEnd := rangeError memory .uint32 [.host buffer, .prim (.num 9)]
   let unsupportedRead := (TypedArrays.read memory "ordinary object" "0").isNone
   let unsupportedWrite := (TypedArrays.write "ordinary object" "0" (.num 1) memory).isNone
   lines := lines ++ [s!"bounds:{← before}:{← after}:{outOfBounds}:{misaligned}:{beyondEnd}",
     s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(IntegerViewKind.ofName? "Uint8ClampedArray").isNone}"]
   pure lines
 
+private def checkAllocationBudget : IO Unit := do
+  let memory : TypedArrays.Memory := { littleEndian := true, maxBufferBytes := 4 }
+  let target := WVal.handle 0
+  let (.newIntegerView _ backing 4 _, allocated) :=
+    TypedArrays.construct memory .uint8 target [.prim (.num 4)]
+    | throw (IO.userError "the byte budget should admit four bytes")
+  let some (TypedArrays.Buffer.zeroed 4 writes) := allocated.buffers[0]?
+    | throw (IO.userError "expected zeroed storage")
+  unless writes.isEmpty do throw (IO.userError "fresh storage materialized zeroes")
+  let written ← IO.ofExcept (write allocated backing "3" (.num 17))
+  let some (TypedArrays.Buffer.zeroed 4 writes) := written.buffers[0]?
+    | throw (IO.userError "lost zeroed storage")
+  unless writes.size == 1 do throw (IO.userError "a byte write touched unrelated storage")
+  let cleared ← IO.ofExcept (write written backing "3" (.num 0))
+  let some (TypedArrays.Buffer.zeroed 4 writes) := cleared.buffers[0]?
+    | throw (IO.userError "lost cleared storage")
+  unless writes.isEmpty do throw (IO.userError "a cleared byte still occupies space")
+  let (.unknown _, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
+    | throw (IO.userError "over-budget length should stop without a JavaScript exception")
+  let (.numericArray _, pending) := TypedArrays.construct refused .uint16 target [.handle 1]
+    | throw (IO.userError "expected a numeric snapshot request")
+  let some (.unknown _, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
+    | throw (IO.userError "copy bypassed the byte budget")
+  unless final.buffers.isEmpty && final.views.isEmpty && final.pendingCopy.isNone do
+    throw (IO.userError "refused allocation committed a buffer, view or pending copy")
+  unless rangeError memory .uint32 [.prim (.num (-1))] &&
+      rangeError memory .uint32 [.prim (.num 9007199254740991)] do
+    throw (IO.userError "a resource refusal masked a RangeError")
+
 def main : IO Unit := do
+  checkAllocationBudget
+  for kind in IntegerViewKind.all do
+    for construct in [false, true] do
+      unless (TypedArrays.talk (.host kind.name (.handle 0) [] construct) {littleEndian := true}).isNone do
+        throw (IO.userError s!"the plain binding name {kind.name} reached native dispatch")
   let lines ← match copyArray with
     | .ok line => pure [line]
     | .error reason => throw (IO.userError reason)

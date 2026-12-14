@@ -1,0 +1,27 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "rpcdeadline",
+    srcs = ["client.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline",
+    deps = [
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "rpcdeadline_test",
+    srcs = ["client_test.go"],
+    embed = [":rpcdeadline"],
+    deps = [
+        "//agentplane/testing/grpcserver",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_google_grpc//status",
+    ],
+)

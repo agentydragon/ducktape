@@ -59,14 +59,8 @@ class Plan:
     Uses dict to ensure each message_id can only be claimed by one planner.
     """
 
-    def __init__(self, planner: Planner | None = None, planner_name: str | None = None):
-        self.planner_name: str | None
-        if planner is not None:
-            self.planner_name = planner.name
-        elif planner_name is not None:
-            self.planner_name = planner_name
-        else:
-            self.planner_name = None
+    def __init__(self, planner: Planner | None):
+        self.planner_name = planner.name if planner is not None else None
         self.actions: dict[str, PlannedAction] = {}
         self.messages: list[str] = []
 
@@ -101,7 +95,7 @@ class Plan:
                 f"cannot also be claimed by {self.planner_name}"
             )
 
-        assert self.planner_name is not None  # Must be set in __init__
+        assert self.planner_name is not None
         self.actions[message_id] = PlannedAction(planner_name=self.planner_name, action=action)
 
     @staticmethod
@@ -110,7 +104,7 @@ class Plan:
         if not plans:
             raise ValueError("Cannot merge empty list of plans")
 
-        merged = Plan(planner_name=None)
+        merged = Plan(planner=None)
 
         for plan in plans:
             for message_id, planned_action in plan.actions.items():
@@ -173,6 +167,7 @@ class Plan:
 class Planner(Protocol):
     """Protocol for inbox cleanup categories."""
 
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def plan(self, inbox: GmailInbox) -> Plan: ...

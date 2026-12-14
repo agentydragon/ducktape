@@ -46,8 +46,8 @@ abbrev M :=
 /-- Why a statement is outside what the model covers, if it is.
 
 - A top-level `await` (an `await`, a `for await` or an `await using` outside every function): module evaluation is no
-  longer one sequence, since a module that is imported later can run before the awaiting one finishes. `Plan.visit`
-  does not model that.
+  longer one sequence, since a module that is imported later can run before the awaiting one finishes.
+  `ModulePlan.visit` does not model that.
 - A top-level `using`: its disposal runs when the module ends, which no statement stands for.
 - A direct `eval`, anywhere: the code it runs reaches the bindings around it by their spelling, so a split can part it
   from a name that no statement mentions. An `eval` that is shadowed or optional is refused with it. -/
@@ -154,7 +154,7 @@ partial def visitExpr (bound : List String) (inFn : Bool) (e : Expr) : M Unit :=
     target bound inFn left
     visitExpr bound inFn right
   | .update _ _ argument => targetExpr bound inFn argument
-  | .call callee arguments _ _ | .new callee arguments =>
+  | .call callee arguments _ | .new callee arguments =>
     visitExpr bound inFn callee
     for a in arguments do
       visitElement bound inFn a
@@ -404,15 +404,15 @@ def analyzeTop (s : ModuleItem) : Top :=
     assignedEager := acc.assignedEager, assignedLazy := acc.assignedLazy, fallback := acc.fallback,
     hoisted := isHoisted s }
 
-/-- What the checker needs from one statement (`EsmSplit.Stmt` without the source text). -/
+/-- What the checker needs from one statement (`EsmSplit.UnitSummary` without the source text). -/
 structure Footprint where
   defs : List String
   eager : List String
   lazy : List String
-  /-- names the statement reads through functions it runs without mentioning them: see `Stmt.deps` -/
+  /-- names the statement reads through functions it runs without mentioning them: see `EsmSplit.UnitSummary.deps` -/
   deps : List String
   hoisted : Bool
-  /-- touches the world: see `Stmt.effect` -/
+  /-- touches the world: see `EsmSplit.UnitSummary.effect` -/
   effect : Bool
   /-- names the statement may assign when it runs, including through the functions it may call -/
   writes : List String

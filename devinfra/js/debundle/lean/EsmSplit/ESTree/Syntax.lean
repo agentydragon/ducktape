@@ -167,6 +167,8 @@ structure CallableSite where
   unit : Nat
   part : Nat
   scripted : Bool
+  /-- The ordinal came from unique source ranges, not traversal fallback. -/
+  ranged : Bool := false
   deriving BEq, Hashable
 
 /-- An identifier or a string literal naming an import, an export or an import attribute. -/
@@ -192,7 +194,7 @@ inductive Expr where
   | template (t : TemplateLiteral)
   | taggedTemplate (tag : Expr) (quasi : TemplateLiteral)
   | member (m : MemberExpression)
-  | call (callee : Expr) (arguments : Array Element) (optional : Bool) (span : Option Span)
+  | call (callee : Expr) (arguments : Array Element) (optional : Bool)
   | new (callee : Expr) (arguments : Array Element)
   | unary (operator : UnaryOperator) (argument : Expr)
   | update (operator : UpdateOperator) (prefix_ : Bool) (argument : Expr)

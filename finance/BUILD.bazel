@@ -4,7 +4,10 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 py_library(
     name = "calendar_months",
     srcs = ["calendar_months.py"],
-    visibility = ["//finance:__subpackages__"],
+    visibility = [
+        "//finance:__subpackages__",
+        "//x/loom/gym:__pkg__",
+    ],
 )
 
 py_library(

@@ -104,7 +104,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             upsert = await anext(frames)
             assert upsert.HasField("upsert")
             assert upsert.upsert.identity == binding.identity
-            assert upsert.upsert.spec.policy_sets == [policy.identity.name]
+            assert [ref.name for ref in upsert.upsert.spec.policy_set_refs] == [policy.identity.name]
             assert upsert.upsert.spec.subject.identity.name == identity.identity.name
             assert upsert.upsert.subject_identity_uid == identity.identity.uid
 

@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -20,6 +19,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -28,8 +28,8 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-type SessionOpener interface {
-	CreateSession(context.Context, string, string, *identitypb.Identity, uuid.UUID, *sessionpb.SessionSpec, *string) (*dispatcherpb.Session, error)
+type Dispatcher interface {
+	CreateSession(context.Context, *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error)
 }
 
 type EnvironmentReader interface {
@@ -51,7 +51,7 @@ type Dependencies struct {
 	ThreadPresets    map[string]settings.ThreadPreset
 	Environments     EnvironmentReader
 	Identities       IdentityReader
-	SessionOpener    SessionOpener
+	Dispatcher       Dispatcher
 	ThreadOpener     ThreadOpener
 }
 
@@ -66,7 +66,7 @@ type Handler struct {
 	threadPresets    map[string]settings.ThreadPreset
 	environments     EnvironmentReader
 	identities       IdentityReader
-	session          SessionOpener
+	dispatcher       Dispatcher
 	thread           ThreadOpener
 }
 
@@ -74,13 +74,13 @@ func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
 		sandboxNamespace: dependencies.SandboxNamespace,
 		sandboxPresets:   dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
-		environments: dependencies.Environments, identities: dependencies.Identities, session: dependencies.SessionOpener,
+		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
 		thread: dependencies.ThreadOpener,
 	}
 }
 
 func validateSessionIdentity(name, id string) (uuid.UUID, error) {
-	if !reference.IsValidSandboxName(name) {
+	if name != "" && !reference.IsValidSandboxName(name) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	parsed, err := uuid.Parse(id)
@@ -105,22 +105,29 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		switch kind := value.GetKind().(type) {
 		case *structpb.Value_NullValue:
 		case *structpb.Value_StringValue:
-			setupScript = &kind.StringValue
+			setupScript = new(kind.StringValue)
 		default:
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: h.sandboxNamespace, Name: request.GetName(), Uid: request.GetSandboxUid(),
+	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{
+		Uid: request.GetSandboxUid(),
 	}})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
-		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+	target := sandbox.GetTarget()
+	if target.GetNamespace() != h.sandboxNamespace || !reference.IsValidSandboxName(target.GetName()) || (request.GetName() != "" && target.GetName() != request.GetName()) || target.GetUid() != request.GetSandboxUid() {
+		return nil, status.Error(codes.NotFound, "Sandbox not found")
+	}
+	if sandbox.GetIdentityName() == "" ||
+		(request.GetIdentityUid() == "" && (request.GetName() == "" || request.GetIdentityName() == "")) ||
+		(request.GetIdentityUid() != "" && request.GetIdentityUid() != sandbox.GetIdentityUid()) ||
+		(request.GetIdentityName() != "" && request.GetIdentityName() != sandbox.GetIdentityName()) {
+		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.
-	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: request.GetIdentityName()})
+	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: sandbox.GetIdentityName()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
@@ -131,30 +138,45 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	spec, err := sessionclient.ParseSessionSpec(defaults, request.GetSpec().AsMap())
+	spec, err := parseSessionSpec(defaults, request.GetSpec())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	if setupScript != nil && utf8.RuneCountInString(*setupScript) > sessionclient.MaxSetupScriptCharacters {
+	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
+	}
+	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
+		exact.Name = target.GetName()
+	}
+	if !matchesSandbox(target.GetName(), target.GetUid(), spec.GetPlacement()) {
+		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
 	if err := h.thread.OpenThread(ctx, id); err != nil {
 		slog.ErrorContext(ctx, "create Thread metadata", "session_id", id, "error", err)
 		return nil, status.Error(codes.Unavailable, "Thread metadata is unavailable")
 	}
-	session, err := h.session.CreateSession(ctx, request.GetName(), request.GetSandboxUid(), &identitypb.Identity{
-		Name: request.GetIdentityName(), Uid: identity.GetIdentity().GetIdentity().GetUid(),
-	}, id, spec, setupScript)
+	opening := &dispatcherpb.CreateSessionRequest{
+		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
+		Identity: &identitypb.Identity{Name: sandbox.GetIdentityName(), Uid: sandbox.GetIdentityUid()},
+	}
+	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
+	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
+	observability.End(dispatchSpan, err)
 	if err != nil {
-		var unconfirmed *sessionclient.SessionNotFoundError
-		if errors.As(err, &unconfirmed) {
-			slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id, "error", err)
-			return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
-		}
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
+	session := response.GetSession()
+	if session.GetSessionId() != id.String() || !matchesSandbox(target.GetName(), target.GetUid(), session.GetPlacement()) {
+		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
+		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
+	}
 	return &apppb.CreateSessionResponse{Session: session}, nil
+}
+
+func matchesSandbox(name, uid string, placement *sessionpb.SessionPlacement) bool {
+	target := sessionplacement.Target(placement)
+	return target.GetName() == name && target.GetUid() == uid
 }
 
 func sessionRPCError(err error, operation string) error {
@@ -201,11 +223,7 @@ func sessionDefaults(sandboxPresets map[string]settings.SandboxPreset, threadPre
 		}
 		target := sandbox.GetTarget()
 		exact := &sessionpb.ExactEnvironment{Name: target.GetName(), Uid: target.GetUid()}
-		if sessionpb.Harness(harness) == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-			defaults.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: exact}}}
-		} else {
-			defaults.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: exact, Harness: sessionpb.Harness(harness)}}}
-		}
+		defaults.Placement = sessionplacement.ForHarness(sessionpb.Harness(harness), exact)
 		defaults.Model = thread.Model
 		defaults.Cwd = thread.CWD
 		if thread.ReasoningEffort != nil {

@@ -36,7 +36,7 @@ private partial def straightFrame (n : ESTree.Node) : Bool :=
 private def singleFrame (node : ESTree.TopLevel) : Bool := Id.run do
   let .statement (.expression expr _) := node.item | return false
   let expr := match expr with | .unary .not inner => inner | x => x
-  let .call (.function_ f) args false _ := expr | return false
+  let .call (.function_ f) args false := expr | return false
   return f.id.isNone && args.isEmpty && f.params.isEmpty && !f.async && !f.generator &&
     (ESTree.Node.expr (.function_ f)).children.all straightFrame
 

@@ -15,6 +15,7 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
+_SHARED_PHASES = ("ready_to_result", "result_to_dispatch", "dispatch_to_commit", "commit_to_request")
 _SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
 
 
@@ -36,11 +37,48 @@ def _samples() -> str:
                 value = round(value)
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    series("sampler_pending_provider_events", job, 12)
+    # The new instance reports pool stats even before its first turn initializes the pending gauge.
+    active = "a1234567-1234-1234-1234-123456789abc"
+    idle = "b1234567-1234-1234-1234-123456789abc"
+    lines.extend(
+        f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
+        for instance in (active, idle)
+        for timestamp in range(_START - 300, _END + 1, 30)
+    )
+    series("sampler_pending_provider_events", f'{job},instance="{active}"', 12)
+    for instance, used, limit, waits in [(active, 12, 32, 5), (idle, 0, 88, 0)]:
+        labels = f'{job},instance="{instance}"'
+        series("sampler_database_connections_open", labels, used + 4)
+        series("sampler_database_connections_in_use", labels, used)
+        lines.extend(
+            f"sampler_database_connections_limit{{{labels}}} {limit} {timestamp}"
+            for timestamp in range(_START - 300, _END + 1, 30)
+        )
+        series("sampler_database_pool_waits_total", labels, waits, counter=True)
+        series("sampler_database_pool_wait_seconds_total", labels, waits * 0.01, counter=True)
+    for phase, scale in [("begin", 0.01), ("name", 0.005)]:
+        labels = f'{job},instance="{active}",phase="{phase}"'
+        metric = "sampler_database_transaction_phase_seconds"
+        series(f"{metric}_count", labels, 10, counter=True)
+        series(f"{metric}_sum", labels, scale * 6, counter=True)
+        for bucket, count in [(scale / 2, 5), (scale, 10), ("+Inf", 10)]:
+            series(f"{metric}_bucket", f'{labels},le="{bucket}"', count, counter=True)
     series("sampler_oldest_unpersisted_event_age_seconds", job, 2)
     for stage, rate in [("received", 90), ("parsed", 75), ("persisted", 60)]:
         series("sampler_provider_events_total", f'{job},stage="{stage}"', rate, counter=True)
+    for source, outcome, count in [
+        ("empty", "reload", 3),
+        ("settlement", "reuse", 20),
+        ("steering", "reuse", 5),
+        ("notification", "reuse", 2),
+    ]:
+        series(
+            "sampler_turn_checkpoint_lookups_total", f'{job},source="{source}",outcome="{outcome}"', count, counter=True
+        )
+    series("sampler_terminal_wire_reads_count", job, 10, counter=True)
+    series("sampler_terminal_wire_reads_bucket", f'{job},le="1"', 6, counter=True)
     for metric, extra, scale in [
+        ("terminal_first_read_to_commit", "", 0.25),
         ("provider_generation", "", 10),
         ("provider_completion_lag", "", 30),
         ("wire_to_projection", "", 2),
@@ -68,10 +106,9 @@ def _samples() -> str:
                 )
     for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
         labels = f'{job},direction="{direction}"'
-        paths = [("separate", 12)]
-        if direction == "model_to_cell":
-            paths.append(("shared", 20))
-        for path, total in paths:
+        shared = 20 * scale
+        for path, total in [("separate", 12), ("shared", shared)]:
+            series("sampler_handoff_to_request_seconds_count", f'{labels},commit_path="{path}"', total, counter=True)
             for bucket, count in [
                 ("1", total // 2 if path == "shared" else total // 4),
                 ("2.5", total if path == "shared" else total // 2),
@@ -85,6 +122,19 @@ def _samples() -> str:
                     counter=True,
                 )
             series("sampler_handoff_pairs_total", f'{labels},outcome="paired_{path}"', total, counter=True)
+        # Include shared sends from replicas that have yet to start reporting phases.
+        measured = shared - 2 * scale
+        durations = (0.07, 0.14, 0.05, 0.09)
+        series(
+            "sampler_handoff_to_request_seconds_sum",
+            f'{labels},commit_path="shared"',
+            sum(durations) * scale * shared,
+            counter=True,
+        )
+        for phase, seconds in zip(_SHARED_PHASES, durations, strict=True):
+            values = f'{labels},phase="{phase}"'
+            series("sampler_shared_handoff_phase_seconds_sum", values, seconds * scale * measured, counter=True)
+            series("sampler_shared_handoff_phase_seconds_count", values, measured, counter=True)
         for count, outcome in enumerate(["missing_start", "missing_send", "interrupted", "superseded"], start=1):
             series("sampler_handoff_pairs_total", f'{labels},outcome="{outcome}"', count, counter=True)
         for phase, seconds in [
@@ -105,6 +155,22 @@ def _samples() -> str:
             )
     series("sampler_evidence_batch_size_sum", job, 90, counter=True)
     series("sampler_evidence_batch_size_count", job, 10, counter=True)
+    # Eight of twelve renders reuse some rows, including two that outgrow the cache.
+    # They reuse 75% of all rows, a different fraction from the render hit rate.
+    for source, count in [("working_set", 90), ("database", 30)]:
+        series("sampler_provider_render_cache_rows_total", f'{job},source="{source}"', count, counter=True)
+    for reuse, result, count in [
+        ("cold", "retained", 3),
+        ("miss", "retained", 1),
+        ("hit", "retained", 6),
+        ("hit", "oversized", 2),
+    ]:
+        series(
+            "sampler_provider_render_cache_renders_total",
+            f'{job},reuse="{reuse}",result="{result}"',
+            count,
+            counter=True,
+        )
     for service, amount in [("central-sampler", 2), ("actions", 1)]:
         container = f'{ns},container="{service}"'
         series("kube_deployment_status_replicas_available", f'{ns},deployment="{service}"', amount)
@@ -123,9 +189,18 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")
         await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
+        exporters = page.get_by_role("region", name="Sampler exporters", exact=True)
+        await expect(exporters.get_by_text("2", exact=True)).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
         await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+        for legend in ("empty · reload", "settlement · reuse", "steering · reuse", "notification · reuse"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in ("Completions", "Single read"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        latency = page.get_by_role("region", name="Completion · first read to commit", exact=True)
+        for legend in ("Median", "p95"):
+            await expect(latency.get_by_text(legend, exact=True)).to_be_visible()
         for operation in ("execute", "wait", "other"):
             title = f"JavaScript SEND · {operation} · mean time per phase"
             panel = page.get_by_role("region", name=title, exact=True)
@@ -134,9 +209,48 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
             for outcome in ("ok", "error"):
                 for quantile in ("p50", "p95"):
                     await expect(page.get_by_text(f"{operation} {outcome} {quantile}", exact=True)).to_be_visible()
-        for legend in ("shared p50", "shared p95", "paired_shared"):
-            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
-        for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
+        for direction in ("Model → tool", "Tool → model"):
+            phases = page.get_by_role("region", name=f"{direction} · shared commit · mean time per phase", exact=True)
+            for phase in ("Shared mean", *_SHARED_PHASES):
+                await expect(phases.get_by_text(phase, exact=True)).to_be_visible()
+            coverage = page.get_by_role("region", name=f"{direction} · shared commit coverage · 5 min", exact=True)
+            for legend in ("Shared sends", "Without phases"):
+                await expect(coverage.get_by_text(legend, exact=True)).to_be_visible()
+        for statistic in ("mean", "p95"):
+            panel = page.get_by_role("region", name=f"Evidence transaction setup · {statistic}", exact=True)
+            for phase in ("begin", "name"):
+                await expect(panel.get_by_text(f"a1234567 · {phase}", exact=True)).to_be_visible()
+            await expect(panel.get_by_text("b1234567", exact=False)).to_have_count(0)
+        connections = page.get_by_role("region", name="Database pool connections", exact=True)
+        for replica in ("a1234567", "b1234567"):
+            for state in ("open", "in use"):
+                await expect(connections.get_by_text(f"{replica} · {state}", exact=True)).to_be_visible()
+            for title in (
+                "Database pool utilization",
+                "Database pool waits · 5 min",
+                "Database pool wait time · 5 min",
+            ):
+                panel = page.get_by_role("region", name=title, exact=True)
+                await expect(panel.get_by_text(replica, exact=True)).to_be_visible()
+        for title, legends in [
+            ("Provider content rows · 5 min", ("working_set", "database")),
+            ("Provider content · fraction of rows reused", ("Rows reused",)),
+            ("Provider renders · cache reuse · 5 min", ("cold", "miss", "hit")),
+            ("Provider renders · cache retention · 5 min", ("retained", "oversized")),
+        ]:
+            panel = page.get_by_role("region", name=title, exact=True)
+            for legend in legends:
+                await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in (
+            "shared p50",
+            "shared p95",
+            "paired_shared",
+            "separate p50",
+            "separate p95",
+            "paired_separate",
+            "missing_start",
+            "missing_send",
+        ):
             await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
 
 

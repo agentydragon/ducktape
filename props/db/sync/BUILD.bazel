@@ -65,28 +65,6 @@ assert_no_deps(
 )
 
 py_test(
-    name = "test_example_generation",
-    # Postgres container startup plus a synced fixture database take over half the
-    # 60s small budget in isolation (34s on RBE) and timed out under the full //...
-    # test sweep.
-    size = "medium",
-    srcs = ["test_example_generation.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//props:conftest",
-        "//props/core:ids",
-        "//props/core/models:examples",
-        "//props/db:database",
-        "//props/db:examples",
-        "//props/db:models",
-        "//props/testing/fixtures:db",
-        "//testing:postgres_fixtures",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_sync_occurrence_update",
     size = "medium",
     srcs = ["test_sync_occurrence_update.py"],

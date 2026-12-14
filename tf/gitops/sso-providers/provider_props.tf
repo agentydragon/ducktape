@@ -9,7 +9,7 @@
 resource "authentik_application" "props" {
   name              = "Props"
   slug              = "props"
-  protocol_provider = authentik_provider_oauth2.confidential["props"].id
+  protocol_provider = authentik_provider_oauth2.providers["props"].id
   meta_description  = "LLM critic evaluation dashboard"
   meta_launch_url   = "https://props.allegedly.works"
 }

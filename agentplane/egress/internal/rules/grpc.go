@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -101,6 +102,9 @@ func ruleOf(effective policy.EffectiveRule) (*egressrulespb.Rule, error) {
 // CredentialOf exposes only presentation metadata and the account an impersonation credential acts
 // as, never a Secret reference or a value.
 func CredentialOf(credential resources.Credential) (*egressrulespb.Credential, error) {
+	if credential.UID == "" || credential.UID == policyapi.UnresolvedCredentialUID {
+		return nil, fmt.Errorf("EgressCredential %q has no resolved UID", credential.Name)
+	}
 	out := &egressrulespb.Credential{Uid: credential.UID, Name: credential.Name, Description: credential.Description, Placeholder: credential.Placeholder(), Targets: make([]*egressrulespb.Target, len(credential.Targets))}
 	if account, ok := credential.Source.(resources.KubernetesServiceAccount); ok {
 		out.KubernetesServiceAccount = &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}

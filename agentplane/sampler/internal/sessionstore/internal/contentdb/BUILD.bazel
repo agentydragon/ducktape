@@ -4,7 +4,10 @@ package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 
 go_library(
     name = "contentdb",
-    srcs = ["store.go"],
+    srcs = [
+        "store.go",
+        "working_set.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb",
     deps = [
         "//agentplane/sampler/internal/content",

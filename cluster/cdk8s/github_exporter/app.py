@@ -225,7 +225,9 @@ def chart(app: App) -> Chart:
     # The exporters receive namespace-local copies of the centralized PATs through
     # their source-approved credential edges.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=_NAMESPACE)
+        chart,
+        external_creds.READER_NAME,
+        metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=_NAMESPACE),
     )
     for account in _ACCOUNTS:
         _token_external_secret(chart, account)

@@ -3,10 +3,12 @@ package dispatcher
 import (
 	"context"
 	"crypto/x509"
+	"maps"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -84,8 +86,8 @@ func serveIdentitySVIDsWithPolicy(
 		t.Fatal(err)
 	}
 	serverTLS.NextProtos = []string{"h2"}
-	queueStore := testStore(t, 10)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
@@ -93,7 +95,14 @@ func serveIdentitySVIDsWithPolicy(
 	for _, change := range configure {
 		change(service)
 	}
-	server := grpc.NewServer(append(Methods(auth.AnySubject(svids)).ServerOptions(time.Second),
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workload := auth.AnySubject(svids)
+	methods := Methods(workload)
+	maps.Copy(methods, AdmissionMethods(appOnly, workload))
+	server := grpc.NewServer(append(methods.ServerOptions(time.Second),
 		grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
@@ -102,11 +111,7 @@ func serveIdentitySVIDsWithPolicy(
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return dispatcherpb.NewSessionDispatcherClient(connection)
 	}
 	return queueStore, dial
@@ -114,17 +119,15 @@ func serveIdentitySVIDsWithPolicy(
 
 func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 	ctx := context.Background()
-	queueStore := testStore(t, 10)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
 	named := &identitypb.Identity{Name: "named-identity", Uid: "00000000-0000-4000-8000-0000000090a1"}
 	snapshot := SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: identitySandboxUID}
 	inventory := &authorityInventory{sandbox: snapshot, identity: named}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	client := authorityClients(t, queueStore, inventory, hub).component
 	open := func() string {
 		sessionID := uuid.NewString()
-		if _, err := client.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Identity: named, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
-		}); err != nil {
+		if _, err := client.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, snapshot.Name, snapshot.UID, named)); err != nil {
 			t.Fatalf("CreateSession: %v", err)
 		}
 		return sessionID
@@ -178,7 +181,7 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-owner")
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
@@ -190,9 +193,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
-		return &dispatcherpb.CreateSessionRequest{
-			SessionId: sessionID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX}}}},
-		}
+		return nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
 	}
 
 	ownerClient := client(owner.URI)
@@ -245,6 +246,9 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		}); status.Code(err) != codes.NotFound {
 			t.Fatalf("Identity caller wrote to a Session it does not own: %v", err)
 		}
+		if _, err := ownerClient.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
+			t.Fatalf("closing another Identity's Session: %v, want NotFound", err)
+		}
 	}
 	listed, err := ownerClient.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != owned {
@@ -261,6 +265,19 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := ownerClient.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: "identity-owned-input"}); err != nil {
 		t.Fatalf("Identity caller CancelDispatch of its own command: %v", err)
 	}
+	closed, err := ownerClient.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: owned})
+	if err != nil || closed.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
+		t.Fatalf("Identity closing its own Session: %v, %v", closed, err)
+	}
+	if _, err := ownerClient.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity reopening its own Session: %v, want service certificate required", err)
+	}
+	if _, err := ownerClient.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity archiving its own Session: %v, want service certificate required", err)
+	}
+	if _, err := ownerClient.UnarchiveSession(ctx, &dispatcherpb.UnarchiveSessionRequest{SessionId: owned}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("Identity unarchiving its own Session: %v, want service certificate required", err)
+	}
 }
 
 // A Sandbox naming an Identity whose managed ServiceAccount is absent runs its Sessions as that
@@ -269,7 +286,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}

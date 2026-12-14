@@ -111,6 +111,19 @@ describe("action notification formatting", () => {
     ).toEqual({ title, text: "Check the reviewed request." });
   });
 
+  it("keeps automation targets and configuration out of the push notification", () => {
+    expect(
+      formatActionNotification(
+        actionRequest({
+          action: { group: "home_assistant", name: "ha_config_set_automation" },
+          arguments: { identifier: "automation.study", config: { alias: "Private schedule" } },
+          title: "",
+          description: "Check the schedule.",
+        })
+      )
+    ).toEqual({ title: "Review automation configuration change", text: "Check the schedule." });
+  });
+
   it.each([
     ["environments", "list", "List environments"],
     ["environments", "get", "Inspect environment review-box"],

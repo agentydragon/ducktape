@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,7 +24,7 @@ import (
 )
 
 func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
-	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
+	policy := policyservice.NewWithWorkloadReader(t, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
 	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	other := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)
@@ -84,7 +85,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
 		c.OperatorReaderServices = []string{peertls.AppURI}
 	})
-	_, err := service.notifications.ListSubscriptions(bearing(t, sandboxToken), &notificationspb.ListSubscriptionsRequest{})
+	_, err := service.notifications.ListSubscriptions(metadata.AppendToOutgoingContext(asCaller(t, ""), "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("diagnostic reader admitted bearer: %v", err)
 	}
@@ -99,11 +100,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		{"mixed bearer cannot rescue ungranted peer", peertls.ActionsURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
-			leaf := ca.Issue(t, attempt.uri)
-			security, err := (&peertls.ClientTLS{
-				CAFile: leaf.CAFile, ServerURI: peertls.NotificationsURI,
-				CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: attempt.uri,
-			}).Credentials()
+			security, err := ca.IssueClientTLS(t, attempt.uri, peertls.NotificationsURI).Credentials()
 			if err != nil {
 				t.Fatal(err)
 			}

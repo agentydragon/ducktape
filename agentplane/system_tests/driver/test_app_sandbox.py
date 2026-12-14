@@ -93,7 +93,6 @@ def cluster() -> Cluster:
     access = create_autospec(Cluster, instance=True)
     access.namespace = "test"
     access.kubectl.side_effect = RuntimeError("test diagnostics unavailable")
-    access.exec.side_effect = RuntimeError("test diagnostics unavailable")
     return cast(Cluster, access)
 
 
@@ -233,13 +232,13 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
 
     client.sandbox_snapshots.return_value = snapshots()
     # The caller-scoped Environment watch can remove an item before the controller removes its record.
-    cast(AsyncMock, cluster.exec).side_effect = [
+    cast(AsyncMock, cluster.kubectl).side_effect = [
         json.dumps([{"object": {"metadata": {"uid": uid}}, "resourceVersion": "1"}]),
         "[]",
     ]
 
     await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    assert cast(AsyncMock, cluster.exec).await_count == 2
+    assert cast(AsyncMock, cluster.kubectl).await_count == 2
 
     assert client.mock_calls == [
         call.suspend_sandbox(
@@ -261,7 +260,7 @@ async def test_cleanup_fences_replacement_after_inventory_removal(cluster: Clust
     client.sandbox_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
-    cast(AsyncMock, cluster.exec).side_effect = [
+    cast(AsyncMock, cluster.kubectl).side_effect = [
         json.dumps([{"object": {"metadata": {"uid": str(uuid4())}}, "resourceVersion": "1"}])
     ]
     with pytest.raises(SandboxNotReadyError, match="has been replaced"):

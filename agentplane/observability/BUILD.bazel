@@ -6,11 +6,12 @@ go_library(
     name = "observability",
     srcs = [
         "metrics.go",
+        "pool.go",
         "tracing.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/observability",
     deps = [
-        "//agentplane/grpc/rpcerrors",
+        "//agentplane/grpc/rpcdeadline",
         "@com_github_google_uuid//:uuid",
         "@com_github_prometheus_procfs//:procfs",
         "@io_opentelemetry_go_contrib_instrumentation_google_golang_org_grpc_otelgrpc//:otelgrpc",
@@ -33,11 +34,15 @@ go_library(
 )
 
 go_test(
-    name = "tracing_test",
-    srcs = ["tracing_test.go"],
+    name = "observability_test",
+    srcs = [
+        "pool_test.go",
+        "tracing_test.go",
+    ],
     embed = [":observability"],
     deps = [
         "//agentplane/testing/grpcserver",
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",

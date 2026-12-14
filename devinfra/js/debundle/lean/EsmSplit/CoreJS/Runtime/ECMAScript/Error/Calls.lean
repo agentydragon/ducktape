@@ -23,22 +23,18 @@ def identity? (name : String) : Option HostObjectIdentity := do
   let _ ← index? name
   return { identity := name }
 
-private def allocate (messages : Array JSString) (message : JSString) : Request × Array JSString :=
-  (.done (.host s!"{instancePrefix}{messages.size}"), messages.push message)
+def lookup (instances : Array ErrorInstance) (owner : String) : Option ErrorInstance := do
+  instances[(← index? owner)]?
 
 /-- Support only message forms that need no JavaScript coercion. Omitted and
-`undefined` messages use the inherited empty message; all other values and
+`undefined` messages leave lookup to the prototype; all other values and
 `options` remain unknown until their semantics are modeled. -/
-def create (messages : Array JSString) (args : List WVal) : Option (Request × Array JSString) := do
+def create (instances : Array ErrorInstance) (args : List WVal) : Option (Request × Array ErrorInstance) := do
   let message ← match args with
-    | [] | [.prim .undef] => some ("" : JSString)
-    | [.prim (.str message)] => some message
+    | [] | [.prim .undef] => some none
+    | [.prim (.str message)] => some (some message)
     | _ => none
-  return allocate messages message
-
-def read (messages : Array JSString) (owner key : String) : Option WVal := do
-  guard (key == "message")
-  return .prim (.str (← messages[(← index? owner)]?))
+  return (.done (.host s!"{instancePrefix}{instances.size}"), instances.push ⟨message⟩)
 
 end CoreJS.HostErrors
 

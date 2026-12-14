@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +20,26 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+// The sampler caches instruments on first use. Install the reader before any
+// test can initialize them and compare per-sample deltas below.
+var terminalMetricsReader = sdkmetric.NewManualReader()
+
+func TestMain(m *testing.M) {
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(terminalMetricsReader))
+	otel.SetMeterProvider(provider)
+	code := m.Run()
+	if err := provider.Shutdown(context.Background()); err != nil {
+		code = 1
+	}
+	os.Exit(code)
+}
 
 func testToolSurface(encoding protocol.ExecEncoding) protocol.ToolSurface {
 	description := "Execute JavaScript source."
@@ -183,6 +204,86 @@ func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	}
 }
 
+func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(fmt.Sprintf("omit_capture_%t", omitCapture), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("x-request-id", "req_responses_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			recorder := &providertest.EvidenceRecorder{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var known *protocol.KnownFailureError
+			if !errors.As(err, &known) {
+				t.Fatalf("HTTP 400 error=%v, want known provider failure", err)
+			}
+			encoded := string(wiretest.MustMarshalJSON(t, known.Evidence))
+			for _, expected := range []string{`"category":"provider_http_error"`, `"http_status":400`, `"provider_request_id":"req_responses_fixture"`} {
+				if !strings.Contains(encoded, expected) {
+					t.Fatalf("provider error evidence %s missing %s", encoded, expected)
+				}
+			}
+			if strings.Contains(encoded, body) || strings.Contains(encoded, `"body"`) {
+				t.Fatalf("provider error evidence duplicated raw response body: %s", encoded)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(recorder.Wire) != wantWire || !recorder.HeadRecorded {
+				t.Fatalf("wire=%q head=%t, want wire=%q and durable response head", recorder.Wire, recorder.HeadRecorded, wantWire)
+			}
+		})
+	}
+}
+
+type observedProviderEvidence struct {
+	providertest.EvidenceRecorder
+	observations []*eventpb.Event
+	payloads     []protocol.ProviderEvidence
+}
+
+func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
+	for _, record := range records {
+		r.observations = append(r.observations, record.Observations...)
+		r.payloads = append(r.payloads, record.Payload)
+	}
+	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"item_fixture\",\"delta\":\"parsed\"}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n")
+	}))
+	defer server.Close()
+
+	recorder := &observedProviderEvidence{}
+	response, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || response == nil {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	if !recorder.HeadRecorded || len(recorder.Wire) != 0 || recorder.SemanticProgress == 0 {
+		t.Fatalf("head=%t wire=%q semantic progress=%d", recorder.HeadRecorded, recorder.Wire, recorder.SemanticProgress)
+	}
+	if !slices.ContainsFunc(recorder.observations, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("provider observations were lost with raw capture omitted: %v", recorder.observations)
+	}
+	for _, payload := range recorder.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
+	}
+}
+
 func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
 	authorizationPresent := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +303,87 @@ func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
 	if response != nil || !errors.As(err, &transient) {
 		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
 	}
+}
+
+func TestTerminalCompletionMetrics(t *testing.T) {
+	const created = "data: {\"type\":\"response.created\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	commitErr := errors.New("commit failed")
+	progressErr := errors.New("progress failed")
+	for _, tc := range []struct {
+		name      string
+		chunks    []string
+		wantReads int64
+		wantErr   error
+	}{
+		{"shared read", []string{created + done}, 1, nil},
+		{"partial next frame and split delimiter", []string{
+			": ping\r\n\r\n", created + "data: {\"type\":\r\n",
+			"data: \"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\r\n\r", "\n",
+		}, 3, nil},
+		{"separate reads", []string{created, done}, 1, nil},
+		{"failed parsed commit", []string{done}, 0, commitErr},
+		{"progress failed after commit", []string{done}, 1, progressErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parts []io.Reader
+			for _, chunk := range tc.chunks {
+				parts = append(parts, strings.NewReader(chunk))
+			}
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(parts...))}, nil
+			})}
+			sink := &providertest.EvidenceRecorder{}
+			var hooks protocol.ProviderHooks
+			switch tc.wantErr {
+			case commitErr:
+				sink.Fail = func(e protocol.ProviderEvidence) error {
+					if _, ok := e.(streamEvent); ok {
+						return commitErr
+					}
+					return nil
+				}
+			case progressErr:
+				hooks.Progress = func() error { return progressErr }
+			}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, hooks)
+			if !errors.Is(err, tc.wantErr) || string(sink.Wire) != strings.Join(tc.chunks, "") {
+				t.Fatalf("sample error %v, recorded wire %q", err, sink.Wire)
+			}
+			after := terminalMetrics(t)
+			want := uint64(1)
+			if tc.wantReads == 0 {
+				want = 0
+			}
+			if after.readCount-before.readCount != want || after.readSum-before.readSum != tc.wantReads ||
+				after.timeCount-before.timeCount != want || (want == 1 && after.seconds <= before.seconds) {
+				t.Fatalf("before %+v, after %+v, want %d samples and %d reads", before, after, want, tc.wantReads)
+			}
+		})
+	}
+}
+
+type terminalTotals struct {
+	readCount, timeCount uint64
+	readSum              int64
+	seconds              float64
+}
+
+func terminalMetrics(t *testing.T) terminalTotals {
+	t.Helper()
+	var totals terminalTotals
+	for _, m := range metrics.Collect(t, terminalMetricsReader) {
+		switch m.Name {
+		case "sampler_terminal_wire_reads":
+			p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
+			totals.readCount, totals.readSum = p.Count, p.Sum
+		case "sampler_terminal_first_read_to_commit_seconds":
+			p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+			totals.timeCount, totals.seconds = p.Count, p.Sum
+		}
+	}
+	return totals
 }
 
 func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T) {
@@ -968,7 +1150,8 @@ type streamObservations struct {
 	fail    error
 }
 
-func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	s.batches = append(s.batches, len(records))
 	if s.fail != nil {
 		return s.fail
@@ -1072,5 +1255,116 @@ func TestConfiguredBatchLimits(t *testing.T) {
 		if err != nil || !slices.Equal(sink.batches, tc.want) {
 			t.Fatalf("batches %v, want %v, err %v", sink.batches, tc.want, err)
 		}
+	}
+}
+
+func TestEnvironmentPrefixReindexesClone(t *testing.T) {
+	source := &Context{}
+	if err := source.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"function_call","name":"exec","call_id":"prepended","arguments":"{}"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	fork := source.Clone()
+	if err := fork.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: "environment"}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, state := range []protocol.Context{source, fork} {
+		call, err := state.FindCall("prepended")
+		if err != nil || call.SourceRecord != i+1 {
+			t.Fatalf("call=%+v err=%v", call, err)
+		}
+	}
+}
+
+type overlapSink struct {
+	providertest.EvidenceRecorder
+	// Model a read ready at the store fence, a miss, or a rejected batch.
+	take bool
+	fail error
+}
+
+func (s *overlapSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	if next != nil {
+		if s.take {
+			// Synchronize the test at the point where the real store checks
+			// readiness, independent of goroutine scheduling.
+			select {
+			case wire := <-next:
+				records = append(records, protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: wire}})
+			case <-time.After(5 * time.Second):
+				return errors.New("no overlapping read")
+			}
+		}
+		if s.fail != nil {
+			return s.fail
+		}
+	}
+	return s.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestOverlappingWirePersistence(t *testing.T) {
+	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	failure := errors.New("store rejected batch")
+	for _, tc := range []struct {
+		name     string
+		take     bool
+		fail     error
+		batches  []int
+		progress int
+	}{
+		{"ready", true, nil, []int{1, 1, 1, 1, 2, 2, 1}, 4},
+		{"late", false, nil, []int{1, 1, 1, 1, 1, 1, 1, 1, 1}, 4},
+		{"failed joint commit", true, failure, []int{1, 1, 1, 1}, 1},
+		{"failed with blocked read", false, failure, []int{1, 1, 1, 1}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &overlapSink{take: tc.take, fail: tc.fail}
+			progress := 0
+			stopped := make(chan struct{})
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				second := checkedRefill(func(p []byte) (int, error) {
+					if progress != 1 {
+						t.Error("read ahead before first projection committed")
+					}
+					return copy(p, delta), io.EOF
+				})
+				third := checkedRefill(func(p []byte) (int, error) {
+					defer close(stopped)
+					if !tc.take && tc.fail != nil {
+						<-r.Context().Done()
+						return 0, r.Context().Err()
+					}
+					return copy(p, delta), io.EOF
+				})
+				body := io.MultiReader(strings.NewReader(delta), second, third, strings.NewReader(done), checkedRefill(func([]byte) (int, error) {
+					t.Error("read past terminal")
+					return 0, io.EOF
+				}))
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, protocol.ProviderHooks{Progress: func() error {
+				progress++
+				return nil
+			}})
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("returned with a pending read")
+			}
+			wantWire := delta + delta + delta + done
+			var wantTerminal uint64 = 1
+			if tc.fail != nil {
+				wantWire = delta + delta
+				wantTerminal = 0
+				if !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) {
+					t.Fatalf("expected persistence failure, got %v", err)
+				}
+			}
+			after := terminalMetrics(t)
+			if !errors.Is(err, tc.fail) || !slices.Equal(sink.Batches, tc.batches) || string(sink.Wire) != wantWire || progress != tc.progress || sink.SemanticProgress != tc.progress || after.readCount-before.readCount != wantTerminal || after.readSum-before.readSum != int64(wantTerminal) {
+				t.Fatalf("error %v batches %v progress %d durable %d wire %q terminal before %+v after %+v", err, sink.Batches, progress, sink.SemanticProgress, sink.Wire, before, after)
+			}
+		})
 	}
 }

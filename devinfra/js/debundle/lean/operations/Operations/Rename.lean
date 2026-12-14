@@ -469,6 +469,27 @@ theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
       rw [step] at accepted
       exact ih (RenameOperation.check_separated initial step) accepted
 
+def restoreExportSpecifier (restore : String → String) (ownExports : Bool) (s : ExportSpecifier) :
+    ExportSpecifier :=
+  { local_ := restoreName restore s.local_
+    exported := if ownExports then restoreName restore s.exported else s.exported }
+
+/-- A public export keeps its external name. After a checked chain, reading
+back a local reference to a different resolved binding cannot reproduce the
+expected export, even when the two cells contain the same value. -/
+theorem Renames.checked_export_target {facts : RenameFacts} {after : Renames}
+    {holds : Nat → Bool} {opaqueCode : String → Bool} {ops : List RenameOperation}
+    (accepted : ops.foldlM (fun (r : Renames) op => do
+      let x ← op.check facts r holds opaqueCode
+      pure (r.set x op.to)) [] = .ok after)
+    (id : Identifier) (known : facts.resolved.contains id.name)
+    (published : ModuleExportName) (expected : String) :
+    restoreExportSpecifier after.restore false
+        ⟨.identifier { id with name := after.display id.name }, published⟩ =
+      ⟨.identifier { id with name := expected }, published⟩ ↔ id.name = expected := by
+  have separated := (checked_emission (separated_empty facts) accepted).1
+  simp [restoreExportSpecifier, restoreName, separated.restore_display known]
+
 /-- Map each printed spelling of a module's bindings back to its identity.
 `worker target` says whether an import target is a module split from the
 same original module, whose generated export names follow the table; other
@@ -490,9 +511,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
       | .default l => .default { l with name := restore l.name }
       | .namespace l => .namespace { l with name := restore l.name } }
   | .exportNamed e@{ declaration := none, source := none, .. } =>
-    .exportNamed { e with specifiers := e.specifiers.map fun s =>
-      { local_ := restoreName restore s.local_
-        exported := if ownExports then restoreName restore s.exported else s.exported } }
+    .exportNamed { e with specifiers := e.specifiers.map (restoreExportSpecifier restore ownExports) }
   | _ =>
     let classSelf := ClassSelf.ofItem item
     Id.run <| ESTree.Map.moduleItem {

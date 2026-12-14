@@ -63,13 +63,10 @@ py_library(
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":crossplane",
-        ":flux",
         ":manifest_roots",
         ":public_web_pki",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
-        "//cluster/cdk8s/providers/crossplane:provider",
         "@pypi//cdk8s",
     ],
 )
@@ -81,7 +78,6 @@ py_library(
     deps = [
         ":config_format",
         ":crossplane",
-        ":flux",
         ":manifest_roots",
         ":service_ref",
         ":settings_file",
@@ -91,10 +87,8 @@ py_library(
         "//cluster/cdk8s/agentplane:policy_controller",
         "//cluster/cdk8s/agentplane:workload_tls",
         "//cluster/cdk8s/cert_manager:cluster_ca",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
-        "//cluster/cdk8s/providers/crossplane:provider",
         "//cluster/providers/agentplane:settings",
         "@pypi//cdk8s",
     ],
@@ -173,6 +167,7 @@ py_library(
     deps = [
         ":api_objects",
         ":manifest_roots",
+        "//cluster/cdk8s/providers/flux:gitrepository",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
         "@pypi//cdk8s",
@@ -1431,6 +1426,7 @@ py_library(
         "//cluster/cdk8s/providers/litellm:release",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 
@@ -1782,7 +1778,6 @@ py_library(
         "//cluster/cdk8s/cnpg:operator",
         "//cluster/cdk8s/dcgm_exporter:exporter",
         "//cluster/cdk8s/external_secrets:config",
-        "//cluster/cdk8s/external_secrets:flux_kustomizations",
         "//cluster/cdk8s/external_secrets:operator",
         "//cluster/cdk8s/forgejo:app",
         "//cluster/cdk8s/forgejo:budget_namespace",
@@ -1847,7 +1842,6 @@ py_library(
         "//cluster/cdk8s/monitoring:alloy_otlp_bearer_token",
         "//cluster/cdk8s/monitoring:cilium_monitoring",
         "//cluster/cdk8s/monitoring:flux_annotations",
-        "//cluster/cdk8s/monitoring:flux_kustomizations",
         "//cluster/cdk8s/monitoring:gateway_probe",
         "//cluster/cdk8s/monitoring:grafana_helmrepository",
         "//cluster/cdk8s/monitoring:grafana_instance",
@@ -1889,7 +1883,6 @@ py_library(
         "//cluster/cdk8s/ssh_mcp:backend",
         "//cluster/cdk8s/ssh_mcp:config",
         "//cluster/cdk8s/ssh_mcp:generation",
-        "//cluster/cdk8s/sshpiper_crds:flux_kustomizations",
         "//cluster/cdk8s/study_casino:app",
         "//cluster/scripts:nebula_mesh",
         "//devinfra/bazel:workspace",
@@ -2399,6 +2392,7 @@ py_test(
         ":loki_read_proxy",
         ":namespace_access",
         "//cluster/cdk8s/agentplane:egress",
+        "//cluster/cdk8s/agentplane:mounted_settings",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/agentplane/testing:fixtures",  # keep: pytest_plugins
@@ -2424,9 +2418,9 @@ py_test(
     deps = [
         ":agent_rbac_test_support",
         ":conftest",
-        "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s/agentplane:actions_staging_policies",
+        "//cluster/cdk8s/agentplane:mounted_settings",
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/haku:namespace",
         "//cluster/cdk8s/haku:rbac",

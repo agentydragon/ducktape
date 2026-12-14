@@ -66,6 +66,19 @@ def documents(active_manifests_by_path: ManifestsByPath) -> list[dict[str, Any]]
     return [doc for docs in active_manifests_by_path.values() for doc in docs]
 
 
+def test_home_switch_runner_can_use_both_home_zones(documents: list[dict[str, Any]]) -> None:
+    runner = find_resource(documents, "Terraform", "home-switch")["spec"]["runnerPodTemplate"]["spec"]
+    assert "nodeSelector" not in runner
+    terms = runner["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms == [
+        {
+            "matchExpressions": [
+                {"key": "topology.kubernetes.io/zone", "operator": "In", "values": ["home-lan", "atlas"]}
+            ]
+        }
+    ]
+
+
 def test_gaffer_archive_reads_app_ids_and_signing_key_from_same_secret(documents: list[dict[str, Any]]) -> None:
     name = "gaffer-private-archive"
     generator = find_resource(documents, "GithubAccessToken", name)

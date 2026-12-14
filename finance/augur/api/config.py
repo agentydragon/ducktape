@@ -1,16 +1,7 @@
-"""Runtime configuration for an augur deployment.
+"""Deployment-owned Augur configuration, validated at startup.
 
-The generic augur framework knows nothing about specific users, holdings,
-or property shortlists. It loads everything user-specific from a single
-validated `Config` at startup. Concretely: `augur.api.server` reads
-the path from `AUGUR_CONFIG_PATH` (default `/etc/augur/config.yaml`),
-parses + validates via Pydantic, and threads the result through the
-backend and frontend bootstrap payload.
-
-This is the contract between the public framework and any user-side
-composition layer (e.g. gaffer-private's image-build step that
-materializes the user's personal_defaults into a YAML file the
-container reads).
+See finance/augur/README.md for server entry points and finance/budget/README.md
+for the optional Plaid classifier shared with the Beancount exporter.
 """
 
 from __future__ import annotations
@@ -207,9 +198,6 @@ class Config(ApiModel):
             "toggle re-sends the same body — is answered without resimulating. 0 disables it."
         ),
     )
-    # User-overridable starting values for the product input panel. Optional per-field; the
-    # frontend layers these over its hard-coded base defaults at bootstrap time so deployments
-    # (e.g. `gaffer-private`) can bias the UI without code changes.
     product_input_defaults: ProductInputDefaults = Field(default_factory=ProductInputDefaults)
     models: dict[str, ProviderConfig] = Field(
         min_length=1,
@@ -233,9 +221,8 @@ class Config(ApiModel):
     budget: BudgetConfig | None = Field(
         default=None,
         description=(
-            "Optional budget planner config. When set, `/api/budget/*` routes are enabled. "
-            "Holds bucket taxonomy and per-deployment categorization rules (private merchants "
-            "live here, in the deployment's gaffer-private config — not in ducktape)."
+            "Private bucket definitions and classification rules for `/api/budget/*`. "
+            "When configured, the server requires the database URL at startup."
         ),
     )
 

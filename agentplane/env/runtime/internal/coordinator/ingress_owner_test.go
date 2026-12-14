@@ -256,8 +256,7 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("History worker did not start")
 	}
-	closed := make(chan error, 1)
-	go func() { closed <- r.Close(ctx) }()
+	closed := closeAsync(ctx, r)
 	select {
 	case <-canceled:
 	case <-ctx.Done():
@@ -316,8 +315,7 @@ func (seal heldHistorySeal) startRuntimeClose(t *testing.T, r *Runtime) (context
 	case <-ctx.Done():
 		t.Fatal("History did not receive the Session seal")
 	}
-	closed := make(chan error, 1)
-	go func() { closed <- r.Close(ctx) }()
+	closed := closeAsync(ctx, r)
 	waitClosingSessionStage(t, r, lifecycle.Flushing)
 	return ctx, closed
 }

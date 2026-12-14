@@ -45,7 +45,7 @@ async def test_build_critic_sh_via_agent(
     """
     issue = "build-script-test-issue"
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def optimizer_mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
 

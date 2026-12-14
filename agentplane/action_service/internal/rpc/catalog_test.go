@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -201,26 +202,6 @@ func (s *served) watchMCPGroups(t *testing.T, ctx context.Context) groupStream {
 	return stream
 }
 
-// groupSnapshot reads the frames up to snapshot_complete and returns the chunks they carried.
-func groupSnapshot(t *testing.T, stream groupStream) [][]*action_servicepb.ActionGroup {
-	t.Helper()
-	var chunks [][]*action_servicepb.ActionGroup
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch frame := frame.GetFrame().(type) {
-		case *action_servicepb.WatchActionGroupsResponse_Snapshot:
-			chunks = append(chunks, frame.Snapshot.GetActionGroups())
-		case *action_servicepb.WatchActionGroupsResponse_SnapshotComplete:
-			return chunks
-		default:
-			t.Fatalf("a %T frame before snapshot_complete", frame)
-		}
-	}
-}
-
 // wantGroupUpsert reads the next frame, which must be an upsert of the group as want shows it.
 func wantGroupUpsert(t *testing.T, what string, stream groupStream, want *action_servicepb.ActionGroup) {
 	t.Helper()
@@ -241,7 +222,7 @@ func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T
 	// The MCP groups as ListActionGroups shows them; the sandbox group is not streamed.
 	mcpGroups := testCatalogViews(t, nil)[:2]
 	for name, stream := range map[string]groupStream{"the workload's": workload, "the operator's": operator} {
-		if chunks := groupSnapshot(t, stream); len(chunks) != 1 || !equalGroups(chunks[0], mcpGroups) {
+		if chunks := grpcstream.Snapshot(t, stream); len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), mcpGroups) {
 			t.Errorf("%s snapshot: %v", name, chunks)
 		}
 	}
@@ -271,8 +252,8 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 	ctx, cancel := context.WithTimeout(as(t, callerCertificate), holdDeadline)
 	defer cancel()
 	stream := s.watchMCPGroups(t, ctx)
-	groupSnapshot(t, stream)
-	wantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
+	grpcstream.Snapshot(t, stream)
+	grpcstream.WantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
 }
 
 func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
@@ -296,20 +277,20 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	}
 
 	s := serveWith(t, newCatalog(t, string(full)))
-	chunks := groupSnapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken)))
+	chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken)))
 	var got []string
 	for _, chunk := range chunks {
-		for _, group := range chunk {
+		for _, group := range chunk.GetActionGroups() {
 			got = append(got, group.GetKey())
 		}
 	}
-	if len(chunks) != 2 || len(chunks[0]) != snapshotChunk || !slices.Equal(got, keys) {
+	if len(chunks) != 2 || len(chunks[0].GetActionGroups()) != snapshotChunk || !slices.Equal(got, keys) {
 		t.Errorf("%d chunks of %v, want %d MCP groups in key order in 2", len(chunks), got, len(keys))
 	}
 
 	// A catalog without MCP groups completes its snapshot alone.
 	s = serveWith(t, newCatalog(t, string(empty)))
-	if chunks := groupSnapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
+	if chunks := grpcstream.Snapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
 		t.Errorf("the snapshot of no MCP group: %v", chunks)
 	}
 }
@@ -318,19 +299,19 @@ func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T)
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
 	refused := s.watchMCPGroups(t, as(t, otherCertificate))
-	groupSnapshot(t, refused)
+	grpcstream.Snapshot(t, refused)
 	s.revokeCertificate(t, otherCertificate)
 	// A change is not sent once the bearer is refused.
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Available = false })
-	wantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
+	grpcstream.WantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
 
 	renewed := s.watchMCPGroups(t, as(t, callerCertificate))
-	groupSnapshot(t, renewed)
+	grpcstream.Snapshot(t, renewed)
 	s.gate.Drain()
 	if frame, err := renewed.Recv(); err != nil || frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, %v; want reconnect_required", frame, err)
 	}
-	wantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
+	grpcstream.WantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
 }
 
 func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
@@ -342,9 +323,9 @@ func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chunks := groupSnapshot(t, stream)
+	chunks := grpcstream.Snapshot(t, stream)
 	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-sandbox", Available: true}}
-	if len(chunks) != 1 || !equalGroups(chunks[0], want) {
+	if len(chunks) != 1 || !equalGroups(chunks[0].GetActionGroups(), want) {
 		t.Fatalf("projected groups = %v", chunks)
 	}
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Health = offlineHealth("ignored") })
@@ -365,7 +346,7 @@ func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantEnd(t, "invalid selector", stream, codes.InvalidArgument)
+		grpcstream.WantEnd(t, "invalid selector", stream, codes.InvalidArgument)
 	}
 }
 
@@ -381,16 +362,8 @@ func TestMCPPageGroupFilterThroughHTTPFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	var line struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&line); err != nil {
-		t.Fatal(err)
-	}
 	frame := &action_servicepb.WatchActionGroupsResponse{}
-	if err := protojson.Unmarshal(line.Result, frame); err != nil {
-		t.Fatalf("HTTP %d: %v", response.StatusCode, err)
-	}
+	grpcstream.Gateway(t, response).Read(frame)
 	if !equalGroups(frame.GetSnapshot().GetActionGroups(), testCatalogViews(t, nil)[:2]) {
 		t.Fatalf("MCP page received %v", frame)
 	}

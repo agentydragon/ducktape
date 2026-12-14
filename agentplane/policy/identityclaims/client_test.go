@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -59,11 +60,7 @@ func (s *stub) received() []*policypb.SyncIdentityClaimsRequest {
 func clientOf(t *testing.T, s *stub) *Client {
 	t.Helper()
 	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) { policypb.RegisterPolicyServiceServer(server, s) })
-	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := grpcserver.NewClient(t, target, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	return NewClient(policypb.NewPolicyServiceClient(connection))
 }
 
@@ -155,11 +152,7 @@ func TestRegisterMapsStatuses(t *testing.T) {
 }
 
 func TestRegisterWithoutServerIsUnavailable(t *testing.T) {
-	connection, err := grpc.NewClient("127.0.0.1:1", grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := grpcserver.NewClient(t, listenertest.RefusingAddress(t), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if err := NewClient(policypb.NewPolicyServiceClient(connection)).Register(ctx, someIdentity, "k"); !errors.Is(err, ErrUnavailable) {

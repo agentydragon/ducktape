@@ -13,7 +13,7 @@ class EchoMock(DecoratorMock):
     """Mock with echo server helpers.
 
     Example:
-        @EchoMock.mock()
+        @EchoMock
         def mock(m: EchoMock):
             req = yield
             result = yield from m.echo_roundtrip("hello")

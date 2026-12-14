@@ -18,6 +18,7 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -167,7 +168,7 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx = context.WithValue(ctx, certificateConnectionKey{}, certificate)
+	ctx = grpcmethods.Caller(ctx, certificate)
 	return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(encoded))
 }
 

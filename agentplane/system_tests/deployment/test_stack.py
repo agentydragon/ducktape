@@ -99,8 +99,9 @@ def test_leftover_sandbox_prevents_workload_cleanup(
 
     def kubectl(*args: str) -> str:
         # The Sandbox rows' query, run in the PostgreSQL Pod.
-        assert args[0] == "exec"
-        return json.dumps([{"metadata": {"name": "test-leftover-sandbox"}}])
+        assert "exec" in args
+        assert "psql" in args
+        return json.dumps([{"object": {"metadata": {"name": "test-leftover-sandbox"}}, "resourceVersion": "1"}])
 
     monkeypatch.setattr(node, "kubectl", kubectl)
     monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: cleaned.append(True))

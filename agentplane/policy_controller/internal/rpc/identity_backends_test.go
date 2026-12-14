@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -34,6 +34,19 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
+func openListeningStore(t *testing.T, url string) *identitystore.Store {
+	t.Helper()
+	records, err := identitystore.Open(t.Context(), url, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = records.Close() })
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
 var claimOwnerServices = map[string]ClaimOwnerKind{
 	peertls.EnvironmentsURI: ClaimOwnerSandbox, peertls.SessionsURI: ClaimOwnerSession, peertls.MCPEdgeURI: ClaimOwnerConnection,
 }
@@ -46,36 +59,29 @@ const (
 
 // backendFixture is production PolicyService using a PostgreSQL clone.
 type backendFixture struct {
-	service *Service
 	// app and provider read and write; unlisted holds no role.
 	app, provider, unlisted policypb.PolicyServiceClient
 	// owners are the claim owners by kind.
 	owners map[ClaimOwnerKind]policypb.PolicyServiceClient
-	// environments are the Sandboxes EnvironmentService describes.
-	environments *testEnvironments
-	store        *identitystore.Store
-	url          string
+	store  *identitystore.Store
+}
+
+func newDatabaseFixture(t *testing.T) *backendFixture {
+	t.Helper()
+	return newBackendFixture(t, integrationDatabase.Clone(t))
 }
 
 // newBackendFixture serves PolicyService from the database at url.
 func newBackendFixture(t *testing.T, url string) *backendFixture {
 	t.Helper()
-	f := &backendFixture{environments: newTestEnvironments(), url: url}
-	records, err := identitystore.Open(t.Context(), url, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err := records.Listen(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	f.store = records
+	records := openListeningStore(t, url)
 	if _, err := records.Policy(t.Context(), identitystore.Set, "base"); errors.Is(err, identitystore.ErrPolicyNotFound) {
 		seedPolicy(t, records, &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "base", UID: types.UID(uuid.NewString())}})
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(policyNS, nil, f.environments, []string{appURI, providerURI}, []string{appURI, providerURI}, nil, claimOwnerServices, records)
+	callers := []string{appURI, providerURI}
+	service, err := New(policyNS, nil, newTestEnvironments(), callers, callers, nil, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +95,7 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, appURI, providerURI, peertls.NotificationsURI, peertls.EnvironmentsURI, peertls.SessionsURI, peertls.MCPEdgeURI)
-	f.service = service
-	f.owners = map[ClaimOwnerKind]policypb.PolicyServiceClient{}
+	f := &backendFixture{store: records, owners: map[ClaimOwnerKind]policypb.PolicyServiceClient{}}
 	for uri, kind := range claimOwnerServices {
 		f.owners[kind] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
 	}
@@ -146,11 +151,6 @@ func removePolicy(t *testing.T, store *identitystore.Store, kind identitystore.P
 	}
 }
 
-func withDatabase(t *testing.T, test func(t *testing.T, f *backendFixture)) {
-	t.Helper()
-	test(t, newBackendFixture(t, integrationDatabase.Clone(t)))
-}
-
 func (f *backendFixture) create(t *testing.T, name string) *policypb.Identity {
 	t.Helper()
 	response, err := f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: name, Description: "test " + name})
@@ -179,121 +179,108 @@ func wantCode(t *testing.T, what string, err error, want codes.Code) {
 }
 
 func TestCreateIsReadBackThroughGetIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		created := f.create(t, "agent")
-		got, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
-		if err != nil || got.GetIdentity().GetIdentity().GetUid() != created.GetIdentity().GetUid() ||
-			got.GetIdentity().GetIdentity().GetNamespace() != policyNS || got.GetIdentity().GetSpec().GetDescription() != "test agent" {
-			t.Fatalf("GetIdentity = %v, %v; want %v", got, err, created)
-		}
-		if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil {
-			t.Fatalf("database Identity = %v: want a UUID and a revision", created)
-		}
-		_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "absent"})
-		wantCode(t, "absent Identity", err, codes.NotFound)
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "agent", Description: "again"})
-		wantCode(t, "second create of one name", err, codes.AlreadyExists)
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other"})
-		wantCode(t, "create without a description", err, codes.InvalidArgument)
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "Not_DNS", Description: "x"})
-		wantCode(t, "create with an invalid name", err, codes.InvalidArgument)
-		_, err = f.unlisted.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
-		wantCode(t, "unlisted reader", err, codes.PermissionDenied)
-	})
+	f := newDatabaseFixture(t)
+	created := f.create(t, "agent")
+	got, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
+	if err != nil || got.GetIdentity().GetIdentity().GetUid() != created.GetIdentity().GetUid() ||
+		got.GetIdentity().GetIdentity().GetNamespace() != policyNS || got.GetIdentity().GetSpec().GetDescription() != "test agent" {
+		t.Fatalf("GetIdentity = %v, %v; want %v", got, err, created)
+	}
+	if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil {
+		t.Fatalf("database Identity = %v: want a UUID and a revision", created)
+	}
+	_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "absent"})
+	wantCode(t, "absent Identity", err, codes.NotFound)
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "agent", Description: "again"})
+	wantCode(t, "second create of one name", err, codes.AlreadyExists)
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other"})
+	wantCode(t, "create without a description", err, codes.InvalidArgument)
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "Not_DNS", Description: "x"})
+	wantCode(t, "create with an invalid name", err, codes.InvalidArgument)
+	_, err = f.unlisted.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
+	wantCode(t, "unlisted reader", err, codes.PermissionDenied)
 }
 
 func TestIdempotentCreateRetryReturnsTheFirstIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		request := &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-1"}
-		first, err := f.app.CreateIdentity(testContext(t), request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		retry, err := f.app.CreateIdentity(testContext(t), request)
-		if err != nil || retry.GetIdentity().GetIdentity().GetUid() != first.GetIdentity().GetIdentity().GetUid() {
-			t.Fatalf("retry = %v, %v; want the first Identity %v", retry, err, first)
-		}
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "changed", IdempotencyKey: "launch-1"})
-		wantCode(t, "same key, other request", err, codes.AlreadyExists)
-		_, err = f.provider.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other", Description: "test", IdempotencyKey: "launch-1"})
-		wantCode(t, "same key, different caller and name", err, codes.AlreadyExists)
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-2"})
-		wantCode(t, "other key, taken name", err, codes.AlreadyExists)
-		long := make([]byte, 201)
-		for i := range long {
-			long[i] = 'k'
-		}
-		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "long", Description: "test", IdempotencyKey: string(long)})
-		wantCode(t, "key over 200 characters", err, codes.InvalidArgument)
-	})
-}
-
-func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		const callers = 6
-		codesSeen := make(chan codes.Code, callers)
-		var wg sync.WaitGroup
-		for range callers {
-			wg.Go(func() {
-				_, err := f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "contested", Description: "test"})
-				codesSeen <- status.Code(err)
-			})
-		}
-		wg.Wait()
-		close(codesSeen)
-		winners := 0
-		for code := range codesSeen {
-			switch code {
-			case codes.OK:
-				winners++
-			case codes.AlreadyExists:
-			default:
-				t.Errorf("a concurrent create ended with %v", code)
-			}
-		}
-		if winners != 1 {
-			t.Fatalf("%d creates of one name succeeded, want 1", winners)
-		}
-	})
-}
-
-func TestDeleteIdentityDeletesTheNamedIncarnationOnly(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "agent")
-		request := &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "agent", Uid: uuid.NewString()}
-		_, err := f.app.DeleteIdentity(testContext(t), request)
-		wantCode(t, "another incarnation", err, codes.Aborted)
-		request.Uid = identity.GetIdentity().GetUid()
-		request.ValidateOnly = true
-		if response, err := f.app.DeleteIdentity(testContext(t), request); err != nil || response.Revision != nil {
-			t.Fatalf("validate_only = %v, %v", response, err)
-		}
-		if _, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"}); err != nil {
-			t.Fatalf("validate_only deleted the Identity: %v", err)
-		}
-		request.ValidateOnly = false
-		response := f.deleteIdentity(t, identity)
-		if response.Revision == nil {
-			t.Fatal("missing delete revision")
-		}
-		_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
-		wantCode(t, "deleted Identity", err, codes.NotFound)
-		_, err = f.app.DeleteIdentity(testContext(t), request)
-		wantCode(t, "second delete", err, codes.NotFound)
-		successor := f.create(t, "agent")
-		if successor.GetIdentity().GetUid() == identity.GetIdentity().GetUid() {
-			t.Fatal("a same-named successor reuses the UID")
-		}
-	})
-}
-
-func receive(t *testing.T, stream grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse]) *policypb.WatchIdentitiesResponse {
-	t.Helper()
-	frame, err := stream.Recv()
+	f := newDatabaseFixture(t)
+	request := &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-1"}
+	first, err := f.app.CreateIdentity(testContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return frame
+	retry, err := f.app.CreateIdentity(testContext(t), request)
+	if err != nil || retry.GetIdentity().GetIdentity().GetUid() != first.GetIdentity().GetIdentity().GetUid() {
+		t.Fatalf("retry = %v, %v; want the first Identity %v", retry, err, first)
+	}
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "changed", IdempotencyKey: "launch-1"})
+	wantCode(t, "same key, other request", err, codes.AlreadyExists)
+	_, err = f.provider.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other", Description: "test", IdempotencyKey: "launch-1"})
+	wantCode(t, "same key, different caller and name", err, codes.AlreadyExists)
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-2"})
+	wantCode(t, "other key, taken name", err, codes.AlreadyExists)
+	long := make([]byte, 201)
+	for i := range long {
+		long[i] = 'k'
+	}
+	_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "long", Description: "test", IdempotencyKey: string(long)})
+	wantCode(t, "key over 200 characters", err, codes.InvalidArgument)
+}
+
+func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
+	f := newDatabaseFixture(t)
+	const callers = 6
+	codesSeen := make(chan codes.Code, callers)
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			_, err := f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "contested", Description: "test"})
+			codesSeen <- status.Code(err)
+		})
+	}
+	wg.Wait()
+	close(codesSeen)
+	winners := 0
+	for code := range codesSeen {
+		switch code {
+		case codes.OK:
+			winners++
+		case codes.AlreadyExists:
+		default:
+			t.Errorf("a concurrent create ended with %v", code)
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("%d creates of one name succeeded, want 1", winners)
+	}
+}
+
+func TestDeleteIdentityDeletesTheNamedIncarnationOnly(t *testing.T) {
+	f := newDatabaseFixture(t)
+	identity := f.create(t, "agent")
+	request := &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "agent", Uid: uuid.NewString()}
+	_, err := f.app.DeleteIdentity(testContext(t), request)
+	wantCode(t, "another incarnation", err, codes.Aborted)
+	request.Uid = identity.GetIdentity().GetUid()
+	request.ValidateOnly = true
+	if response, err := f.app.DeleteIdentity(testContext(t), request); err != nil || response.Revision != nil {
+		t.Fatalf("validate_only = %v, %v", response, err)
+	}
+	if _, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"}); err != nil {
+		t.Fatalf("validate_only deleted the Identity: %v", err)
+	}
+	request.ValidateOnly = false
+	response := f.deleteIdentity(t, identity)
+	if response.Revision == nil {
+		t.Fatal("missing delete revision")
+	}
+	_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
+	wantCode(t, "deleted Identity", err, codes.NotFound)
+	_, err = f.app.DeleteIdentity(testContext(t), request)
+	wantCode(t, "second delete", err, codes.NotFound)
+	successor := f.create(t, "agent")
+	if successor.GetIdentity().GetUid() == identity.GetIdentity().GetUid() {
+		t.Fatal("a same-named successor reuses the UID")
+	}
 }
 
 func watchIdentities(t *testing.T, f *backendFixture) grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse] {
@@ -308,35 +295,34 @@ func watchIdentities(t *testing.T, f *backendFixture) grpc.ServerStreamingClient
 }
 
 func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		for i := range 70 {
-			f.create(t, fmt.Sprintf("agent-%02d", i))
-		}
-		stream := watchIdentities(t, f)
-		if first, second := receive(t, stream), receive(t, stream); len(first.GetSnapshot().GetIdentities()) != snapshotChunk ||
-			len(second.GetSnapshot().GetIdentities()) != 70-snapshotChunk || first.Revision != nil || second.Revision != nil {
-			t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
-		}
-		complete := receive(t, stream)
-		if complete.GetSnapshotComplete() == nil || complete.GetRevision() != 70 {
-			t.Fatalf("snapshot_complete = %v", complete)
-		}
+	f := newDatabaseFixture(t)
+	for i := range 70 {
+		f.create(t, fmt.Sprintf("agent-%02d", i))
+	}
+	stream := watchIdentities(t, f)
+	if first, second := grpcstream.Recv(t, stream), grpcstream.Recv(t, stream); len(first.GetSnapshot().GetIdentities()) != snapshotChunk ||
+		len(second.GetSnapshot().GetIdentities()) != 70-snapshotChunk || first.Revision != nil || second.Revision != nil {
+		t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
+	}
+	complete := grpcstream.Recv(t, stream)
+	if complete.GetSnapshotComplete() == nil || complete.GetRevision() != 70 {
+		t.Fatalf("snapshot_complete = %v", complete)
+	}
 
-		late := f.create(t, "late")
-		upsert := receive(t, stream)
-		if upsert.GetUpsert().GetIdentity().GetUid() != late.GetIdentity().GetUid() || upsert.GetRevision() != late.GetRevision() {
-			t.Fatalf("upsert = %v, want %v", upsert, late)
-		}
-		deleted := f.deleteIdentity(t, late)
-		removed := receive(t, stream)
-		if removed.GetRemoved().GetUid() != late.GetIdentity().GetUid() || removed.GetRevision() != deleted.GetRevision() {
-			t.Fatalf("removed = %v, want the late Identity at revision %v", removed, deleted.Revision)
-		}
-		successor := f.create(t, "late")
-		if upsert := receive(t, stream); upsert.GetUpsert().GetIdentity().GetUid() != successor.GetIdentity().GetUid() {
-			t.Fatalf("upsert = %v, want the successor %v", upsert, successor)
-		}
-	})
+	late := f.create(t, "late")
+	upsert := grpcstream.Recv(t, stream)
+	if upsert.GetUpsert().GetIdentity().GetUid() != late.GetIdentity().GetUid() || upsert.GetRevision() != late.GetRevision() {
+		t.Fatalf("upsert = %v, want %v", upsert, late)
+	}
+	deleted := f.deleteIdentity(t, late)
+	removed := grpcstream.Recv(t, stream)
+	if removed.GetRemoved().GetUid() != late.GetIdentity().GetUid() || removed.GetRevision() != deleted.GetRevision() {
+		t.Fatalf("removed = %v, want the late Identity at revision %v", removed, deleted.Revision)
+	}
+	successor := f.create(t, "late")
+	if upsert := grpcstream.Recv(t, stream); upsert.GetUpsert().GetIdentity().GetUid() != successor.GetIdentity().GetUid() {
+		t.Fatalf("upsert = %v, want the successor %v", upsert, successor)
+	}
 }
 
 func (f *backendFixture) bindings(t *testing.T) []string {
@@ -354,72 +340,65 @@ func (f *backendFixture) bindings(t *testing.T) []string {
 }
 
 func TestOwnedBindingsFollowTheirIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		doomed, kept := f.create(t, "doomed"), f.create(t, "kept")
-		grant := func(identity *policypb.Identity, key string) string {
-			response, err := f.app.GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
-				IdentityName: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(),
-				PolicySets: []string{"base"}, IdempotencyKey: key,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return response.GetBinding().GetIdentity().GetName()
+	f := newDatabaseFixture(t)
+	doomed, kept := f.create(t, "doomed"), f.create(t, "kept")
+	grant := func(identity *policypb.Identity, key string) string {
+		response, err := f.app.GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+			IdentityName: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(),
+			PolicySets: []string{"base"}, IdempotencyKey: key,
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		doomedGrant, keptGrant := grant(doomed, "a"), grant(kept, "b")
-		if _, err := f.app.GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
-			IdentityName: "doomed", IdentityUid: uuid.NewString(), PolicySets: []string{"base"},
-		}); status.Code(err) != codes.NotFound {
-			t.Fatalf("grant to another incarnation: %v", err)
-		}
+		return response.GetBinding().GetIdentity().GetName()
+	}
+	doomedGrant, keptGrant := grant(doomed, "a"), grant(kept, "b")
+	if _, err := f.app.GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: "doomed", IdentityUid: uuid.NewString(), PolicySets: []string{"base"},
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("grant to another incarnation: %v", err)
+	}
 
-		f.deleteIdentity(t, doomed)
-		if got, want := f.bindings(t), []string{keptGrant}; !slices.Equal(got, want) {
-			t.Fatalf("bindings after the cascade = %v, want %v (the deleted Identity's was %s)", got, want, doomedGrant)
-		}
-	})
+	f.deleteIdentity(t, doomed)
+	if got, want := f.bindings(t), []string{keptGrant}; !slices.Equal(got, want) {
+		t.Fatalf("bindings after the cascade = %v, want %v (the deleted Identity's was %s)", got, want, doomedGrant)
+	}
 }
 
 // The Crossplane provider owns no special RPCs: it reads, creates and deletes as every writer does.
 func TestProviderRecordLifecycleUsesOrdinaryRPCs(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		ctx := testContext(t)
-		create := func(description string) (*policypb.CreateIdentityResponse, error) {
-			return f.provider.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "declared", Description: description, IdempotencyKey: "object-uid-1"})
-		}
-		first, err := create("first")
-		if err != nil {
-			t.Fatal(err)
-		}
-		uid := first.GetIdentity().GetIdentity().GetUid()
-		// A reconcile that repeats after a crash before the UID was recorded finds the same incarnation.
-		again, err := create("first")
-		if err != nil || again.GetIdentity().GetIdentity().GetUid() != uid {
-			t.Fatalf("repeated keyed create = %v, %v; want UID %q", again, err, uid)
-		}
-		_, err = create("changed")
-		wantCode(t, "keyed create with another description", err, codes.AlreadyExists)
-		got, err := f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
-		if err != nil || got.GetIdentity().GetIdentity().GetUid() != uid || got.GetIdentity().GetIdentity().GetNamespace() != policyNS ||
-			got.GetIdentity().GetSpec().GetDescription() != "first" {
-			t.Fatalf("GetIdentity = %v, %v", got, err)
-		}
+	f := newDatabaseFixture(t)
+	ctx := testContext(t)
+	create := func(description string) (*policypb.CreateIdentityResponse, error) {
+		return f.provider.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "declared", Description: description, IdempotencyKey: "object-uid-1"})
+	}
+	first, err := create("first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := first.GetIdentity().GetIdentity().GetUid()
+	// A reconcile that repeats after a crash before the UID was recorded finds the same incarnation.
+	again, err := create("first")
+	if err != nil || again.GetIdentity().GetIdentity().GetUid() != uid {
+		t.Fatalf("repeated keyed create = %v, %v; want UID %q", again, err, uid)
+	}
+	_, err = create("changed")
+	wantCode(t, "keyed create with another description", err, codes.AlreadyExists)
+	got, err := f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
+	if err != nil || got.GetIdentity().GetIdentity().GetUid() != uid || got.GetIdentity().GetIdentity().GetNamespace() != policyNS ||
+		got.GetIdentity().GetSpec().GetDescription() != "first" {
+		t.Fatalf("GetIdentity = %v, %v", got, err)
+	}
 
-		_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uuid.NewString()})
-		wantCode(t, "delete of another incarnation", err, codes.Aborted)
-		if _, err := f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid}); err != nil {
-			t.Fatal(err)
-		}
-		_, err = f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
-		wantCode(t, "deleted Identity", err, codes.NotFound)
-		_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid})
-		wantCode(t, "repeated delete", err, codes.NotFound)
-	})
-}
-
-func rawDatabase(t *testing.T, url string) *sql.DB {
-	t.Helper()
-	return postgres.Open(t, url)
+	_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uuid.NewString()})
+	wantCode(t, "delete of another incarnation", err, codes.Aborted)
+	if _, err := f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
+	wantCode(t, "deleted Identity", err, codes.NotFound)
+	_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid})
+	wantCode(t, "repeated delete", err, codes.NotFound)
 }
 
 func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
@@ -444,11 +423,11 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatalf("surviving Identity after the restart = %v, %v", got, err)
 	}
 	stream := watchIdentities(t, second)
-	snapshot := receive(t, stream)
+	snapshot := grpcstream.Recv(t, stream)
 	if len(snapshot.GetSnapshot().GetIdentities()) != 2 {
 		t.Fatalf("snapshot after the restart = %v", snapshot)
 	}
-	if complete := receive(t, stream); complete.GetRevision() != 4 {
+	if complete := grpcstream.Recv(t, stream); complete.GetRevision() != 4 {
 		t.Fatalf("snapshot_complete after the restart = %v, want revision 4", complete)
 	}
 }
@@ -459,15 +438,15 @@ func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 	f := newBackendFixture(t, url)
 	stream := watchIdentities(t, f)
 	// An empty record set sends no snapshot chunk.
-	if first := receive(t, stream); first.GetSnapshotComplete() == nil {
+	if first := grpcstream.Recv(t, stream); first.GetSnapshotComplete() == nil {
 		t.Fatalf("first frame = %v, want snapshot_complete", first)
 	}
-	db := rawDatabase(t, url)
+	db := postgres.Open(t, url)
 	if _, err := db.ExecContext(t.Context(), `WITH bumped AS (UPDATE identity_revision SET revision = revision + 1 RETURNING revision)
 		INSERT INTO identity (uid, name, description, revision, created_at) SELECT gen_random_uuid(), 'silent', 'written without a NOTIFY', revision, now() FROM bumped`); err != nil {
 		t.Fatal(err)
 	}
-	frame := receive(t, stream)
+	frame := grpcstream.Recv(t, stream)
 	if frame.GetUpsert().GetIdentity().GetName() != "silent" || frame.GetRevision() != 1 {
 		t.Fatalf("frame = %v, want the silent upsert at revision 1", frame)
 	}

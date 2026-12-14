@@ -108,7 +108,7 @@ func (g githubFixture) tryCompletePullRequestRefresh(t *testing.T, sub githubSub
 		t.Fatalf("pull request refresh lease = %v, %v", lease, err)
 	}
 	base := g.validate(t, g.access())
-	return g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{base}, githubstate.SubjectObservation{PullRequest: &observation, Revisions: []githubmodel.HeadRevision{{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: observation.HeadSHA}}})
+	return g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{PullRequest: &observation})
 }
 
 func testMergeCommit(baseSHA, headSHA string) *githubmodel.MergeCommit {
@@ -241,7 +241,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 	if err != nil || lease == nil {
 		t.Fatalf("refresh after pending deadline = %v, %v", lease, err)
 	}
-	if err := g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	if err := g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 	}}); err != nil {
@@ -667,6 +667,35 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	}
 }
 
+func TestBranchChangeSkipsEmptyPRCachesButFencesFirstRead(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	// A CI delivery can establish a PR subject without ever fetching its base.
+	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+		SELECT $1, 'pull_request', n::text, 0 FROM generate_series(100, 2099) n`, g.repository)
+	lease, err := g.state.Acquire(t.Context(), sub.Subject)
+	if err != nil || lease == nil {
+		t.Fatalf("initial PR read = %v, %v", lease, err)
+	}
+	g.deliver(t, "push", onBranch("main"), atCommit(commitC))
+	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{
+		PullRequest: &githubmodel.PullRequestObservation{
+			BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+			State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+		},
+	})
+	requireDeferred(t, err)
+	g.deliver(t, "delete", onBranch("main"))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject
+		WHERE repository_id = $1 AND kind = 'pull_request' AND generation <> 0`, g.repository); got != 1 {
+		t.Errorf("branch changes invalidated %d PRs, want only the in-flight PR", got)
+	}
+	state, err := g.state.Subject(t.Context(), sub.Subject)
+	if err != nil || state.Generation != lease.Generation+1 || state.LastSuccessAt != nil {
+		t.Errorf("after second change, PR = %+v, %v, want invalidated just once", state, err)
+	}
+}
+
 func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
@@ -696,7 +725,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; !next.Valid || next.Time.After(time.Now()) {
 		t.Errorf("subscription next attempt = %v, want it due after the base push", next)
 	}
-	err = g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "main", HeadSHA: commitC, BaseSHA: commitC,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
 	}})
@@ -762,7 +791,7 @@ func TestRetargetedPullRequestBasePushFencesInFlightRefresh(t *testing.T) {
 	}
 	// A release push arrives while the API read is in flight and the read discovers the retarget.
 	g.deliver(t, "push", onBranch("release"), atCommit(commitC))
-	err = g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
+	err = g.state.CompleteSubject(t.Context(), *lease, g.validate(t, g.access()), githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{
 		BaseRef: "release", HeadSHA: commitA, BaseSHA: commitB,
 		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA),
 	}})

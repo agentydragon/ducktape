@@ -86,7 +86,7 @@ def chart(app: App) -> Chart:
     _external_secrets(chart)
     # Consumer-owned identity for reading approved canonical credentials.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE)
+        chart, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     return chart
 

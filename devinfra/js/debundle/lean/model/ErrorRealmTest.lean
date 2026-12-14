@@ -86,7 +86,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
   let codes := domExceptionConstants.map Prod.fst
   unless (← ownKeys dom) == ["length", "name", "prototype"].map .str ++ codes &&
       (← ownKeys domPrototype) == ["code", "name", "message"].map .str ++ codes ++
-        [.str "constructor", .wellKnownSymbol .toStringTag] do
+        [.str "constructor", .symbol (.wellKnown .toStringTag)] do
     unknown "pinned DOMException own keys changed"
   let name ← getOwnPropertyDescriptor domPrototype (.str "name")
   unless (← getProp call name (.str "get")) == .host "get DOMException.prototype.name" &&
@@ -107,7 +107,7 @@ private def modeledHeritage : M realm (List Bool) := do
   let domProtoParent ← prim call .getPrototypeOf [domPrototype]
   let abortCode ← getProp call domException (.str "ABORT_ERR")
   let protoCode ← getProp call domPrototype (.str "ABORT_ERR")
-  let tag ← getProp call domPrototype (.wellKnownSymbol .toStringTag)
+  let tag ← getProp call domPrototype (.symbol (.wellKnown .toStringTag))
   let stackTraceLimit ← getProp call error (.str "stackTraceLimit")
   let captureStackTrace ← getProp call error (.str "captureStackTrace")
   checkDescriptors call error domException domPrototype
@@ -197,6 +197,21 @@ private def checkECMAScriptPrototype : IO Unit := do
   | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
+private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
+  let call := callFn 100
+  let owns ← call (← getProp call error (.str "hasOwnProperty")) error [.str "message"]
+  let descriptor ← getOwnPropertyDescriptor error (.str "message")
+  if owns != .bool expected.isSome then return false
+  match expected, descriptor with
+  | none, .undef => return true
+  | some text, .obj addr =>
+    let obj := (← getState).objAt addr
+    return dataIs obj "value" (.str text) true true true &&
+      dataIs obj "writable" (.bool true) true true true &&
+      dataIs obj "enumerable" (.bool false) true true true &&
+      dataIs obj "configurable" (.bool true) true true true
+  | _, _ => return false
+
 private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
   let eval := evalExpr 100 env
@@ -223,12 +238,26 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let emptyMessage ← getProp call empty (.str "message")
   let undefinedMessage ← getProp call undefined (.str "message")
   let distinctDefaults ← lift (strictEq empty undefined errorInstanceWorld.hostObject)
+  let explicit ← eval (.call (binding "Error") [.str ""])
+  let checks ← [empty, undefined, explicit, escaped].zip [none, none, some "", some "same payload"]
+    |>.mapM fun (err, expected) => checkMessage err expected
+  let prototype ← eval (.get (binding "Error") (.str "prototype"))
+  setProp call prototype (.str "message") (.str "inherited")
+  let inherited ← getProp call empty (.str "message")
+  let own ← getProp call explicit (.str "message")
   pure [sameIdentity, !distinctIdentity, distinctFromCall,
     escapedMessage == .str "same payload", calledMessage == .str "same payload",
     otherMessage == .str "same payload", emptyMessage == .str "", undefinedMessage == .str "",
-    !distinctDefaults]
+    !distinctDefaults, checks.all id, inherited == .str "inherited", own == .str ""]
 
 private def checkConstructionBoundaries : IO Unit := do
+  let state := initialState errorInstanceWorld 1 []
+  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") state |
+    throw (IO.userError "unallocated Error handle supplied an own property answer")
+  let .ok error next := evalExpr 100 ⟨[], .undef, none⟩ (.new (binding "Error") []) state |
+    throw (IO.userError "Error allocation failed")
+  let .unknown .. := getOwnPropertyDescriptor error (.str "stack") next |
+    throw (IO.userError "unmodeled stack descriptor was decided")
   match strictEq (.host "Error instance 0") (.host "Error instance 1") errorInstanceWorld.hostObject with
   | .ok false => pure ()
   | _ => throw (IO.userError "fresh Error host identities compared equal")
@@ -240,6 +269,33 @@ private def checkConstructionBoundaries : IO Unit := do
     match runExpr errorInstanceWorld expr with
     | .unknown _ _ => pure ()
     | _ => throw (IO.userError "unsupported Error coercion or options crossed its boundary")
+
+private def checkErrorTargets : IO Unit := do
+  let state := { initialState errorInstanceWorld 1 [] with region := 1 }
+  let error := Val.host Error.identity
+  let call := callFn (W := errorInstanceWorld) 100
+  let fn := Expr.func (.mk (.fixed "Alternate") .normal true [] [])
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.throw (.str "lookup")])
+  let proxy := Expr.new (binding "Proxy") [fn, .obj [.init (.str "get") trap]]
+  let prepare : M errorInstanceWorld (Val × Val) := do
+    let eval := evalExpr 100 ⟨[], .undef, none⟩
+    let alternate ← eval fn
+    let proto ← getProp call alternate (.str "prototype")
+    setProp call proto (.str "message") (.str "alternate")
+    return (alternate, ← eval proxy)
+  let .ok (alternate, throwing) ready := prepare state |
+    throw (IO.userError "could not prepare Error targets")
+  let .throw (.str "lookup") _ := getProp call throwing (.str "prototype") ready |
+    throw (IO.userError "control prototype lookup did not throw")
+  for target in [alternate, throwing, .host IntrinsicName.object] do
+    let .unknown (.world "Error construction requires the intrinsic Error new target") _ :=
+        constructTarget 100 target error [] ready |
+      throw (IO.userError "alternate Error construction must stop at native dispatch")
+  for run in [call error throwing [], constructTarget 100 error error []] do
+    let .ok result after := run ready |
+      throw (IO.userError "plain call or ordinary Error construction failed")
+    let .ok (.str "") _ := getProp call result (.str "message") after |
+      throw (IO.userError "expected the intrinsic Error message")
 
 private def checkEngineErrorBoundary : IO Unit := do
   let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
@@ -284,6 +340,7 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  checkErrorTargets
   checkConstructionBoundaries
   match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
   | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))

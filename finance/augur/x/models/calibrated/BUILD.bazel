@@ -25,6 +25,7 @@ py_test(
     deps = [
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur:synthetic_months",
         "//finance/augur/fit:model",
         "//finance/augur/model:equity",
         "//finance/augur/model:exogenous",

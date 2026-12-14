@@ -16,12 +16,6 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret,
 )
-from crossplane_pkg_provider_crds.io.crossplane.pkg import (
-    Provider,
-    ProviderSpec,
-    ProviderSpecPackagePullSecrets,
-    ProviderSpecRuntimeConfigRef,
-)
 
 from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -34,8 +28,6 @@ from cluster.cdk8s.agentplane import environment_service, policy_controller, wor
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGEJO_PULL_SECRET
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
@@ -119,34 +111,12 @@ def chart(app: App) -> Chart:
             )
         ],
     )
-    Provider(
+    crossplane.Provider(
         chart,
         "provider",
         metadata=ApiObjectMetadata(name=PROVIDER_NAME),
-        spec=ProviderSpec(
-            package=_PACKAGE,
-            package_pull_secrets=[ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET)],
-            revision_activation_policy="Automatic",
-            runtime_config_ref=ProviderSpecRuntimeConfigRef(name=runtime.name),
-        ),
+        package=_PACKAGE,
+        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        runtime_config=runtime,
     )
     return chart
-
-
-def resources(
-    chart: Chart,
-    directory: RenderedDirectory,
-    crossplane_provider: Kustomization,
-    cert_manager_environment: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        timeout="15m",
-        prune=False,
-        wait=True,
-        health_check_exprs=[crossplane.PROVIDER_HEALTH],
-        depends_on=flux_kustomization_depends_on_many(crossplane_provider, cert_manager_environment),
-        description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
-    )

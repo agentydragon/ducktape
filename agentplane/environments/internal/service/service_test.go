@@ -131,11 +131,10 @@ func (o testObjects) reading(objects client.WithWatch) testObjects {
 	return o
 }
 
-// newPolicy is the PolicyService over objects whose Identity views the services under test read through; a test
-// creates its Identities through it, which assigns their UIDs.
-func newPolicy(t *testing.T, objects testObjects) *policyservicetesting.Fixture {
+// newPolicy serves the Identities the test creates and the service reads.
+func newPolicy(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
-	return policyservicetesting.New(t, objects.objects, discoveryNamespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, discoveryNamespace, peertls.SandboxControllerURI)
 }
 
 func discoveryLifecycle(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, wakeServiceCallers []string) *resume.Manager {
@@ -174,12 +173,16 @@ func serveDiscoveryWithDelegation(
 	catalog runtimeconfig.Catalog,
 	delegatedMethods []string,
 ) (environmentpb.EnvironmentServiceClient, auth.Identity) {
-	return serveDiscoveryWithOptions(t, newPolicy(t, objects), objects, catalog, delegatedMethods, nil)
+	return serveDiscoveryWithOptions(t, newPolicy(t), objects, catalog, delegatedMethods, nil)
+}
+
+func fixtureCallers() Callers {
+	return Callers{Readers: []string{peertls.ActionsURI, peertls.NotificationsURI}, Managers: []string{peertls.ActionsURI}, Launchers: []string{peertls.RuntimeProxyURI}}
 }
 
 func fixtureMethods(t *testing.T) auth.Methods {
 	t.Helper()
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.ActionsURI, peertls.NotificationsURI}, []string{peertls.ActionsURI}, []string{peertls.RuntimeProxyURI}, nil, nil)
+	methods, err := fixtureCallers().Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +221,7 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 // serveDiscoveryWithComponentReader is serveDiscoveryWithPolicy over a new PolicyService.
 func serveDiscoveryWithComponentReader(t *testing.T, objects testObjects, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	return serveDiscoveryWithPolicy(t, newPolicy(t, objects), objects, catalog, wakeServiceCallers)
+	return serveDiscoveryWithPolicy(t, newPolicy(t), objects, catalog, wakeServiceCallers)
 }
 
 // serveDiscoveryWithPolicy reads Identities and workload registrations from policy.
@@ -279,28 +282,51 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	resource.Status.StopStage = observedstate.StopStageStopped
 	objects := readerWithObjects(t, resource, executionAccountObject(sandboxUID))
-	policy := newPolicy(t, objects)
-	policy.CreateIdentityAndWait(t, "test-agent")
+	policy := newPolicy(t)
+	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	request := &environmentpb.SetEnvironmentIdentityRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}, IdentityName: "test-agent",
+		Target:      &identitypb.EnvironmentTarget{Uid: sandboxUID},
+		IdentityUid: identity.UID,
 	}
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.NotificationsURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted caller = %v", err)
 	}
 	stale := proto.CloneOf(request)
-	stale.Target.Uid = "old-sandbox-uid"
+	stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 		t.Fatalf("stale target = %v", err)
 	}
-	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
+	withoutUID := proto.CloneOf(request)
+	withoutUID.IdentityName = identity.Name
+	withoutUID.IdentityUid = ""
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), withoutUID); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("name-only binding = %v, want InvalidArgument", err)
+	}
+	wrongUID := proto.CloneOf(request)
+	wrongUID.IdentityUid = "same-name-successor-uid"
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), wrongUID); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("stale selected Identity UID = %v, want InvalidArgument", err)
+	}
+	selected := &environmentpb.SetEnvironmentIdentityRequest{Environment: &environmentpb.EnvironmentSelector{Uid: sandboxUID}, ActingIdentity: &identitypb.IdentitySelector{Uid: identity.UID}}
+	mixed := proto.CloneOf(selected)
+	mixed.Target = request.Target
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), mixed); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("mixed targets: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); err != nil {
 		t.Fatal(err)
+	}
+	selected.ActingIdentity.Uid = ""
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), selected); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("empty selector: %v", err)
 	}
 	stored := objects.sandbox(t, sandboxName)
 	if stored.Spec.Identity == nil || stored.Spec.Identity.Name != "test-agent" {
 		t.Fatalf("saved identity = %v", stored.Spec.Identity)
 	}
 	request.IdentityName = ""
+	request.IdentityUid = ""
 	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +350,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID))
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			if test.holder != "" {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
 				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
@@ -340,7 +366,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 				t.Fatalf("identity record = %v, %v; want %q", got, err, test.expected)
 			}
 			stale := proto.CloneOf(request)
-			stale.Target.Uid = "old-sandbox-uid"
+			stale.Target.Uid = "00000000-0000-4000-8000-000000000099"
 			if _, err := rpc.GetEnvironmentIdentityRecord(serviceContext(t, peertls.ActionsURI), stale); status.Code(err) != codes.NotFound {
 				t.Fatalf("stale target = %v", err)
 			}
@@ -407,7 +433,7 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	secondAccount.Name = second.Name
 	secondAccount.OwnerReferences[0].Name = second.Name
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), second, secondAccount)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	other := policy.CreateIdentityAndWait(t, "other-agent")
 	first.Spec.Identity.UID, second.Spec.Identity.UID = identity.UID, other.UID
@@ -473,7 +499,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	}
 	objects.forget(t, sandboxName)
 	objects.record(t, sandboxObject(replacementSandboxUID))
-	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Name: sandboxName, Uid: first.GetTarget().GetUid()}}
+	exact := &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: first.GetTarget().GetUid()}}
 	if _, err := rpc.GetEnvironment(ctx, exact); status.Code(err) != codes.NotFound {
 		t.Fatalf("exact read without namespace after replacement = %v, want NotFound", err)
 	}
@@ -481,7 +507,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	if err != nil || second.GetTarget().GetUid() != replacementSandboxUID {
 		t.Fatalf("lookup after replacement = %v, %v; want UID %s", second, err, replacementSandboxUID)
 	}
-	exact.Target.Uid = replacementSandboxUID
+	exact.Environment.Uid = replacementSandboxUID
 	got, err := rpc.GetEnvironment(ctx, exact)
 	if err != nil || !proto.Equal(got.GetTarget(), second.GetTarget()) {
 		t.Fatalf("exact read without namespace = %v, %v; want %v", got, err, second.GetTarget())
@@ -493,7 +519,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("attachments=%d", count), func(t *testing.T) {
 			objects := readerWithObjects(t)
-			policyFixture := newPolicy(t, objects)
+			policyFixture := newPolicy(t)
 			identity := policyFixture.CreateIdentityAndWait(t, "agent")
 			uri := policyFixture.RegisterStandingWorkload(t, identity, workloadid.ID{
 				Namespace: discoveryNamespace, Name: "standing-agent", CredentialID: credentialID,
@@ -512,7 +538,11 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				t.Fatal(err)
 			}
 			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
-			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, Methods(svids), func(server *grpc.Server) {
+			methods, err := Callers{}.Methods(svids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
 			rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, uri))
@@ -546,7 +576,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 
 func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 	objects := baseReader(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	// An Identity that exists, as no Identity grants management.
 	delegated := policy.CreateIdentityAndWait(t, delegatedIdentityName)
@@ -589,7 +619,7 @@ func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
 
 func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
 	objects := readerWithObjects(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
 	for name, origin := range map[string]*environmentpb.EnvironmentLaunchOrigin{
@@ -668,7 +698,7 @@ func TestDirectComponentReaderListAndGetReturnTheExecutionAccountIdentity(t *tes
 
 func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	objects := baseReader(t)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target:       &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
 		IdentityName: proto.String("old-agent"),
@@ -1110,7 +1140,7 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 	for _, target := range []*identitypb.EnvironmentTarget{
 		nil,
 		{Namespace: discoveryNamespace, Name: sandboxName},
-		{Namespace: discoveryNamespace, Uid: sandboxUID},
+		{Uid: "invalid"},
 	} {
 		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("target %+v error = %v, want InvalidArgument", target, err)
@@ -1204,7 +1234,7 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.Finalizers = []string{"test.example/retain"}
 	terminating.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID), other, terminating)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
 	connection := serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
 	rpc := environmentpb.NewEnvironmentServiceClient(connection)
 	own, err := rpc.ListEnvironments(serviceContext(t, peertls.NotificationsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
@@ -1239,7 +1269,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	other.Name = "other"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-identity"}
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), other)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
 	otherIdentity := policy.CreateIdentityAndWait(t, "other-identity")
 	first.Spec.Identity.UID, other.Spec.Identity.UID = ownedIdentity.UID, otherIdentity.UID

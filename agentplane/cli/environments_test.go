@@ -12,6 +12,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -32,7 +33,7 @@ func (f *environmentFixture) GetEnvironmentByName(
 	request *environmentpb.GetEnvironmentByNameRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	return f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: request.GetName(), Uid: "sandbox-uid-1"},
+		Environment: &environmentpb.EnvironmentSelector{Uid: "sandbox-uid-1"},
 	})
 }
 
@@ -43,8 +44,9 @@ func (f *environmentFixture) GetEnvironment(
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
+	target := &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironment().GetUid()}
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: request.GetTarget(),
+		Target: target,
 		ObservedState: &environmentpb.EnvironmentObservedState{
 			Readiness: &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY},
 		},
@@ -61,7 +63,7 @@ func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *envir
 		return nil, f.resumeErr
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  request.GetTarget(),
+		Target:  &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: "sandbox-one", Uid: request.GetEnvironment().GetUid()},
 		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
@@ -119,6 +121,14 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 	}
 }
 
+func TestResumeRejectsWrongNameBeforeWriting(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, _, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "resume", "wrong-name", "sandbox-uid-1", "--resume-token", "observed")
+	if code == 0 || len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 {
+		t.Fatal("mismatched name allowed resume")
+	}
+}
+
 func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
@@ -128,12 +138,19 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	}
 	request := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 	if request.GetResumeToken() != "opaque-generation-bound-token" ||
-		request.GetTarget().GetNamespace() != "agentplane-staging" || request.GetTarget().GetName() != "sandbox-one" ||
-		request.GetTarget().GetUid() != "sandbox-uid-1" {
+		request.GetEnvironment().GetUid() != "sandbox-uid-1" {
 		t.Fatalf("ResumeEnvironment request=%v", request)
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
 		t.Fatalf("resume response conflated acceptance and readiness: %q", stdout)
+	}
+}
+
+func TestEnvironmentReadByUID(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "--uid", "sandbox-uid-1")
+	if code != 0 || !strings.Contains(stdout, "agentplane-staging/sandbox-one uid=sandbox-uid-1") {
+		t.Fatalf("get by UID: exit %d output %q stderr %q", code, stdout, stderr)
 	}
 }
 
@@ -144,8 +161,8 @@ func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("get without namespace: exit %d stderr %q", code, stderr)
 	}
-	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetTarget()
-	if get.GetNamespace() != "" || get.GetName() != "sandbox-one" || get.GetUid() != "sandbox-uid-1" {
+	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetEnvironment()
+	if get.GetUid() != "sandbox-uid-1" {
 		t.Fatalf("get target = %v; want name and UID", get)
 	}
 
@@ -154,8 +171,7 @@ func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
 		t.Fatalf("resume without namespace: exit %d stderr %q", code, stderr)
 	}
 	resume := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
-	if resume.GetTarget().GetNamespace() != "" || resume.GetTarget().GetName() != "sandbox-one" ||
-		resume.GetTarget().GetUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
+	if resume.GetEnvironment().GetUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
 		t.Fatalf("resume request = %v; want name, UID and token", resume)
 	}
 }
@@ -273,7 +289,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "--json", "environments", "get", "test-ns", "test-sandbox", "test-uid")
+			code, _, stderr := invoke(env, "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -293,11 +309,11 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Nothing listens at the Sessions URL, so a call that reached it would exit 3, not 2.
 			env := map[string]string{
-				"AGENTPLANE_SESSIONS_URL":        "http://127.0.0.1:1",
+				"AGENTPLANE_SESSIONS_URL":        "http://" + listenertest.RefusingAddress(t),
 				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
 			}
-			code, stdout, stderr := invoke(env, "--json", "environments", "get", "test-ns", "test-sandbox", "test-uid")
+			code, stdout, stderr := invoke(env, "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}

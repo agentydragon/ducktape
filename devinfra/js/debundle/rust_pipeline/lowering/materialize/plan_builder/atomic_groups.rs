@@ -62,11 +62,7 @@ impl<'a> PlacementSourceUnits<'a> {
 
 impl ChunkPlanBuilder {
     /// `PerAtomicGroup` mode: every unclaimed atomic factor group gets
-    /// its own synthesized plan at `__auto/atomic_groups/NNNN`. Run after the
-    /// residual sweep has settled which atomic groups are still unclaimed. Bindings
-    /// previously parked at the residual plan are moved out into the
-    /// synthesized plan; the residual plan's `bindings` map is
-    /// pruned to match.
+    /// its own synthesized plan at `__auto/atomic_groups/NNNN`.
     pub(in super::super) fn synthesize_per_atomic_group(
         &mut self,
         precomputed: &DependencyGraphAndAtomicGroups,
@@ -323,35 +319,19 @@ impl ChunkPlanBuilder {
     ) -> Result<Vec<&'a BTreeSet<SourceUnitId>>> {
         let source_units = PlacementSourceUnits::new(precomputed, layout)?;
 
-        let residual_plan_index = self.residual_plan_index;
-        let bindings_catalogue = &self.bindings_catalogue;
-        let whole_statement_assignment = &self.whole_statement_assignment;
-        // An atomic-group member counts as unclaimed iff every declared binding
-        // has no owned destination in `bindings_catalogue` or is assigned to
-        // the residual plan (if any); anonymous statements must similarly
-        // be unassigned or routed via residual. If any member is
-        // claimed by an explicit (non-residual) plan, the spec author
-        // already named the atomic group's destination — leave the existing
-        // claim intact (and let downstream validation flag an
-        // atomic group conflict if the claims disagree).
-        let is_source_unit_unclaimed = |source_unit: SourceUnitId| -> bool {
-            let names = source_units.declared_names(source_unit);
-            for id in names {
-                match owned_destination(bindings_catalogue, id) {
-                    None => continue,
-                    Some(idx) if Some(idx) == residual_plan_index => continue,
-                    Some(_) => return false,
-                }
-            }
+        // Any explicit destination keeps the group out of synthesis. The
+        // final gate diagnoses incompatible or incomplete claims.
+        let is_source_unit_unclaimed = |unit| {
+            let names = source_units.declared_names(unit);
             if names.is_empty() {
-                let body_idx = source_units.statement(source_unit);
-                match whole_statement_assignment.get(&body_idx).copied() {
-                    None => return true,
-                    Some(idx) if Some(idx) == residual_plan_index => return true,
-                    Some(_) => return false,
-                }
+                !self
+                    .whole_statement_assignment
+                    .contains_key(&source_units.statement(unit))
+            } else {
+                names
+                    .iter()
+                    .all(|id| owned_destination(&self.bindings_catalogue, id).is_none())
             }
-            true
         };
 
         let mut unclaimed_atomic_groups: Vec<&BTreeSet<SourceUnitId>> = precomputed
@@ -537,7 +517,6 @@ impl ChunkPlanBuilder {
     ) -> Result<()> {
         let source_units = PlacementSourceUnits::new(precomputed, layout)?;
 
-        let residual_plan_index = self.residual_plan_index;
         for (idx, members) in groups.into_iter().enumerate() {
             let synthetic_idx = self.module_plans.len();
             let synthetic_module_id = ModuleId(synthetic_idx);
@@ -556,17 +535,7 @@ impl ChunkPlanBuilder {
                 }
                 for name in names {
                     let name_str = name.0.to_string();
-                    bindings.insert(name_str.clone(), name_str.clone());
-                    // Move the binding out of the residual plan (if it
-                    // was staged there by the sweep above) into the
-                    // synthesized plan. The residual plan's bindings are
-                    // pruned so it doesn't double-claim members.
-                    if let Some(prev) = owned_destination(&self.bindings_catalogue, name)
-                        && Some(prev) == residual_plan_index
-                        && let Some(residual_idx) = residual_plan_index
-                    {
-                        self.module_plans[residual_idx].bindings.remove(&name_str);
-                    }
+                    bindings.insert(name_str.clone(), name_str);
                     self.bindings_catalogue.insert(
                         name.clone(),
                         BindingKind::Owned {

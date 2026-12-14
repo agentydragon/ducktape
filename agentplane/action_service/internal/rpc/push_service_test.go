@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,8 +18,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -65,18 +66,11 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 		}
 		p.applicationServerKey = base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
 	}
-	updates, err := wakeups.Listen(t.Context(), s.databaseURL, push.UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, s.databaseURL, push.UpdatesChannel)
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, NewPushService(push.NewSubscriptions(s.db), identity, updates, s.gate))
 	grpcAddr := grpcserver.Serve(t, grpcServer)
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	httpListener := listenertest.Loopback(t)
 	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, web_push_servicepb.RegisterWebPushServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
@@ -84,11 +78,7 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	server := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
 	go func() { _ = server.Serve(httpListener) }()
 	t.Cleanup(func() { server.Close() })
-	connection, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	p.push = web_push_servicepb.NewWebPushServiceClient(connection)
 	p.pushURL = "http://" + httpListener.Addr().String()
 	return p
@@ -262,15 +252,6 @@ func (p *pushServed) watch(t *testing.T, token string) pushWatch {
 	return stream
 }
 
-func nextPushFrame(t *testing.T, stream pushWatch) *web_push_servicepb.WatchPushSubscriptionsResponse {
-	t.Helper()
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return frame
-}
-
 func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testing.T) {
 	p := servePush(t, serve(t), true)
 	subscriptions := push.NewSubscriptions(p.db)
@@ -286,20 +267,13 @@ func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testi
 
 	stream := p.watch(t, p.operatorToken)
 	var chunks []int
-	for snapshot := true; snapshot; {
-		switch frame := nextPushFrame(t, stream).GetFrame().(type) {
-		case *web_push_servicepb.WatchPushSubscriptionsResponse_Snapshot:
-			for _, subscription := range frame.Snapshot.GetPushSubscriptions() {
-				if !strings.HasPrefix(subscription.GetEndpoint(), "https://push.test/test-held-") {
-					t.Errorf("the snapshot shows %s", subscription.GetEndpoint())
-				}
+	for _, chunk := range grpcstream.Snapshot(t, stream) {
+		for _, subscription := range chunk.GetPushSubscriptions() {
+			if !strings.HasPrefix(subscription.GetEndpoint(), "https://push.test/test-held-") {
+				t.Errorf("the snapshot shows %s", subscription.GetEndpoint())
 			}
-			chunks = append(chunks, len(frame.Snapshot.GetPushSubscriptions()))
-		case *web_push_servicepb.WatchPushSubscriptionsResponse_SnapshotComplete:
-			snapshot = false
-		default:
-			t.Fatalf("a %T frame before snapshot_complete", frame)
 		}
+		chunks = append(chunks, len(chunk.GetPushSubscriptions()))
 	}
 	if len(chunks) != 2 || chunks[0] != snapshotChunk || chunks[1] != 1 {
 		t.Errorf("snapshot chunks of %v subscriptions, want %d then 1", chunks, snapshotChunk)
@@ -308,7 +282,7 @@ func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testi
 	// Each change the operator cannot see sends nothing, so the frame after them is the change it can.
 	p.subscribe(t, p.otherOperatorToken, subscription("test-elsewhere", 2))
 	p.subscribe(t, p.operatorToken, subscription("test-added", 1))
-	if got := nextPushFrame(t, stream).GetUpsert(); got.GetEndpoint() != "https://push.test/test-added" || got.GetCreatedAt() == nil {
+	if got := grpcstream.Upsert(t, stream); got.GetEndpoint() != "https://push.test/test-added" || got.GetCreatedAt() == nil {
 		t.Errorf("upsert %v, want test-added", got)
 	}
 	p.subscribe(t, p.operatorToken, subscription("test-added", 2))
@@ -317,15 +291,15 @@ func TestASubscriptionWatchSendsTheOperatorsSubscriptionsThenEachChange(t *testi
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := nextPushFrame(t, stream).GetRemovedEndpoint(); got != "https://push.test/test-held-000" {
+	if got := grpcstream.Recv(t, stream).GetRemovedEndpoint(); got != "https://push.test/test-held-000" {
 		t.Errorf("removed %q, want test-held-000", got)
 	}
 
 	p.gate.Drain()
-	if frame := nextPushFrame(t, stream); frame.GetReconnectRequired() == nil {
+	if frame := grpcstream.Recv(t, stream); frame.GetReconnectRequired() == nil {
 		t.Errorf("frame %v, want reconnect_required", frame)
 	}
-	wantEnd(t, "the watch after reconnect_required", stream, codes.OK)
+	grpcstream.WantEnd(t, "the watch after reconnect_required", stream, codes.OK)
 }
 
 func TestASubscriptionWatchEndsUnauthenticatedOnceItsBearerExpires(t *testing.T) {
@@ -333,8 +307,8 @@ func TestASubscriptionWatchEndsUnauthenticatedOnceItsBearerExpires(t *testing.T)
 	// Past its expiry, but within the clock skew for a few seconds more.
 	lapsing := p.issuer.Token(t, map[string]any{"exp": time.Now().Add(-operatorClockSkew + 5*time.Second).Unix()})
 	stream := p.watch(t, lapsing)
-	if frame := nextPushFrame(t, stream); frame.GetSnapshotComplete() == nil {
+	if frame := grpcstream.Recv(t, stream); frame.GetSnapshotComplete() == nil {
 		t.Fatalf("frame %v, want snapshot_complete", frame)
 	}
-	wantEnd(t, "a lapsed operator token's watch", stream, codes.Unauthenticated)
+	grpcstream.WantEnd(t, "a lapsed operator token's watch", stream, codes.Unauthenticated)
 }

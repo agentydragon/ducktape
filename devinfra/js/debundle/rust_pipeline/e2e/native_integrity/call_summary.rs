@@ -1,7 +1,7 @@
 //! Guarded native summaries describe both call timing and returned values.
 
 use analysis_vocabulary::provenance::InferenceRule;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for, node_declaring};
 use debundle_e2e_support::*;
 
 fn split_opts<'a>(source: &'a str, members: &[Member], anonymous: &[&str]) -> FixtureOpts<'a> {
@@ -30,12 +30,7 @@ console.log(typeof registry);
     assert_preserved_entry_output(&fixture, "object\n");
 
     let graph = fixture.dependency_graph();
-    let registry_id = source_unit_for_binding(&graph, "registry");
-    let registry = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == registry_id)
-        .expect("registry source unit");
+    let registry = node_declaring(&graph, "registry");
     let purity = serde_json::to_value(&registry.purity).unwrap();
     assert_eq!(purity["kind"], "not_pure");
 }
@@ -77,11 +72,7 @@ console.log(typeof values, typeof frozen.callback);
     assert_preserved_entry_output(&fixture, "object function\n");
 
     let graph = fixture.dependency_graph();
-    let values = node_declaring(&graph, "values");
-    let identity = values
-        .synchronous_execution
-        .as_ref()
-        .expect("synchronous execution report")
+    let identity = execution_for(&graph, "values")
         .inference_uses
         .iter()
         .find(|usage| usage.conclusion == InferenceRule::NativeCallIdentity)
@@ -110,12 +101,8 @@ console.log(normalized);
     assert_preserved_entry_output(&fixture, "7\n");
 
     let graph = fixture.dependency_graph();
-    let normalized = node_declaring(&graph, "normalized");
     assert!(
-        !normalized
-            .synchronous_execution
-            .as_ref()
-            .expect("synchronous execution report")
+        !execution_for(&graph, "normalized")
             .inference_uses
             .iter()
             .any(|usage| usage.conclusion == InferenceRule::NativeCallIdentity)

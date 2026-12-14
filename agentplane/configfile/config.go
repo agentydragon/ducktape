@@ -34,22 +34,55 @@ func DecodeMapstructureFile(path string, result any, options MapstructureOptions
 	if err != nil {
 		return nil, err
 	}
-	return DecodeMapstructureYAML(contents, result, options)
+	document, err := DecodeMapstructureYAML(contents, result, options)
+	return document.Fields, err
 }
 
-// DecodeMapstructureYAML decodes one mapping and honors its unknown-field policy. The text hook also supports
-// fields implementing encoding.TextUnmarshaler.
-func DecodeMapstructureYAML(contents []byte, result any, options MapstructureOptions) (map[string]any, error) {
-	decoder := yaml.NewDecoder(bytes.NewReader(contents))
-	var settings map[string]any
-	if err := decodeOne(decoder, &settings); err != nil {
-		return nil, err
-	}
+// Mapping retains source order for settings whose presentation depends on it.
+type Mapping struct {
+	Fields map[string]any
+	root   *yaml.Node
+	exact  bool
+}
 
-	if err := DecodeMapstructure(settings, result, options); err != nil {
-		return nil, err
+func (m *Mapping) UnmarshalYAML(node *yaml.Node) error {
+	m.root = node
+	return node.Decode(&m.Fields)
+}
+
+// SectionKeys lists keys written directly in a top-level mapping, preserving their spelling.
+func (m Mapping) SectionKeys(section string) []string {
+	if m.root == nil || m.root.Kind != yaml.MappingNode {
+		return nil
 	}
-	return settings, nil
+	for i := 0; i < len(m.root.Content); i += 2 {
+		key, value := m.root.Content[i], m.root.Content[i+1]
+		if key.Value != section && (m.exact || !strings.EqualFold(key.Value, section)) {
+			continue
+		}
+		if value.Kind != yaml.MappingNode {
+			return nil
+		}
+		keys := make([]string, 0, len(value.Content)/2)
+		for j := 0; j < len(value.Content); j += 2 {
+			keys = append(keys, value.Content[j].Value)
+		}
+		return keys
+	}
+	return nil
+}
+
+// DecodeMapstructureYAML decodes one mapping and honors its unknown-field policy.
+func DecodeMapstructureYAML(contents []byte, result any, options MapstructureOptions) (Mapping, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(contents))
+	document := Mapping{exact: options.ExactFieldNames}
+	if err := decodeOne(decoder, &document); err != nil {
+		return Mapping{}, err
+	}
+	if err := DecodeMapstructure(document.Fields, result, options); err != nil {
+		return Mapping{}, err
+	}
+	return document, nil
 }
 
 // DecodeMapstructure decodes a settings mapping after a caller has separated any specially decoded fields.

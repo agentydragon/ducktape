@@ -1,6 +1,7 @@
 module
 
 public import Operations.ScheduleEvidence
+public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.HoistedFunctionLink
@@ -40,7 +41,7 @@ inductive MoveProof (promises : List HostPromise) (source candidate : Program) w
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
 def MoveProof.strength : MoveProof ps a b → Strength
-  | .ordered _ => .runs
+  | .ordered _ => .allOutcomes
   | .behavioral level _ => level
 
 theorem MoveProof.holds (proof : MoveProof ps a b) :
@@ -59,6 +60,10 @@ inductive Checked (promises : List HostPromise) (source candidate : Program) (al
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered links => .ordered links
   | .exchanged _ result _ => .behavioral result.strength result.holds
+
+theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) :
+    (Checked.ordered links : Checked ps a b allow).proof.strength = .allOutcomes := by
+  simp [Checked.proof, MoveProof.strength]
 
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
   | .ordered _ => none
@@ -81,11 +86,11 @@ def StartupRead (p : Program) {w : World} (display : Display) (fuel : Nat)
 
 /-- Exact exchanges as well as ordered moves preserve both the live cell
 identity and the result of reading it after either ending. -/
-theorem Checked.startupRead (checked : Checked ps a b allow) (exactRun : checked.proof.strength = .runs)
+theorem Checked.startupRead (checked : Checked ps a b allow) (exactRun : checked.proof.strength = .allOutcomes)
     {w : World} (admitted : HostPromise.Worlds ps w) (display : Display) (fuel : Nat)
     (name : Name) (cell : Addr) (ending : Except Val Unit) (reading : Res w Val) :
     StartupRead a display fuel name cell ending reading ↔ StartupRead b display fuel name cell ending reading := by
-  have runs : Strength.Holds .runs (HostPromise.Worlds ps) a b := exactRun ▸ checked.proof.holds
+  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) a b := exactRun ▸ checked.proof.holds
   obtain ⟨left, right, source, target, perm⟩ := checked.exports w
   cases ending <;> simp [StartupRead, source, target, perm.mem_iff, runs w admitted display fuel]
 
@@ -110,11 +115,12 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
   let second := b.filter fun u => !u.stmt.inert
   -- Equal IDs give the empty exchange script. Keep the capture proof that
   -- replay would otherwise specialize to equality of evaluator runs.
-  let order : Sum (PLift (SameUnits first second)) (PLift (allowInitializerSwap = true ∧ ∀ w display n,
+  let order : Sum (PLift (SameUnits first second)) (PLift (allowInitializerSwap = true ∧
+      ∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n first (linkState w display pair.before.ready) =
         runUnits n second (linkState w display pair.before.ready))) ←
     if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-      let ⟨runs⟩ ← ExactProjectedSwap.checkSchedule pair.before.ready first second
+      let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second
       pure (.inr ⟨swap.1, runs⟩)
     else
       let some ⟨same⟩ := sameUnits? first second | do
@@ -134,8 +140,8 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     match order with
     | .inl ⟨same⟩ => return .ordered (.checked pair ready root empty same exported)
     | .inr ⟨allowed, runs⟩ =>
-      return .exchanged allowed ⟨.runs, exported, by
-        intro w _ display fuel
+      return .exchanged allowed ⟨.allOutcomes, exported, by
+        intro w hw display fuel
         let before := pair.before.forWorld w display
         let after := pair.after.forWorld w display
         have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
@@ -147,15 +153,25 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         | succ fuel =>
           rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
             HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-          exact runs w display (fuel + 1)⟩ none
+          exact runs w hw display (fuel + 1)⟩ none
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
+
+/-- The retained-request attempt has its own linked positions. Keep these
+separate from the first failure used for request attribution and recovery. -/
+structure RetainedFailure where
+  reason : String
+  scheduleFailure : Option ScheduleFailure
+  implicated : Option (List Nat) := none
+  planning : Bool := false
+  importList : Bool := false
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
   reason : String
   units : List Nat := []
   scheduleFailure : Option ScheduleFailure := none
+  retainedFailure : Option RetainedFailure := none
 
 def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 
@@ -233,8 +249,8 @@ crossed unit writes it. A refusal lists the linked unit ids it names.
 The result holds in every world that satisfies `promises`
 (`HostPromise.Worlds`); with none, in every world. Only the pivot proof uses
 their stable intrinsics, to show that an initializer reading one completes
-normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
-pivot rule gives equal endings and equal effects up to a stop (`.stops`),
+normally wherever it runs. Exact exchanges give equal runs (`.allOutcomes`); the
+pivot rule gives equal endings and equal effects up to a stop (`.upToStop`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
 private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
@@ -270,8 +286,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (initial := initial) with
     | .ok ⟨strength, exports, holds⟩ =>
       let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := match strength with
-        | .runs => none
-        | .stops | .endings => some (Thunk.mk fun _ =>
+        | .allOutcomes => none
+        | .upToStop | .endings => some (Thunk.mk fun _ =>
           let locate := locateScheduleUnit source candidate before after
           { reason := exact
             namedUnits := refusal.units.eraseDups.map locate

@@ -3,6 +3,7 @@
 from grafana_foundation_sdk.models import barchart, common, dashboard, table, text, timeseries
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    SELECTED_NODE_EXPORTER_JOIN,
     field_override,
     mimir,
     mimir_multi_variable,
@@ -10,31 +11,59 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     mimir_table_query,
     series_options,
 )
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN, NODE_EXPORTER_LABELS
 
-_EXPORTER_LABELS = 'namespace="monitoring",pod=~"prometheus-node-exporter-.+"'
-_NODE_INFO = f'max by (namespace, pod, node) (kube_pod_info{{{_EXPORTER_LABELS},node=~"$node"}})'
-_POD_MEMORY_LABELS = 'node=~"$node",pod!="",container!="",container!="POD"'
-_RUNNING_MEMORY_REQUESTS = 'sum by (node) (max by (node, namespace, pod, container) (kube_pod_container_resource_requests{resource="memory",unit="byte",node=~"$node"} and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)))'
-
-
-def _node_memory(metric: str) -> str:
-    return f"max by (node) (node_memory_{metric}_bytes{{{_EXPORTER_LABELS}}} * on (namespace, pod) group_left (node) {_NODE_INFO})"
+_RUNNING = 'and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)'
+_CONTAINER_LABELS = "node, namespace, pod, container"
+_WORKING_SET_LABELS = 'node=~"$node",pod!="",container!="",container!="POD"'
+_RESOURCE_LABELS = 'resource="memory",unit="byte",node=~"$node"'
+_NAMESPACE_FILTER = 'namespace=~"$namespace"'
 
 
-def _pod_working_sets(*, selected: bool = False) -> str:
-    labels = _POD_MEMORY_LABELS + (',namespace=~"$namespace"' if selected else "")
-    return (
-        "sum by (node, namespace, pod) (max by (node, namespace, pod, container) "
-        f"(container_memory_working_set_bytes{{{labels}}}"
-        ' and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)))'
-    )
+def _node_memory(metric: str, *, join: str = SELECTED_NODE_EXPORTER_JOIN) -> str:
+    return f"max by (node) (node_memory_{metric}_bytes{{{NODE_EXPORTER_LABELS}}} * {join})"
+
+
+def _running_containers(metric: str, labels: str) -> str:
+    return f"max by ({_CONTAINER_LABELS}) ({metric}{{{labels}}} {_RUNNING})"
+
+
+def _pod_sum(expr: str) -> str:
+    return f"sum by (node, namespace, pod) ({expr})"
+
+
+def _pod_key(expr: str) -> str:
+    return f'label_join({expr}, "pod_key", "/", "node", "namespace", "pod")'
+
+
+def _on_measured_nodes(expr: str) -> str:
+    return f"({expr}) and on (node) ({_NODE_TOTAL})"
+
+
+def _pod_table_value(expr: str) -> str:
+    return _on_measured_nodes(_pod_key(expr))
 
 
 _NODE_TOTAL = _node_memory("MemTotal")
 _NODE_AVAILABLE = _node_memory("MemAvailable")
-_ALL_POD_WORKING_SETS = _pod_working_sets()
+_ALL_POD_WORKING_SETS = _pod_sum(_running_containers("container_memory_working_set_bytes", _WORKING_SET_LABELS))
 _TOTAL_POD_WORKING_SET = f"sum by (node) ({_ALL_POD_WORKING_SETS})"
-_SELECTED_POD_WORKING_SETS = _pod_working_sets(selected=True)
+_ALL_REQUESTS = _running_containers("kube_pod_container_resource_requests", _RESOURCE_LABELS)
+_RUNNING_MEMORY_REQUESTS = f"sum by (node) ({_ALL_REQUESTS})"
+
+_SELECTED_CONTAINER_WORKING_SETS = _running_containers(
+    "container_memory_working_set_bytes", f"{_WORKING_SET_LABELS},{_NAMESPACE_FILTER}"
+)
+_SELECTED_POD_WORKING_SETS = _pod_sum(_SELECTED_CONTAINER_WORKING_SETS)
+_SELECTED_RESOURCES = f"{_RESOURCE_LABELS},{_NAMESPACE_FILTER}"
+_SELECTED_REQUESTS = _running_containers("kube_pod_container_resource_requests", _SELECTED_RESOURCES)
+_SELECTED_LIMITS = f"{_running_containers('kube_pod_container_resource_limits', _SELECTED_RESOURCES)} {_RUNNING}"
+_POD_REQUESTS = _pod_sum(_SELECTED_REQUESTS)
+_POD_LIMITS = _pod_sum(_SELECTED_LIMITS)
+_MISSING_LIMIT_COUNT = (
+    f"count by (node, namespace, pod) (({_SELECTED_CONTAINER_WORKING_SETS})"
+    f" unless on ({_CONTAINER_LABELS}) ({_SELECTED_LIMITS}))"
+)
 
 _TOP_POD_WORKING_SETS = f"({_SELECTED_POD_WORKING_SETS}) and on (node, namespace, pod) topk by (node) (6, max_over_time(({_SELECTED_POD_WORKING_SETS})[${{__range_s}}s:1m] @ end()))"
 _OTHER_PODS = f"({_TOTAL_POD_WORKING_SET}) - sum by (node) ({_TOP_POD_WORKING_SETS})"
@@ -44,9 +73,12 @@ _HOST_REMAINDER = f"({_NODE_USED}) - ({_TOTAL_POD_WORKING_SET})"
 _MEMORY_PRESSURE = f'max by (node) (kube_node_status_condition{{condition="MemoryPressure",status="true",node=~"$node"}} and on (node) ({_NODE_TOTAL})) or on (node) (0 * max by (node) (kube_node_status_condition{{condition="MemoryPressure",status="false",node=~"$node"}} and on (node) ({_NODE_TOTAL})))'
 
 
-_NODE_VARIABLE_QUERY = 'query_result(max by (node) (max by (node) (node_memory_MemTotal_bytes{namespace="monitoring",pod=~"prometheus-node-exporter-.+"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))))'
+_NODE_VARIABLE_QUERY = f"query_result(max by (node) ({_node_memory('MemTotal', join=NODE_EXPORTER_JOIN)}))"
 
-_NAMESPACE_VARIABLE_QUERY = 'query_result(max by (namespace) (container_memory_working_set_bytes{node=~"$node",container!="",container!="POD"} and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)))'
+_NAMESPACE_VARIABLE_QUERY = (
+    'query_result(max by (namespace) (container_memory_working_set_bytes{node=~"$node",container!="",container!="POD"} '
+    f"{_RUNNING}))"
+)
 
 
 def _node_table_transforms(columns: tuple[str, ...]) -> list[dashboard.DataTransformerConfig]:
@@ -99,8 +131,8 @@ def build_dashboard() -> dashboard.Dashboard:
                     for ref_id, expr in (
                         ("A", _NODE_TOTAL),
                         ("B", _NODE_AVAILABLE),
-                        ("C", f"({_TOTAL_POD_WORKING_SET}) and on (node) ({_NODE_TOTAL})"),
-                        ("D", f"({_RUNNING_MEMORY_REQUESTS}) and on (node) ({_NODE_TOTAL})"),
+                        ("C", _on_measured_nodes(_TOTAL_POD_WORKING_SET)),
+                        ("D", _on_measured_nodes(_RUNNING_MEMORY_REQUESTS)),
                         ("E", _MEMORY_PRESSURE),
                         ("F", _NODE_USED),
                         ("G", _HOST_REMAINDER),
@@ -182,25 +214,13 @@ def build_dashboard() -> dashboard.Dashboard:
                 targets=[
                     mimir_table_query(expr, ref_id=ref_id).build()
                     for ref_id, expr in (
-                        (
-                            "A",
-                            f'(label_join({_SELECTED_POD_WORKING_SETS}, "pod_key", "/", "node", "namespace", "pod")) and on (node) ({_NODE_TOTAL})',
-                        ),
-                        (
-                            "B",
-                            f'(label_join(sum by (node, namespace, pod) (max by (node, namespace, pod, container) (kube_pod_container_resource_requests{{resource="memory",unit="byte",node=~"$node",namespace=~"$namespace"}} and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1))), "pod_key", "/", "node", "namespace", "pod")) and on (node) ({_NODE_TOTAL})',
-                        ),
-                        (
-                            "C",
-                            f'(label_join(sum by (node, namespace, pod) (max by (node, namespace, pod, container) (kube_pod_container_resource_limits{{resource="memory",unit="byte",node=~"$node",namespace=~"$namespace"}} and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1)) and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1)), "pod_key", "/", "node", "namespace", "pod")) and on (node) ({_NODE_TOTAL})',
-                        ),
-                        (
-                            "D",
-                            f'(label_join(count by (node, namespace, pod) ((max by (node, namespace, pod, container) (container_memory_working_set_bytes{{node=~"$node",pod!="",container!="",container!="POD",namespace=~"$namespace"}} and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1))) unless on (node, namespace, pod, container) (max by (node, namespace, pod, container) (kube_pod_container_resource_limits{{resource="memory",unit="byte",node=~"$node",namespace=~"$namespace"}} and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1)) and on (namespace, pod) (kube_pod_status_phase{{phase="Running"}} == 1))), "pod_key", "/", "node", "namespace", "pod")) and on (node) ({_NODE_TOTAL})',
-                        ),
+                        ("A", _pod_table_value(_SELECTED_POD_WORKING_SETS)),
+                        ("B", _pod_table_value(_POD_REQUESTS)),
+                        ("C", _pod_table_value(_POD_LIMITS)),
+                        ("D", _pod_table_value(_MISSING_LIMIT_COUNT)),
                         (
                             "E",
-                            f'label_join(100 * ({_SELECTED_POD_WORKING_SETS}) / on (node) group_left() ({_NODE_TOTAL}), "pod_key", "/", "node", "namespace", "pod")',
+                            _pod_key(f"100 * ({_SELECTED_POD_WORKING_SETS}) / on (node) group_left() ({_NODE_TOTAL})"),
                         ),
                     )
                 ],
@@ -272,9 +292,9 @@ def build_dashboard() -> dashboard.Dashboard:
                     mimir_query(expr, legend=legend, ref_id=chr(ord("A") + index)).build()
                     for index, (expr, legend) in enumerate(
                         (
-                            (f"({_TOP_POD_WORKING_SETS}) and on (node) ({_NODE_TOTAL})", "{{namespace}}/{{pod}}"),
-                            (f"({_OTHER_PODS}) and on (node) ({_NODE_TOTAL})", "Other Pods"),
-                            (f"({_HOST_REMAINDER}) and on (node) ({_NODE_TOTAL})", "Host / unattributed"),
+                            (_on_measured_nodes(_TOP_POD_WORKING_SETS), "{{namespace}}/{{pod}}"),
+                            (_on_measured_nodes(_OTHER_PODS), "Other Pods"),
+                            (_on_measured_nodes(_HOST_REMAINDER), "Host / unattributed"),
                             (_NODE_TOTAL, "Node capacity"),
                         )
                     )

@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"sync/atomic"
-	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"github.com/sethvargo/go-retry"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -33,32 +32,24 @@ func addPolicyFeed[T any](w *Watches, kind watchhealth.Kind, namespace string, w
 	var synced atomic.Bool
 	w.synced = append(w.synced, synced.Load)
 	w.feeds = append(w.feeds, func(ctx context.Context) {
-		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-		var failures uint64
 		current := map[string]string{}
-		for ctx.Err() == nil {
-			streamCtx, stop := context.WithCancel(ctx)
+		follow := func(streamCtx context.Context) (bool, error) {
 			next, err := watch(streamCtx)
-			if err == nil {
-				err = followFeed(next, namespace, current, *handlers, func() {
-					w.health.RecordSuccess(kind)
-					synced.Store(true)
-					failures = 0
-				})
+			if err != nil {
+				return false, err
 			}
-			stop()
-			if ctx.Err() != nil {
-				return
-			}
+			complete := false
+			err = followFeed(next, namespace, current, *handlers, func() {
+				w.health.RecordSuccess(kind)
+				synced.Store(true)
+				complete = true
+			})
+			return complete, err
+		}
+		streaming.FollowSnapshots(ctx, follow, func(err error) {
 			w.health.RecordFailure(kind, err)
 			slog.WarnContext(ctx, "PolicyService watch ended", "kind", kind, "error", err)
-			delay, _ := backoff(failures)
-			failures++
-			select {
-			case <-ctx.Done():
-			case <-time.After(delay):
-			}
-		}
+		})
 	})
 }
 

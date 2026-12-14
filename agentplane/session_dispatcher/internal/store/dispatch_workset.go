@@ -72,7 +72,7 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 		receipt_version,legacy_deletion_receipt,bucket
 	FROM (SELECT * FROM active UNION ALL SELECT * FROM recent) workset
 	ORDER BY bucket,CASE WHEN bucket=0 THEN rank ELSE -rank END`
-	err = postgres.ReadTransaction(ctx, s.DB, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := validateDispatchCoverage(ctx, tx, after, resuming); err != nil {
 			return err
 		}

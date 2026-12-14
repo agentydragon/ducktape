@@ -2,6 +2,7 @@ package mcpexec
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -209,8 +210,9 @@ func (a *previewAccount) Token(context.Context, string) (*linkage.Token, error) 
 
 func (a *previewAccount) link(e *Executor) {
 	a.token.Store(&linkage.Token{AccessToken: "first"})
-	e.server = httpServer{credential: linkedAccount{serverID: e.key}}
-	e.linkages = a
+	e.current.linked = &linkedToken{
+		linkages: a, serverID: e.key, bound: time.Second, fingerprint: sha256.Sum256([]byte("first")),
+	}
 }
 
 func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing.T) {
@@ -256,6 +258,7 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	})
 
 	executor := previewExecutor(t, "mail-alias", server)
+	account.link(executor)
 	for _, thread := range []bool{false, true} {
 		got := executor.GmailMailLabelNames(t.Context(), "current-account", thread, []string{"Label_19"})
 		if len(got) != 1 || got[0].GetTitle() != "Deployments/Reviewed" {
@@ -265,9 +268,11 @@ func TestGmailMailLabelsRequireTheRecordedResourceInTheCurrentMailbox(t *testing
 	if got := executor.GmailMailLabelNames(t.Context(), "former-account", false, []string{"Label_19"}); len(got) != 0 {
 		t.Errorf("receipt from former mailbox produced %v", got)
 	}
-	account.link(executor)
 	if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{"Label_20"}); got != nil {
 		t.Errorf("labels survived an account change during labels_get: %v", got)
+	}
+	if got := executor.GmailMailLabelNames(t.Context(), "current-account", false, []string{"stale"}); got != nil {
+		t.Errorf("stale session returned labels: %v", got)
 	}
 	close(labelCalls)
 	var ids []string

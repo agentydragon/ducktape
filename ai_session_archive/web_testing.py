@@ -1,12 +1,7 @@
 """Fake owner settings and a signed owner session for the archive web tests."""
 
-import base64
-import json
-import time
-
-from itsdangerous import TimestampSigner
-
 from ai_session_archive.web_settings import WebSettings
+from testing.oidc_session import login_cookie
 
 
 def fake_web_settings(*, public_base_url: str = "http://testserver") -> WebSettings:
@@ -22,13 +17,9 @@ def fake_web_settings(*, public_base_url: str = "http://testserver") -> WebSetti
 
 
 def owner_session_cookie(settings: WebSettings) -> str:
-    session = {
-        "user": {
-            "issuer": settings.oidc_issuer,
-            "subject": settings.oidc_allowed_subject,
-            "username": "fake-user",
-            "expires_at": time.time() + 600,
-        }
-    }
-    payload = base64.b64encode(json.dumps(session).encode())
-    return TimestampSigner(settings.oidc_session_secret.get_secret_value()).sign(payload).decode()
+    return login_cookie(
+        settings.oidc_session_secret,
+        issuer=settings.oidc_issuer,
+        subject=settings.oidc_allowed_subject,
+        username="fake-user",
+    )

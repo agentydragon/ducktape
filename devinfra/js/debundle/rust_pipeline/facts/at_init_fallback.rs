@@ -747,20 +747,5 @@ impl Visit for UntrustedAtInitInlineFnFallbackFinder<'_> {
         node.visit_children_with(self);
     }
 
-    fn visit_function(&mut self, _node: &Function) {}
-    fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        node.key.visit_with(self);
-    }
-    // Class decorators and extends are eager; the shared member traversal
-    // includes computed keys, static initializers and blocks, not lazy bodies.
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        visit_eager_member_parts(self, member);
-    }
+    lazy_boundary::impl_eager_only_visits!();
 }

@@ -25,8 +25,6 @@ from agentplane.session_dispatcher.dispatcher.testing_client import (
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
-SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
-
 
 async def test_history_openings_do_not_create_app_thread_metadata(
     sandbox: SandboxCluster,
@@ -67,11 +65,10 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     sandbox_uid = sandbox.destination.target.uid
 
     opened = await http.post(
-        SESSIONS,
+        f"/environment-uids/{sandbox_uid}/sessions",
         json={
             "session_id": str(session_id),
-            "sandbox_uid": sandbox_uid,
-            "identity_name": sandbox.execution_identity_name,
+            "identity_uid": sandbox.execution_identity_uid,
             "spec": MessageToDict(spec),
         },
     )

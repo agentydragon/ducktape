@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -15,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
@@ -33,7 +33,11 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if defaults.GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX || defaults.GetModel() != "model-a" || defaults.GetReasoningEffort() != "high" || setup == nil || *setup != "setup" {
 		t.Fatalf("unexpected preset defaults: spec=%v setup=%v", defaults, setup)
 	}
-	merged, err := sessionclient.ParseSessionSpec(defaults, map[string]any{"model": "", "instructions": "request"})
+	fields, err := structpb.NewStruct(map[string]any{"model": "", "instructions": "request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := parseSessionSpec(defaults, fields)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,5 +88,24 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 	got := status.Convert(sessionRPCError(status.Error(codes.Unavailable, "private-upstream-diagnostic"), operation))
 	if got.Code() != codes.Unavailable || !strings.Contains(got.Message(), operation) || strings.Contains(got.Message(), "private-upstream-diagnostic") {
 		t.Fatalf("unexpected Dispatcher error: %v", got)
+	}
+}
+
+func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
+	sandbox := &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Name: "sandbox", Uid: "current-uid"},
+		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
+	}
+	defaults, _, err := sessionDefaults(
+		map[string]settings.SandboxPreset{"work": {ThreadPreset: "central"}},
+		map[string]settings.ThreadPreset{"central": {Harness: "HARNESS_CENTRAL_SAMPLER"}},
+		sandbox, false, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if got.GetName() != "sandbox" || got.GetUid() != "current-uid" {
+		t.Fatalf("central sampler placement lost the Sandbox incarnation: %v", defaults.GetPlacement())
 	}
 }

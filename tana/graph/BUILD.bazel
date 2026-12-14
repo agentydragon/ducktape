@@ -18,6 +18,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":graph",
+        "//tana/domain:nodes",
         "@pypi//pydantic",
     ],
 )

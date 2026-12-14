@@ -209,13 +209,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 	defer response.Body.Close()
 	requestID := response.Header.Get(requestIDHeader)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, err := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
-		if err != nil {
-			return nil, providerio.ProviderTransportError(ctx, err)
-		}
-		return nil, providerio.ProviderStatusError(response, "Anthropic", map[string]any{
-			"http_status": response.StatusCode, "provider_request_id": requestID, "content_type": response.Header.Get("Content-Type"), "body": string(body),
-		})
+		return nil, providerio.ProviderStatusError(ctx, response, "Anthropic", requestIDHeader, protocol.MaxProviderStreamBytes)
 	}
 	result, err := ReadStream(ctx, response.Body, evidence, compaction, hooks)
 	if err != nil {

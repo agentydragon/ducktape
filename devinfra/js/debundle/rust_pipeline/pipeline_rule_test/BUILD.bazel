@@ -1,4 +1,5 @@
 load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//devinfra/js/debundle/rust_pipeline:debundle_cli.bzl", "debundle_cli")
 load("//devinfra/js/debundle/rust_pipeline:pipeline.bzl", "debundle_apply")
 load("//devinfra/python:defs.bzl", "py_test")
@@ -254,25 +255,17 @@ shared_analysis_test(
     variants = [":tree_projection_inputs"],
 )
 
-py_test(
+js_test(
     name = "shared_analysis_behavior_test",
-    srcs = ["shared_analysis_behavior_test.py"],
     data = [
         "//devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:a",
         "//devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:b",
-        "@nodejs_linux_amd64//:bin/node",
     ],
+    entry_point = "shared_analysis_behavior_test.mjs",
     env = {
-        "OUTPUT_A": "$(rlocationpath //devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:a)",
-        "OUTPUT_B": "$(rlocationpath //devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:b)",
-        "NODE": "$(rlocationpath @nodejs_linux_amd64//:bin/node)",
+        "OUTPUT_A": "$(rootpath //devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:a)",
+        "OUTPUT_B": "$(rootpath //devinfra/js/debundle/rust_pipeline/pipeline_rule_test/shared_analysis:b)",
     },
-    deps = [
-        "//:conftest",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
 )
 
 test_suite(name = "tests")

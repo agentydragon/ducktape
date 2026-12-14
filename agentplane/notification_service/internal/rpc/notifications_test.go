@@ -27,7 +27,7 @@ import (
 func TestCreateSubscriptionFollowsAnActionRequest(t *testing.T) {
 	server := newServer(t)
 	request := createRequest("create")
-	response, err := server.client.CreateSubscription(bearing(t, identityCaller), request)
+	response, err := server.owner.CreateSubscription(callContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +58,11 @@ func TestCreateSubscriptionFollowsAnActionRequest(t *testing.T) {
 func TestCreateSubscriptionReplaysItsIdempotencyKey(t *testing.T) {
 	server := newServer(t)
 	request := createRequest("replay")
-	first, err := server.client.CreateSubscription(bearing(t, identityCaller), request)
+	first, err := server.owner.CreateSubscription(callContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := server.client.CreateSubscription(bearing(t, identityCaller), request)
+	replayed, err := server.owner.CreateSubscription(callContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCreateSubscriptionReplaysItsIdempotencyKey(t *testing.T) {
 		t.Errorf("replay = %v, want %v", replayed, first)
 	}
 	other := createRequest("replay")
-	_, err = server.client.CreateSubscription(bearing(t, identityCaller), other)
+	_, err = server.owner.CreateSubscription(callContext(t), other)
 	requireCode(t, err, codes.AlreadyExists)
 }
 
@@ -93,7 +93,7 @@ func TestSessionAddressedCreationRetainsAnExistingSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.record(t, stored, 2)
-	retried, err := s.client.CreateSubscription(bearing(t, identityCaller), request)
+	retried, err := s.owner.CreateSubscription(callContext(t), request)
 	if err != nil || retried.GetSubscription().GetId() != stored.GetId() || retried.GetSubscription().GetSessionId() != stored.GetSessionId() {
 		t.Fatalf("retained subscription = %v, %v", retried, err)
 	}
@@ -101,37 +101,36 @@ func TestSessionAddressedCreationRetainsAnExistingSubscription(t *testing.T) {
 
 func TestCreateSubscriptionRefusesWhatTheCallerCannotFollowAndStoresNothing(t *testing.T) {
 	cases := []struct {
-		name string
-		// token defaults to the test Identity's workload.
-		token  string
-		change func(*notificationspb.CreateSubscriptionRequest)
-		want   codes.Code
+		name    string
+		asOther bool
+		change  func(*notificationspb.CreateSubscriptionRequest)
+		want    codes.Code
 	}{
-		{"another Identity", otherIdentityCaller, func(*notificationspb.CreateSubscriptionRequest) {}, codes.NotFound},
-		{"no Session", "", func(r *notificationspb.CreateSubscriptionRequest) { r.SessionId = "missing-session" }, codes.NotFound},
-		{"no source", "", func(r *notificationspb.CreateSubscriptionRequest) { r.Source = nil }, codes.InvalidArgument},
-		{"Action request that is no UUID", "", func(r *notificationspb.CreateSubscriptionRequest) { r.Source.GetActions().RequestId = "request" }, codes.InvalidArgument},
-		{"negative sequence", "", func(r *notificationspb.CreateSubscriptionRequest) { r.Source.GetActions().AfterSequence = -1 }, codes.InvalidArgument},
-		{"no idempotency key", "", func(r *notificationspb.CreateSubscriptionRequest) { r.IdempotencyKey = "" }, codes.InvalidArgument},
-		{"empty Session ID", "", func(r *notificationspb.CreateSubscriptionRequest) { r.SessionId = "" }, codes.InvalidArgument},
-		{"lifetime below a day", "", func(r *notificationspb.CreateSubscriptionRequest) { r.LifetimeDays = proto.Int32(0) }, codes.InvalidArgument},
-		{"lifetime beyond 30 days", "", func(r *notificationspb.CreateSubscriptionRequest) { r.LifetimeDays = proto.Int32(31) }, codes.InvalidArgument},
+		{"another Identity", true, func(*notificationspb.CreateSubscriptionRequest) {}, codes.NotFound},
+		{"no Session", false, func(r *notificationspb.CreateSubscriptionRequest) { r.SessionId = "missing-session" }, codes.NotFound},
+		{"no source", false, func(r *notificationspb.CreateSubscriptionRequest) { r.Source = nil }, codes.InvalidArgument},
+		{"Action request that is no UUID", false, func(r *notificationspb.CreateSubscriptionRequest) { r.Source.GetActions().RequestId = "request" }, codes.InvalidArgument},
+		{"negative sequence", false, func(r *notificationspb.CreateSubscriptionRequest) { r.Source.GetActions().AfterSequence = -1 }, codes.InvalidArgument},
+		{"no idempotency key", false, func(r *notificationspb.CreateSubscriptionRequest) { r.IdempotencyKey = "" }, codes.InvalidArgument},
+		{"empty Session ID", false, func(r *notificationspb.CreateSubscriptionRequest) { r.SessionId = "" }, codes.InvalidArgument},
+		{"lifetime below a day", false, func(r *notificationspb.CreateSubscriptionRequest) { r.LifetimeDays = proto.Int32(0) }, codes.InvalidArgument},
+		{"lifetime beyond 30 days", false, func(r *notificationspb.CreateSubscriptionRequest) { r.LifetimeDays = proto.Int32(31) }, codes.InvalidArgument},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			server := newServer(t)
 			request := createRequest("refused")
 			c.change(request)
-			token := c.token
-			if token == "" {
-				token = identityCaller
+			caller := server.owner
+			if c.asOther {
+				caller = server.other
 			}
-			_, err := server.client.CreateSubscription(bearing(t, token), request)
+			_, err := caller.CreateSubscription(callContext(t), request)
 			requireCode(t, err, c.want)
 			if len(server.actions.asked()) != 0 {
 				t.Errorf("Action Service asked about a subscription that was refused before: %v", server.actions.asked())
 			}
-			listed, err := server.client.ListSubscriptions(bearing(t, token), &notificationspb.ListSubscriptionsRequest{})
+			listed, err := caller.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,12 +156,12 @@ func TestCreateSubscriptionAnswersAFaultOfACollaboratorWithoutItsText(t *testing
 		t.Run(c.name, func(t *testing.T) {
 			server := newServer(t)
 			c.fail(server, c.cause)
-			_, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("faulted"))
+			_, err := server.owner.CreateSubscription(callContext(t), createRequest("faulted"))
 			requireCode(t, err, c.want)
 			if strings.Contains(status.Convert(err).Message(), "secret") {
 				t.Errorf("the client was told %q", status.Convert(err).Message())
 			}
-			listed, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{})
+			listed, err := server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 			if err != nil || len(listed.GetSubscriptions()) != 0 {
 				t.Errorf("listed %v, %v", listed, err)
 			}
@@ -192,7 +191,7 @@ func TestSubscriptionCreationAuthorizesTheRecordedSessionIdentity(t *testing.T) 
 		t.Run(test.name, func(t *testing.T) {
 			s := newServer(t)
 			s.openings.sessions[testSession] = test.session(s)
-			_, err := s.client.CreateSubscription(bearing(t, identityCaller), createRequest("fenced-opening"))
+			_, err := s.owner.CreateSubscription(callContext(t), createRequest("fenced-opening"))
 			requireCode(t, err, codes.NotFound)
 			s.requireNoSubscribedSession(t)
 			if len(s.actions.asked()) != 0 {
@@ -205,7 +204,7 @@ func TestSubscriptionCreationAuthorizesTheRecordedSessionIdentity(t *testing.T) 
 func TestACallThatOutlastsTheRequestTimeoutFails(t *testing.T) {
 	server := newServer(t, func(c *serverConfig) { c.requestTimeout = 100 * time.Millisecond })
 	server.openings.hangs = true
-	_, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("hangs"))
+	_, err := server.owner.CreateSubscription(callContext(t), createRequest("hangs"))
 	requireCode(t, err, codes.DeadlineExceeded)
 }
 
@@ -227,7 +226,7 @@ func githubRequest(key string) *notificationspb.CreateSubscriptionRequest {
 func TestCreateSubscriptionFollowsAGitHubSubjectUnderTheAccessItWasAuthorizedWith(t *testing.T) {
 	server := newServer(t)
 	request := githubRequest("github")
-	response, err := server.client.CreateSubscription(bearing(t, identityCaller), request)
+	response, err := server.owner.CreateSubscription(callContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,10 +251,10 @@ func TestCreateSubscriptionFollowsAGitHubSubjectUnderTheAccessItWasAuthorizedWit
 
 func TestCreateSubscriptionRefusesAGitHubSourceWhileTheProviderIsOff(t *testing.T) {
 	server := newServer(t, func(c *serverConfig) { c.githubDisabled = true })
-	_, err := server.client.CreateSubscription(bearing(t, identityCaller), githubRequest("disabled"))
+	_, err := server.owner.CreateSubscription(callContext(t), githubRequest("disabled"))
 	requireCode(t, err, codes.PermissionDenied)
 	// An Action request is not a GitHub source.
-	if _, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("actions")); err != nil {
+	if _, err := server.owner.CreateSubscription(callContext(t), createRequest("actions")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -278,7 +277,7 @@ func TestCreateSubscriptionMapsWhatGitHubRefusesToStatusCodes(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			server := newServer(t)
 			server.github.failWith(c.err)
-			_, err := server.client.CreateSubscription(bearing(t, identityCaller), githubRequest("refused"))
+			_, err := server.owner.CreateSubscription(callContext(t), githubRequest("refused"))
 			requireCode(t, err, c.want)
 			if strings.Contains(status.Convert(err).Message(), "secret") {
 				t.Errorf("the client was told %q", status.Convert(err).Message())
@@ -297,7 +296,7 @@ func TestCreateSubscriptionMapsWhatGitHubRefusesToStatusCodes(t *testing.T) {
 			} else if retry != nil {
 				t.Errorf("retry info %v on a failure that is not a rate limit", retry)
 			}
-			listed, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{})
+			listed, err := server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 			if err != nil || len(listed.GetSubscriptions()) != 0 {
 				t.Errorf("listed %v, %v", listed, err)
 			}
@@ -308,7 +307,7 @@ func TestCreateSubscriptionMapsWhatGitHubRefusesToStatusCodes(t *testing.T) {
 func TestRenewAndCancelFollowTheSubscriptionsVersion(t *testing.T) {
 	server := newServer(t)
 	created := server.subscribe(t, "renew")
-	renewed, err := server.client.RenewSubscription(bearing(t, identityCaller), &notificationspb.RenewSubscriptionRequest{
+	renewed, err := server.owner.RenewSubscription(callContext(t), &notificationspb.RenewSubscriptionRequest{
 		SubscriptionId: created.GetId(), Version: created.GetVersion(), LifetimeDays: proto.Int32(30),
 	})
 	if err != nil {
@@ -319,11 +318,11 @@ func TestRenewAndCancelFollowTheSubscriptionsVersion(t *testing.T) {
 		!proto.Equal(subscription.GetSource(), created.GetSource()) {
 		t.Errorf("renewed = %v, created %v", subscription, created)
 	}
-	got, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: created.GetId()})
+	got, err := server.owner.GetSubscription(callContext(t), &notificationspb.GetSubscriptionRequest{SubscriptionId: created.GetId()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{})
+	listed, err := server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,22 +331,22 @@ func TestRenewAndCancelFollowTheSubscriptionsVersion(t *testing.T) {
 	}
 
 	// A renewal of a version that has moved on is refused, as is a renewal of a cancelled subscription.
-	_, err = server.client.RenewSubscription(bearing(t, identityCaller), &notificationspb.RenewSubscriptionRequest{
+	_, err = server.owner.RenewSubscription(callContext(t), &notificationspb.RenewSubscriptionRequest{
 		SubscriptionId: created.GetId(), Version: created.GetVersion(),
 	})
 	requireCode(t, err, codes.Aborted)
-	cancelled, err := server.client.CancelSubscription(bearing(t, identityCaller), &notificationspb.CancelSubscriptionRequest{SubscriptionId: created.GetId()})
+	cancelled, err := server.owner.CancelSubscription(callContext(t), &notificationspb.CancelSubscriptionRequest{SubscriptionId: created.GetId()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !cancelled.GetSubscription().GetCancelled() {
 		t.Errorf("cancelled = %v", cancelled)
 	}
-	_, err = server.client.RenewSubscription(bearing(t, identityCaller), &notificationspb.RenewSubscriptionRequest{
+	_, err = server.owner.RenewSubscription(callContext(t), &notificationspb.RenewSubscriptionRequest{
 		SubscriptionId: created.GetId(), Version: cancelled.GetSubscription().GetVersion(),
 	})
 	requireCode(t, err, codes.Aborted)
-	again, err := server.client.CancelSubscription(bearing(t, identityCaller), &notificationspb.CancelSubscriptionRequest{SubscriptionId: created.GetId()})
+	again, err := server.owner.CancelSubscription(callContext(t), &notificationspb.CancelSubscriptionRequest{SubscriptionId: created.GetId()})
 	if err != nil || !proto.Equal(again.GetSubscription(), cancelled.GetSubscription()) {
 		t.Errorf("cancelling again = %v, %v", again, err)
 	}
@@ -363,7 +362,7 @@ func TestRenewRefusesWhatIsNotAVersionOrALifetime(t *testing.T) {
 		"too long":    {SubscriptionId: created.GetId(), Version: 1, LifetimeDays: proto.Int32(31)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := server.client.RenewSubscription(bearing(t, identityCaller), request)
+			_, err := server.owner.RenewSubscription(callContext(t), request)
 			requireCode(t, err, codes.InvalidArgument)
 		})
 	}
@@ -374,7 +373,7 @@ func TestListSubscriptionsContinuesAfterTheLastIDOfAPage(t *testing.T) {
 	for _, key := range []string{"first", "second", "third"} {
 		server.subscribe(t, key)
 	}
-	all, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{})
+	all, err := server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +381,7 @@ func TestListSubscriptionsContinuesAfterTheLastIDOfAPage(t *testing.T) {
 		t.Fatalf("listed %v", all)
 	}
 	after := all.GetSubscriptions()[0].GetId()
-	rest, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{AfterId: &after})
+	rest, err := server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{AfterId: &after})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,23 +390,23 @@ func TestListSubscriptionsContinuesAfterTheLastIDOfAPage(t *testing.T) {
 		t.Errorf("after %s listed %v, want the last two of %v", after, rest, all)
 	}
 	bad := "not-a-uuid"
-	_, err = server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{AfterId: &bad})
+	_, err = server.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{AfterId: &bad})
 	requireCode(t, err, codes.InvalidArgument)
 }
 
 // ownedCalls are the calls about a subscription, each of which only their owner may make.
-func ownedCalls(server testServer, subscription *notificationspb.Subscription) map[string]func(context.Context) error {
+func ownedCalls(caller notificationspb.NotificationsClient, subscription *notificationspb.Subscription) map[string]func(context.Context) error {
 	return map[string]func(context.Context) error{
 		"GetSubscription": func(ctx context.Context) error {
-			_, err := server.client.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()})
+			_, err := caller.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()})
 			return err
 		},
 		"RenewSubscription": func(ctx context.Context) error {
-			_, err := server.client.RenewSubscription(ctx, &notificationspb.RenewSubscriptionRequest{SubscriptionId: subscription.GetId(), Version: 1})
+			_, err := caller.RenewSubscription(ctx, &notificationspb.RenewSubscriptionRequest{SubscriptionId: subscription.GetId(), Version: 1})
 			return err
 		},
 		"CancelSubscription": func(ctx context.Context) error {
-			_, err := server.client.CancelSubscription(ctx, &notificationspb.CancelSubscriptionRequest{SubscriptionId: subscription.GetId()})
+			_, err := caller.CancelSubscription(ctx, &notificationspb.CancelSubscriptionRequest{SubscriptionId: subscription.GetId()})
 			return err
 		},
 	}
@@ -417,18 +416,16 @@ func TestAnotherIdentitySeesNoSubscriptionOfTheCaller(t *testing.T) {
 	server := newServer(t)
 	subscription := server.subscribe(t, "private")
 	server.record(t, subscription, 1)
-	stranger := func(t *testing.T) context.Context { return bearing(t, otherIdentityCaller) }
-
-	subscriptions, err := server.client.ListSubscriptions(stranger(t), &notificationspb.ListSubscriptionsRequest{})
+	subscriptions, err := server.other.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 	requireCode(t, err, codes.OK)
 	if err == nil && len(subscriptions.GetSubscriptions()) != 0 {
 		t.Errorf("listed %v, %v", subscriptions, err)
 	}
-	for name, call := range ownedCalls(server, subscription) {
-		t.Run(name, func(t *testing.T) { requireCode(t, call(stranger(t)), codes.NotFound) })
+	for name, call := range ownedCalls(server.other, subscription) {
+		t.Run(name, func(t *testing.T) { requireCode(t, call(callContext(t)), codes.NotFound) })
 	}
 	// None of it touched the owner's.
-	if got, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil || got.GetSubscription().GetCancelled() {
+	if got, err := server.owner.GetSubscription(callContext(t), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil || got.GetSubscription().GetCancelled() {
 		t.Errorf("owner's subscription = %v, %v", got, err)
 	}
 }
@@ -439,11 +436,11 @@ func TestSameIdentityInRecreatedSandboxStillOwnsItsSessionSubscriptions(t *testi
 	server.record(t, subscription, 1)
 	successor := server.recreateSandbox(t)
 
-	subscriptions, err := successor.ListSubscriptions(bearing(t, ""), &notificationspb.ListSubscriptionsRequest{})
+	subscriptions, err := successor.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
 	if err != nil || len(subscriptions.GetSubscriptions()) != 1 || subscriptions.GetSubscriptions()[0].GetId() != subscription.GetId() {
 		t.Errorf("listed %v, %v; want the Session subscription", subscriptions, err)
 	}
-	if _, err := successor.GetSubscription(bearing(t, ""), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil {
+	if _, err := successor.GetSubscription(callContext(t), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil {
 		t.Fatalf("get subscription = %v", err)
 	}
 }
@@ -453,7 +450,7 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentity(t *testing.T) {
 	server := newServer(t)
 	identity := server.identity
 	server.openings.sessions[testSession].Identity = identity
-	response, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("identity"))
+	response, err := server.owner.CreateSubscription(callContext(t), createRequest("identity"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +474,7 @@ func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 	server.openings.sessions[testSession].Identity = &identitypb.Identity{Name: owner.Name, Uid: "replacement-uid"}
 
 	askedActions := len(server.actions.asked())
-	_, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("replaced-identity"))
+	_, err := server.owner.CreateSubscription(callContext(t), createRequest("replaced-identity"))
 	requireCode(t, err, codes.NotFound)
 	if len(server.actions.asked()) != askedActions {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")

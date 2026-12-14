@@ -27,6 +27,9 @@ passed:
 - `//agentplane/system_tests/vm:test_tcg_vmi_shutdown_policy`
 - `//agentplane/system_tests/vm:test_tcg_vmi_shutdown_proof_progress`
 
+The two TCG targets now run together under
+[`//agentplane/system_tests/vm:test_tcg_vmi_shutdown_checks`](../README.md#routine-ci-and-when-to-reproduce).
+
 The helper tests exercise a two-level proof-shell-to-`findmnt` tree, a real Linux shebang
 process whose `/proc/<pid>/comm` is the script basename, argument redaction, and an explicit
 incomplete result at the traversal bound. The proof parser tests cover both mountpoints,

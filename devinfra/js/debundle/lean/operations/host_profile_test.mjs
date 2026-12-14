@@ -221,3 +221,133 @@ test("the inherited and global Array constructors dispatch identically", () => {
   assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
 });
+
+const bareGlobal = [
+  "--host-promise",
+  "ecmascript",
+  "--host-promise",
+  "ecmascript-global",
+  "--reference-string-compilation",
+];
+const property = "global-property-undefined:optionalService";
+
+test("an isolated global property needs its own observation, independent of typeof and the binding", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-property-"));
+  const source = path.join(dir, "entry.mjs");
+  const move = operationsFile(0, "probe.mjs");
+  const owner = 'const root = Function("return this")();';
+  writeFileSync(
+    source,
+    owner + " Object.prototype.unrelated = 7; export const result = root.optionalService === undefined;"
+  );
+  for (const flags of [
+    [],
+    ["--host-promise", "typeof-undefined:optionalService"],
+    ["--host-promise", "global-property-undefined:other"],
+  ]) {
+    const { verdict, out } = run([...bareGlobal, ...flags], move, 1, source);
+    assert.deepEqual(verdict.reference.unansweredHostRef, {
+      kind: "property",
+      receiver: "globalThis",
+      key: "optionalService",
+    });
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  const flags = [...bareGlobal, "--host-promise", property];
+  const { verdict, out } = run(flags, move, 0, source);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.ok(verdict.hostPromises.some(({ id, impliedBy }) => id === property && impliedBy === null));
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file).exports, { result: true });
+  }
+  writeFileSync(source, owner + " export const result = optionalService;");
+  assert.equal(observeModule(source).error, "ReferenceError");
+  const denied = run(flags, move, 1, source);
+  assert.deepEqual(denied.verdict.reference.unansweredHostRef, { kind: "binding", name: "optionalService" });
+  assert.equal(existsSync(denied.out), false);
+});
+
+test("a property read promise cannot answer presence checks or authorize global writes", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-presence-"));
+  const source = path.join(dir, "entry.mjs");
+  for (const [body, expected, reason] of [
+    ['export const result = "optionalService" in root;', false, "unclassified host in optionalService in globalThis"],
+    [
+      "root.optionalService = 7; export const result = root.optionalService;",
+      7,
+      "a property of host value globalThis is written",
+    ],
+  ]) {
+    writeFileSync(source, `const root = globalThis; ${body}`);
+    assert.deepEqual(observeModule(source).exports, { result: expected });
+    const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, "root.mjs"), 1, source);
+    assert.equal(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test("installing an inherited value or getter invalidates the global observation", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "inherited-global-"));
+  const source = path.join(dir, "entry.mjs");
+  for (const setup of [
+    "Object.prototype.optionalService = 7;",
+    'Object.defineProperty(Object.prototype, "optionalService", { get() { return 7; } });',
+  ]) {
+    writeFileSync(source, `const root = globalThis; ${setup} export const result = root.optionalService;`);
+    assert.deepEqual(observeModule(source).exports, { result: 7 });
+    const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, "root.mjs"), 1, source);
+    assert.equal(verdict.reference.cause, "promise-violated");
+    assert.equal(verdict.reference.reason, property);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test("a global observation requires the isolated profile and cannot contradict its known properties", () => {
+  for (const [flags, reason] of [
+    [["--host-promise", property], /requires --host-promise ecmascript-global/],
+    [["--host-promise", "ecmascript-global"], /requires --host-promise ecmascript/],
+    [["--reference-string-compilation"], /requires --host-promise ecmascript-global/],
+    [[...bareGlobal, "--reference-string-compilation"], /only once/],
+    [[...bareGlobal, "--host-promise", "window-startup"], /contradicts/],
+    [["--host-promise", "window-startup", ...bareGlobal], /contradicts/],
+    [[...bareGlobal, "--host-promise", "global-property-undefined:BigInt"], /reference constructor/],
+    [[...bareGlobal, "--host-promise", "global-property-undefined:TypeError"], /reference constructor/],
+    [[...bareGlobal, "--host-promise", "typeof-undefined:globalThis"], /contradicts/],
+    [[...bareGlobal, "--host-promise", "global-property-undefined:toString"], /inherited Object.prototype property/],
+    [[...bareGlobal, "--host-promise", "global-property-undefined:Symbol"], /contradicts .*ecmascript-global/],
+    [[...bareGlobal, "--host-promise", "global-property-undefined:Infinity"], /immutable global property/],
+  ]) {
+    const { verdict, out } = run(flags, operationsFile(0, "probe.mjs"), 1);
+    assert.match(verdict.reason, reason);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test("an inherited getter installed inside a call invalidates even a temporary observation", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-temporary-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const root = globalThis;
+    function read(proto) {
+      const alias = proto;
+      Object.defineProperty(alias, "optionalService", { configurable: true, get() { return 7; } });
+      const result = root.optionalService;
+      delete alias.optionalService;
+      return result;
+    }
+    export const result = read(Object.prototype);
+  `
+  );
+  assert.deepEqual(observeModule(source).exports, { result: 7 });
+  const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, "root.mjs"), 1, source);
+  assert.equal(verdict.reference.cause, "promise-violated");
+  assert.equal(verdict.reference.reason, property);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});

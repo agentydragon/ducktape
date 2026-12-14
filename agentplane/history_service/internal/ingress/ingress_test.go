@@ -58,7 +58,7 @@ func defaultRunnerOf(t *testing.T) workloadauthtesting.Workload {
 // defaultPolicyOf is the PolicyService of test t over testPolicyNamespace.
 func defaultPolicyOf(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	return policyservice.ForTest(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
+	return policyservice.ForTest(t, testPolicyNamespace, transport.SessionsURI)
 }
 
 func useAPIServer(server *kubeapiserver.Server) error {
@@ -91,7 +91,7 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	return &Service{History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
+	return &Service{CommitEntryLimit: 128, CommitByteLimit: 1 << 20, FrameQueueLimit: 16, History: storage.NewStore(db, storage.Options{SettleDeltas: true}), SilenceLimit: silenceLimit}, db
 }
 
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.

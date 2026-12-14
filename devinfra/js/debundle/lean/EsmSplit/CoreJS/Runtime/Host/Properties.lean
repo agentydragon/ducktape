@@ -2,11 +2,14 @@ module
 
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
+public import EsmSplit.CoreJS.Runtime.Object.Properties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -25,13 +28,35 @@ def modeledRealmAddr? (value : Val) : Option Addr :=
   if value == .host IntrinsicName.functionPrototypeToString then some functionToString
   else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
 
+/-- Route observed constructor identities to the selected family. Keep
+the default Chromium addresses for the web snapshot. -/
+def snapshotConstructor (snapshot : Option ErrorRealmSnapshot) (a : Addr) : Addr :=
+  let family := fun node =>
+    if a == chromiumErrorConstructor then errorFamilyCtor node none
+    else match NativeErrorKind.all.find? (fun k => a == nativeErrorConstructor k) with
+      | some k => errorFamilyCtor node (some k)
+      | none => a
+  match snapshot with
+  | some .node => family true
+  | some .standard => family false
+  | _ => a
+
+theorem snapshotConstructor_region (snapshot : Option ErrorRealmSnapshot) (a : Addr)
+    (root : a.region = 0) : (snapshotConstructor snapshot a).region = 0 := by
+  unfold snapshotConstructor
+  cases snapshot with
+  | none => exact root
+  | some s =>
+    cases s <;> simp only <;> repeat' split
+    all_goals first | rfl | exact root
+
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
   if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
   return (integerViewRealmAddr? value).elim
-    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
+    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value (fun a => .obj (snapshotConstructor W.errorRealm a)) else value) .obj
 
 /-- A successful evaluator-facing reference read came from a legal world
 reply. Value conversion after the read cannot manufacture a reply. -/
@@ -56,17 +81,44 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
     ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
 
+/-- OrdinaryHasProperty on an observed callable. Check the host's own
+descriptor and both live prototype objects. No Get of the tag occurs, so
+an accessor and a data property holding undefined both count as present. -/
+def functionTag? (s : State W) (name : String) : Option Bool := do
+  let host ← W.hostObject name
+  guard (host.identity == name && !host.htmlDda && intrinsicType? name == some .function)
+  let own ← host.ownFunctionTag
+  let fn ← s.objAt functionProto
+  let root ← s.objAt objectProto
+  guard (fn.proxy.isNone && fn.proto == some objectProto && root.proxy.isNone && root.proto.isNone)
+  let key := PropertyKey.symbol (.wellKnown .toStringTag)
+  return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
+
+/-- Specialize the live lookup to the observed WeakMap constructor. -/
+def weakMapTag? (s : State W) (name : String) : Option Bool :=
+  if name == CollectionKind.weakMap.identity then functionTag? s name else none
+
+def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
+  match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
+  | some found => .ok (.bool found) s
+  | none => .unknown (.model s!"a symbol property of host value {name}") s
+
 /-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
 observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=
   match WellKnownSymbol.ofMember? k with
   | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
+        pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value %Symbol%"
+  | none =>
+    -- [Symbol.prototype](https://tc39.es/ecma262/#sec-symbol.prototype)
+    -- is non-writable and non-configurable. Its own methods are mutable
+    -- and still require separate observations on the returned object.
+    if k == "prototype" then pure (.host Symbol.prototypeHandle)
+    else unknown "a property of host value %Symbol%"
 
 /-- Non-writable, non-configurable intrinsic data properties defined by
 ECMAScript. Their values are fixed once the intrinsic identity is known. -/
@@ -118,6 +170,21 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
 
+/-- An Error without an own message inherits from the same prototype the
+program can mutate via the active realm's constructor. -/
+def snapshotErrorProto : Option ErrorRealmSnapshot → Addr
+  | none => errorProto
+  | some .chromium => chromiumErrorProto
+  | some .node => errorFamilyProto true none
+  | some .standard => errorFamilyProto false none
+
+def readHostMember (name k : String) : M W Val := do
+  match ← errorOwnString name (.str k) with
+  | none => readObservedRef (.property name k)
+  | some (some message) => pure (.str message)
+  | some none =>
+    getFrom (fun _ _ _ => unknown "accessor on Error prototype") (snapshotErrorProto W.errorRealm) (.host name) (.str k)
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -140,10 +207,16 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
         else if name == IntrinsicName.object && k == "toString" then
           readObjectToString
-        else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
+        else if (k == "call" && (name == Object.prototypeHasOwnPropertyHandle ||
+            name == IntrinsicName.arrayPrototypeSlice || name == Object.prototypeToStringHandle)) ||
+            (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
-        else readObservedRef (.property name k)
+        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
+        -- fixed on the intrinsic constructor. Its methods remain writable.
+        else if name == CollectionKind.set.identity && k == "prototype" then
+          pure (.obj (collectionProto .set))
+        else readHostMember name k
 
 end CoreJS
 

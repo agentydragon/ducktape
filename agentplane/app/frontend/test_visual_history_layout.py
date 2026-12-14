@@ -11,7 +11,14 @@ import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
 from agentplane.app.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Scene
-from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
+from agentplane.app.frontend.testing.history_interactions import (
+    frames,
+    holding_still,
+    read_at,
+    scroll_into_tool_output,
+    tool_call_in,
+    wheel,
+)
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
@@ -316,13 +323,7 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     # Leave room above the tail. On a phone, aligning the button higher can scroll back
     # into the tail-follow tolerance before the reader clicks it.
     await read_at(page, show_all, 0.5)
-    await show_all.click()
-    collapse = call.locator(".agentplane-output-disclosure .ui-disclosure-summary")
-    output_line = call.locator('.ui-clamped-block[data-label="Output"] .cm-line').filter(has_text="output line 45")
-    await wheel(page, 500)
-    await expect(output_line).to_be_visible()
-    await read_at(page, output_line, 0.5)
-    await expect(collapse).to_be_in_viewport()
+    collapse, output_line = await scroll_into_tool_output(page, call, show_all)
     await expect(collapse).to_have_attribute("aria-expanded", "true")
     collapse_box = await collapse.bounding_box()
     output_heading = call.locator(".agentplane-output-disclosure .ui-disclosure-heading")

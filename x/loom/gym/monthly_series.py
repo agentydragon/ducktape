@@ -13,10 +13,12 @@ Oct-2025 BLS CPI gap).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from finance.calendar_months import offset_calendar_month
 from finance.evidence.loading import read_monthly_levels
 from finance.evidence.sources import (
     FRED_CPI,
@@ -32,14 +34,27 @@ from finance.evidence.sources import (
 _HISTORY_START = date(2013, 1, 1)
 
 
-def add_months(month: date, n: int) -> date:
-    """First-of-month date `n` months after `month` (itself first-of-month)."""
-    year, month_index = divmod(month.year * 12 + month.month - 1 + n, 12)
-    return date(year, month_index + 1, 1)
-
-
 def month_end(month: date) -> date:
-    return add_months(month, 1) - timedelta(days=1)
+    return offset_calendar_month(month, 1) - timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class AnchorGrid:
+    start: date
+    step_months: int
+
+    def through(self, last: date) -> Iterator[date]:
+        if self.step_months <= 0:
+            raise ValueError("anchor step must advance by at least one month")
+        anchor = self.start
+        while anchor <= last:
+            yield anchor
+            anchor = offset_calendar_month(anchor, self.step_months)
+
+
+# Mar/Jun/Sep/Dec includes glm-4.5's probed cutoff month (June 2024),
+# so the first admissible as_of is July 1.
+QUARTERLY = AnchorGrid(date(2016, 3, 1), step_months=3)
 
 
 @dataclass(frozen=True)
@@ -50,15 +65,13 @@ class MonthlySeries:
     provenance: str
     values: dict[date, float]
 
-    def max_observed_between(self, after: date, through: date) -> float | None:
-        """Max value over observed months in (after, through]; None if no month is observed."""
-        window = [value for month, value in self.values.items() if after < month <= through]
-        return max(window) if window else None
-
-    def min_observed_between(self, after: date, through: date) -> float | None:
-        """Min value over observed months in (after, through]; None if no month is observed."""
-        window = [value for month, value in self.values.items() if after < month <= through]
-        return min(window) if window else None
+    def observed_after(self, anchor: date, horizon_months: int) -> list[float]:
+        """Observed levels in months 1 through horizon_months, in order, skipping gaps."""
+        return [
+            value
+            for offset in range(1, horizon_months + 1)
+            if (value := self.values.get(offset_calendar_month(anchor, offset))) is not None
+        ]
 
     def last_month(self) -> date:
         return max(self.values)

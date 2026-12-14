@@ -2,20 +2,16 @@
 package yamltest
 
 import (
-	"bytes"
 	"encoding/json"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 // JSONInput normalizes a JSON document so yaml.v3 sees Unicode code points rather than surrogate pairs.
 func JSONInput(t testing.TB, document json.RawMessage) string {
 	t.Helper()
-	decoder := json.NewDecoder(bytes.NewReader(document))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		t.Fatal(err)
-	}
+	value := jsonassert.Decode[any](t, document)
 	written, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)

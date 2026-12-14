@@ -5,41 +5,67 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Split the provider so Operations must check the retained entry before publishing.
-function check(name, body, accepted = false) {
+function stage(name, body) {
   const root = path.join(process.env.TEST_TMPDIR, name);
   mkdirSync(root);
   const entry = path.join(root, "entry.mjs");
   const log = path.join(root, "operations.json");
-  const out = path.join(root, "out");
   writeFileSync(path.join(root, "helper.mjs"), "export let count = 1; export const record = { count: 0 };");
   writeFileSync(entry, 'import { count as seed, record } from "./helper.mjs";\n' + body);
   writeFileSync(log, JSON.stringify([{ source: "helper.mjs", target: "count.mjs", units: [0] }]));
-  // A top-level seed++ throws at startup. Check publication without requiring normal startup.
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, log, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, accepted ? 0 : 1, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, accepted ? "accepted" : "rejected");
-  if (!accepted) assert.equal(verdict.reason, "entry.mjs: assignment to imported binding seed", name);
-  assert.equal(existsSync(out), accepted);
-  return path.join(out, "entry.mjs");
+  function split(accepted, flags = []) {
+    const out = path.join(root, flags.length ? "preview" : "out");
+    const result = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+    assert.ifError(result.error);
+    assert.equal(result.status, accepted ? 0 : 1, result.stdout + result.stderr);
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.status, accepted ? "accepted" : "rejected");
+    assert.equal(existsSync(out), accepted);
+    if (!accepted) assert.equal(verdict.certificateStartup, undefined);
+    return { verdict, emitted: path.join(out, "entry.mjs") };
+  }
+  return { entry, split };
 }
 
-for (const [name, body] of [
-  ["update", "seed++;"],
+for (const [name, body, startupFailure] of [
+  [
+    "update",
+    "seed++;",
+    "reference startup stopped at schedule position 2: uncaught engine error: assignment to constant variable",
+  ],
   ["closure", "export const update = () => { seed += 2; };"],
   ["destructuring", "export const update = () => { ({ seed } = { seed: 2 }); };"],
-  ["loop-target", "for (seed of [2]) {}"],
+  ["loop-target", "for (seed of [2]) {}", "reference startup stopped at schedule position 2: opaque code"],
 ]) {
-  check(name, body);
+  const { entry, split } = stage(name, body);
+  const { verdict } = split(false);
+  // Startup preempts the binding diagnostic only for the two top-level writes.
+  const assignment = "entry.mjs: assignment to imported binding seed";
+  if (startupFailure) {
+    assert.equal(verdict.reason, startupFailure);
+    assert.equal(split(false, ["--placement-only"]).verdict.reason, assignment);
+    await assert.rejects(import(pathToFileURL(entry)), TypeError);
+  } else {
+    assert.equal(verdict.reason, assignment);
+    const { update } = await import(pathToFileURL(entry));
+    assert.throws(update, TypeError);
+  }
 }
 
-const entry = check(
+const valid = stage(
   "shadow-and-property",
-  "const update = (seed) => ++seed; record.count++; export const value = seed + update(2) + record.count;",
-  true
+  "const update = (seed) => ++seed; record.count++; export const value = seed + update(2) + record.count;"
 );
-assert.equal((await import(pathToFileURL(entry))).value, 5);
+const { verdict, emitted } = valid.split(true);
+assert.equal(verdict.mode, "certified-startup");
+assert.equal(verdict.guarantee, "all-outcomes");
+assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+assert.equal(verdict.reference.end, "normal");
+assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+assert.deepEqual(verdict.modules.toSorted(), ["count.mjs", "entry.mjs", "helper.mjs"]);
+const original = await import(pathToFileURL(valid.entry));
+assert.equal(original.value, 5);
+assert.equal((await import(pathToFileURL(emitted))).value, original.value);
 
 // Both bindings start with the same value. Retargeting the export changes
 // which live cell a consumer observes after advance().

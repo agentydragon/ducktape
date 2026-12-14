@@ -11,14 +11,14 @@ private def statements (name : String) : List Stmt :=
   [.decl .let_ "value" (.bool false), .funDecl RetainedCallback.reader,
    .decl .const "result" (.call (.host name) [.var "read"])]
 
-private def bundle : EsmSplit.Bundle :=
+private def bundle : EsmSplit.UnitSummaries :=
   [{ src := "", defs := ["value"], effect := true },
    { src := "", defs := ["read"], lazy := ["value"] },
    { src := "", defs := ["result"], eager := ["read"], effect := true }]
 
-private def spec : EsmSplit.Spec :=
+private def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs", sequential := true, order := ["reader.mjs"]
-    modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2])] }
+    modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2])] }
 
 private def check (name : String) : IO Unit := do
   let body := statements name
@@ -62,7 +62,7 @@ private def check (name : String) : IO Unit := do
     else
       let .ok () t := runProgram host [] 24 p | throw (IO.userError "native call failed")
       unless t.world.handed.isEmpty && t.cellAt result == some ⟨some (.bool false), false⟩ do
-        throw (IO.userError "Array.isArray handed off the reader or returned the wrong result")
+        throw (IO.userError s!"{name} handed off the reader or returned the wrong result")
 
 private inductive Delivery where
   | normal
@@ -105,7 +105,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
     .decl .const "result" (.call (.host "register") [.var "read"]), suffix]
   let defs := if mode == .suffixThrow then [] else ["seen"]
   let rows := bundle ++ [{ src := "", defs, eager := ["value"], effect := true }]
-  let layout := { spec with modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2, .stmt 3])] }
+  let layout := { spec with modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2, 3])] }
   let plan := EsmSplit.mkPlan rows layout
   unless decide (EsmSplit.Valid rows layout plan ∧ FootprintsOfSyntax body rows ∧ OrderKept body plan) do
     throw (IO.userError "invalid reentrant split")
@@ -139,6 +139,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
 def main : IO Unit := do
   check "register"
   check Array.isArrayHandle
+  check Object.hasOwnHandle
   for mode in [Delivery.normal, .caught, .propagated, .suffixThrow] do
     checkMutation mode false
     checkMutation mode true

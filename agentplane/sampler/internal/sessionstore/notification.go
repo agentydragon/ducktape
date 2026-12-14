@@ -84,7 +84,7 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 		return s.updateConversation(ctx, tx, conversation)
 	})
 	if err == nil && updated != nil {
-		s.publishTurnCheckpoint(ctx, updated)
+		s.publishTurnCheckpoint(ctx, updated, "notification")
 	}
 	return updated != nil, err
 }
@@ -118,6 +118,13 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 		return false, err
 	}
 	if record && len(notifications) > 0 {
+		// FinishCommand holds the context references. Other callers may already
+		// have uncommitted changes in the loaded transcript.
+		if conversation.Transcript == nil {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return false, err
+			}
+		}
 		if err := conversation.Transcript.CheckSettled(); err != nil {
 			return false, err
 		}

@@ -35,6 +35,7 @@ go_test(
     deps = [
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/policy",
+        "//agentplane/egress/internal/policytest",
         "//agentplane/egress/internal/presentation",
         "//agentplane/egress/resources",
         "//agentplane/net/peertls",

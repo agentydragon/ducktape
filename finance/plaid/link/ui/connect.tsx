@@ -15,23 +15,25 @@ import {
   useCombobox,
 } from "@mantine/core";
 import { errorMessage, get } from "./api";
-import type { components } from "./schema";
-
-type Schema = components["schemas"];
-type Institution = Schema["InstitutionProductsResponse"];
-type Product = Schema["Product"];
+import type {
+  InstitutionProductsResponse as Institution,
+  InstitutionSearchResult,
+  LinkTokenRequest,
+  Product,
+  WebConfigResponse,
+} from "./schema";
 
 interface ConnectProps {
-  config: Schema["WebConfigResponse"];
+  config: WebConfigResponse;
   disabled: boolean;
-  onConnect: (institution: Institution, label: string, request: Schema["LinkTokenRequest"]) => void;
+  onConnect: (institution: Institution, label: string, request: LinkTokenRequest) => void;
 }
 
 export function ConnectInstitution({ config, disabled, onConnect }: ConnectProps) {
   const supportedProducts = config.products ?? [];
   const [query, setQuery] = useState("");
   const [institution, setInstitution] = useState<Institution | null>(null);
-  const [options, setOptions] = useState<Schema["InstitutionSearchResult"][]>([]);
+  const [options, setOptions] = useState<InstitutionSearchResult[]>([]);
   const [label, setLabel] = useState("");
   const [products, setProducts] = useState<Product[]>(supportedProducts);
   const [days, setDays] = useState<string | number>(config.transaction_days);
@@ -46,10 +48,7 @@ export function ConnectInstitution({ config, disabled, onConnect }: ConnectProps
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
-      void get<Schema["InstitutionSearchResult"][]>(
-        `/api/institutions?q=${encodeURIComponent(search)}`,
-        controller.signal
-      )
+      void get<InstitutionSearchResult[]>(`/api/institutions?q=${encodeURIComponent(search)}`, controller.signal)
         .then((results) => setOptions(results))
         .catch((error: unknown) => {
           if (!controller.signal.aborted) setError(errorMessage(error));

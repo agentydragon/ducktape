@@ -621,26 +621,26 @@ fn asserted_pure_export_applies_to_a_non_function_callable() {
     // The export is a re-exported interop value the classifier does not see
     // as a chunk-top function, so inference yields no verdict. The
     // assertion still admits it (author trust), reaching the importer.
-    let app = parse("const C = forwardRef(x);");
-    let lib = parse("const inner = makeRef();\nexport { inner as forwardRef };");
+    let app = parse("const C = wrapCallback(x);");
+    let lib = parse("const inner = makeRef();\nexport { inner as wrapCallback };");
     let modules = BTreeMap::from([
         (
             "app".to_string(),
-            facts(&app, &[("forwardRef", "lib", "forwardRef")], &[]),
+            facts(&app, &[("wrapCallback", "lib", "wrapCallback")], &[]),
         ),
         (
             "lib".to_string(),
-            facts(&lib, &[], &[("forwardRef", "inner")]),
+            facts(&lib, &[], &[("wrapCallback", "inner")]),
         ),
     ]);
     assert!(
-        !imported_purities(&modules, &BTreeMap::new()).unwrap()["app"].contains_key("forwardRef")
+        !imported_purities(&modules, &BTreeMap::new()).unwrap()["app"].contains_key("wrapCallback")
     );
     let asserted = BTreeMap::from([(
         "lib".to_string(),
-        BTreeSet::from(["forwardRef".to_string()]),
+        BTreeSet::from(["wrapCallback".to_string()]),
     )]);
-    assert!(imported_purities(&modules, &asserted).unwrap()["app"]["forwardRef"].is_pure());
+    assert!(imported_purities(&modules, &asserted).unwrap()["app"]["wrapCallback"].is_pure());
 }
 
 #[test]

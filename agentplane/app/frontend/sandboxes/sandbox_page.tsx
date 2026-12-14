@@ -150,7 +150,6 @@ export function SandboxPage({
       ? observation.environment
       : null;
   const displayedSandbox = sandbox ?? observation.environment ?? candidate;
-  const account = sandbox?.executionAccount?.account;
   const identityName = sandbox?.identityName ?? "";
   const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
@@ -164,21 +163,10 @@ export function SandboxPage({
     langfuseSearch && identityName && identityUid
       ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
       : null;
-  // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
-  // as the delete preflight does, and fence the watch by both resource incarnations. Older
-  // ServiceAccount-backed Sandboxes keep their existing selector.
-  const policySelector = identityName
-    ? identity?.identity?.uid
-      ? { case: "identityUid" as const, value: identity.identity.uid }
-      : undefined
-    : account
-      ? { case: "subject" as const, value: account }
-      : undefined;
-  const policyFence = target?.uid
-    ? identity?.identity?.uid
-      ? `${target.uid}\0${identity.identity.uid}`
-      : target.uid
-    : undefined;
+  // Fence policy watches by both the Sandbox and its verified Identity incarnation.
+  const verifiedUid = identity?.identity?.uid;
+  const policySelector = verifiedUid ? { case: "identityUid" as const, value: verifiedUid } : undefined;
+  const policyFence = target?.uid && verifiedUid ? `${target.uid}\0${verifiedUid}` : undefined;
   const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
@@ -251,11 +239,10 @@ export function SandboxPage({
 
   async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
-    if (!sandbox.identityName) {
+    if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
     }
-    const identityName = sandbox.identityName;
     const threadId = crypto.randomUUID();
     // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
@@ -266,7 +253,7 @@ export function SandboxPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox.target!, identityName, threadId, spec, setupScript)
+        createSession(sandbox.target!, identityUid, threadId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
@@ -537,12 +524,7 @@ export function SandboxPage({
               </Text>
             )}
             {target && policySelector && policy.resources && (
-              <BindingsTable
-                bindings={policy.resources.bindings}
-                policySets={policy.resources.sets}
-                onRevoke={null}
-                subjectKind={identityName ? "identity" : "ServiceAccount"}
-              />
+              <BindingsTable bindings={policy.resources.bindings} policySets={policy.resources.sets} onRevoke={null} />
             )}
             {target && identityName && !identity && identities.error && (
               <Alert color="red" role="alert">
@@ -555,8 +537,8 @@ export function SandboxPage({
             {target && identityName && !identity && !identities.error && identities.identities !== null && (
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
             )}
-            {target && sandbox && !identityName && !account && (
-              <Text role="status">This Sandbox has no Identity or execution ServiceAccount for policy bindings.</Text>
+            {target && sandbox && !identityName && (
+              <Text role="status">This Sandbox has no Identity for policy bindings.</Text>
             )}
             {policy.error && (
               <Alert color="red" role="alert">
@@ -566,13 +548,8 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {tab === "identity" && target && (
-              <ActionPolicyWatch
-                subject={
-                  identityName ? (identity && identityUid ? { name: identityName, uid: identityUid } : null) : account
-                }
-                fence={target.uid}
-              />
+            {tab === "identity" && target && verifiedUid && (
+              <ActionPolicyWatch subject={{ name: identityName, uid: verifiedUid }} fence={target.uid} />
             )}
           </Stack>
         </Tabs.Panel>

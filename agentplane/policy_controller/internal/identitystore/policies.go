@@ -20,7 +20,6 @@ type PolicyKind string
 const (
 	Binding    PolicyKind = "PolicyBinding"
 	Set        PolicyKind = "PolicySet"
-	Account    PolicyKind = "ManagedServiceAccount"
 	Grant      PolicyKind = "ServiceAccountGrant"
 	RoleSet    PolicyKind = "KubernetesRoleSet"
 	Credential PolicyKind = "EgressCredential"
@@ -66,6 +65,16 @@ func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (Polic
 	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND name = $2`, kind, name))
 }
 
+// ReferencedSet reads an exact incarnation. Never bind a newly created set
+// to an old reference, even when the old name is available again.
+func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) (PolicyRecord, error) {
+	uid, err := uuid.Parse(pin)
+	if err != nil || uid == uuid.Nil {
+		return PolicyRecord{}, ErrPolicyNotFound
+	}
+	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND uid = $2`, kind, uid))
+}
+
 func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, error) {
 	return policies(ctx, s.db, kind)
 }
@@ -93,7 +102,7 @@ func policies(ctx context.Context, db policyQueryer, kind PolicyKind) ([]PolicyR
 
 // BindingCatalog reads the revision, bindings and sets as one snapshot, without blocking writers.
 func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, sets []PolicyRecord, err error) {
-	err = postgres.Transaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+	err = postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT revision FROM policy_revision`).Scan(&revision); err != nil {
 			return err
 		}

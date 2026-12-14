@@ -50,9 +50,9 @@ partial def expr : Expr → m Expr
     let quasi ← templateLiteral true (← h.taggedQuasi quasi)
     return .taggedTemplate (← expr tag) quasi
   | .member mem => .member <$> member mem
-  | .call callee arguments optional span => do
+  | .call callee arguments optional => do
     let arguments ← arguments.mapM element
-    return .call (← expr callee) arguments optional span
+    return .call (← expr callee) arguments optional
   | .new callee arguments => do
     let arguments ← arguments.mapM element
     return .new (← expr callee) arguments

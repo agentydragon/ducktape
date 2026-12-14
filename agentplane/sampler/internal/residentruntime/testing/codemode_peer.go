@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
@@ -123,11 +124,7 @@ func (p *CodeModePeer) Close() error {
 
 func NewCodeModeManager(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*codemode.Manager, func() []*CodeModePeer, string) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
+	listener := listenertest.Loopback(t)
 	directory := t.TempDir()
 	binary := filepath.Join(directory, "host")
 	peerBinary, err := runfiles.Rlocation(codeModePeerRlocation)
