@@ -2290,6 +2290,7 @@ lean_library(
         ":corejs_linked_pivot_reads",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",
+        ":corejs_string_append_swap",
     ],
 )
 

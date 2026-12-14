@@ -11,7 +11,6 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
 
 const globalWrite = { level: "up-to-stop", stop: "globalThis" };
-const weakerLayout = { level: "up-to-stop" };
 
 for (const [label, input, units] of [
   [
@@ -140,7 +139,8 @@ function dependentObservers(interaction) {
 
 test("keep two deferred observers in order while advancing their captured initializer", () => {
   const { entry, operation, out } = stageMove(dependentObservers('trace += "begin";'), [0, 1, 2, 5]);
-  previewAfterRefusal([entry, operation, out], weakerLayout);
+  certifyMove(entry, operation, out);
+  assert.ok(existsSync(path.join(out, "moved.mjs")));
   const observed = observeModule(entry);
   assert.deepEqual(observed, { output: "", exports: { trace: "begin 11" } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
@@ -166,7 +166,9 @@ const mixedCaptureOperations = path.join(mixedCaptureFixture, "operations.json")
 test("advance an initializer with deferred readers in the prefix and crossed window", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-captures-"));
   const out = path.join(root, "out");
-  previewAfterRefusal([mixedCaptureEntry, mixedCaptureOperations, out], weakerLayout);
+  certifyMove(mixedCaptureEntry, mixedCaptureOperations, out);
+  const [{ target }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
+  assert.ok(existsSync(path.join(out, target)));
   const consumer = path.join(mixedCaptureFixture, "consumer.mjs");
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);

@@ -133,7 +133,7 @@ must prove the exact swap of the projected unit at that same prefix. -/
 def check? (ready : State World.probe) (pre : List LinkedUnit)
     (localSwap : ∀ u v : LinkedUnit, Option (PLift (EqualRuns ready (pre ++ [u, v]) (pre ++ [v, u])))) :
     (u v : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [u, v]) (pre ++ [v, u])))
-  | (id, .expr (.assignOp (.var x) .add (.str (.text b))), env), pivot => do
+  | (_, .expr (.assignOp (.var x) .add (.str (.text b))), env), pivot => do
     guard (pivot.stmt matches .decl _ _ (.func _))
     match linked : env.vars.lookup x with
     | none => none
