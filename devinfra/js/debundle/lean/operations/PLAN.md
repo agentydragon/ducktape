@@ -31,7 +31,7 @@ initialization hazard, run a safe move and an unsafe move through the
 actual checker and require the latter to leave no output. Do not select
 an Acorn statement or edit its emitted imports to exercise that rule.
 
-- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer and Acorn require certified startup. Lodash and Zod still use `--placement-only` for their positive API checks.
+- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer, Acorn and [Zod (#24593)](https://github.com/agentydragon/ducktape/commit/15283042971feb30dd425da56b945d83c588cae4) require certified startup. Only Lodash uses `--placement-only`.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
 - [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
@@ -212,9 +212,12 @@ calls locally and certify when they preserve the order. The ordered public-field
 still stops at the callback write. Its Node controls show a live callback
 and why sampling before and after startup can miss a temporary setter.
 
-Only the [integration branch](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-certified Zod. Its measured Lodash run still stopped at a symbol property
-write on a `DataView`. Both API tests on devel use previews.
+Keep Zod’s public `parse` and `safeParse` comparisons separate from the
+observations bracketing startup. For Lodash, reduce the [2026-12-13 staging
+stop at 642](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
+to a native comparison of `Function.prototype.toString` on a lowered
+closure without a source site. The `constructorBindings` profile still
+stops at 422 without `DataView` tag evidence.
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
 For Zod and Lodash keep the full bundles, original one-group moves,
