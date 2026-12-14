@@ -20,44 +20,38 @@ from cluster.cdk8s.agentplane.egress import (
 from cluster.cdk8s.testing.manifests import find_resource
 
 
-@pytest.mark.parametrize("identity_catalog", [False, True])
-def test_gitlab_git_writers_have_distinct_project_tokens(identity_catalog: bool) -> None:
-    app = staging.environment(identity_catalog=identity_catalog).app
+def test_gitlab_git_writers_have_distinct_project_tokens() -> None:
+    app = staging.ENV.app
     assert app is not None
     for policy, owners in (("finance-agent-agentplane", {"finance-agent"}), ("finance-agent-haku", {"haku"})):
         assert {name for name, preset in app.config.sandbox_presets.items() if policy in preset.policy_sets} == owners
 
 
-@pytest.mark.parametrize("identity_catalog", [False, True])
-def test_no_launch_preset_grants_public_internet(identity_catalog: bool) -> None:
-    env = staging.environment(identity_catalog=identity_catalog)
+def test_no_launch_preset_grants_public_internet() -> None:
+    env = staging.ENV
     assert env.app is not None
     for name, preset in env.app.config.sandbox_presets.items():
         assert PUBLIC_INTERNET_POLICY not in preset.policy_sets, name
 
 
-@pytest.mark.parametrize("identity_catalog", [False, True])
-def test_financial_api_grants_are_limited_to_finance_and_haku(identity_catalog: bool) -> None:
-    env = staging.environment(identity_catalog=identity_catalog)
+def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
+    env = staging.ENV
     assert env.app is not None
-    suffix = "" if identity_catalog else "-identity"
-    for policy in ("aiquota-read", f"coinbase{suffix}", f"ovh-billing{suffix}", f"plaid-diagnostics{suffix}"):
+    for policy in ("aiquota-read", "coinbase-identity", "ovh-billing-identity", "plaid-diagnostics-identity"):
         holders = {name for name, preset in env.app.config.sandbox_presets.items() if policy in preset.policy_sets}
         assert holders == {"finance-agent", "haku"}, policy
 
 
-@pytest.mark.parametrize("identity_catalog", [False, True])
-def test_plaid_postgres_is_granted_only_to_finance_preset(identity_catalog: bool) -> None:
-    config = staging.environment(identity_catalog=identity_catalog).app
+def test_plaid_postgres_is_granted_only_to_finance_preset() -> None:
+    config = staging.ENV.app
     assert config is not None
     assert {
         name for name, preset in config.config.sandbox_presets.items() if "plaid-postgres-read" in preset.policy_sets
     } == {"finance-agent"}
 
 
-@pytest.mark.parametrize("identity_catalog", [False, True])
-def test_public_coder_presets_can_read_gaffer_archives(identity_catalog: bool) -> None:
-    env = staging.environment(identity_catalog=identity_catalog)
+def test_public_coder_presets_can_read_gaffer_archives() -> None:
+    env = staging.ENV
     assert env.app is not None
     holders = {
         name for name, preset in env.app.config.sandbox_presets.items() if gaffer_archive.NAME in preset.policy_sets

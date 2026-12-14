@@ -264,10 +264,6 @@ class Environment:
     resource_metrics_enabled: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
-    # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
-    # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
-    # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
-    identity_catalog: bool = False
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner

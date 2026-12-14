@@ -76,7 +76,7 @@ def send_to(group: str) -> str:
     return f"send-to-{group}"
 
 
-def _launch_sets(preset: str, *, namespace: str, identity_catalog: bool) -> list[str]:
+def _launch_sets(preset: str, *, namespace: str) -> list[str]:
     """Identity-supported egress sets for a preset, plus its own Kubernetes account use set.
 
     In the mixed catalog, legacy bindings keep the original Kubernetes-bearing PolicySets while
@@ -84,11 +84,7 @@ def _launch_sets(preset: str, *, namespace: str, identity_catalog: bool) -> list
     """
     sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
     return [
-        *(
-            identity_egress_set_name(name, identity_catalog=identity_catalog)
-            for name in sets
-            if name in ASSIGNABLE_EGRESS_RULES
-        ),
+        *(identity_egress_set_name(name) for name in sets if name in ASSIGNABLE_EGRESS_RULES),
         kubernetes_account_ref.account(namespace, preset).credential_name,
     ]
 
@@ -105,7 +101,6 @@ def config(
     app_origin: str,
     oidc_issuer: str,
     electric_url: HttpEndpointUrl,
-    identity_catalog: bool,
 ) -> Settings:
     cfg = settings(
         namespace=namespace,
@@ -126,7 +121,7 @@ def config(
             # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
             # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,
-            *_launch_sets("public-coder", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("public-coder", namespace=namespace),
         ],
         frontend_config=FrontendConfig(
             trace_search=TraceSearchSettings(
@@ -202,7 +197,7 @@ def config(
             *HAKU_SHARED_ACTION_SETS,
             # Only the launched Sandbox gets to rerun failed ducktape CI jobs.
             DUCKTAPE_PR_FAILED_JOBS_SET,
-            *_launch_sets("haku", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("haku", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_HAKU_CODEX,
         # Each new Thread gets its own haku-state and ducktape checkout.
@@ -236,7 +231,7 @@ def config(
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
             GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
-            *_launch_sets("finance-agent", namespace=namespace, identity_catalog=identity_catalog),
+            *_launch_sets("finance-agent", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_FINANCE_AGENT_CODEX,
     )

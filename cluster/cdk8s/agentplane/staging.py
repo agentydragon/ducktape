@@ -716,8 +716,8 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
-def environment(*, identity_catalog: bool) -> Environment:
-    """Build staging with the selected policy catalog for both app and orchestration presets."""
+def environment() -> Environment:
+    """Build staging with Identity grants for both app and orchestration presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
     subscription_compaction_tokens = codex_auto_compact_tokens(
@@ -736,7 +736,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
         electric_url=AnyHttpUrl(electric.service(STAGING_NAMESPACE).url),
-        identity_catalog=identity_catalog,
     )
     return Environment(
         namespace=STAGING_NAMESPACE,
@@ -767,7 +766,6 @@ def environment(*, identity_catalog: bool) -> Environment:
                 "sessions",
             }
         ),
-        identity_catalog=identity_catalog,
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
@@ -1042,9 +1040,7 @@ def environment(*, identity_catalog: bool) -> Environment:
     )
 
 
-# CLEANUP(added 2026-11-09): switch staging to the identity catalog at cutover, then remove
-# the ServiceAccount-subject rendering and this switch.
-ENV = environment(identity_catalog=False)
+ENV = environment()
 
 
 _ASSIGNABLE_POLICY_SETS = {
@@ -1060,7 +1056,7 @@ ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
 )
 
 
-def chart(app: App, env: Environment = ENV) -> Chart:
+def chart(app: App, env: Environment = ENV, *, include_legacy_policy_sets: bool = True) -> Chart:
     chart = environment_chart(
         app,
         env,
@@ -1164,7 +1160,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
             else None
         )
-        if not env.identity_catalog:
+        if include_legacy_policy_sets:
             PolicySet(
                 chart,
                 f"policy-set-{name}",
@@ -1177,7 +1173,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 ),
             )
         if name in ASSIGNABLE_EGRESS_RULES:
-            policy_name = identity_egress_set_name(name, identity_catalog=env.identity_catalog)
+            policy_name = identity_egress_set_name(name)
             PolicySet(
                 chart,
                 f"policy-set-{policy_name}",
@@ -1350,9 +1346,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
     _add_session_secret(chart)
-    add_staging_action_policies(
-        chart, identity_catalog=env.identity_catalog, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress
-    )
+    add_staging_action_policies(chart, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress)
     EgressCredentials(
         chart, "egress-credentials", namespace=env.egress.credentials_namespace, proxy_namespace=env.namespace
     )

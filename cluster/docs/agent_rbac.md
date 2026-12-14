@@ -249,17 +249,19 @@ Sandbox Identity launch config selects the shared diagnostics use set and the pr
 `k8s-account-<preset>` use set; that preset account's `ServiceAccountGrant` holds the Kubernetes
 roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
 rules. The `claude-ai` and `haku-agent` standing Identities and their `k8s-account-<name>` grants
-are also rendered while `identity_catalog` is off. Their PolicyBindings use pure-egress
+also use this model. Their PolicyBindings use pure-egress
 `coinbase-identity` and `plaid-diagnostics-identity` siblings plus the account use set; the exact
 role sets remain `coinbase` and `plaid-diagnostics`. The single baseline keeps its existing
 `basic-identity` name so retained Identity grants continue to resolve; the older mixed `basic`
 policy and projected workload-token route are retired. The rendered contract does not by itself
 prove that the launch change has rolled out.
 
-With the catalog switch on (`staging.environment(identity_catalog=True)`, which manifest and RBAC
-tests also render), every Flux `PolicyBinding` names an `Identity` (`claude-ai`, `haku-agent`,
-`public-coder-openclaw`; `haku-ui` and `haku-gitlab-ci-egress` already do, catalog or not), and each
-assignable set's Kubernetes rules become a same-named `KubernetesRoleSet`. The chart renders a
+Every Flux `PolicyBinding` names an `Identity`. Each assignable set's Kubernetes rules live in
+a same-named `KubernetesRoleSet`. Staging still emits mixed PolicySets for possible runtime
+ServiceAccount bindings. Before retiring them, inventory those bindings and verify migrated
+access and revocation. Keep the `-identity` names stable so existing grants continue to resolve.
+
+The chart renders a
 ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
 
 - `shared-diagnostics`, with the `shared-diagnostics` role set. Its use set joins each launch's
@@ -277,10 +279,10 @@ API server only through the proxy as an account its use set names, and learns th
 the rules endpoint. A Sandbox with no use rule has no Kubernetes access. Direct ServiceAccount
 authentication between Agentplane platform components remains supported independently.
 
-`cluster/cdk8s/test_agent_rbac.py` checks both renderings, including that the proxy impersonates
+`cluster/cdk8s/test_agent_rbac.py` checks staging with and without mixed PolicySets, including that the proxy impersonates
 only these accounts, that each holds only its grants, that the Claude and Haku accounts preserve
 their exact previous Kubernetes permissions, and that no Flux binding's holder gains access on
-the switch.
+their removal.
 
 ### Shared deployment definitions and parity contract
 

@@ -24,19 +24,17 @@ def staging_manifests(
 
 
 @pytest.fixture(scope="session")
-def identity_catalog_manifests(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
-    """Staging with its policy catalog in the identity shapes, which staging does not render yet."""
-    env = staging.environment(identity_catalog=True)
-    return (
-        staging.chart(scratch_app_factory(), env).to_json()
-        + staging.delivery_chart(scratch_app_factory(), env).to_json()
-    )
+def without_legacy_manifests(
+    scratch_app_factory: Callable[[], App], staging_delivery_manifests: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Preview retiring only the mixed PolicySets, keeping all Identity references stable."""
+    return staging.chart(scratch_app_factory(), include_legacy_policy_sets=False).to_json() + staging_delivery_manifests
 
 
-@pytest.fixture(scope="session", params=[False, True], ids=["serviceaccount-catalog", "identity-catalog"])
+@pytest.fixture(scope="session", params=[False, True], ids=["staging", "without-legacy"])
 def catalog_manifests(request: pytest.FixtureRequest) -> list[dict[str, Any]]:
     """Staging under each policy catalog rendering, for invariants both must hold."""
     return cast(
         list[dict[str, Any]],
-        request.getfixturevalue("identity_catalog_manifests" if request.param else "staging_manifests"),
+        request.getfixturevalue("without_legacy_manifests" if request.param else "staging_manifests"),
     )

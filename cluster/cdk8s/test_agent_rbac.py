@@ -1,9 +1,4 @@
-"""Agent RBAC relationships across the cdk8s charts that declare them, under both renderings of
-Agentplane's policy catalog: PolicySets binding roles to sandbox ServiceAccounts, and the identity
-catalog (`Environment.identity_catalog`), where holders reach Kubernetes only by acting as accounts.
-`cluster/cdk8s/agentplane/test_identity_catalog.py` holds the catalog's own relations: referenced
-objects exist, the Policy Controller may bind every role a role set names, and no binding a holder
-has today is lost on the switch."""
+"""Agent RBAC across cdk8s charts before and after retiring legacy mixed PolicySets."""
 
 from __future__ import annotations
 
@@ -84,23 +79,21 @@ def _rendering(docs: list[dict[str, Any]]) -> Rendering:
 
 
 @pytest.fixture(scope="module")
-def serviceaccount_rendering(
-    static_resources: list[dict[str, Any]], staging_manifests: list[dict[str, Any]]
-) -> Rendering:
+def staging_rendering(static_resources: list[dict[str, Any]], staging_manifests: list[dict[str, Any]]) -> Rendering:
     return _rendering(static_resources + staging_manifests)
 
 
 @pytest.fixture(scope="module")
-def identity_rendering(
-    static_resources: list[dict[str, Any]], identity_catalog_manifests: list[dict[str, Any]]
+def without_legacy_rendering(
+    static_resources: list[dict[str, Any]], without_legacy_manifests: list[dict[str, Any]]
 ) -> Rendering:
-    return _rendering(static_resources + identity_catalog_manifests)
+    return _rendering(static_resources + without_legacy_manifests)
 
 
-@pytest.fixture(scope="module", params=[False, True], ids=["serviceaccount-catalog", "identity-catalog"])
+@pytest.fixture(scope="module", params=[False, True], ids=["staging", "without-legacy"])
 def rendering(request: pytest.FixtureRequest) -> Rendering:
     return cast(
-        Rendering, request.getfixturevalue("identity_rendering" if request.param else "serviceaccount_rendering")
+        Rendering, request.getfixturevalue("without_legacy_rendering" if request.param else "staging_rendering")
     )
 
 
@@ -293,15 +286,15 @@ def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
 
 @pytest.mark.parametrize("caller", ["claude-ai", "haku-agent"])
 def test_standing_identity_accounts_preserve_exact_previous_kubernetes_rights(
-    serviceaccount_rendering: Rendering, identity_rendering: Rendering, caller: str
+    staging_rendering: Rendering, without_legacy_rendering: Rendering, caller: str
 ) -> None:
     """The new named account retains the old direct and mixed-policy Kubernetes rights."""
-    previous = serviceaccount_rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
-    # The standing binding itself now names the new account, even in the old catalog rendering.
+    previous = staging_rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
+    # The standing binding itself now names the new account, including in staging.
     # Reconstruct the pre-cutover mixed PolicySet grants directly so the baseline cannot include
     # the new account's role sets and mask a lost or widened permission.
-    previous |= serviceaccount_rendering.rbac.held(("coinbase", "plaid-diagnostics"))
-    current = identity_rendering.binding(caller)
+    previous |= staging_rendering.rbac.held(("coinbase", "plaid-diagnostics"))
+    current = without_legacy_rendering.binding(caller)
 
     assert not uncovered(previous, current), f"Identity account lost {sorted(map(str, uncovered(previous, current)))}"
     assert not uncovered(current, previous), f"Identity account gained {sorted(map(str, uncovered(current, previous)))}"
@@ -392,18 +385,18 @@ def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) 
     assert not uncovered(accounts, proxy)
 
 
-def test_accounts_hold_only_their_grants(identity_rendering: Rendering) -> None:
+def test_accounts_hold_only_their_grants(without_legacy_rendering: Rendering) -> None:
     """No rendered binding names an account or its namespace, so beyond what every ServiceAccount
     holds, an account's RoleBindings are what the Policy Controller expands its grants' role sets
     to (`test_identity_catalog` checks it may bind each)."""
     accounts = [
         doc["metadata"]["name"]
-        for doc in identity_rendering.resources
+        for doc in without_legacy_rendering.resources
         if doc["kind"] == "ServiceAccount" and doc["metadata"]["namespace"] == _ACCOUNTS_NAMESPACE
     ]
     assert accounts
     for name in accounts:
-        direct = identity_rendering.rbac.subjects(
+        direct = without_legacy_rendering.rbac.subjects(
             {
                 ("ServiceAccount", name, _ACCOUNTS_NAMESPACE),
                 ("User", f"system:serviceaccount:{_ACCOUNTS_NAMESPACE}:{name}", ""),
@@ -413,25 +406,21 @@ def test_accounts_hold_only_their_grants(identity_rendering: Rendering) -> None:
         assert direct == set(), name
 
 
-def test_no_holder_gains_access_on_the_switch(
-    serviceaccount_rendering: Rendering, identity_rendering: Rendering
+def test_no_holder_gains_access_when_mixed_sets_retire(
+    staging_rendering: Rendering, without_legacy_rendering: Rendering
 ) -> None:
     """The accounts a preset's launch or a Flux binding's holder acts as let it do no more than its
-    PolicySets bound for it: the converse of `test_identity_catalog`'s no reach lost on the switch."""
-    assert identity_rendering.launches.keys() == serviceaccount_rendering.launches.keys()
-    assert identity_rendering.bindings.keys() == serviceaccount_rendering.bindings.keys()
+    PolicySets bound for it: the converse of `test_identity_catalog`'s no reach lost when mixed sets retire."""
+    assert without_legacy_rendering.launches.keys() == staging_rendering.launches.keys()
+    assert without_legacy_rendering.bindings.keys() == staging_rendering.bindings.keys()
     gained = {
-        f"preset {preset}": uncovered(identity_rendering.launch(preset), serviceaccount_rendering.launch(preset))
-        for preset in identity_rendering.launches
+        f"preset {preset}": uncovered(without_legacy_rendering.launch(preset), staging_rendering.launch(preset))
+        for preset in without_legacy_rendering.launches
     }
-    for name, before in serviceaccount_rendering.bindings.items():
-        # Only public-coder's optional legacy binding is ServiceAccount-subject. Claude.ai and Haku
-        # are Identity-subject in both renderings and reach Kubernetes through their named accounts.
-        subject = before["subject"]
-        today = serviceaccount_rendering.binding(name)
-        if "identity" not in subject:
-            today |= serviceaccount_rendering.rbac.identity("ServiceAccount", subject["name"], subject["namespace"])
-        gained[f"binding {name}"] = uncovered(identity_rendering.binding(name), today)
+    for name, before in staging_rendering.bindings.items():
+        assert "identity" in before["subject"]
+        today = staging_rendering.binding(name)
+        gained[f"binding {name}"] = uncovered(without_legacy_rendering.binding(name), today)
     assert {holder: sorted(map(str, permissions)) for holder, permissions in gained.items() if permissions} == {}
 
 
