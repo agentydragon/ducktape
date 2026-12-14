@@ -81,7 +81,7 @@ func httpBodyBoundary(entry *eventlogpb.EventEntry) *eventpb.BoundaryRecord {
 
 func (s *Store) isSamplerWriter(writer Writer) bool {
 	service, ok := writer.(ServiceWriter)
-	return ok && s.options.HTTPBodySamplerActor != "" && service.SPIFFEID == s.options.HTTPBodySamplerActor
+	return ok && s.options.SamplerServiceActor != "" && service.SPIFFEID == s.options.SamplerServiceActor
 }
 
 // prepareHTTPBody creates the immutable journal representation without mutating the caller's entry.

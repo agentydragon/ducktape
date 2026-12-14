@@ -127,12 +127,12 @@ func settleCompletion(ctx context.Context, db *sql.DB, sessionID uuid.UUID, curs
 				return ErrProjectionBusy
 			}
 		}
-		query := "SELECT last_cursor FROM session_history WHERE id = $1"
+		query := "SELECT last_cursor, protected_through FROM session_history WHERE id = $1"
 		if apply {
 			query += " FOR UPDATE"
 		}
-		var last uint64
-		if err := tx.QueryRowContext(ctx, query, sessionID).Scan(&last); err != nil {
+		var last, protectedThrough uint64
+		if err := tx.QueryRowContext(ctx, query, sessionID).Scan(&last, &protectedThrough); err != nil {
 			return err
 		}
 		if last != found.last {
@@ -152,7 +152,7 @@ func settleCompletion(ctx context.Context, db *sql.DB, sessionID uuid.UUID, curs
 			if err != nil {
 				return err
 			}
-			if settled != nil {
+			if settled != nil && !storage.OverlapsProtection(settled, protectedThrough) {
 				for _, r := range settled.GetRanges() {
 					for source := r.GetFirst(); source <= r.GetLast(); source++ {
 						if found.lastReference[source] > cursor {

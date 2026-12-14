@@ -175,8 +175,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer hub.Close()
 
 	ingressOptions := storage.Options{
-		SettleDeltas:         c.Ingress.SettleDeltas,
-		HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+		SettleDeltas:        c.Ingress.SettleDeltas,
+		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 	}
 	if c.Ingress.HTTPBodyRetention != nil {
 		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)
@@ -187,7 +187,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	// Readers apply the same capture-time window as the ingress cleanup worker.
 	history := storage.NewStore(readDB, storage.Options{
-		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, HTTPBodySamplerActor: c.Ingress.SamplerServiceActor,
+		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, SamplerServiceActor: c.Ingress.SamplerServiceActor,
 	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
@@ -223,9 +223,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if c.Ingress.SamplerServiceActor != "" {
 		maintenance, err := auth.Services([]string{c.Ingress.SamplerServiceActor})
 		if err != nil {
-			return fmt.Errorf("configure HTTP body maintenance caller: %w", err)
+			return fmt.Errorf("configure Sampler journal maintenance caller: %w", err)
 		}
 		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
@@ -261,6 +263,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
 	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
 		History: history, RequestTimeout: seconds(c.RequestTimeoutSeconds),
+	})
+	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
+		History: ingressHistory, RequestTimeout: seconds(c.RequestTimeoutSeconds), AllowProtect: c.Ingress.AllowSamplerProtection,
 	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		History:             ingressHistory,

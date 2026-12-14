@@ -196,13 +196,14 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		byCursor[reference.cursor] = loadedEntry{}
 	}
 	if len(cursors) > 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
+		rows, err := tx.QueryContext(ctx, `SELECT cursor,payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
+			var cursor uint64
 			var payload []byte
-			if err := rows.Scan(&payload); err != nil {
+			if err := rows.Scan(&cursor, &payload); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -211,7 +212,11 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 				rows.Close()
 				return nil, err
 			}
-			byCursor[entry.GetCursor()] = loadedEntry{entry, len(payload)}
+			if entry.GetCursor() != cursor {
+				rows.Close()
+				return nil, fmt.Errorf("event %d disagrees with its row cursor", entry.GetCursor())
+			}
+			byCursor[cursor] = loadedEntry{entry, len(payload)}
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()

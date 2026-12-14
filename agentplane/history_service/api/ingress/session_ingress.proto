@@ -91,3 +91,49 @@ message SamplerAnnouncement {
 }
 
 message Heartbeat {}
+
+// Direct Sampler service SVID only. Neither operation binds a writer, reopens a
+// seal, grants Push authority or requires a live execution Identity.
+service SamplerJournalRetention {
+  rpc GetProtection(SamplerJournalBinding) returns (SamplerJournalProtection);
+  rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
+}
+
+message SamplerJournalBinding {
+  string session_id = 1;
+  string source_id = 2;
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.EnvironmentTarget executor = 4;
+}
+
+message SamplerJournalProtection {
+  // Stable across restarts and database restores. Check coverage after a restore.
+  string store_id = 1;
+  string writer_service_uri = 2;
+  SamplerJournalBinding binding = 3;
+  uint64 last_cursor = 4;
+  bool sealed = 5;
+  // Monotone in this database. This alone does not verify the caller's entries.
+  uint64 protected_through = 6;
+}
+
+message ProtectPrefixRequest {
+  SamplerJournalBinding binding = 1;
+  // Required. Pin the destination learned from GetProtection.
+  string store_id = 2;
+  // Must be within the protected prefix. Retry the same page after a lost reply.
+  uint64 after = 3;
+  // One digest per consecutive original entry starting at after+1, at most 256.
+  // SHA-256 of "agentplane.EventEntry.v1" + NUL + deterministic protobuf bytes.
+  // See journalproof.DigestV1. No diagnostic body hydration or normalization.
+  repeated bytes entry_sha256_v1 = 4;
+}
+
+message ProtectPrefixResponse {
+  SamplerJournalProtection protection = 1;
+  uint64 after = 2;
+  // Only (after, verified_through] matched this call and is durably protected.
+  // May stop early at the page byte limit, a gap, a mismatch, a settlement,
+  // a removal or an inline provider diagnostic. Equal to after means no match.
+  uint64 verified_through = 3;
+}

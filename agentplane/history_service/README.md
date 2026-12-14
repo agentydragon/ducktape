@@ -132,6 +132,39 @@ incarnation and reaches the committed seal cursor. History drops the prior seal 
 that cursor as unsealed. An announcement from the sealing incarnation, or one without an
 incarnation UID, receives the existing seal. Runtime-generated seals carry the incarnation UID.
 
+### Protect original Sampler journal entries
+
+[SamplerJournalRetention](api/ingress/session_ingress.proto) admits only the configured
+Sampler service SVID directly. History matches the existing Session, writer, source ID,
+execution Identity name and UID, and executor namespace, name and UID. A retired Identity
+still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
+
+1. `GetProtection` returns this History database's UUID, the binding, committed cursor,
+   seal status and durable `protected_through` cursor. A new database gets a fresh UUID.
+   A restore retains it, so check both cursors after a restore.
+2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
+   prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
+   History rejects sealed Sessions. Under the Session append lock it compares original entries
+   in order, up to 8 MiB of indexed entry bytes per call. Verification stops at the first
+   missing, removed, settled or mismatched entry. An inline provider HTTP body also stops
+   verification. A detached reference qualifies on exact equality. Its optional diagnostic
+   bytes remain subject to the independent HTTP body policy.
+3. History commits any advance before replying. Only the range `(after, verified_through]`
+   matched this request. The durable watermark may be higher after a concurrent call.
+   Retry the same page after a lost reply. An empty verified range gives no new proof.
+
+Append and historical settlement retain the entire item if settlement would delete a
+protected delta or linked frame. The database also rejects removal and settlement ranges
+that touch the prefix. HTTP cleanup rechecks its candidates under the same lock. Lossless
+packing and repacking may still change the physical rows.
+
+**Rollout and rollback.** New proofs require `ingress.allow_sampler_protection: true`, off
+by default. Drain incompatible History writers and maintenance jobs before enabling it.
+Turning issuance off preserves existing protections. Before the first proof, an older image
+can run with the additive schema. Afterward use only images and jobs that honor protection.
+Check that the committed and protected cursors still cover the expected prefix. No Sampler
+journal deletion is enabled by this RPC.
+
 ### Temporary cleanup of inline HTTP bodies
 
 The read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` RPC on the ingress listener admits only

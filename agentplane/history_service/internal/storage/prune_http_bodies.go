@@ -22,32 +22,6 @@ const (
 	httpBodyPruneOrdinaryPage = 64
 )
 
-// SamplerHTTPBodyHandoff reads the already committed prefix in one snapshot.
-// A missing binding and a different binding both withhold the checkpoint. In
-// particular, do not use bindWriter here: a probe must never create a Session.
-func (s *Store) SamplerHTTPBodyHandoff(ctx context.Context, id uuid.UUID, writer ServiceWriter, source string, identity Identity, executor Sandbox) (Checkpoint, error) {
-	if !s.isSamplerWriter(writer) || s.readScope != nil {
-		return Checkpoint{}, ErrWriterMismatch
-	}
-	if id == uuid.Nil || source == "" || !identity.valid() || executor.Namespace == "" || executor.Name == "" || executor.UID == "" {
-		return Checkpoint{}, ErrInvalidArgument
-	}
-	var row historyRow
-	err := s.db.QueryRowContext(ctx, `SELECT last_cursor, feed_state FROM session_history
-		WHERE id=$1 AND writer_service_uri=$2 AND source_id=$3
-		AND execution_identity_name=$4 AND execution_identity_uid=$5
-		AND sandbox_namespace=$6 AND sandbox_name=$7 AND sandbox_uid=$8`,
-		id, writer.SPIFFEID, source, identity.Name, identity.UID, executor.Namespace, executor.Name, executor.UID).
-		Scan(&row.lastCursor, &row.feedState)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Checkpoint{}, ErrNotFound
-	}
-	if err != nil {
-		return Checkpoint{}, err
-	}
-	return row.checkpoint()
-}
-
 // HTTPBodyPruneResult counts proposed changes on dry-run and committed changes on apply.
 // Dry-run's replacement byte total is the encoded bytea size before TOAST. Apply reports
 // the PostgreSQL column sizes of the new tuples, excluding table/index overhead and dead tuples.
@@ -90,7 +64,7 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 		return HTTPBodyPruneResult{}, errors.New("legacy HTTP body pruning requires an apply guard")
 	}
 	policy := s.options.HTTPBodyRetention
-	if policy == nil || s.options.HTTPBodySamplerActor == "" {
+	if policy == nil || s.options.SamplerServiceActor == "" {
 		return HTTPBodyPruneResult{}, errors.New("legacy HTTP body pruning requires explicit retention and a configured Sampler writer")
 	}
 	if s.options.EventPackers[httpBodyPruneKind] == nil {
@@ -110,7 +84,7 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 	var openingPosition, sessionsAtOpen, cursorUnits uint64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0), count(*),
 		COALESCE(sum(last_cursor) FILTER (WHERE writer_service_uri=$1),0)
-		FROM session_history`, s.options.HTTPBodySamplerActor).Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
+		FROM session_history`, s.options.SamplerServiceActor).Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
 	if err != nil {
 		return run.result, fmt.Errorf("estimate History HTTP body scan work: %w", err)
 	}
@@ -158,7 +132,7 @@ func (r *httpBodyPruneRun) session(ctx context.Context, sessionID uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	if writer.String != r.store.options.HTTPBodySamplerActor {
+	if writer.String != r.store.options.SamplerServiceActor {
 		r.result.SkippedWriterSessions++
 		return nil
 	}
@@ -279,7 +253,7 @@ func (r *httpBodyPruneRun) applyBatch(ctx context.Context, sessionID uuid.UUID, 
 			return r.store.runLockedHistoryBatch(ctx, sessionID, "prune_http_bodies", func(fields ...any) {
 				slog.DebugContext(ctx, "History inline HTTP body batch transaction", fields...)
 			}, func(txCtx context.Context, tx *sql.Tx, row *historyRow) error {
-				if !r.store.isSamplerWriter(row.writer) || row.lastCursor < batch.last {
+				if !r.store.isSamplerWriter(row.writer) || row.lastCursor < batch.last || batch.first <= row.protectedThrough {
 					return errStaleRepackCandidate
 				}
 				var err error
@@ -429,6 +403,10 @@ func (r *httpBodyPruneRun) blockBatch(ctx context.Context, sessionID uuid.UUID, 
 			if wire != nil {
 				batch.bodies++
 				batch.bodyBytes += int64(removed)
+				if batch.first == 0 {
+					batch.first = entry.Cursor
+				}
+				batch.last = entry.Cursor
 				frames[index], sizes[index] = wire, int64(len(wire))
 			}
 		}
@@ -446,7 +424,6 @@ func (r *httpBodyPruneRun) blockBatch(ctx context.Context, sessionID uuid.UUID, 
 		return 0, err
 	}
 	batch.blocks = 1
-	batch.first, batch.last = source.first, source.last
 	batch.beforeBytes = source.storedBytes
 	batch.afterBytes = int64(len(payload) + 4)
 	err = r.applyBatch(ctx, sessionID, sourceBytes, batch, func(ctx context.Context, tx *sql.Tx) (int64, error) {

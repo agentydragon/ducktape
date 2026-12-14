@@ -27,6 +27,12 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	if c.Ingress.CommitEntryLimit != 512 || c.Ingress.CommitByteLimit != 2<<20 || c.Ingress.FrameQueueLimit != 8 {
 		t.Error("ingress limits were not decoded")
 	}
+	if c.Ingress.AllowSamplerProtection {
+		t.Error("default ingress can issue prefix protections")
+	}
+	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  allow_sampler_protection: true\n  writer_namespaces", 1)); err == nil {
+		t.Error("accepted protection without a Sampler actor")
+	}
 	if !c.Ingress.SettleDeltas {
 		t.Error("default ingress does not settle deltas")
 	}
@@ -49,6 +55,7 @@ service_delegation:
   commit_byte_limit: 2097152
   frame_queue_limit: 8
   sampler_service_actor: spiffe://agentplane/central-sampler
+  allow_sampler_protection: true
 `
 	c, err := loadTestConfig(t, spiffe)
 	if err != nil {
@@ -57,7 +64,7 @@ service_delegation:
 	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
 		c.ServiceDelegation == nil || len(c.ServiceDelegation.Actors) != 1 ||
 		c.ServiceDelegation.Actors[0].SPIFFEID != "spiffe://agentplane/actions" ||
-		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" {
+		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" || !c.Ingress.AllowSamplerProtection {
 		t.Fatalf("service caller settings were not decoded: %+v", c)
 	}
 	for name, file := range map[string]string{

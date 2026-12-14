@@ -64,6 +64,8 @@ type ingressConfig struct {
 	WriterNamespaces []string `mapstructure:"writer_namespaces"`
 	// SamplerServiceActor is the exact service SVID admitted to push central sampler journals.
 	SamplerServiceActor string `mapstructure:"sampler_service_actor"`
+	// AllowSamplerProtection gates new proofs. Existing protection always applies.
+	AllowSamplerProtection bool `mapstructure:"allow_sampler_protection"`
 	// SettleDeltas removes an item's streamed delta entries from stored history once its retained completion
 	// provably holds their concatenation. Off keeps every entry, for debugging.
 	SettleDeltas bool `mapstructure:"settle_deltas"`
@@ -178,6 +180,9 @@ func (c *config) validate() error {
 	}
 	if err := c.PolicyService.Validate(peertls.HistoryIngressURI); err != nil {
 		return err
+	}
+	if c.Ingress.AllowSamplerProtection && c.Ingress.SamplerServiceActor == "" {
+		return errors.New("ingress.allow_sampler_protection requires ingress.sampler_service_actor")
 	}
 	if c.Ingress.SamplerServiceActor != "" {
 		if err := auth.ValidateServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {

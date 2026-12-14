@@ -90,23 +90,15 @@ original frame. The HTTP-body handoff permits the receiver to discard diagnostic
 ACK, a local completed checkpoint, a History summary, and an HTTP-body handoff each leave open
 whether History can return the original entries. [History replay comparison](../history_service/internal/storage/store.go) · [Settlement contract](../history_service/api/history/history_service.proto) · [Diagnostic retention](../sampler/README.md#provider-http-diagnostics)
 
-Add a History operation that verifies and durably protects a contiguous range of original
-entries. Bind the proof to the destination store, exact Sampler service writer, Session and
-source ID, execution Identity and executor UIDs, and the range. Use the direct service binding
-check from HTTP-body maintenance so a retired execution Identity can still be verified.
-The operation must never create a binding or authorize a push. Ordinary export still uses live
-delegation. At first, compare bounded pages under History's Session lock using a shared,
-versioned digest of deterministic `EventEntry` encodings in sequence order. The digest covers
-opaque payloads and all event fields. The existing canonical equivalence for an optionally
-detached provider HTTP body applies only where the configured diagnostic policy already allows
-it. Any missing, settled, removed or mismatched entry stops the provable prefix at the preceding
-cursor. A sealed or mismatched Session and unavailable History block reclamation.
-[Bound maintenance lookup](../history_service/internal/storage/prune_http_bodies.go) · [HTTP body replay equality](../history_service/internal/storage/http_body.go)
+Use [History prefix protection](../history_service/README.md#protect-original-sampler-journal-entries)
+from Sampler. Pin the returned store UUID and exact binding. Verify each page with
+[the shared digest](../history_service/api/ingress/journalproof/digest.go) before trusting its
+`verified_through` cursor. Restart from the last locally committed cursor after a lost reply.
+Keep legacy inline diagnostics ineligible until their own retention policy permits pruning
+and both stores have exactly matching references. A sealed or mismatched Session and
+unavailable History block reclamation.
 
-Commit protection before returning the proof. Use the same History lock for appends and
-maintenance that could settle or remove protected records. Future completion of an item must
-preserve its protected early deltas and linked frames even if the completion arrives in a later
-batch. Lossless compaction can continue. Any future explicit Session deletion must coordinate
+Any future explicit Session deletion must coordinate
 with the protection and delete both services' retained copies under the Session lifecycle
 contract. A proof at cursor zero or a gap near the start may leave a large Session ineligible.
 Measure that first. If existing settlement is a material blocker, evaluate recovering the missing
@@ -179,7 +171,7 @@ evidence used in blocked-Session recovery, including multi-fragment records.
 ## Implementation and validation gates
 
 1. **Ship readers and an additive migration with deletion disabled.** Update Sampler exporters,
-   admin reads and maintenance, History proof and protected reads, and the compatible rollback
+   admin reads and maintenance, History protected reads, and the compatible rollback
    images. Backfill command admission metadata or record ineligibility. Demonstrate old/new
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.

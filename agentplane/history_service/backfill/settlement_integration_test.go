@@ -280,3 +280,30 @@ func TestBackfillKeepsAnIneligibleSpan(t *testing.T) {
 		t.Fatalf("ineligible completion: %+v %v", result, err)
 	}
 }
+
+func TestBackfillSkipsAnItemWithAProtectedNativeFrame(t *testing.T) {
+	f := retained(t, reasoningWithStderr())
+	ctx := t.Context()
+	found, err := scanSession(ctx, f.db, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := found.completions[0]
+	dry, err := settleCompletion(ctx, f.db, f.id, cursor, found, false, DefaultLockWait)
+	if err != nil || dry.Items != 1 {
+		t.Fatalf("initial dry run = %+v, err %v", dry, err)
+	}
+	// The watermark can advance between the scan and the write fence without
+	// changing last_cursor. Neither the writer nor a fresh preview may settle.
+	testpostgres.Exec(t, f.db, "UPDATE session_history SET protected_through=3 WHERE id=$1", f.id)
+	for _, apply := range []bool{true, false} {
+		result, err := settleCompletion(ctx, f.db, f.id, cursor, found, apply, DefaultLockWait)
+		if err != nil || result != (Result{}) {
+			t.Fatalf("apply %v = %+v, err %v", apply, result, err)
+		}
+	}
+	if f.count(t, "session_event") != int64(len(f.span.Entries)) || f.count(t, "session_event_removed_range") != 0 ||
+		f.count(t, "session_event_settlement") != 0 || f.count(t, "session_projection_lease") != 0 {
+		t.Fatal("backfill changed protected history or retained its projection lease")
+	}
+}

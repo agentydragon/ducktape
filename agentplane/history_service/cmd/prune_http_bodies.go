@@ -53,7 +53,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	defer db.Close()
 	history := storage.NewStore(db, storage.Options{
 		EventPackers: packers, RepackLockWait: options.lockWait,
-		HTTPBodyRetention: &policy, HTTPBodySamplerActor: config.Ingress.SamplerServiceActor,
+		HTTPBodyRetention: &policy, SamplerServiceActor: config.Ingress.SamplerServiceActor,
 	})
 	result, err := history.PruneLegacyHTTPBodies(ctx, options.session, options.apply, options.guard.BeforeBatch)
 	slog.InfoContext(ctx, "History inline HTTP body scan ended", "session_id", options.session, "all_sessions", options.all,
