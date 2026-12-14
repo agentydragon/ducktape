@@ -2703,6 +2703,34 @@ lean_proof_test(
     deps = [":operations_live_closure_source"],
 )
 
+executable_test(
+    name = "source_evidence_test",
+    src = "Operations/SourceEvidenceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_realization_test",
+    src = "Operations/GraphRealizationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_map",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
@@ -2740,34 +2768,6 @@ js_test(
     data = [":source_evidence_replay_runner"],
     entry_point = "source_evidence_replay_test.mjs",
     env = {"SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)"},
-)
-
-executable_test(
-    name = "source_evidence_test",
-    src = "Operations/SourceEvidenceTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_live_closure_source",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:module_files",
-    ],
-)
-
-executable_test(
-    name = "operations_graph_realization_test",
-    src = "Operations/GraphRealizationTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_graph_realization",
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-        "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:estree_map",
-        "//devinfra/js/debundle/lean:module_files",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
 )
 
 executable_test(
