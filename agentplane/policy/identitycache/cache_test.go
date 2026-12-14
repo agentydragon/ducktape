@@ -217,6 +217,26 @@ func TestCacheTreatsDeletingAndUIDlessIdentitiesAsGone(t *testing.T) {
 	waitFor(t, "the deletion", func() bool { _, ok, _ := cache.Lookup("live-agent"); return !ok })
 }
 
+func TestWaitForUIDFollowsReplacementAndHonorsCancellation(t *testing.T) {
+	cache, fake, _ := start(t, time.Minute)
+	session := open(fake)
+	send(session, snapshot(identity("fake-agent", "uid-old"))...)
+	if err := cache.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	send(session, upsert(identity("fake-agent", "uid-new")))
+	got, err := cache.WaitForUID(ctx, "uid-new")
+	if err != nil || got.Name != "fake-agent" || got.UID != "uid-new" {
+		t.Fatalf("replacement: %+v, %v", got, err)
+	}
+	cancel()
+	if _, err := cache.WaitForUID(ctx, "uid-old"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting for old UID: %v", err)
+	}
+}
+
 func TestCacheFollowsUpsertsAndRemovesOnlyTheNamedIncarnation(t *testing.T) {
 	cache, fake, _ := start(t, time.Minute)
 	session := open(fake)
