@@ -14,7 +14,7 @@ in source order, and its `export` list. These imports and exports are the glue b
 The bundle's own `export` statements are statements like any other, and keep their names
 (`UnitSummary.exports`). The splitter uses these statement IDs to select ESTree nodes for each output module.
 
-`Valid B S P` is a conjunction of decidable checks (`Fast.lean` decides them).
+`Valid B S P` is a conjunction of decidable checks (`Planner.lean` decides them).
 `Correct.lean` proves what it implies
 for *every* bundle, spec and plan.
 -/

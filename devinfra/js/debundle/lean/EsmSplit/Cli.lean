@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.Fast
+public import EsmSplit.Planner
 
 /-! Command-line argument handling and translation checker diagnostics. -/
 
