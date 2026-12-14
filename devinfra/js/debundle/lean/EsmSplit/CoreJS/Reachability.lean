@@ -82,18 +82,32 @@ def Obj.nodes (o : Obj) : List HeapNode :=
   o.proto.toList.map HeapNode.obj ++ o.props.flatMap (fun p => p.2.nodes) ++
     o.code.toList.flatMap Code.nodes ++ o.internalNodes
 
+/-- A fresh array (including a frozen template) reaches just its prototype and property edges. -/
+theorem Obj.array_nodes (proto : Addr) (props : List (PropertyKey × Property)) (ext : Bool) :
+    ({ proto := some proto, props := props, kind := .array, extensible := ext } : Obj).nodes =
+      .obj proto :: props.flatMap (fun p => p.2.nodes) := by
+  simp [Obj.nodes, Obj.internalNodes]
+
+/-- The strict arguments marker contributes no heap edges. -/
+theorem Obj.strictArguments_nodes (proto : Addr) (props : List (PropertyKey × Property)) :
+    ({ proto := some proto, props := props, kind := .strictArguments } : Obj).nodes =
+      .obj proto :: props.flatMap (fun p => p.2.nodes) := by
+  simp [Obj.nodes, Obj.internalNodes]
+
 theorem Obj.mapEntry_nodes {o : Obj} {entries : List (SetKey × Val)} {entry : SetKey × Val}
     (found : o.mapData = some entries) (mem : entry ∈ entries) {node : HeapNode}
     (edge : node ∈ entry.1.val.nodes ∨ node ∈ entry.2.nodes) : node ∈ o.nodes := by
   simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
     List.flatMap_nil, List.append_nil]
-  exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.2 ⟨entry, mem, List.mem_append.2 edge⟩))))))
+  have h : node ∈ entries.flatMap (fun entry => entry.1.val.nodes ++ entry.2.nodes) :=
+    List.mem_flatMap.2 ⟨entry, mem, List.mem_append.2 edge⟩
+  simp only [h, or_true, true_or]
 
 theorem Obj.promise_nodes {o : Obj} {slot : PromiseSlot} (found : o.promise = some slot) {node : HeapNode}
     (mem : node ∈ slot.nodes) : node ∈ o.nodes := by
   simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
     List.flatMap_nil, List.append_nil]
-  exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr mem))))
+  simp only [mem, or_true, true_or]
 
 /-- Updating a Promise's slot adds only the new slot's edges. -/
 theorem Obj.mapPromise_nodes {f : PromiseSlot → PromiseSlot} {o : Obj} {node : HeapNode}
