@@ -2,6 +2,7 @@ module
 
 public import Operations.SourceReplayWorld
 public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
@@ -84,6 +85,132 @@ theorem Live.call {display x key cell v} (live : Live s a env (reader display x 
     | other => pure other) >>= Flow.functionResult) s = _
   simp only [M.bind_apply, read]
   rfl
+
+/-- Select a single lowered declaration by unit, before inspecting a receiver. -/
+def declaration (program : Program) (unit : Nat) : Option Func := do
+  let body : List (Nat × CoreJS.Stmt) := program.modules.flatMap (·.body)
+  let [(_, CoreJS.Stmt.funDecl f)] := body.filter (·.1 == unit) | none
+  return f
+
+structure Shape where
+  outer : DisplayName
+  inner : DisplayName
+  param : Name
+  site : Option InputSliceCheck.Key
+  key : InputSliceCheck.Key
+
+def Shape.child (d : Shape) := reader d.inner d.param d.key
+def Shape.factory (d : Shape) : Func :=
+  .mk d.outer .normal false [d.param] [.ret (.func d.child)] d.site
+
+variable {c : SourceReplayWorld.Certified p tree}
+
+structure Origin (c : SourceReplayWorld.Certified p tree) where
+  d : Shape
+  text : String
+  input : declaration p.initial.installed d.key.1 = some d.factory
+  installed : declaration c.candidate d.key.1 = some d.factory
+  row : c.view.input.entries.lookup d.key = some text
+
+def origin? (cert : SourceReplayWorld.Certified p tree) (unit : Nat) : Option (Origin cert) := do
+  let some (.mk outer .normal false [x]
+      [.ret (.func (.mk inner .normal false [] [.ret (.var _)] (some key)))] site) :=
+    declaration p.initial.installed unit | none
+  let d : Shape := ⟨outer, inner, x, site, key⟩
+  guard (key.1 == unit)
+  let ⟨before⟩ ← SyntaxMatch.optionEq SyntaxMatch.funcEq
+    (declaration p.initial.installed d.key.1) (some d.factory)
+  let ⟨after⟩ ← SyntaxMatch.optionEq SyntaxMatch.funcEq
+    (declaration cert.candidate d.key.1) (some d.factory)
+  match h : cert.view.input.entries.lookup d.key with
+  | none => none
+  | some text => return ⟨d, text, before, after, h⟩
+
+/-- Actual entry and expression evaluation, with a witness for the complete factory call. -/
+structure Allocation (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) where
+  addr : Addr
+  closed : Env
+  env : Env
+  entered : State W
+  state : State W
+  factoryCode : ∃ o, start.objAt fn = some o ∧ o.proxy = none ∧
+    o.code = some (.closure origin.d.factory closed [])
+  entry : enterFunction origin.d.factory closed .undef [arg] .undef start = .ok env entered
+  expression : evalExpr 1 env (.func origin.d.child) entered = .ok (.obj addr) state
+  call : callFn 4 (.obj fn) .undef [arg] start = .ok (.obj addr) state
+
+def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
+    Option (Allocation origin start fn arg) := do
+  match found : start.objAt fn with
+  | none => none
+  | some obj =>
+    if plain : obj.proxy = none then
+      let some (.closure _ closed _) := obj.code | none
+      let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch obj.code
+        (some (.closure origin.d.factory closed []))
+      match entry : enterFunction origin.d.factory closed .undef [arg] .undef start with
+      | .ok localEnv entered =>
+        match run : evalExpr 1 localEnv (.func origin.d.child) entered with
+        | .ok (.obj a) state =>
+          return ⟨a, closed, localEnv, entered, state, ⟨obj, found, plain, code⟩, entry, run, by
+            have get : getNonProxyObj fn start = .ok obj start := by
+              simp [getNonProxyObj, found, plain]
+            have dispatch : callFn 4 (.obj fn) .undef [arg] start =
+                runLocalCall (execStmts 3) origin.d.factory closed .undef [arg] start := by
+              simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
+                State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
+              rfl
+            rw [dispatch]
+            change ((enterFunction origin.d.factory closed .undef [arg] >>= fun e =>
+              execStmts 3 e [.ret (.func origin.d.child)] >>= Flow.functionResult) start) = _
+            simp only [M.bind_apply, entry]
+            change (((evalExpr 1 localEnv (.func origin.d.child) >>= fun v => pure (Flow.ret v)) >>=
+              fun flow => match flow with
+              | .normal => execStmts 2 localEnv []
+              | other => pure other) >>= Flow.functionResult) entered = _
+            simp only [M.bind_apply, run]
+            rfl⟩
+        | _ => none
+      | _ => none
+    else none
+
+variable {origin : Origin c} {start : State W} {fn : Addr} {arg : Val}
+
+theorem Allocation.live (r : Allocation origin start fn arg) :
+    Live r.state r.addr r.env origin.d.child :=
+  (allocated (f := origin.d.child) (n := 0) rfl rfl r.expression).2
+
+/-- Revalidate the address and object, not just membership of its key.
+The state may include subsequent allocations. -/
+def Allocation.check? {initial : State World.probe}
+    (r : Allocation origin initial fn arg) (current : State World.probe) (receiver : Addr)
+    (n : Nat) : Option (PLift (receiver = r.addr ∧ Live current receiver r.env origin.d.child ∧
+      RecursiveSource.call (some c.view) (n + 1) (.obj functionToString) (.obj receiver) [] current =
+        .ok (.str origin.text) current)) := do
+  let ⟨addr⟩ ← SyntaxMatch.scalarEq receiver r.addr
+  let ⟨same⟩ ← SyntaxMatch.optionEq StateMatch.objMatch (current.objAt receiver) (r.state.objAt r.addr)
+  let ⟨shown⟩ ← SyntaxMatch.scalarEq current.display p.final.startupDisplay
+  match found : current.objAt functionToString with
+  | none => none
+  | some method =>
+    if plain : method.proxy = none then
+      let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch method.code
+        (some (.host IntrinsicName.functionPrototypeToString))
+      return ⟨addr, by
+        obtain ⟨o, atAddr, ordinary, closure⟩ := r.live
+        have atReceiver := same.trans atAddr
+        refine ⟨⟨o, atReceiver, ordinary, closure⟩, ?_⟩
+        rw [RecursiveSource.intrinsic, dispatch_lookup c.view shown found plain code atReceiver
+          ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
+    else none
+
+/-- Even a second approved key cannot substitute for the allocated site's key. -/
+theorem Allocation.no_swap (r : Allocation origin start fn arg) {o g scope fields key}
+    (found : r.state.objAt r.addr = some o) (code : o.code = some (.closure g scope fields))
+    (site : g.sourceSite = some key) : key = origin.d.key := by
+  have eq := (r.live.unique found code).1
+  subst g
+  exact (Option.some.inj site).symm
 
 end EsmSplit.Approaches.Operations.SourceAllocation
 
