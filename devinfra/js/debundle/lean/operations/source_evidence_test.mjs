@@ -32,6 +32,5 @@ for (const tag of ["before", "change"]) {
     assert.equal(sourceOf(kept), "function kept(){ return 3; }");
   }
 }
-const crossed = await load("crossed/entry.mjs");
-assert.equal(sourceOf(crossed.kept), sourceOf((await load("before.mjs")).kept));
-assert.notEqual(sourceOf(crossed.read), sourceOf((await load("before.mjs")).read));
+assert.notEqual(sourceOf((await load("before.mjs")).read), sourceOf((await load("change.mjs")).read));
+for (const name of ["crossed", "reverse"]) assert.equal(existsSync(path.join(root, name)), false);

@@ -153,7 +153,8 @@ private def methodPlan (root : System.FilePath) (tag : String) : IO CallableRece
   IO.FS.writeFile (root / (tag ++ ".mjs")) source
   IO.ofExcept (CallableReceiver.prepare [(entry, source)] entry [.move ⟨entry, target, [0], .exact []⟩])
 
-private def methodStage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan) :
+private def methodStage (root : System.FilePath) (label tag : String) (author p : CallableReceiver.Plan)
+    (stale := false) :
     IO Unit := do
   let out := root / label
   let verdict ← certifyOutput (← outputParts author) out (root / "work") fun tree => do
@@ -165,20 +166,29 @@ private def methodStage (root : System.FilePath) (label : String) (author p : Ca
       | throw (IO.userError "expected a moved method")
     unless f.kind == .method && f.sourceSite.isNone do
       throw (IO.userError "unexpected ordinary source site")
-    let view ← IO.ofExcept (LiveClosureSource.check p tree)
-    unless view.input.entries == [((1, 1), kept)] do
-      throw (IO.userError "expected only the ordinary sibling")
-    return .ok ()
-  IO.ofExcept verdict
+    let sibling := [((1, 1), kept)]
+    let _ ← IO.ofExcept (CallablePromotion.check p tree sibling)
+    if (InputSlices.checkRequired p tree sibling).isOk then
+      throw (IO.userError "accepted missing method")
+    let rows := ((0, 1), method tag) :: sibling
+    unless (InputSlices.checkRequired p tree rows).isOk == !stale do
+      throw (IO.userError "wrong physical method verdict")
+    let joined := LiveClosureSource.check p tree
+    if let .ok view := joined then
+      unless view.input.entries == rows do throw (IO.userError "wrong method coordinate")
+    return joined.map fun _ => ()
+  unless verdict.isOk == !stale && (← out.pathExists) == !stale do
+    throw (IO.userError s!"{label}: unexpected method promotion {repr verdict}")
 
 public def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected output directory")
   let root := System.FilePath.mk dir
   let old ← methodPlan root "before"
   let new ← methodPlan root "change"
-  methodStage root "before" old old
-  methodStage root "change" new new
-  methodStage root "crossed" new old
+  methodStage root "before" "before" old old
+  methodStage root "change" "change" new new
+  methodStage root "crossed" "before" new old true
+  methodStage root "reverse" "change" old new true
   let a ← apiPlan root "left"
   let b ← apiPlan root "edit"
   apiStage root "left" a a "left"

@@ -84,7 +84,7 @@ private def malformed : IO Unit := do
       throw (IO.userError s!"accepted missing or duplicate ranges {repr span}: {repr got}")
   let method ← IO.ofExcept (NativeJs.resolveSource "const o = { method() { return 1; } };")
   let #[obj] := method.program.body | throw (IO.userError "expected one object unit")
-  if (raw? ⟨method.program.sourceText.getD "", obj⟩ 3 1).isSome then
+  unless raw? ⟨method.program.sourceText.getD "", obj⟩ 3 1 == some "method() { return 1; }" do
     throw (IO.userError "licensed a method's synthetic function node")
   let arrow ← IO.ofExcept (NativeJs.resolveSource "const f = () => 7;")
   let #[expr] := arrow.program.body | throw (IO.userError "expected one arrow unit")
