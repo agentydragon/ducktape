@@ -2593,9 +2593,41 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_callable_promotion",
+        ":operations_input_slices",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
+)
+
+lean_library(
+    name = "operations_input_slices",
+    testonly = True,
+    srcs = ["Operations/InputSlices.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_promotion",
+        ":operations_callable_receiver",
+        "//devinfra/js/debundle/lean:module_path",
+    ],
+)
+
+lean_proof_test(
+    name = "input_slices_axioms_test",
+    modules = ["Operations.InputSlices"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InputSlices.coverage",
+        "EsmSplit.Approaches.Operations.InputSlices.exact",
+        "EsmSplit.Approaches.Operations.InputSlices.projected",
+        "EsmSplit.Approaches.Operations.InputSlices.unique",
+    ],
+    deps = [":operations_input_slices"],
+)
+
+executable_test(
+    name = "input_slices_test",
+    src = "Operations/InputSlicesTest.lean",
+    module_system = True,
+    deps = [":operations_input_slices"],
 )
 
 executable_test(
