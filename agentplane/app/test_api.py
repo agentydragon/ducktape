@@ -126,7 +126,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert created.identity_name == "route-identity"
     assert created.identity_uid == record.identity.uid
 
-    missing = await http.get("/upstream/environments/v1/environment-uids/missing-uid")
+    missing = await http.get(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert missing.status_code == 404
 
     wake = await http.patch(
@@ -140,7 +140,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
         ).configuration.wake_on_send
         is True
     )
-    stale = await http.delete("/upstream/environments/v1/environment-uids/stale-uid")
+    stale = await http.delete(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert stale.status_code == 404, stale.text
     assert (await http.get(route)).status_code == 200
     pending = await http.delete(route)
