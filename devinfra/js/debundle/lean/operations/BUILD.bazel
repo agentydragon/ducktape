@@ -116,6 +116,17 @@ js_test(
 )
 
 js_test(
+    name = "staged_registration_test",
+    data = [
+        "fixtures/staged_registration/entry.mjs",
+        "fixtures/staged_registration/host.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "staged_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "closure_test",
     data = [
         "exchange_checks.mjs",
@@ -272,11 +283,32 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
         ":operations_normal_export",
         ":operations_registration_frame",
+        ":operations_registration_readback",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+lean_library(
+    name = "operations_registration_readback",
+    testonly = True,
+    srcs = ["Operations/RegistrationReadback.lean"],
+    module_system = True,
+    deps = [":operations_graph_trace"],
+)
+
+lean_proof_test(
+    name = "registration_readback_axioms_test",
+    modules = ["Operations.RegistrationReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.Readback.registrationWrite"],
+    deps = [":operations_registration_readback"],
 )
 
 lean_library(
