@@ -406,7 +406,7 @@ func TestSessionGatewayRejectsZeroBeforeEffects(t *testing.T) {
 	peer := &sessionTestPeer{sandbox: sessionTestSandbox()}
 	handler, fixture := sessionTestGateway(t, peer)
 	response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", `{"session_id":"00000000-0000-0000-0000-000000000000","identity_name":"demo-identity","sandbox_uid":"uid","spec":{}}`)
-	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
+	if response.Code != http.StatusUnprocessableEntity || len(peer.calls) != 0 {
 		t.Fatalf("zero Session ID: HTTP %d, calls %v", response.Code, peer.calls)
 	}
 }
