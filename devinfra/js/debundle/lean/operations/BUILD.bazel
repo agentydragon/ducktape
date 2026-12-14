@@ -51,12 +51,15 @@ js_test(
 )
 
 test_runner(
-    name = "enum_crossing_evidence",
-    src = "Operations/EnumCrossingTest.lean",
+    name = "host_stop_evidence",
+    src = "Operations/HostStopCrossingTest.lean",
     module_system = True,
     deps = [
         ":operations_enum_crossing",
         ":operations_graph",
+        ":operations_host_stop_crossing",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -76,13 +79,13 @@ js_test(
         "fixtures/numeric_enum/operations.json",
         "fixtures/ordinary_enum/entry.mjs",
         "fixtures/ordinary_enum/operations.json",
-        ":enum_crossing_evidence",
+        ":host_stop_evidence",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "initializer_effects_test.mjs",
     env = {
-        "ENUM_EVIDENCE": "$(rootpath :enum_crossing_evidence)",
+        "HOST_STOP_EVIDENCE": "$(rootpath :host_stop_evidence)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )
@@ -207,7 +210,6 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -215,11 +217,26 @@ lean_library(
 lean_proof_test(
     name = "enum_crossing_axioms_test",
     modules = ["Operations.EnumCrossing"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.EnumCrossing.admitted",
-        "EsmSplit.Approaches.Operations.EnumCrossing.notAllOutcomes",
-    ],
+    required_theorems = ["EsmSplit.Approaches.Operations.EnumCrossing.admitted"],
     deps = [":operations_enum_crossing"],
+)
+
+lean_library(
+    name = "operations_host_stop_crossing",
+    testonly = True,
+    srcs = ["Operations/HostStopCrossing.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+    ],
+)
+
+lean_proof_test(
+    name = "host_stop_crossing_axioms_test",
+    modules = ["Operations.HostStopCrossing"],
+    required_theorems = ["EsmSplit.Approaches.Operations.HostStopCrossing.notAllOutcomes"],
+    deps = [":operations_host_stop_crossing"],
 )
 
 lean_library(
