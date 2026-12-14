@@ -333,8 +333,7 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
 	request := &pb.GetActionPolicyRequest{}
 	if input.Target != "" && input.Target != "self" {
-		id, err := uuid.Parse(input.Target)
-		if err != nil || id == uuid.Nil || id.String() != input.Target {
+		if !canonicaluuid.Valid(input.Target) {
 			return nil, toolError("target must be self or a canonical Identity UID")
 		}
 		request.IdentityUid = &input.Target
