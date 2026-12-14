@@ -27,6 +27,22 @@ private theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
   | throw v next => exact congrFun (raised v) next
   | _ => rfl
 
+/-- After either receiver lookup, evaluate the literal key and perform the
+live Get. The declaration writes a var cell or initializes a lexical cell. -/
+private theorem property {env env' : Env} {x : Name}
+    (same : env.vars.lookup x = env'.vars.lookup x)
+    (kind : DeclKind) (key : JSString) (n : Nat) (receiver : Val) :
+    (Machine.run true (n+4) (.ret (.val receiver),
+      [.getBase env (.str key), .declStmt env kind x]) : M w Ret) =
+    Machine.run true (n+4) (.ret (.val receiver),
+      [.getBase env' (.str key), .declStmt env' kind x]) := by
+  let dest (e : Env) := [Frame.declStmt e kind x]
+  apply resumeRead (getProp (Machine.call true (n+1)) receiver (.str key)) (dest env) (dest env') (n+1)
+  · intro v
+    simp only [dest, Machine.run, Config.stop?, Config.finished?, Config.pause?, step, resume,
+      initVar_agree same, writeVar_agree same]
+  · intro v; rfl
+
 /-- The receiver lookup runs first. The property operation uses the actual
 receiver and the state left by lookup, including any changes to the world.
 Only the destination cell has to agree across the two lexical scopes. -/
@@ -41,17 +57,39 @@ theorem declaration {env env' : Env} {x : Name} (same : env.vars.lookup x = env'
   let dest (e : Env) := [Frame.declStmt e .const x]
   let base (e : Env) := Frame.getBase e (.str key) :: dest e
   apply resumeRead (prim (Machine.call true (n+5)) (.globalRef binding) []) (base env) (base env') (n+5)
-  · intro receiver
-    apply resumeRead (getProp (Machine.call true (n+2)) receiver (.str key)) (dest env) (dest env') (n+2)
-    · intro v
-      simp only [dest, Machine.run, Config.stop?, Config.finished?, Config.pause?, step, resume,
-        initVar_agree same, writeVar_agree same]
-    · intro v; rfl
+  · exact property same .const key (n+1)
   · intro v; rfl
 
-/-- Extend the existing scope check only at the two reads. -/
+/-- The alias read and the property operation both run on the live state.
+The declaration continuation writes an existing var cell or initializes a
+lexical cell, using the state returned by the property operation. -/
+theorem aliasDeclaration {env env' : Env} {x alias : Name}
+    (destCell : env.vars.lookup x = env'.vars.lookup x)
+    (receiverCell : env.vars.lookup alias = env'.vars.lookup alias)
+    (kind : DeclKind) (key : JSString) (n : Nat) :
+    (Machine.execStmt true (n+10) env
+      (.decl kind x (.get (.var alias) (.str key))) : M w Flow) =
+    Machine.execStmt true (n+10) env'
+      (.decl kind x (.get (.var alias) (.str key))) := by
+  unfold Machine.execStmt
+  apply M.bind_congr _ (fun _ => rfl)
+  let dest (e : Env) := [Frame.declStmt e kind x]
+  let base (e : Env) := Frame.getBase e (.str key) :: dest e
+  have lookup (e : Env) :
+      (Machine.run true (n+8) (.expr e (.var alias), base e) : M w Ret) =
+        (Next.over (base e) <$> guarded (do give (.val (← readVar e alias))) >>= Machine.run true (n+7)) := by
+    rfl
+  change (Machine.run true (n+8) (.expr env (.var alias), base env) : M w Ret) =
+    Machine.run true (n+8) (.expr env' (.var alias), base env')
+  rw [lookup, lookup, readVar_agree receiverCell]
+  apply resumeRead
+  · exact property destCell kind key (n+3)
+  · intro v; rfl
+
+/-- SameUnit supplies the cell agreements for these literal-key reads. -/
 def live : Stmt → Bool
   | .decl .const _ (.get (.prim (.globalRef _) []) (.str _)) => true
+  | .decl _ _ (.get (.var _) (.str _)) => true
   | _ => false
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
@@ -75,6 +113,10 @@ private theorem single {u v : LinkedUnit} (same : SameUnit u v)
     · rename_i x binding key
       have cell := agree.vars x (by simp [Stmt.free])
       simp only [Machine.runUnits, declaration cell binding key n]
+    · rename_i kind x alias key
+      have cell := agree.vars x (by simp [Stmt.free])
+      have receiver := agree.vars alias (by simp [Stmt.free, Expr.free])
+      simp only [Machine.runUnits, aliasDeclaration cell receiver kind key n]
     · contradiction
   · exact OrderedMachine.run_same (.cons same .nil) known (n+2)
 
