@@ -1,9 +1,10 @@
 // A batch is checked once, after its last move.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const fixture = path.join(import.meta.dirname, "fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -389,4 +390,72 @@ test("check existing module imports on the batch and reject them on child moves"
     assert.equal(status, 1, JSON.stringify(verdict));
     assert.match(verdict.reason, /missing\.mjs/);
   }
+});
+
+test("static callers enter a continuation around a retained URL and live cell", async () => {
+  const dir = path.join(tmp, "retained-source");
+  mkdirSync(dir);
+  const input = path.join(dir, "entry.mjs");
+  writeFileSync(
+    input,
+    `
+    import { log } from "./before.mjs";
+    import { here, count, bump, read } from "./store.mjs";
+    import "./after.mjs";
+    import { other } from "./second.mjs";
+    export { log, here, count, bump, read, other };
+  `
+  );
+  writeFileSync(path.join(dir, "before.mjs"), 'export const log = { trace: "A" };');
+  writeFileSync(
+    path.join(dir, "store.mjs"),
+    `
+    import { log } from "./before.mjs";
+    log.trace += "B";
+    export const here = () => import.meta.url;
+    export let count = 0;
+    export function bump() { return ++count; }
+    log.trace += "C";
+    export const read = () => count;
+  `
+  );
+  writeFileSync(path.join(dir, "after.mjs"), 'import { log } from "./before.mjs"; log.trace += "D";');
+  writeFileSync(path.join(dir, "second.mjs"), 'import { count } from "./store.mjs"; export const other = () => count;');
+  const phases = [
+    { target: "prefix.mjs", units: [1] },
+    { target: "effect.mjs", units: [5] },
+    { target: "reader.mjs", units: [6] },
+  ];
+  const plan = { op: "phases", source: "store.mjs", phases };
+  const { out } = certified("retained-body", [plan], input, ["--lower-all"]);
+  for (const root of [dir, out]) {
+    const api = await import(path.join(root, "entry.mjs"));
+    const file = path.join(root, "store.mjs");
+    const store = await import(file);
+    assert.deepEqual(Object.keys(store), ["bump", "count", "here", "read"]);
+    assert.equal(api.here(), pathToFileURL(file).href);
+    assert.equal(api.log.trace, "ABCD");
+    assert.equal(api.read(), 0);
+    assert.equal(api.bump(), 1);
+    assert.deepEqual([api.count, api.read(), api.other(), store.count], [1, 1, 1, 1]);
+  }
+  const emitted = tree(out);
+  assert.match(emitted["entry.mjs"], /before\.mjs.*reader\.mjs.*store\.mjs.*after\.mjs/s);
+  assert.match(emitted["second.mjs"], /reader\.mjs.*store\.mjs/s);
+  // Rewiring even the second caller must respect its declared requests.
+  const lock = {
+    op: "batch",
+    moves: [{ source: "after.mjs", target: "finish.mjs", units: [1], importOrder: ["before.mjs"] }],
+    imports: { "second.mjs": ["store.mjs"], "after.mjs": ["before.mjs", "finish.mjs"] },
+  };
+  const locked = split("fixed-caller", [lock, plan], input, ["--lower-all"]);
+  assert.equal(locked.status, 1, JSON.stringify(locked.verdict));
+  assert.equal(locked.verdict.refusal.operation, 2, locked.verdict.reason);
+  assert.match(locked.verdict.reason, /second\.mjs: startup continuation would change declared imports/);
+
+  const reversed = split("retained-reversed", [{ ...plan, phases: [phases[0], phases[2], phases[1]] }], input, [
+    "--lower-all",
+  ]);
+  assert.equal(reversed.status, 1, JSON.stringify(reversed.verdict));
+  assert.match(reversed.verdict.reason, /startup order.*store\.mjs unit 5.*store\.mjs unit 6/);
 });

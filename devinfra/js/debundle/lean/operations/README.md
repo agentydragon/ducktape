@@ -510,7 +510,12 @@ leaves the remaining entry body as their consumer.
 Each phase selects original file ordinals from the same current owner. The
 planner infers named imports from the final placement and makes each phase
 import its predecessor, using a bare import when only its effects matter.
-The source module keeps its previous requests and imports the final phase.
+The source module keeps its previous requests and imports the last phase
+before its remaining body. A non-entry original module can also have phases
+after its body. Each static importer requests the final continuation just
+before the original module, preserving the original named bindings. A
+continuation needs a reachable static importer and cannot silently extend
+a previously declared importer list.
 The checker compares the startup sequence of source unit IDs before and after
 the operation, including units in other modules. A different sequence reports
 the first changed position. The usual linking, live export, module location
