@@ -46,15 +46,8 @@ const observe = (file) =>
     { encoding: "utf8" }
   );
 
-// The fixture logs only primitives and exports the undefined return of
-// console.log. The Window startup model supplies exactly that behavior.
-const deployment = { version: 1, profile: "window" };
-const profile = path.join(tmp, "window.json");
-writeFileSync(profile, JSON.stringify(deployment));
-
 function certified(name, operations, input = entry, flags = []) {
-  const args = input === entry ? ["--deployment", profile, ...flags] : flags;
-  const run = split(name, operations, input, args);
+  const run = split(name, operations, input, flags);
   const { verdict, out } = run;
   assert.equal(run.status, flags.includes("--keep-going") ? 2 : 0, JSON.stringify(verdict));
   assert.equal(verdict.status, run.status === 2 ? "partial" : "accepted");
@@ -64,21 +57,21 @@ function certified(name, operations, input = entry, flags = []) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observe(input);
   if (input === entry) {
-    assert.deepEqual(verdict.deployment, deployment);
-    assert.equal(verdict.certificateStartup.modeledConsoleLog, "primitive-output-then-undefined");
-    assert.equal(original, 'ready 42\nlate\n["late","result"] {"result":42}\n');
+    assert.equal(original, '["late","result","trace"] {"result":42,"trace":"ready 42, late"}\n');
   }
   assert.equal(observe(path.join(out, path.basename(input))), original);
   return run;
 }
 
-test("without a console model, all-outcomes equivalence alone cannot certify the batch", () => {
-  const { status, verdict } = split("no-console", [{ op: "batch", moves }]);
+test("all-outcomes equivalence cannot certify a batch with an unanswered binding", () => {
+  const input = path.join(tmp, "entry.mjs");
+  writeFileSync(input, "const a = 7; const b = a * 6; export const result = b + offset;");
+  const { status, verdict } = split("missing-offset", [{ op: "batch", moves }], input);
   assert.equal(status, 1);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "reference-world");
-  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "console" });
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "offset" });
 });
 
 test("a batch publishes the same modules as its moves one at a time", () => {
@@ -121,7 +114,7 @@ test("only the successful occurrence of a repeated batch has a level in the fina
     moves: [{ source: "entry.mjs", target: "ready.mjs", units: [2], importOrder: ["b.mjs"] }],
   };
   const log = [dependent, seed, dependent, dependent, effect];
-  const stopped = split("retry-atomic", log, entry, ["--deployment", profile]);
+  const stopped = split("retry-atomic", log);
   assert.equal(stopped.status, 1);
   assert.equal(stopped.verdict.refusal.operation, 1);
   const kept = certified("retry-batch", log, entry, ["--keep-going"]);
@@ -183,14 +176,14 @@ test("a refused effect order leaves the earlier batch available to a corrected b
     op: "batch",
     moves: [
       { source: "entry.mjs", target: "ready.mjs", units: [2], importOrder: ["b.mjs"] },
-      { source: "entry.mjs", target: "late.mjs", units: [3], importOrder: [] },
+      { source: "entry.mjs", target: "late.mjs", units: [3], importOrder: ["b.mjs"] },
     ],
     imports: { "entry.mjs": ["b.mjs", ...order] },
   });
   const early = effects(["late.mjs", "ready.mjs"]);
   const ordered = effects(["ready.mjs", "late.mjs"]);
   const log = [prefix, early, ordered];
-  const stopped = split("effects-atomic", log, entry, ["--deployment", profile]);
+  const stopped = split("effects-atomic", log);
   assert.equal(stopped.status, 1);
   assert.equal(stopped.verdict.refusal.operation, 2);
   const kept = certified("keep-batches", log, entry, ["--keep-going"]);
