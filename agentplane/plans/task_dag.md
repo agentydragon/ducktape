@@ -1799,6 +1799,11 @@ retained relay consumers.
 
 ### `RUNNER_HARNESS_DELIVERY_DESIGN` — choose how runners obtain harness binaries
 
+**Scope (2026-12-14).** Leave OS composition, package installation and dependency
+resolution to existing tools. Agentplane needs to make the selected harness available
+to its runner. For example, an Action box should be able to skip the Claude Code download
+without Agentplane having to manage a catalog of installable software.
+
 **Decision; operator, 2026-10-16 PDT: investigate for k3s test latency.** Decide how a runner obtains
 a needed harness independently of its image: digest-pinned downloads from an independent
 Agentplane service or directly from OpenAI/Anthropic distribution endpoints, or separately pinned
