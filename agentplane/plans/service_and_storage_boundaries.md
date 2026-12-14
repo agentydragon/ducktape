@@ -830,10 +830,13 @@ attachment facts must a replacement replica remember to avoid routing commands t
 The answers inform the API, table layout and owning service.
 
 Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
-Compare today's running/suspended Environment with a durable **Workspace** (today a PVC)
-and an optional **compute instance** (a Pod, VM or Firecracker microVM). Could suspension
-mean that the Workspace exists and no compute instance is attached? Could an operator
-distinguish that from a requested instance that has not started yet?
+
+**Decided, 2026-12-14.** Persistent storage has its own lifetime. Operators can provision,
+keep and delete storage without attaching compute. Releasing a Pod, VM or Firecracker
+microVM leaves the workspace and any persistent harness state intact.
+
+How should the operator distinguish an intentionally idle Environment from one waiting
+for a requested compute instance to start?
 
 Trace a [hosted Session](session_environment_model.md#session-relationships) across compute
 replacement. What still identifies its host, where does its harness storage live, and which
