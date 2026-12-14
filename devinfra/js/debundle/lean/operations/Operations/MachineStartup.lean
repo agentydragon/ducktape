@@ -65,7 +65,7 @@ theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay
   ⟨src.admitted, src.normal, by rw [← s.sameFinal]; exact s.target.normal⟩
 
 /-- The final display and promises are fixed by the accepted log. For
-exchanged layouts, count selects the literal prefix to check on both links. -/
+exchanged layouts, count selects the suspension-free prefix to check on both links. -/
 def stage {entry input} {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
@@ -95,11 +95,11 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
       src.linked target ok n
     return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
   else
-    let c ← SuspendExchange.check state.installed next.layout.installed count
+    let c ← SuspendExchange.check state.installed next.layout.installed count n
     let target := c.pair.after.forWorld w next.startupDisplay
     have same : startup src.linked (n+8) = startup target (n+8) := by
       rw [OrderedMachine.unique src.linked (c.pair.before.forWorld w next.startupDisplay)]
-      exact c.beforeDrain w next.startupDisplay n
+      exact c.beforeDrain w next.startupDisplay
     return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
 
 end EsmSplit.Approaches.Operations.MachineStartup
