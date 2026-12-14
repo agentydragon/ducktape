@@ -89,6 +89,17 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list and delete Volumes without a Sandbox.
+Operators can load the inventory on the App's Sandboxes page. A reservation
+shows the Environment name and UID even while it is suspended. The launch
+form offers unattached Bound and Pending claims; creation checks the requested
+slot and layout again. The App requires operator login for Volume routes.
+
+The CLI uses `agentplane environments volumes list` (continue with `--after`),
+`get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.
+Use an authorized manager SVID as described by `agentplane environments --help`.
+Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
+`agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
+
 Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses

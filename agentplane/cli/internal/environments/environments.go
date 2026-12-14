@@ -22,8 +22,11 @@ func (a *commands) environmentsCommand() *cobra.Command {
 	return invocation.Group("environments", "Discover existing environments this account may use",
 		`Discovers Sandboxes and refreshes exact Sandbox identities for the authenticated caller.
 Uses AGENTPLANE_ENVIRONMENTS_URL and its optional AGENTPLANE_ENVIRONMENTS_CREDENTIAL bearer.
+For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
+AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
+AGENTPLANE_ENVIRONMENTS_CLIENT_URI instead of a bearer credential.
 Explicit resume still requires current backend policy.`,
-		a.listEnvironmentsCommand(), a.getEnvironmentCommand(), a.resumeEnvironmentCommand())
+		a.listEnvironmentsCommand(), a.getEnvironmentCommand(), a.resumeEnvironmentCommand(), a.volumesCommand(), a.createEnvironmentCommand())
 }
 
 func (a *commands) resumeEnvironmentCommand() *cobra.Command {

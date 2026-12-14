@@ -18,6 +18,7 @@ go_library(
     visibility = ["//agentplane/cli:__subpackages__"],
     deps = [
         "//agentplane/grpc/rpcdeadline",
+        "//agentplane/net/peertls",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_genproto_googleapis_rpc//code",
         "@org_golang_google_genproto_googleapis_rpc//errdetails",

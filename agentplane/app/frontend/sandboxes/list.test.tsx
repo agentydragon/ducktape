@@ -22,6 +22,7 @@ import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
+  VolumeSchema,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
   SandboxPhase,
@@ -524,4 +525,40 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("passes only available retained slots to the launch request", async () => {
+  const { container } = await render();
+  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([
+    create(VolumeSchema, {
+      request: { uid: "tree", purpose: "Workspace", layout: "DirectoryTree", storageClass: "hdd" },
+      claimUid: "a",
+      backingState: "Bound",
+    }),
+    create(VolumeSchema, {
+      request: { uid: "store", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+      claimUid: "b",
+      backingState: "Pending",
+    }),
+    create(VolumeSchema, {
+      request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+      claimUid: "c",
+      backingState: "Bound",
+      environmentUid: "other",
+    }),
+  ]);
+  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+    if (!button) throw new Error(label);
+    await act(async () => button.click());
+  };
+  await click("Load volumes");
+  await choose(container, "Workspace volume", "hdd · DirectoryTree · tree");
+  await act(async () => input(container, "Harness store").click());
+  expect(options(container, "Harness store").map((node) => node.textContent)).toEqual(["ssd · DirectoryTree · store"]);
+  await act(async () => options(container, "Harness store")[0]!.click());
+  await type(input(container, "Name"), "picked");
+  await click("New sandbox");
+  expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
 });

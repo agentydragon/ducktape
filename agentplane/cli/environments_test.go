@@ -320,3 +320,26 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 		})
 	}
 }
+
+func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+	if r.ActingIdentityUid != "owner" || r.HarnessStoreUid != "state" || r.WorkspaceVolumeUid != "tree" || r.Template != "pod" {
+		return nil, status.Error(codes.InvalidArgument, "wrong attachment request")
+	}
+	return &identitypb.EnvironmentTarget{Name: r.Name, Uid: "new"}, nil
+}
+
+func TestCreateWithIndependentVolumes(t *testing.T) {
+	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "environments", "create", "box", "--identity-uid", "owner", "--template", "pod", "--harness-store-uid", "state", "--workspace-volume-uid", "tree")
+	if code != 0 || !strings.Contains(out, "uid=new") {
+		t.Fatalf("%d: %s %s", code, out, stderr)
+	}
+}
+
+func TestVolumeRejectsMixedCredentials(t *testing.T) {
+	env := environmentVars("https://example.invalid")
+	env["AGENTPLANE_ENVIRONMENTS_CERT_FILE"] = "/unused"
+	code, _, stderr := invoke(env, "environments", "volumes", "list")
+	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
+		t.Fatalf("%d %s", code, stderr)
+	}
+}

@@ -320,6 +320,8 @@ func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
 		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
 		// A valid bearer token can watch Environments, but resource reads require a browser session.
+		{http.MethodGet, "/upstream/environments/v1/volumes", http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments/v1/volumes", http.StatusForbidden},
 		{http.MethodGet, "/upstream/environments/v1/environments/team-a/demo:resources", http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments/v1/environments:batchGetResourceSummaries", http.StatusForbidden},
 	} {

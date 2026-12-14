@@ -121,9 +121,15 @@ service EnvironmentService {
     };
   }
   // Direct Environment managers only. Each Volume has its own storage request.
-  rpc CreateVolume(CreateVolumeRequest) returns (Volume);
-  rpc GetVolume(GetVolumeRequest) returns (Volume);
-  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse);
+  rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
+    option (google.api.http) = {post: "/v1/volumes" body: "*"};
+  }
+  rpc GetVolume(GetVolumeRequest) returns (Volume) {
+    option (google.api.http) = {get: "/v1/volumes/{uid}"};
+  }
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option (google.api.http) = {get: "/v1/volumes"};
+  }
   rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty);
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
@@ -662,6 +668,9 @@ message Volume {
   string claim_name = 3;
   string claim_uid = 4;
   string backing_state = 5;
+  string environment_uid = 6;
+  string environment_name = 7;
+  bool deleting = 8;
 }
 
 message GetVolumeRequest { string uid = 1; }

@@ -100,6 +100,13 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		return nil, status.Error(codes.Internal, "reading volume failed")
 	}
 	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), StorageClass: v.StorageClass, CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
+	out.EnvironmentUid, out.EnvironmentName, out.Deleting, err = s.records.VolumeReservation(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "volume not found")
+	}
+	if err != nil {
+		return nil, status.Error(codes.Internal, "reading volume reservation failed")
+	}
 	if pin != nil {
 		if pin.Namespace != s.namespace {
 			return nil, status.Error(codes.FailedPrecondition, "claim outside managed namespace")

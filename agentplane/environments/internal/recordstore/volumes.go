@@ -249,3 +249,10 @@ func (s *Store) EnsureClaim(ctx context.Context, id uuid.UUID, create func(uuid.
 	}
 	return &pin, nil
 }
+
+// VolumeReservation reports the exclusive attachment, including suspended hosts.
+func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name string, deleting bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(s.uid::text,''),COALESCE(s.name,''),v.deleting
+FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHERE v.uid=$1 AND NOT v.retired`, id).Scan(&uid, &name, &deleting)
+	return
+}

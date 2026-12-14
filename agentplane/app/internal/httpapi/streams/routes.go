@@ -162,7 +162,7 @@ func (r *streamingRoutes) operatorLifetime(request *http.Request) (context.Conte
 func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
 	lifetime := r.callerLifetime
-	if path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
+	if path == "v1/volumes" || strings.HasPrefix(path, "v1/volumes/") || path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
 		lifetime = r.operatorLifetime
 	}
 	ctx, cancel, err := lifetime(request)
