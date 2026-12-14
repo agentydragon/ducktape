@@ -2778,6 +2778,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reply_tree",
+    testonly = True,
+    srcs = ["Operations/ReplyTree.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reply_effects",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "reply_tree_axioms_test",
+    modules = ["Operations.ReplyTree"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ReplyTree.Cursor.resume"],
+    deps = [":operations_reply_tree"],
+)
+
+lean_library(
     name = "operations_reply_effects",
     testonly = True,
     srcs = ["Operations/ReplyEffects.lean"],
