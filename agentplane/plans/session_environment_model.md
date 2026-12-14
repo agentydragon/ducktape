@@ -712,6 +712,15 @@ Where callers need progress, expose it through the existing get/watch mechanisms
 
 ### Environment deletion and explicit Session deletion
 
+**Preferred app behavior (2026-12-14).** Block Environment deletion while any Session
+hosted inside it is open. Ask the user to close those Sessions first. Whether the backend
+also enforces this check remains open.
+
+After deletion, keep the closed Sessions and their History readable. Explain why they
+cannot reopen: deleting the Environment removed the volume containing their Codex or
+Claude Code harness state. If storage and compute gain separate lifetimes, base this
+decision on [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived).
+
 The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
 is not implemented. The selected identity policy is that callers use
 globally unique Session UUIDs and do not deliberately reuse them; Dispatcher has no permanent UUID
