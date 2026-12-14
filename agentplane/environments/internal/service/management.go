@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
-
-	"google.golang.org/protobuf/proto"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -95,30 +92,6 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	if selector := request.GetActingIdentity(); selector != nil {
-		if request.GetActingIdentityUid() != "" || request.GetIdentity() != "" || request.GetIdentityUid() != "" || selector.GetUid() == "" {
-			return nil, status.Error(codes.InvalidArgument, "supply exactly one acting Identity UID")
-		}
-		request = proto.CloneOf(request)
-		request.IdentityUid = selector.GetUid()
-		request.ActingIdentity = nil
-	} else if uid := request.GetActingIdentityUid(); uid != "" {
-		if request.GetIdentity() != "" || request.GetIdentityUid() != "" {
-			return nil, status.Error(codes.InvalidArgument, "supply exactly one acting Identity UID")
-		}
-		// Preserve the normalized create request used for retry receipts.
-		request = proto.CloneOf(request)
-		request.IdentityUid = uid
-		request.ActingIdentityUid = ""
-	}
-	if request.GetIdentity() == "" && request.GetIdentityUid() != "" {
-		name, err := s.launchIdentityName(ctx, request.GetIdentityUid())
-		if err != nil {
-			return nil, err
-		}
-		request = proto.CloneOf(request)
-		request.Identity = name
-	}
 	created, err := access.Create(ctx, request)
 	if err != nil {
 		return nil, managementError(ctx, err)
@@ -172,33 +145,20 @@ func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *enviro
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
 	return s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
-		identityName := request.GetIdentityName()
-		identityUID := request.GetIdentityUid()
-		if selector := request.GetActingIdentity(); selector != nil {
-			// Older services interpret a legacy target with no Identity fields as a clear.
-			if (request.GetEnvironment() == nil && request.GetEnvironmentUid() == "") || request.ActingIdentityUid != nil || identityName != "" || identityUID != "" || selector.GetUid() == "" {
-				return &management.InvalidSandboxError{Reason: "acting_identity requires an Environment selector and exactly one Identity UID"}
-			}
-			identityUID = selector.GetUid()
-		} else if request.ActingIdentityUid != nil {
-			// A server predating acting_identity_uid must reject the target, never clear it.
-			if request.GetEnvironmentUid() == "" || identityName != "" || identityUID != "" || request.GetActingIdentityUid() == "" {
-				return &management.InvalidSandboxError{Reason: "acting_identity_uid requires environment_uid and exactly one Identity UID"}
-			}
-			identityUID = request.GetActingIdentityUid()
+		// Never interpret a retired wire field as an instruction to unbind.
+		if len(request.ProtoReflect().GetUnknown()) != 0 {
+			return &management.InvalidSandboxError{Reason: "unknown Identity binding fields"}
 		}
-		if identityName == "" {
-			if identityUID == "" {
-				return access.SetIdentity(ctx, name, uid, nil)
-			}
-			resolved, err := s.identityName(identityUID)
-			if err != nil {
-				return err
-			}
-			identityName = resolved
+		if request.ActingIdentityUid == nil {
+			return access.SetIdentity(ctx, name, uid, nil)
 		}
+		identityUID := request.GetActingIdentityUid()
 		if identityUID == "" {
-			return &management.InvalidSandboxError{Reason: "the Identity UID is required when setting a binding"}
+			return &management.InvalidSandboxError{Reason: "acting Identity UID is required"}
+		}
+		identityName, err := s.identityName(identityUID)
+		if err != nil {
+			return err
 		}
 		identity, err := access.ResolveIdentity(ctx, identityName)
 		if err != nil {
@@ -238,30 +198,6 @@ func managementError(ctx context.Context, err error) error {
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)
 		return status.Error(codes.Unavailable, "environment management is unavailable")
-	}
-}
-
-// Launchers can create an Identity and immediately use its UID before the
-// Policy watch has delivered it. Bound that wait; Access still checks the live binding.
-func (s *Service) launchIdentityName(ctx context.Context, uid string) (string, error) {
-	catalog, ok := s.identities.(interface {
-		WaitForUID(context.Context, string) (auth.Identity, error)
-	})
-	if !ok {
-		return s.identityName(uid)
-	}
-	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	identity, err := catalog.WaitForUID(wait, uid)
-	switch {
-	case err == nil:
-		return identity.Name, nil
-	case ctx.Err() != nil:
-		return "", status.FromContextError(ctx.Err()).Err()
-	case errors.Is(err, context.DeadlineExceeded):
-		return "", status.Error(codes.InvalidArgument, "unknown identity UID")
-	default:
-		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
 	}
 }
 

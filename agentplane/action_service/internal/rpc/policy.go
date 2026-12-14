@@ -25,13 +25,11 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		viewer = policyview.Operator
 	}
 	account, identity := request.GetSubject(), request.GetIdentity()
-	selectedUID := request.IdentityUid
-	if selector := request.GetIdentitySelector(); selector != nil {
-		if selectedUID != nil {
-			return nil, invalidRequest("set only one policy selector")
-		}
-		selectedUID = &selector.Uid
+	// A retired selector must never fall back to the caller's own policy.
+	if len(request.ProtoReflect().GetUnknown()) != 0 {
+		return nil, invalidRequest("unknown policy selector")
 	}
+	selectedUID := request.IdentityUid
 	if selectedUID != nil && (identity != nil || account != nil) {
 		return nil, invalidRequest("set only one policy selector")
 	}

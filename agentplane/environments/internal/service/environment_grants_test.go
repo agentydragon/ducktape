@@ -40,13 +40,13 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	target := &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
-	get := &environmentpb.GetEnvironmentRequest{Target: target}
+	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 	view, err := rpc.GetEnvironment(ctx, get)
 	if err != nil || view.GetActions().GetResumeEligibility() != nil || view.GetActions().GetResumeToken() != "" {
 		t.Fatalf("ungranted projection = %v, %v", view, err)
 	}
 	token := lifecycle.NewResumeToken(target, sandbox.Spec.WakeGeneration)
-	request := &environmentpb.ResumeEnvironmentRequest{Target: target, ResumeToken: token}
+	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: token}
 	if _, err := rpc.ResumeEnvironment(ctx, request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted own resume = %v", err)
 	}
@@ -100,7 +100,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	target := &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
-	get := &environmentpb.GetEnvironmentRequest{Target: target}
+	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 
 	check := func(visible bool) {
 		t.Helper()
@@ -130,7 +130,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 	grant("read")
 	check(true)
-	if _, err := rpc.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{Target: target, ResumeToken: lifecycle.NewResumeToken(target, sandbox.Spec.WakeGeneration)}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: lifecycle.NewResumeToken(target, sandbox.Spec.WakeGeneration)}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("read-only resume: %v", err)
 	}
 	policyError = errors.New("watch unavailable")

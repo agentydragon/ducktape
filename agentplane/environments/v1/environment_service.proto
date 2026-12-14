@@ -15,7 +15,6 @@ import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 // EnvironmentService discovers existing managed environments and authorizes explicit lifecycle changes.
-// Named HTTP bindings with a target are deprecated; use /v1/environment-uids/{environment_uid}.
 service EnvironmentService {
   rpc ListEnvironmentTemplates(google.protobuf.Empty) returns (ListEnvironmentTemplatesResponse) {
     option (google.api.http) = {get: "/v1/environment-templates"};
@@ -30,12 +29,10 @@ service EnvironmentService {
   rpc WatchEnvironments(google.protobuf.Empty) returns (stream WatchEnvironmentsResponse) {
     option (google.api.http) = {get: "/v1/environments:watch"};
   }
-  // Only the target UID is required; namespace and name are optional checks.
+  // Select an Environment by UID.
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
     option (google.api.http) = {
-      get: "/v1/environments/{target.namespace}/{target.name}"
-      additional_bindings {get: "/v1/environments/{target.name}"}
-      additional_bindings {get: "/v1/environment-uids/{environment_uid}"}
+      get: "/v1/environment-uids/{environment_uid}"
     };
   }
   // Discovers a live, caller-visible Environment by name. Use the returned target for exact requests.
@@ -45,14 +42,12 @@ service EnvironmentService {
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (google.api.http) = {
-      get: "/v1/environments/{target.namespace}/{target.name}:runtime-diagnostics"
-      additional_bindings {get: "/v1/environment-uids/{environment_uid}:runtime-diagnostics"}
+      get: "/v1/environment-uids/{environment_uid}:runtime-diagnostics"
     };
   }
   rpc GetEnvironmentResources(GetEnvironmentRequest) returns (EnvironmentResources) {
     option (google.api.http) = {
-      get: "/v1/environments/{target.namespace}/{target.name}:resources"
-      additional_bindings {get: "/v1/environment-uids/{environment_uid}:resources"}
+      get: "/v1/environment-uids/{environment_uid}:resources"
     };
   }
   rpc BatchGetEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
@@ -63,26 +58,19 @@ service EnvironmentService {
   // revoked on stop and cannot provide a complete identity history. The namespace may be omitted.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentRequest) returns (EnvironmentIdentityRecord) {
     option (google.api.http) = {
-      get: "/v1/environments/{target.namespace}/{target.name}:identity-record"
-      additional_bindings {get: "/v1/environments/{target.name}:identity-record"}
-      additional_bindings {get: "/v1/environment-uids/{environment_uid}:identity-record"}
+      get: "/v1/environment-uids/{environment_uid}:identity-record"
     };
   }
   // Sends the current snapshot, then updated snapshots of the exact target. Intermediate
   // states may be coalesced; reconnecting starts a fresh observation without an event cursor.
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse) {
     option (google.api.http) = {
-      get: "/v1/environments/{target.namespace}/{target.name}:watch"
-      additional_bindings {get: "/v1/environments/{target.name}:watch"}
-      additional_bindings {get: "/v1/environment-uids/{environment_uid}:watch"}
+      get: "/v1/environment-uids/{environment_uid}:watch"
     };
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (google.api.http) = {
-      post: "/v1/environments/{target.namespace}/{target.name}:resume"
-      body: "*"
-      additional_bindings {post: "/v1/environments/{target.name}:resume" body: "*"}
-      additional_bindings {post: "/v1/environment-uids/{environment_uid}:resume" body: "*"}
+      post: "/v1/environment-uids/{environment_uid}:resume" body: "*"
     };
   }
   // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
@@ -92,32 +80,27 @@ service EnvironmentService {
   rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"
-      additional_bindings {post: "/v1/environment-uids/{environment_uid}:suspend" body: "*"}
+      post: "/v1/environment-uids/{environment_uid}:suspend" body: "*"
     };
   }
   rpc DeleteEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      delete: "/v1/environments/{target.namespace}/{target.name}"
-      additional_bindings {delete: "/v1/environment-uids/{environment_uid}"}
+      delete: "/v1/environment-uids/{environment_uid}"
     };
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      patch: "/v1/environments/{target.namespace}/{target.name}:wake-policy" body: "*"
-      additional_bindings {patch: "/v1/environment-uids/{environment_uid}:wake-policy" body: "*"}
+      patch: "/v1/environment-uids/{environment_uid}:wake-policy" body: "*"
     };
   }
   rpc SetEnvironmentIdleSuspend(SetEnvironmentIdleSuspendRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      patch: "/v1/environments/{target.namespace}/{target.name}:idle-suspend" body: "*"
-      additional_bindings {patch: "/v1/environment-uids/{environment_uid}:idle-suspend" body: "*"}
+      patch: "/v1/environment-uids/{environment_uid}:idle-suspend" body: "*"
     };
   }
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      patch: "/v1/environments/{target.namespace}/{target.name}:identity" body: "*"
-      additional_bindings {patch: "/v1/environment-uids/{environment_uid}:identity" body: "*"}
+      patch: "/v1/environment-uids/{environment_uid}:identity" body: "*"
     };
   }
   // Direct Environment managers only. Each Volume has its own storage request.
@@ -141,19 +124,16 @@ service EnvironmentService {
 
 // The app resolves presets before sending this complete Environment request. The preset itself is only a label.
 message CreateEnvironmentRequest {
+  reserved 16;
+  reserved "acting_identity";
   string name = 1;
   string template = 2;
   reserved 3, 4, 5, 6, 8;
   reserved "egress_policies", "action_policy_sets", "kubernetes_grants", "session_defaults", "policy_sets";
   string bootstrap = 7;
-  // Optional name check for the Identity selected by identity_uid. A launch creates
-  // the Identity and grants it PolicySets before this call (PolicyService CreateIdentity,
-  // GrantIdentityPolicyBinding).
-  string identity = 14 [deprecated = true];
-  // Legacy alternative to acting_identity.
-  string identity_uid = 15 [deprecated = true];
-  // Select the acting Identity instead of supplying identity and identity_uid.
-  agentplane.proto.IdentitySelector acting_identity = 16;
+  reserved 14, 15;
+  reserved "identity", "identity_uid";
+  string acting_identity_uid = 17;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
@@ -165,7 +145,6 @@ message CreateEnvironmentRequest {
   // Present only for an authorized Action Service launch. Included in the create intent;
   // the Action Service separately owns the launcher policy grants.
   EnvironmentLaunchOrigin launch_origin = 13;
-  string acting_identity_uid = 17;
   // Direct managers can attach independent storage at creation. Empty selects template defaults.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
@@ -184,38 +163,29 @@ message ListEnvironmentTemplatesResponse {
 }
 
 message EnvironmentMutationRequest {
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 2;
+  reserved 1, 2;
+  reserved "environment", "target";
   string environment_uid = 3;
 }
 
 message SetEnvironmentWakeOnSendRequest {
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
+  reserved 1, 3;
+  reserved "environment", "target";
   bool wake_on_send = 2;
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 3;
   string environment_uid = 4;
 }
 
 message SetEnvironmentIdleSuspendRequest {
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
+  reserved 1, 3;
+  reserved "environment", "target";
   google.protobuf.Duration idle_suspend_after = 2;
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 3;
   string environment_uid = 4;
 }
 
 message SetEnvironmentIdentityRequest {
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
-  // Omit both fields to clear spec.identity. For a binding, supply identity_uid; the name is an optional check.
-  string identity_name = 2 [deprecated = true];
-  // Required when identity_name is nonempty; it pins the selected Identity incarnation.
-  string identity_uid = 3 [deprecated = true];
-  // Use with environment. Omit all Identity fields to clear the binding.
-  agentplane.proto.IdentitySelector acting_identity = 5;
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 4;
+  reserved 1, 2, 3, 4, 5;
+  reserved "acting_identity", "environment", "target", "identity_name", "identity_uid";
+  // Omit to clear the binding.
   optional string acting_identity_uid = 6;
   string environment_uid = 7;
 }
@@ -249,10 +219,8 @@ message EnvironmentChunk {
 }
 
 message GetEnvironmentRequest {
-  // Only the UID is required. Namespace and name are optional checks.
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 2;
+  reserved 1, 2;
+  reserved "environment", "target";
   string environment_uid = 3;
 }
 
@@ -261,10 +229,11 @@ message GetEnvironmentByNameRequest {
 }
 
 message GetRuntimeDiagnosticsRequest {
+  reserved 2;
+  reserved "environment";
   // A replacement is not followed.
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 2;
+  reserved 1;
+  reserved "target";
   string environment_uid = 3;
 }
 
@@ -279,10 +248,9 @@ message GetRuntimeDiagnosticsResponse {
 }
 
 message BatchGetEnvironmentResourceSummariesRequest {
-  // 1..100 exact targets.
-  repeated agentplane.proto.EnvironmentTarget targets = 1 [deprecated = true];
-  // 1..100 selectors, mutually exclusive with targets.
-  repeated EnvironmentSelector environments = 2;
+  reserved 1, 2;
+  reserved "environments", "targets";
+  // 1..100 Environment UIDs.
   repeated string environment_uids = 3;
 }
 
@@ -376,10 +344,8 @@ message EnvironmentIdentityRecord {
 }
 
 message WatchEnvironmentRequest {
-  // Only the UID is required. Namespace and name are optional checks.
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 2;
+  reserved 1, 2;
+  reserved "environment", "target";
   string environment_uid = 3;
 }
 
@@ -517,14 +483,12 @@ message EnvironmentDescriptor {
 }
 
 message ResumeEnvironmentRequest {
-  // Only the UID is required. Namespace and name are optional checks.
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
+  reserved 1, 3;
+  reserved "environment", "target";
   // Opaque precondition for the target UID and wake generation observed by Discovery. Required
   // for ordinary callers. A trusted direct Pod-bound operator broker may omit it to express a new
   // operator intent; delegated actor authority never enables that path.
   string resume_token = 2;
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 3;
   string environment_uid = 4;
 }
 
@@ -544,27 +508,20 @@ message ResumeEnvironmentResponse {
   agentplane.proto.WakeAssessment wake = 5;
 }
 
-// Request selectors carry only immutable identifiers. Responses retain full descriptors.
-message EnvironmentSelector {
-  string uid = 1;
-}
-
 message WakeEnvironmentRequest {
-  // Supply exactly one of environment or the legacy target.
-  EnvironmentSelector environment = 5;
-  agentplane.proto.EnvironmentTarget target = 1 [deprecated = true];
+  reserved 3, 5, 6;
+  reserved "environment", "requester_identity", "identity";
+  string environment_uid = 7;
+  reserved 1;
+  reserved "target";
   // The wake generation the executor observed and reserved an attempt to advance.
   int64 expected_wake_generation = 2;
   // Whose automatic-wake policy applies: the effective caller retained with the waiting delivery.
   oneof requester {
-    // Wakes only an Environment acting as this live Identity, under its resume-policy opt-in.
-    agentplane.proto.Identity identity = 3 [deprecated = true];
     // A first-party service's exact SPIFFE ID; it must be one of Environments' wake service callers.
     string service_spiffe_id = 4;
-    agentplane.proto.IdentitySelector requester_identity = 6;
     string requester_identity_uid = 8;
   }
-  string environment_uid = 7;
 }
 
 message WakeEnvironmentResponse {
