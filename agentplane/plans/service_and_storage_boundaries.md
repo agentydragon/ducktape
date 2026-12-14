@@ -1,7 +1,13 @@
 # Agentplane service and storage boundary review
 
-Agentplane's current services and databases are one way to deliver the behaviors below. Use these
-requirements to judge a proposed split or consolidation. Extend them as further workflows come up.
+A major reason for this review is the cost of operating many small services and databases
+that depend heavily on one another. A split can look reasonable in isolation while the
+system as a whole still has to start, change and recover together.
+
+Start from the [workflows Agentplane must support](#what-agentplane-must-support). Draw the
+boundaries we would choose for those workflows today, then compare them with the current
+layout. Consider code modules, deployments and databases separately. Keeping a clear API
+between two modules need not mean running two services or maintaining two databases.
 
 ## Review status
 
@@ -138,6 +144,12 @@ Moving Agentplane-owned configuration out of Kubernetes does not require choosin
 service count. For a proposed change, name the operation it improves and compare it with
 leaving the current boundary in place.
 
+- **Operational cost:** trace an ordinary workflow such as starting a Session through all
+  its dependencies. Mark cycles and distinguish calls that block progress from work that
+  can catch up later. Which components must be healthy at once? Which can we omit, upgrade
+  or restore independently? Include the work of configuring credentials, coordinating
+  migrations and diagnosing failures across services. For each proposed split or consolidation,
+  name the recurring work it adds or removes and the concrete benefit or independence it buys.
 - **Privileges:** assume the workload-facing process is compromised and name an operation
   its credentials must still forbid. The proxy can present an upstream credential but should
   not be able to grant its use on a new host. Check the same distinction for the MCP listener:
