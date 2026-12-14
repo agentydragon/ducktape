@@ -26,9 +26,8 @@ const (
 )
 
 type Checker struct {
-	Volumes   *recordstore.Store
-	ClusterID string
-	// APIReader must read directly from ClusterID, bypassing informer caches.
+	Volumes *recordstore.Store
+	// APIReader must read directly from the configured cluster, bypassing informer caches.
 	APIReader client.Reader
 }
 
@@ -41,9 +40,6 @@ func (c Checker) Check(ctx context.Context, uid uuid.UUID) (State, error) {
 	}
 	if pin == nil {
 		return Provisioning, nil
-	}
-	if pin.ClusterID != c.ClusterID {
-		return Unknown, fmt.Errorf("claim pinned to cluster %q, reader serves %q", pin.ClusterID, c.ClusterID)
 	}
 	key := client.ObjectKey{Namespace: pin.Namespace, Name: pin.Name}
 	var pvc corev1.PersistentVolumeClaim

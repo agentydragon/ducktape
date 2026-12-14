@@ -18,7 +18,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	if got, pin, err := s.Volume(ctx, v.UID); err != nil || got != v || pin != nil {
 		t.Fatalf("before binding: %+v %+v %v", got, pin, err)
 	}
-	p := ClaimPin{ClusterID: "cluster", Namespace: "dev", Name: "data", UID: "first"}
+	p := ClaimPin{Namespace: "dev", Name: "data", UID: "first"}
 	if err := s.PinClaim(ctx, v.UID, p); err != nil {
 		t.Fatal(err)
 	}

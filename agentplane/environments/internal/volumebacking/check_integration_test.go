@@ -32,7 +32,7 @@ func TestCheckPinnedVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := fake.NewClientBuilder().Build()
-	c := Checker{Volumes: s, ClusterID: "a", APIReader: k}
+	c := Checker{Volumes: s, APIReader: k}
 	check := func(want State) {
 		t.Helper()
 		if got, err := c.Check(ctx, v.UID); err != nil || got != want {
@@ -40,7 +40,7 @@ func TestCheckPinnedVolume(t *testing.T) {
 		}
 	}
 	check(Provisioning)
-	pin := recordstore.ClaimPin{ClusterID: "a", Namespace: "dev", Name: "state", UID: "original"}
+	pin := recordstore.ClaimPin{Namespace: "dev", Name: "state", UID: "original"}
 	if err := s.PinClaim(ctx, v.UID, pin); err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +60,6 @@ func TestCheckPinnedVolume(t *testing.T) {
 		check(tt.want)
 	}
 	other := c
-	other.ClusterID = "b"
-	if got, err := other.Check(ctx, v.UID); got != Unknown || err == nil {
-		t.Fatalf("wrong cluster: %s %v", got, err)
-	}
-	other = c
 	other.APIReader = unavailable{}
 	if got, err := other.Check(ctx, v.UID); got != Unknown || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout: %s %v", got, err)
