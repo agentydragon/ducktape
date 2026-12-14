@@ -19,7 +19,7 @@ connection, under the name the Terraform gives it, and the Terraform installs ea
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, JsonPatch
 from cert_manager_crds.io.cert_manager import Certificate, CertificateSpec
 from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 from pydantic import BaseModel, ConfigDict, Field
@@ -95,7 +95,7 @@ def chart(app: App, module: ArtifactGeneratorSpecArtifacts, agentplane_ssh_publi
             private_key=CertificatePrivateKey.rsa_2048(),
         ),
     )
-    terraform.gitops_terraform(
+    switch_terraform = terraform.gitops_terraform(
         chart,
         "terraform",
         module=module,
@@ -112,8 +112,6 @@ def chart(app: App, module: ArtifactGeneratorSpecArtifacts, agentplane_ssh_publi
         auto_apply=False,
         # Secret-bearing attributes come from Secrets, so the plan masks them.
         store_readable_plan=TerraformSpecStoreReadablePlan.HUMAN,
-        # Only home LAN nodes can reach the switch.
-        node_selector=node_scheduling.HOME_LAN_NODE_SELECTOR,
         volumes=[
             TerraformSpecRunnerPodTemplateSpecVolumes(
                 name="cluster-ca", config_map=TerraformSpecRunnerPodTemplateSpecVolumesConfigMap(name=cluster_ca.BUNDLE)
@@ -122,5 +120,28 @@ def chart(app: App, module: ArtifactGeneratorSpecArtifacts, agentplane_ssh_publi
         volume_mounts=[
             TerraformSpecRunnerPodTemplateSpecVolumeMounts(name="cluster-ca", mount_path=_CA_BUNDLE_DIR, read_only=True)
         ],
+    )
+    # Both home nodes reach the switch, but they have different topology zones.
+    ApiObject.of(switch_terraform).add_json_patch(
+        JsonPatch.add(
+            "/spec/runnerPodTemplate/spec/affinity",
+            {
+                "nodeAffinity": {
+                    "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "nodeSelectorTerms": [
+                            {
+                                "matchExpressions": [
+                                    {
+                                        "key": node_scheduling.ZONE_LABEL,
+                                        "operator": "In",
+                                        "values": [node_scheduling.HOME_LAN_ZONE, "atlas"],
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            },
+        )
     )
     return chart
