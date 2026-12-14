@@ -201,6 +201,11 @@ leaving the current boundary in place.
 
 ## Which capabilities can run on their own?
 
+**History is not a standalone use case for this review.** Its event protocol is specific
+to Agentplane. We have no current use for an installation that runs History without either
+Sessions or Environments. Judge a separate History deployment by what it buys within
+Agentplane, such as keeping retained conversations readable during a Sessions outage.
+
 | Use case                                                                                                                           | What the operator needs                                                                       | What they should be able to omit                                                          |
 | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | **Actions over MCP.** An external client submits an Action over an authenticated Connection.                                       | Identity, bound approval policy, Action execution and a record of the decision and outcome.   | Egress proxy and its CA, hosted Sandbox or Session, central sampler and Session History.  |
