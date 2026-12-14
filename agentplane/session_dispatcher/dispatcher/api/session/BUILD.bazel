@@ -12,6 +12,7 @@ proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/harness_host:harness_host_proto",
+        "//agentplane/notification_service/api/notifications:notifications_proto",
         "//agentplane/proto:command_proto",
         "//agentplane/proto:environment_lifecycle_proto",
         "//agentplane/proto:event_log_proto",
@@ -31,6 +32,7 @@ ts_proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/notification_service/api/notifications:notifications_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:environment_lifecycle_pb",
         "//agentplane/proto:event_log_pb",
@@ -65,6 +67,7 @@ go_proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/notification_service/api/notifications:notifications_go_proto",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:event_log_go_proto",

@@ -30,6 +30,7 @@ go_library(
         "//agentplane/notification_service/internal/subscriptionstore",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/model",
+        "//agentplane/notification_service/sourcecodec",
         "//agentplane/postgres/wakeups",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
