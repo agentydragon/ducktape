@@ -15,6 +15,7 @@ go_library(
         "mergeability.go",
         "pr.go",
         "reconcile.go",
+        "refresh_health.go",
         "state.go",
         "status.go",
     ],

@@ -173,6 +173,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
+		prRefreshMetrics, err := provider.RegisterPRRefreshMetrics(otel.Meter("agentplane/notification_service/github"))
+		if err != nil {
+			return fmt.Errorf("initialize GitHub PR refresh metrics: %w", err)
+		}
+		defer prRefreshMetrics.Unregister()
 		options.GitHub = provider
 		providers["github"] = provider
 		maintenance.Provider = provider
