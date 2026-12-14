@@ -240,6 +240,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_normal_export",
+    testonly = True,
+    srcs = ["Operations/NormalExport.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+)
+
+lean_proof_test(
+    name = "normal_export_axioms_test",
+    modules = ["Operations.NormalExport"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notAllOutcomes",
+        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notNormalEquivalent",
+    ],
+    deps = [":operations_normal_export"],
+)
+
+lean_library(
     name = "operations_literal_host_crossing",
     testonly = True,
     srcs = ["Operations/LiteralHostCrossing.lean"],
