@@ -102,6 +102,10 @@ before this migration still require operator investigation. Once pinned, even
 a missing claim cannot be recreated by retrying. Get and List check pinned
 claims against Kubernetes; Bound does not verify the data inside the volume.
 
+TODO: Join the disk usage metrics we already collect in Mimir to Volume objects
+and report usage alongside requested capacity. Match samples to the pinned PVC
+identity so a replacement claim cannot inherit the previous claim's usage.
+
 Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
 Once the PVC is confirmed absent the service retires the UUID, so a delayed create
 cannot recreate the storage. Existing Sandbox-owned claims are outside this API.
