@@ -1,17 +1,20 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -1008,7 +1011,7 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 		t.Fatal(err)
 	}
 	store, sessionID, identity := samplerHTTPBodyStore(t, &policy)
-	payload := []byte(`{"type":"response.completed","output":[{"content":"retained exactly"}]}`)
+	payload := []byte(`{"bytes":"` + strings.Repeat("YWFh", 512) + `"}`)
 	original := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC().Truncate(time.Millisecond))
 	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
 		t.Fatal(err)
@@ -1021,6 +1024,19 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 	}
 	if count := httpBodyCount(t, store, sessionID); count != 1 {
 		t.Fatalf("retained HTTP bodies = %d, want 1", count)
+	}
+	var storedPayload []byte
+	var originalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&storedPayload, &originalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
+		t.Fatalf("stored HTTP body is not compressed with its original size: stored=%d original_bytes=%d input=%d", len(storedPayload), originalBytes, len(payload))
+	}
+	decoded, err := httpbody.Decode(storedPayload, originalBytes)
+	if err != nil || !bytes.Equal(decoded, payload) {
+		t.Fatalf("stored canonical JSON body did not decode exactly: err=%v", err)
 	}
 
 	reader := store.WithReadScope(OwnedByIdentity(identity))
@@ -1035,9 +1051,42 @@ func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferen
 	if err != nil || len(sequences.Reads) != 1 || !proto.Equal(sequences.Reads[0].NextEntry, original) {
 		t.Fatalf("sequence read = %+v, err=%v; want rehydrated entry", sequences, err)
 	}
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatalf("compressed body replay: %v", err)
+	}
+	var replayPayload []byte
+	var replayOriginalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&replayPayload, &replayOriginalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
+		t.Fatal("replay rewrote the compressed HTTP body")
+	}
 	if _, err := store.WithReadScope(OwnedByIdentity(Identity{Name: "other", UID: "other-uid"})).
 		ReadPage(t.Context(), sessionID, 0, 10); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized body read returned %v, want ErrNotFound", err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read a malformed compressed HTTP body")
+	}
+	wrongPayload := bytes.Clone(payload)
+	wrongPayload[len(`{"bytes":"`)] = 'x'
+	wrongStoredPayload, err := httpbody.Encode(wrongPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, wrongStoredPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read compressed HTTP body whose content disagrees with its journal digest")
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, storedPayload); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
@@ -1218,6 +1267,10 @@ func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
 	first := samplerHTTPBodyEntry(1, body, true, time.Now())
 	second := samplerHTTPBodyEntry(2, body, true, time.Now())
 	appendEntries(t, store, id, first, second)
+	// Model a pre-codec row: its bytes are raw and original_bytes was not present.
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
+		t.Fatal(err)
+	}
 	page := followPage(t, store, id, 0)
 	if page.ThroughCursor != 1 || len(page.Entries) != 1 || !proto.Equal(page.Entries[0], first) {
 		t.Fatalf("hydrated Follow budget returned %d entries through %d", len(page.Entries), page.ThroughCursor)
