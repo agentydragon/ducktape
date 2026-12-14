@@ -415,16 +415,16 @@ func assertSamplerExportCheckpoint(t *testing.T, f samplerExportFixture, session
 
 func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string, want bool) {
 	t.Helper()
-	ids, err := f.source.Outbox().PendingSessionIDs(t.Context(), f.target, "", 10)
+	pending, err := f.source.Outbox().PendingSessions(t.Context(), f.target, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, id := range ids {
-		found = found || id == sessionID
+	for _, session := range pending {
+		found = found || session.ID == sessionID
 	}
 	if found != want {
-		t.Fatalf("session pending=%t, want %t; pending IDs %q", found, want, ids)
+		t.Fatalf("session pending=%t, want %t; pending Sessions %v", found, want, pending)
 	}
 }
 
