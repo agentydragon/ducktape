@@ -4,6 +4,7 @@ import Operations.GraphReadbackTrace
 import Operations.GraphRealization
 import Operations.GraphReadbackThenStep
 import Operations.GraphReadbackRejection
+import Operations.GraphReadbackContinuation
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -133,7 +134,7 @@ private def checkStagedThenStep
       let unsupportedJob := .reaction .reject (some capability) (some (.obj handler)) argument
       let some unsupportedState := replaceJobHead final unsupportedJob
         | throw (IO.userError "could not mutate the traced FIFO head for the unsupported-head control")
-      expectUnsupportedControl "the FIFO head is not a supported fulfilled then reaction"
+      expectUnsupportedControl "unexpected reaction type at the FIFO head"
         unsupportedState.jobs (runThenFulfillmentHead fuel validCapabilityFor validHandlerFor unsupportedState)
     | some (.ok (_, _) _) => throw (IO.userError "the staged then step returned an unsupported handler result")
     | some (.throw _ _) => throw (IO.userError "the staged then handler threw")
@@ -160,29 +161,63 @@ private def checkRejectionResult {w : World} (side : String)
   | .fuel => throw (IO.userError s!"{side}: reaction exhausted fuel")
   | .violated premise => throw (IO.userError s!"{side}: violated {premise}")
 
+private structure ReactionPromises where
+  derived : Addr
+  waiting : Addr
+  observed : Addr
+
+private def checkContinuation {w : World} (side : String) (cells : ThenRejection.Cells)
+    (promises : ReactionPromises) (listener : Job)
+    (result : Res w (List (Val × State w))) : IO Unit := do
+  let checkState (state : State w) (progress : Float) (jobs : Array Job) (last : PromiseSlot) := do
+    let .ok (.num current) _ := readCell cells.progress state
+      | throw (IO.userError s!"{side}: missing public progress")
+    let .ok (.num 43) _ := readCell cells.written state
+      | throw (IO.userError s!"{side}: lost the write before the throw")
+    unless current == progress && state.jobs == jobs do
+      throw (IO.userError s!"{side}: incorrect progress or queue after {progress}")
+    let slot (a : Addr) := (state.objAt a).bind Obj.promise
+    unless slot promises.derived == some (.rejected (.num 43)) &&
+        slot promises.waiting == some (.fulfilled .undef) &&
+        slot promises.observed == some last do
+      throw (IO.userError s!"{side}: wrong promise settlement after {progress}")
+  match result with
+  | .ok [(.undef, first), (.num 43, second)] final =>
+    checkState first 34 #[listener] (.pending [])
+    checkState second 345 #[] (.fulfilled (.num 43))
+    checkState final 345 #[] (.fulfilled (.num 43))
+  | .ok _ _ => throw (IO.userError s!"{side}: expected undefined then 43")
+  | .throw _ _ => throw (IO.userError s!"{side}: escaped throw in continuation")
+  | .unknown why _ => throw (IO.userError s!"{side}: unsupported continuation: {why}")
+  | .fuel => throw (IO.userError s!"{side}: exhausted continuation fuel")
+  | .violated premise => throw (IO.userError s!"{side}: violated {premise}")
+
 private def checkStagedRejection
     {world : World} {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {final : State world}
     (valid : State world → Addr → PromiseCapability → Bool)
-    (cells : ThenRejection.Cells) (observed : Addr)
+    (cells : ThenRejection.Cells) (waitingCell observed : Addr)
     (sourceRun : runProgram world display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
   let [.reaction .fulfill (some cap) (some (.obj _)) (.num 2), waiting] := final.jobs.toList
     | throw (IO.userError "expected a fulfilled head with argument 2 and one waiting job")
-  let .reaction .fulfill .. := waiting
+  let .reaction .fulfill (some waitingCap) (some (.obj waiter)) .undef := waiting
     | throw (IO.userError "the independent waiting reaction was lost")
   let .ok (.num 0) _ := readCell cells.written final
     | throw (IO.userError "the handler ran during synchronous startup")
   let .ok (.obj derived) _ := readCell cells.derived final
     | throw (IO.userError "missing exported derived promise")
+  let .ok (.obj waitingPromise) _ := readCell waitingCell final
+    | throw (IO.userError "missing exported waiting promise")
   let .ok (.obj next) _ := readCell observed final
     | throw (IO.userError "missing exported listener promise")
   let some (.pending [listener]) := (final.objAt derived).bind Obj.promise
     | throw (IO.userError "the derived promise should have one pending listener")
-  unless derived != next && cap.promise == .obj derived && listener.onRejected.isSome &&
+  unless waitingPromise != next && waitingPromise != derived && waitingCap.promise == .obj waitingPromise &&
+      derived != next && cap.promise == .obj derived && listener.onRejected.isSome &&
       (listener.capability.map (·.promise)) == some (.obj next) do
     throw (IO.userError "the reaction chain does not match the exported promises")
   let expected : ThenRejection.Observation := {
@@ -196,6 +231,46 @@ private def checkStagedRejection
   | .ok result =>
     have _samePostState : result = original := Except.ok.inj (decoded.symm.trans equal)
     checkRejectionResult "installed" expected result
+
+  let some (.obj listenerHandler) := listener.onRejected
+    | throw (IO.userError "the rejection listener lost its closure")
+  let listenerJob := listener.job .reject expected.reason
+  let capture := fun (s : State world) (h : Addr) =>
+    (h == waiter || h == listenerHandler) && validThenHandler h cells.progress s h
+  let jobs := [waiting, listenerJob]
+  let promises : ReactionPromises := ⟨derived, waitingPromise, next⟩
+  let continueTrace := ReactionTrace.resume fuel valid capture jobs
+  have transported := ReactionTrace.resume_staged_eq valid cells sourceRun installation progressReadback capture jobs
+  let originalTrace := continueTrace original
+  checkContinuation "source" cells promises listenerJob originalTrace
+  match decoded : continueTrace <$> ThenRejection.staged world valid cells display fuel actual templates with
+  | .error why => throw (IO.userError s!"staged continuation installation failed: {why}")
+  | .ok result =>
+    have _sameStates : result = originalTrace := Except.ok.inj (decoded.symm.trans transported)
+    checkContinuation "installed" cells promises listenerJob result
+
+  -- Challenge the post-rejection FIFO without using any control to construct the positive trace.
+  let .ok _ afterThrow := original | throw (IO.userError "missing rejection state")
+  for a in [waitingPromise, next] do
+    unless (afterThrow.objAt a).bind Obj.promise == some (.pending []) do
+      throw (IO.userError "a continuation promise settled before its job")
+  let .unknown (.model "unexpected FIFO head") _ :=
+      ReactionTrace.steps fuel valid capture [listenerJob, waiting] afterThrow
+    | throw (IO.userError "expected rejection of the reversed job order")
+  let badCap := { waitingCap with resolve := cap.resolve }
+  let badJob := Job.reaction .fulfill (some badCap) (some (.obj waiter)) .undef
+  let some badQueue := replaceJobHead afterThrow badJob
+    | throw (IO.userError "missing waiting job")
+  let .unknown (.model "the then reaction capability has malformed resolving functions") _ :=
+      ReactionTrace.step fuel valid capture badJob badQueue
+    | throw (IO.userError "accepted another promise's resolving function")
+  let .ok [(_, afterWait), _] _ := originalTrace
+    | throw (IO.userError "missing intermediate state")
+  let .unknown (.model "the then reaction handler does not retain the traced public-cell capture") _ :=
+      ReactionTrace.step fuel valid (validThenHandler listenerHandler cells.written) listenerJob afterWait
+    | throw (IO.userError "accepted a different public cell for the listener capture")
+  let .fuel := ReactionTrace.step 0 valid capture listenerJob afterWait
+    | throw (IO.userError "listener fuel exhaustion became a successful settlement")
 
   -- Point the checker at a different real promise. Do not change the job,
   -- the resolving functions, the handler or the startup heap.
@@ -255,7 +330,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
   let reaction := if rejectHandler then
       "export let written = 0; export const derived = Promise.resolve(right).then(n => { " ++
         "progress = progress + n; written = left + progress; throw written; }); " ++
-        "Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
+        "export const waiting = Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
         "export const observed = derived.then(undefined, reason => { " ++
         "progress = progress * 10 + 5; return reason; }); "
     else "Promise.resolve().then(() => { progress = progress + 1; }); "
@@ -395,13 +470,14 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
                               return addr
                           let written ← publicCell "written"
                           let derived ← publicCell "derived"
+                          let waitingCell ← publicCell "waiting"
                           let observed ← publicCell "observed"
                           checkStagedRejection
                             (source := graph.installed) (installed := next.layout.installed)
                             (actual := staged.actual) (templates := next.templates)
                             (display := next.startupDisplay) (fuel := fuel)
                             (module := sourceModule.name) (final := final)
-                            validCapabilityFor ⟨progressAddr, written, derived⟩ observed
+                            validCapabilityFor ⟨progressAddr, written, derived⟩ waitingCell observed
                             sourceNormal installedProof progressReadback
                         else
                           checkStagedThenStep
