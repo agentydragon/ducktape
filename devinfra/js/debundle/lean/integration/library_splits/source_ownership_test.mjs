@@ -89,6 +89,17 @@ function sourceFilePlacement(rows) {
   return { entry, modules, order: Object.keys(modules).filter((key) => key !== entry), sequential: true };
 }
 
+function halvesPlacement(unitCount) {
+  const cut = Math.floor(unitCount / 2);
+  const modules = {};
+  for (let ordinal = 0; ordinal < unitCount; ordinal++) {
+    const owner = ordinal < cut ? "m0.mjs" : "m1.mjs";
+    (modules[owner] ??= []).push("#" + ordinal);
+  }
+  const entry = unitCount > cut ? "m1.mjs" : "m0.mjs";
+  return { entry, modules, order: Object.keys(modules).filter((owner) => owner !== entry), sequential: true };
+}
+
 // Lean marks module declarations even when a var is hoisted out of a nested block.
 function moduleBindings({ node }) {
   const names = new Set();
@@ -296,11 +307,30 @@ for (const sourceArg of process.argv.slice(2)) {
   assert.equal(sha256(code), pin);
   assert.equal(Buffer.byteLength(code), bytes);
   assert.equal(units.length, n);
-  const censusSource = census.sources.find(({ variant, sha256 }) => variant === library && sha256 === pin);
+  const unitOrigins = units.map(({ node, start, end }, ordinal) => ({ ordinal, start, end, type: node.type }));
   assert.deepEqual(
-    censusSource.unitOrigins,
-    units.map(({ node, start, end }, ordinal) => ({ ordinal, start, end, type: node.type }))
+    unitOrigins.map(({ ordinal }) => ordinal),
+    Array.from({ length: n }, (_, ordinal) => ordinal)
   );
+  assert(
+    unitOrigins.every(
+      ({ start, end }, ordinal) =>
+        Number.isInteger(start) &&
+        Number.isInteger(end) &&
+        0 <= start &&
+        start < end &&
+        end <= code.length &&
+        (ordinal === 0 || unitOrigins[ordinal - 1].end <= start)
+    ),
+    `${library}: invalid or overlapping source-unit ranges`
+  );
+  const censusSource = census.sources.find(({ variant, sha256 }) => variant === library && sha256 === pin);
+  if (censusSource) assert.deepEqual(censusSource.unitOrigins, unitOrigins);
+  else {
+    const historicalSource = census.sources.find(({ variant }) => variant === library);
+    assert(historicalSource, `${library}: no archived source census`);
+    assert.notEqual(historicalSource.sha256, pin, `${library}: census lookup unexpectedly missed a matching digest`);
+  }
   const map = json(prefix + ".map");
   const { rows, inputs } = attribute(library, code, units, map, json(prefix + ".meta.json"), sourceHome(library, map));
   const [total] = summarize(rows, () => "bundle");
@@ -310,15 +340,18 @@ for (const sourceArg of process.argv.slice(2)) {
     library,
     sha256: pin,
     bytes,
+    unitOrigins,
     outsideUnitBytes: bytes - total.inputBytes,
     total,
     inputs,
     rows,
     baseline,
   });
-  const halves = census.placements.find(({ variant, id }) => variant === library && id === "halves");
+  const historicalHalves =
+    censusSource && census.placements.find(({ variant, id }) => variant === library && id === "halves");
+  if (censusSource) assert(historicalHalves, `${library}: matching census source has no halves placement`);
   const requests = [
-    ["halves", halves.placement],
+    [historicalHalves ? "halves" : "fresh_halves", historicalHalves?.placement ?? halvesPlacement(units.length)],
     ["source_files", sourceFilePlacement(rows)],
   ];
   for (const [id, placement] of requests) {
@@ -328,7 +361,7 @@ for (const sourceArg of process.argv.slice(2)) {
     const spec = path.join(work, "strict.json");
     writeFileSync(spec, specText);
     const specSha256 = sha256(specText);
-    if (id === "halves") assert.equal(specSha256, halves.specSha256);
+    if (id === "halves") assert.equal(specSha256, historicalHalves.specSha256);
     const owners = requestedOwners(placement, rows);
     const rust = await replayRust(source, parsed, units, rows, placement, owners, work, library, baseline);
     const outputGrouping = (output, residual) => {

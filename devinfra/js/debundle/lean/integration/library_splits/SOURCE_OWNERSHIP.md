@@ -1,14 +1,21 @@
 # Source-file ownership of the four full readable bundles
 
-This audit uses the unchanged SHA-256 pins in [source_pins.json](source_pins.json)
-and checks every ordinal and UTF-16 span against the [full blocker census](FULL_BLOCKER_CENSUS.md).
-It compares that census's four readable `halves` requests with four new
-`source_files` requests on the same bytes. The new requests assign each
-single-file unit to its mapped source home and leave the remaining units in
-entry. Nonentry owner priority follows first appearance in the bundle. Rust
-uses that priority; the historical Lean comparison requested sequential placement,
-so its scheduling contract is stronger. The minified bundles, ladder
-extractions and historical structural previews are outside this audit.
+The [full blocker census](FULL_BLOCKER_CENSUS.md) and committed source-ownership
+ledger are historical evidence keyed by exact source digest. For a digest found
+in the census, this test checks every ordinal and UTF-16 span against its recorded
+unit origins and replays that digest's `halves` placement. For a changed input,
+it checks the current pin and derives fresh unit origins and `fresh_halves` plus
+`source_files` placements from the current parsed bundle. It does not apply a
+historical placement to a different digest. Each placement must assign every
+current ordinal exactly once. The test writes the resulting source and placement
+evidence as an undeclared output; the historical snapshot below is not updated.
+
+`source_files` assigns each single-file unit to its mapped source home and leaves
+the remaining units in entry. Nonentry owner priority follows first appearance
+in the bundle. Rust uses that priority; the historical Lean comparison requested
+sequential placement, so its scheduling contract is stronger. The minified
+bundles, ladder extractions and historical structural previews are outside this
+audit.
 
 | Readable bundle  | Bundle bytes | Single-file units / input span bytes | Source-file homes | Generated glue | Fixture entry | Unmapped | Outside all units (bytes) |
 | ---------------- | -----------: | -----------------------------------: | ----------------: | -------------: | ------------: | -------: | ------------------------: |
