@@ -1,9 +1,10 @@
 # Storage representations, content sharing and compression
 
-**Unscheduled design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
+**Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
-History and hosted harnesses. This plan records measured targets and design requirements; it does
-not select a shared storage service or authorize a data reset.
+History and hosted harnesses. The broader content ownership and sharing work remains a design
+follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+This plan does not select a shared storage service or authorize a data reset.
 
 Coordinate durable content ownership with the
 [authored-conversation design](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -157,22 +158,79 @@ The sampler can hold pending bytes longer during an outage, or keep them indefin
 configured to do so. These two settings alone cannot guarantee a deletion deadline across
 both stores.
 
-#### Apply retention to the historical backlog
+#### Complete the historical HTTP body migration
 
-Run the [guarded cleanup](../httpbody/maintenance/README.md) separately from deployment.
-Verify physical streaming and archive headroom before starting a canary. Compare payload savings,
-WAL volume, vacuum progress and remaining space on both database volumes before expanding the scope.
+This is active work. It removes old inline HTTP bodies already present in the Sampler and History
+journals, then retires the migration-only commands and compatibility code. Keep the agreed capture,
+handoff and retention settings for new traffic in service. A bulk migration is not authorized by
+this plan; each run needs a scoped canary and a measured storage budget.
 
-- In Sampler, compare the checkpoint estimate with live acknowledgements. Investigate any
-  difference. Keep pending reads available for retry, including reads from inactive Sessions.
-- In History, leave recent inline reads intact until the configured window elapses. Repeat the
-  scan after the last legacy capture ages out. No base64 conversion is needed to discard an
-  expired fragment. Check that both journals agree on the digest of the original bytes.
-- Verify that no eligible inline bodies, unexplained skips or pending legacy exports remain.
-  Inventory detached formats separately. Once no live reader, stored row or supported rollback
-  depends on them, remove both temporary commands, the Job renderer and guard publisher,
-  the guard, conversion tests, obsolete schema and compatibility paths. Keep a compatible
-  restore image for older backups.
+**Unblock Sampler cleanup of retired Sessions.** Normal export connects as Sampler and delegates to
+the Session's recorded execution Identity. That authorization correctly rejects a retired
+Identity, even when History already has the Session's complete durable prefix. Add a narrowly
+scoped, read-only History RPC for Sampler maintenance to retrieve that prefix. Authenticate the
+Sampler service identity directly and verify the exact Session and recorded Sampler writer. The
+RPC must not create or bind Sessions, accept events, advance cursors, or provide any write
+capability. It must not impersonate a retired Identity. Leave normal ingress and its delegated
+authorization unchanged. Test active and retired identities, a different writer, a missing or
+partial prefix, retained and expired bodies, and an unauthorized service caller.
+
+**Migrate one bounded scope at a time.** Use the [guarded cleanup](../httpbody/maintenance/README.md)
+separately from service deployment.
+
+1. Preview one idle Session in both stores. Apply Sampler cleanup only through History's durable
+   handoff prefix. Then apply History expiry only to captures older than its configured window.
+   For each store, verify cursors, non-HTTP events, body metadata and SHA-256 digests. Repeat both
+   previews and record changed rows, compressed source and replacement sizes, WAL, replication,
+   archive use, database free space and vacuum progress.
+2. Include a genuinely old Session whose execution Identity has been retired. Verify that the new
+   read-only proof lets Sampler release only bodies covered by History's durable prefix. Verify
+   History expiry separately and confirm that Sampler retains its copy until its handoff check
+   succeeds. Keep malformed, oversized, changed, busy, pending and otherwise unexplained skips
+   visible for investigation.
+3. Before expanding, establish a cumulative WAL budget for ordinary traffic plus maintenance.
+   Confirm a successful recent backup, room for database and WAL growth, and headroom on every
+   archive replica after reserves. Pace small batches and stop when replica lag, archive queue,
+   backup progress or free-space thresholds approach their operational limits. Re-estimate after
+   each batch. WAL and a smaller SQL payload alone do not establish filesystem space reclaimed.
+4. Continue Sampler scans until all eligible acknowledged inline bodies are removed. In History,
+   retain recent inline bodies through the configured window. After the last legacy capture has
+   aged out, repeat a complete scan and independently audit both journals. Account for still-valid
+   bodies, pending exports, malformed data, detached HTTP-body rows and backups containing older
+   formats rather than counting them as migrated.
+
+**Retire the migration machinery only after the data is clear.** Exit criteria are a complete
+Sampler scan with no unexplained eligible or pending fragments, a complete History scan with no
+eligible expired inline bodies, and an independent repeat scan confirming the same result. The
+seven-day window begins at the last legacy capture, not when a retention setting changes. Confirm
+that supported backups and restore procedures no longer require the old readers, or keep the
+corresponding restore tooling until those backups expire.
+
+Then inventory references and remove the migration-only Sampler and History CLI handlers, the
+manual Job renderer, guard publisher and guard flags, migration-only History RPC, conversion code,
+tests and docs. Remove legacy format readers and schema support only after verifying that no live
+row or supported restore path uses them. Use forward schema migrations to remove obsolete database
+support; do not edit migrations that have already landed. Preserve new HTTP capture, the normal
+delegated export and acknowledgement path, current body retention and digest reads, event replay,
+and support for the formats still written by current services. No migration-only code should remain
+after the completion checklist is empty.
+
+#### Measure steady-state WAL production
+
+The rewrite is a one-time cost. Reducing ongoing storage growth also requires finding which normal
+Agentplane writes produce the most WAL per unit of useful activity.
+
+- Measure `pg_stat_wal` over representative windows and attribute statement WAL to the large
+  journal and evidence tables. Check counter reset, server restart and statement-stat eviction
+  before comparing snapshots. Separate Sampler and History writes from other Agentplane databases,
+  checkpoints and background maintenance.
+- Report both WAL per hour and WAL per newly stored byte or event. Compare table and TOAST growth,
+  inserts, updates, full-page images, archive compression, replication, backup traffic and physical
+  free space. Use workload activity counts to distinguish growth per agent request from a change in
+  total traffic.
+- Identify the largest ongoing contributors and propose targeted changes with measured expected
+  storage and WAL effects. Validate those changes against event replay, export, recovery and the
+  configured retention guarantees before broad rollout.
 
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call

@@ -78,9 +78,9 @@ The operator listed the directions without ranking them.
   image, settings and template names
 - [Notification Service split](notification_service_split.md) — the seam considered for
   `NOTIFICATION_SERVICE_SPLIT`; not released
-- [Storage representations and compression](storage_representations.md) — measured content copies
-  across sampler logs, History events/projections and webhooks; content ownership, deduplication,
-  compression and metadata work coordinated with the authored-conversation design
+- [Storage representations and compression](storage_representations.md) — active historical HTTP
+  body migration and WAL investigation, alongside broader content ownership, deduplication,
+  compression and metadata design
 - [Scoped Session reads](scoped_session_reads.md) — held broader cross-principal read policy
 - [KubeVirt execution environments](kubevirt_environments.md) — the live gates for VM Sandboxes that no
   DAG node names; the design is [VM Sandboxes](../docs/vm_sandboxes.md)
