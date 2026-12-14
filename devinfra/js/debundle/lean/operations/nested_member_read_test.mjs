@@ -38,9 +38,7 @@ test("move object and array literals reading record properties ahead of a host c
 test("move a const array reading two own data properties from a const record", () => {
   const input = path.join(twoHop, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-member-read");
-  const verdict = previewAfterRefusal([input, path.join(twoHop, "operations.json"), out], { level: "up-to-stop" });
-  assert.equal(verdict.status, "accepted");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  certifyMove(input, path.join(twoHop, "operations.json"), out);
   const labels = ["plain", "loud"];
   const original = observeModule(input);
   assert.deepEqual(original, { output: "", exports: { labels, setup: [1] } });
@@ -52,11 +50,12 @@ test("move reads through three and four own descriptors", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "deep_member_read");
   const input = path.join(fixture, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "deep-member-read");
-  const verdict = previewAfterRefusal([input, path.join(fixture, "operations.json"), out], { level: "up-to-stop" });
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  certifyMove(input, path.join(fixture, "operations.json"), out);
+  const values = ["ready", 8];
   const original = observeModule(input);
-  assert.deepEqual(original, { output: "", exports: { setup: [1], values: ["ready", 8] } });
+  assert.deepEqual(original, { output: "", exports: { setup: [1], values } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  assert.deepEqual(observeModule(path.join(out, "early.mjs")), { output: "", exports: { values } });
 });
 
 test("exchange a deep primitive read with a literal at every evaluator fuel", () => {
