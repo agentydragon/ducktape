@@ -1837,3 +1837,32 @@ test("only the measured original Object constructor has its source, without tag 
     "a symbol property of host value %Object%"
   );
 });
+
+function observeDataView(context, previous) {
+  const vm = observeNodeVm(context, previous?.vm);
+  const root = runInContext("this", context);
+  const descriptor = Reflect.getOwnPropertyDescriptor(root, "DataView");
+  assert.ok(descriptor && Object.hasOwn(descriptor, "value"), "expected own DataView data property");
+  const ctor = descriptor.value;
+  assert.ok(typeof ctor === "function" && !isProxy(ctor) && (!previous || previous.ctor === ctor), "changed DataView");
+  assert.ok(descriptor.writable && !descriptor.enumerable && descriptor.configurable, "changed DataView descriptor");
+  assert.ok(Reflect.getPrototypeOf(ctor) === vm.native.functionProto, "changed DataView prototype");
+  return { vm, ctor };
+}
+
+test("the global DataView data property is independent of lexical resolution", () => {
+  const context = createContext({});
+  const original = observeDataView(context);
+  assert.equal(runInContext("DataView", context), original.ctor);
+  assert.equal(runInContext("typeof DataView", context), "function");
+  runInContext("let DataView = 7;", context);
+  assert.equal(runInContext("DataView", context), 7);
+  assert.equal(observeDataView(context, original).ctor, original.ctor);
+  assert.equal(runInContext("globalThis.DataView", context), original.ctor);
+  for (const expr of ["globalThis.DataView", "DataView", "typeof DataView"]) {
+    const file = input(`const read = ${expr}; if (!read) throw 1;`);
+    const { reference } = move(file, original.vm.deployment, 1, vmFlags).verdict;
+    assert.equal(reference.end, "stopped");
+    assert.match(reference.reason, /DataView/);
+  }
+});
