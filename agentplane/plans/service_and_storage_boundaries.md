@@ -242,7 +242,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Events are appended to Dispatcher, which owns the mailbox and schedules notices. What should happen to subscriptions on Session deletion?
+- [ ] **Notifications — `notifications`.** _Inventoried._ Provider subscriptions, source receipts and checkpoints. Dispatcher owns the mailbox and schedules notices. How should the two services coordinate [cancellation on Session close](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)?
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
@@ -293,6 +293,12 @@ what would we lose by erasing it? Use these cases to decide which operations to 
   distinguish a recorded withdrawal request from confirmed removal of the grant's effects.
 - **Retire a Sandbox.** Prevent wake and reprovisioning, stop compute and preserve undelivered
   journals. Decide separately whether to keep the workspace for recovery or reclaim its storage.
+- **Close a Session.** The [decided policy](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
+  ends active subscriptions on close while preserving the Session, unread mail and underlying
+  Actions. On reopen, the agent gets one summary of any cancellations and chooses what to
+  follow again. Test the service boundary with a quick close and reopen while Notifications
+  is down: how does it learn about the close without cancelling subscriptions created afterward?
+  [Implementation is pending](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 - **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
   which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
   must go, when, and what evidence of the Session can remain.

@@ -4229,9 +4229,10 @@ UID). Not decided; the claim code stays and its `identity_claims` settings stay 
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
 
-- Session deletion vs provider subscriptions: the Dispatcher owns the inbox and Notification Service
-  owns subscriptions. Decide how explicit Session deletion retires those subscriptions
-  (`SESSION_AND_INBOX_LIFETIME`).
+- Dispatcher owns Session admission and the inbox; Notifications owns subscriptions. Use
+  [cancellation on close](#session_close_subscriptions--cancel-subscriptions-on-close) to compare
+  a shared transaction with a durable handoff. A quick reopen must preserve new subscriptions.
+  Decide separately what a Session purge removes (`SESSION_AND_INBOX_LIFETIME`).
 - Teardown order across Identity, Sandbox and Session (`IDENTITY_OWNERSHIP_DESIGN`). Review
   [claims across the three databases](service_and_storage_boundaries.md#when-is-a-distributed-identity-claim-worth-keeping),
   including whether closed Sessions need a blocking claim or only historical attribution.
