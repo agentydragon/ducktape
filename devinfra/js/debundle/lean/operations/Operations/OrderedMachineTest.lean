@@ -173,7 +173,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject exchan
           else if exchange then
             let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
               | throw (IO.userError "expected all-outcomes layout")
-            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed 2)
+            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed 2 248)
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")
             | some m =>

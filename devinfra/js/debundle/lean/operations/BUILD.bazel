@@ -1987,6 +1987,7 @@ lean_proof_test(
     modules = ["Operations.SharedPrefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.direct",
+        "EsmSplit.Approaches.Operations.SharedPrefix.check?",
     ],
     deps = [":operations_shared_prefix"],
 )
@@ -1999,6 +2000,7 @@ lean_library(
     deps = [
         ":operations_graph_realization",
         ":operations_ordered_machine",
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_state_match",
