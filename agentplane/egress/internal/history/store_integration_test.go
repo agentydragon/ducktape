@@ -153,7 +153,7 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 	updates := make(chan Change, 4)
 	ended := make(chan error, 1)
 	go func() {
-		ended <- changes.Follow(ctx, identity, func(change Change) error {
+		ended <- changes.Follow(ctx, decision.Identity{UID: identity.UID}, func(change Change) error {
 			if _, initial := change.(Initial); initial {
 				close(following)
 			} else {
@@ -221,7 +221,7 @@ func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 		want    []decision.Record
 	}{
 		{name: "unknown UID", subject: legacy},
-		{name: "previous incarnation", subject: old, want: records[:1]},
+		{name: "previous incarnation", subject: decision.Identity{UID: old.UID}, want: records[:1]},
 		{name: "current incarnation", subject: current, want: records[2:]},
 	} {
 		t.Run(test.name, func(t *testing.T) {
