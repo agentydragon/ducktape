@@ -3004,6 +3004,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_allocation",
+    testonly = True,
+    srcs = ["Operations/SourceAllocation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:corejs_class_origin",
+    ],
+)
+
+lean_proof_test(
+    name = "source_allocation_axioms_test",
+    modules = ["Operations.SourceAllocation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceAllocation.Live.call",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Live.unique",
+        "EsmSplit.Approaches.Operations.SourceAllocation.allocated",
+    ],
+    deps = [":operations_source_allocation"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
