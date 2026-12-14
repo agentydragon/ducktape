@@ -45,7 +45,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
 - Treat checker renames as internal cleanup. Keep public refusal codes stable.
-- **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
+- **Not approved yet:** the planner types are now `UnitRef`, `UnitSummary`, `ModuleAssignment` and `ModulePlan`. Left: `EsmSplit.Bundle` (`List UnitSummary`) → `UnitSummaries`, `EsmSplit.Module` → `PlannedModule` (collides with `CoreJS.Module`), `Fast.lean` → `Planner.lean`. Ask the owner.
 - Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
 ## 4. Research tracks → `x/`, frontend split

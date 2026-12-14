@@ -27,7 +27,7 @@ def timedCheck (label : String) (p : Unit → Bool) : IO Bool := do
   return r
 
 /-- Check the layout of the plan constructed from validated statement pairs. -/
-def checkLayout (B : Bundle) (P : Plan) : IO Bool := do
+def checkLayout (B : Bundle) (P : ModulePlan) : IO Bool := do
   let unique ← timedCheck "UniqueDefs" fun _ => decide (UniqueDefs B)
   let closed ← timedCheck "ReadsClosed" fun _ => decide (ReadsClosed B)
   let rs :=
@@ -51,7 +51,7 @@ def conflictReasons (arr : Array UnitSummary) (tab : Array EsmSplit.NameSet) (i 
 /-- Pairs of statements that conflict and that the plan runs in the opposite order from the bundle (what `OrderOk`
 rejects): how many, five of them, and (if `all`) every one as `(runs first in the output, runs first in the bundle,
 reasons)`. -/
-def conflictInversions (B : Bundle) (P : Plan) (all : Bool := false) :
+def conflictInversions (B : Bundle) (P : ModulePlan) (all : Bool := false) :
     Nat × Array (Nat × Nat) × Array (Nat × Nat × Nat) :=
   Id.run do
     let arr := B.toArray

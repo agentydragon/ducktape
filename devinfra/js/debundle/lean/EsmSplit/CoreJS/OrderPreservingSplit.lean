@@ -69,9 +69,9 @@ def sourceStatements (source : Program) : List Stmt :=
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
 structure Construction (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee)
-    (makePlan : EsmSplit.Bundle → EsmSplit.Plan := (EsmSplit.mkPlan · spec)) where
+    (makePlan : EsmSplit.Bundle → EsmSplit.ModulePlan := (EsmSplit.mkPlan · spec)) where
   bundle : EsmSplit.Bundle
-  plan : EsmSplit.Plan
+  plan : EsmSplit.ModulePlan
   program : Program
   sound : Sound source spec requested program
   footprints : FootprintsOfSyntax (sourceStatements source) bundle

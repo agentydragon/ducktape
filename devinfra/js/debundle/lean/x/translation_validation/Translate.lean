@@ -502,7 +502,7 @@ def resolveIn (mods : Array ModInfo) (index : Std.HashMap String Nat) (m : Nat) 
           throw s!"{src} exports `{imported}` as `{z}`, which it does not declare"
 
 structure Result where
-  plan : Plan
+  plan : ModulePlan
   names : Nat
   /-- bundle import (from, name) -> output (module, imported name, members) -/
   vendor : Array (String × String × String × String × Array String)
