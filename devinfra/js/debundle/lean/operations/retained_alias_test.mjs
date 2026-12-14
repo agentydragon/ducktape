@@ -10,12 +10,12 @@ const source = "entry.mjs";
 const batch = {
   op: "batch",
   moves: [
-    { source, target: "cell.mjs", units: [1, 2] },
-    { source, target: "writer.mjs", units: [3], importOrder: ["cell.mjs"] },
-    { source, target: "callback.mjs", units: [4], importOrder: ["writer.mjs"] },
+    { source, target: "cell.mjs", units: [2, 3] },
+    { source, target: "writer.mjs", units: [4], importOrder: ["cell.mjs"] },
+    { source, target: "callback.mjs", units: [5], importOrder: ["writer.mjs"] },
   ],
 };
-const detach = { source: "cell.mjs", target: "detached.mjs", units: [2], importOrder: ["cell.mjs"] };
+const detach = { source: "cell.mjs", target: "detached.mjs", units: [3], importOrder: ["cell.mjs"] };
 const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
 const requests = [batch, detach, rename];
 
@@ -55,6 +55,7 @@ test("replay the accepted batch and rename around a refused imported write", asy
   const { host } = await import(pathToFileURL(path.join(out, "host.mjs")));
   assert.deepEqual(host.events, ["begin", "register", "delivery", "confirm"]);
   assert.equal(host.retained.name, "deliver");
+  assert.equal(api.marker, true);
   assert.equal(api.result, true);
   assert.equal(api.current, true);
   assert.equal(host.retained(false), false);

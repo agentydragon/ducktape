@@ -2686,6 +2686,7 @@ executable_test(
     src = "Operations/RetainedAliasTest.lean",
     module_system = True,
     deps = [
+        ":operations_exchange_cut",
         ":operations_graph_realization",
         ":operations_registration_cut",
         ":operations_retained_alias",
