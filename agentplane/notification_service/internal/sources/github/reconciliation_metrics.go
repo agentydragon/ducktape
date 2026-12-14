@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -15,6 +16,8 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 
+	apiRequestsMetric              = "agentplane_notifications_github_pr_api_requests_total"
+	apiRateLimitsMetric            = "agentplane_notifications_github_pr_api_rate_limits_total"
 	commentRepairsMetric           = "notification.github.comment.repaired"
 	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
 	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
@@ -22,9 +25,15 @@ const (
 	reconciliationStartDelayMetric = "notification.github.subscription.reconciliation.start_delay"
 )
 
+var prRefreshResources = [...]string{
+	"access", "pull_request", "check_run", "status", "pull_request_review", "issue_comment", "pull_request_review_comment",
+}
+
 // reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
-// Only bounded outcomes and comment categories are attributes. Repository and subscription IDs stay out of dimensions.
+// Only bounded categories are attributes. Repository, installation and subscription IDs stay out of dimensions.
 type reconciliationMetrics struct {
+	apiRequests    metric.Int64Counter
+	apiRateLimits  metric.Int64Counter
 	commentRepairs metric.Int64Counter
 	attempts       metric.Int64Counter
 	completed      metric.Int64Counter
@@ -35,6 +44,14 @@ type reconciliationMetrics struct {
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
 	metrics := &reconciliationMetrics{}
 	var err error
+	if metrics.apiRequests, err = meter.Int64Counter(apiRequestsMetric,
+		metric.WithDescription("GitHub PR repair HTTP request budget decisions, including token mints and pagination")); err != nil {
+		return nil, err
+	}
+	if metrics.apiRateLimits, err = meter.Int64Counter(apiRateLimitsMetric,
+		metric.WithDescription("GitHub PR repair responses signalling rate limits or exhausted quota")); err != nil {
+		return nil, err
+	}
 	if metrics.attempts, err = meter.Int64Counter(
 		reconciliationAttemptsMetric,
 		metric.WithDescription("Number of due GitHub subscription reconciliation attempts started."),
@@ -70,11 +87,36 @@ func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error
 	); err != nil {
 		return nil, err
 	}
+	// Baseline rare deferrals and rate limits before the first request. Only
+	// repository access also uses the App's installation discovery budget.
+	for _, resource := range prRefreshResources {
+		metrics.baseline(resource, "installation")
+	}
+	metrics.baseline("access", "app")
 	return metrics, nil
 }
 
 func newDefaultReconciliationMetrics() (*reconciliationMetrics, error) {
 	return newReconciliationMetrics(otel.Meter(reconciliationMeterName))
+}
+
+func (m *reconciliationMetrics) baseline(resource, scope string) {
+	ctx := context.Background()
+	m.apiRateLimits.Add(ctx, 0, metric.WithAttributes(attribute.String("resource", resource), attribute.String("scope", scope)))
+	for _, decision := range []state.APIRequestDecision{state.APIAdmitted, state.APILocalPacing, state.APIGitHubBackoff} {
+		m.apiRequests.Add(ctx, 0, requestLabels(resource, scope, decision))
+	}
+}
+
+func requestLabels(resource, scope string, decision state.APIRequestDecision) metric.MeasurementOption {
+	return metric.WithAttributes(attribute.String("resource", resource), attribute.String("scope", scope), attribute.String("outcome", string(decision)))
+}
+
+func budgetScope(installationID int64) string {
+	if installationID == 0 {
+		return "app"
+	}
+	return "installation"
 }
 
 func (m *reconciliationMetrics) attempt(ctx context.Context, started time.Time, scheduledAt *time.Time) {

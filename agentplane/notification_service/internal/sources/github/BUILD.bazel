@@ -96,7 +96,10 @@ go_test(
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",
+        "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )
