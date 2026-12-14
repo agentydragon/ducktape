@@ -270,11 +270,22 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
 `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
-event kind can be packed into bounded blocks. Existing completion-based settlement applies
-independently to packed and ordinary storage.
+event kind can be packed into bounded blocks.
 
-This packs retained events; it does not share bodies across raw history and projection tables or
-backfill old Sessions. Ordinary insertion/deletion still generates WAL.
+Under the Session lock, [Append](internal/storage/store.go) checks replays against both the
+committed prefix and the pending batch. A completion can settle deltas across that boundary.
+History records the settlement and skips writing the new deltas it covers.
+
+[Live packing](internal/storage/pack.go) combines each kind’s eligible ordinary tail with its
+new frames. Complete groups that save space go straight into APB blocks. Only previously
+committed rows consumed by a block need deletion. The size comparison uses PostgreSQL’s stored
+size for existing rows and wire length for new ones, which can overestimate the cost of a
+TOAST-compressible row. Incomplete groups commit as ordinary rows immediately. A later append
+can still pack those rows, so small batches can generate more WAL per event.
+
+HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notification all
+commit together. The change uses the existing block format and leaves historical repacking
+to the separate maintenance command.
 
 ### Online historical repack
 

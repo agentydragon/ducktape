@@ -56,6 +56,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "append_integration_test.go",
         "blocks_integration_test.go",
         "compact_history_integration_test.go",
         "follow_integration_test.go",

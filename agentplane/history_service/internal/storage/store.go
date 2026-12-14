@@ -460,6 +460,13 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	return opened, rows.Err()
 }
 
+// pendingEvent is one validated cursor in the uncommitted suffix. Settlement
+// can clear a slot without changing the cursor offsets of later entries.
+type pendingEvent struct {
+	entry   *eventlogpb.EventEntry
+	payload []byte
+}
+
 // Append replays exact duplicates or extends the prefix, serializing concurrent writers by Session ID,
 // and returns the Session's last cursor. Validation, settlement of the items the batch completes, and
 // the new checkpoint commit together; on any error the entire batch rolls back. An empty batch is a checkpoint read, not an inferred writer high-water mark.
@@ -470,7 +477,8 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		if err != nil {
 			return err
 		}
-		var appended []*eventlogpb.EventEntry
+		opening := row.lastCursor
+		var appended []pendingEvent
 		for _, entry := range entries {
 			cursor, sourceID := entry.GetCursor(), entry.GetOrigin().GetSourceId()
 			if cursor == 0 || sourceID == "" || entry.GetOrigin().GetSequence() != cursor {
@@ -483,8 +491,14 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if err != nil {
 				return err
 			}
-			if cursor <= row.lastCursor {
+			if cursor <= opening {
 				if err := checkReplay(ctx, tx, sessionID, storedEntry, s.isSamplerWriter(row.writer)); err != nil {
+					return err
+				}
+				continue
+			}
+			if cursor <= row.lastCursor {
+				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, s.isSamplerWriter(row.writer)); err != nil {
 					return err
 				}
 				continue
@@ -496,43 +510,20 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if err != nil {
 				return err
 			}
-			kind := observationNumber(storedEntry)
-			compactable := s.options.EventPackers != nil &&
-				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
-			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
-				sessionID, cursor, payload, kind, compactable); err != nil {
-				return err
-			}
 			if err := s.storeHTTPBody(ctx, tx, sessionID, storedEntry, httpBody); err != nil {
 				return err
 			}
-			row.sourceID, row.lastCursor, appended = &sourceID, cursor, append(appended, storedEntry)
-		}
-		if s.options.SettleDeltas {
-			for _, entry := range appended {
-				settled, err := SettlementForCompletion(ctx, tx, sessionID, entry)
-				if err != nil {
-					return err
-				}
-				if settled != nil {
-					if err := RecordSettlement(ctx, tx, sessionID, settled); err != nil {
-						return err
-					}
-				}
-			}
+			row.sourceID, row.lastCursor = &sourceID, cursor
+			appended = append(appended, pendingEvent{entry: storedEntry, payload: payload})
 		}
 		if len(appended) > 0 {
-			if s.options.EventPackers != nil {
-				seen := map[historypb.EventKind]bool{}
-				for _, e := range appended {
-					kind := historypb.EventKind(observationNumber(e))
-					if p := s.options.EventPackers[kind]; p != nil && !seen[kind] {
-						seen[kind] = true
-						if err := sealVersionedTail(ctx, tx, sessionID, kind, p); err != nil {
-							return err
-						}
-					}
+			if s.options.SettleDeltas {
+				if err := settlePending(ctx, tx, sessionID, opening, appended); err != nil {
+					return err
 				}
+			}
+			if err := s.writeEvents(ctx, tx, sessionID, appended); err != nil {
+				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
 				sessionID, *row.sourceID, row.lastCursor); err != nil {
@@ -565,6 +556,10 @@ func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *ev
 	if err != nil {
 		return err
 	}
+	return compareReplay(stored, entry, allowHTTPBodyEquivalence)
+}
+
+func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
 	if !proto.Equal(stored, entry) && (!allowHTTPBodyEquivalence || !sameHTTPBodyReplay(stored, entry)) {
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
@@ -1070,9 +1065,38 @@ func observationNumber(entry *eventlogpb.EventEntry) int32 {
 // than read in one transaction.
 const settlementSpanLimit = 20_000
 
+// Settle against the same logical prefix as a reader would see after inserting
+// the batch. Earlier completions can leave gaps in both the stored and pending
+// parts. No new delta needs to hit disk just to be removed in this transaction.
+func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening uint64, pending []pendingEvent) error {
+	for i, event := range pending {
+		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
+		if err != nil {
+			return err
+		}
+		if settled == nil {
+			continue
+		}
+		if err := RecordSettlement(ctx, tx, id, settled); err != nil {
+			return err
+		}
+		for _, r := range settled.Ranges {
+			if r.Last > opening {
+				first := max(r.First, opening+1)
+				clear(pending[first-opening-1 : r.Last-opening])
+			}
+		}
+	}
+	return nil
+}
+
 // SettlementForCompletion checks the stored span ending at completion without changing history.
 // Callers applying its result must serialize with the Session's append path in the same transaction.
 func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry) (*historypb.SettledDeltas, error) {
+	return settlementForCompletion(ctx, tx, sessionID, completion, nil)
+}
+
+func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
 	item := completionTarget(completion)
 	if item == nil {
 		return nil, nil
@@ -1081,49 +1105,50 @@ func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 	var floor uint64
 	started := false
 	for upper := completion.GetCursor(); !started || upper > floor; {
-		batch, err := entriesBefore(ctx, tx, sessionID, upper, 256)
-		if err != nil {
-			return nil, err
+		// Fill exactly the same reverse pages as the stored-only scan so the
+		// settlement limit does not depend on append batch boundaries.
+		const pageSize = 256
+		var batch []*eventlogpb.EventEntry
+		for len(pending) > 0 && len(batch) < pageSize {
+			last := len(pending) - 1
+			if entry := pending[last].entry; entry != nil {
+				batch = append(batch, entry)
+			}
+			pending = pending[:last]
+		}
+		if len(batch) < pageSize {
+			earlier, err := entriesBefore(ctx, tx, sessionID, upper, pageSize-len(batch))
+			if err != nil {
+				return nil, err
+			}
+			batch = append(batch, earlier...)
 		}
 		if len(batch) == 0 || len(span)+len(batch) > settlementSpanLimit {
 			return nil, nil
 		}
 		for _, stored := range batch {
-			if started && stored.cursor < floor {
+			if started && stored.Cursor < floor {
 				break
 			}
-			span = append(span, stored.entry)
-			if id, isStart := startedItem(stored.entry); !started && isStart && id == item.itemID {
+			span = append(span, stored)
+			if id, isStart := startedItem(stored); !started && isStart && id == item.itemID {
 				// The item's native start frame precedes its derived ItemStarted.
-				floor, started = slices.Min(append([]uint64{stored.cursor}, stored.entry.GetEvent().GetSourceSequences()...)), true
+				floor, started = slices.Min(append([]uint64{stored.Cursor}, stored.GetEvent().GetSourceSequences()...)), true
 			}
 		}
-		upper = batch[len(batch)-1].cursor
+		upper = batch[len(batch)-1].Cursor
 	}
 	slices.Reverse(span)
 	return settle(span), nil
 }
 
-type storedEntry struct {
-	cursor uint64
-	entry  *eventlogpb.EventEntry
-}
-
 // entriesBefore returns up to limit stored entries below cursor, nearest first.
-func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]storedEntry, error) {
+func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	references, err := eventReferences(ctx, tx, sessionID, 0, cursor-1, nil, limit, true)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := loadEntries(ctx, tx, sessionID, references)
-	if err != nil {
-		return nil, err
-	}
-	batch := make([]storedEntry, len(entries))
-	for index, entry := range entries {
-		batch[index] = storedEntry{cursor: entry.Cursor, entry: entry}
-	}
-	return batch, nil
+	return loadEntries(ctx, tx, sessionID, references)
 }
 
 // RecordSettlement stores settled and deletes the entries in its ranges.

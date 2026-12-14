@@ -1,0 +1,163 @@
+package storage
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+// A final count of zero ordinary rows would also pass if Append inserted and
+// immediately deleted every frame. Refuse even transient inserts for this range.
+func forbidOrdinaryInserts(t *testing.T, store *Store, id uuid.UUID, first, last uint64) {
+	t.Helper()
+	_, err := store.db.ExecContext(t.Context(), fmt.Sprintf(`ALTER TABLE session_event ADD CONSTRAINT no_transient_rows
+		CHECK (session_id <> '%s' OR cursor NOT BETWEEN %d AND %d) NOT VALID`, id, first, last))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := store.db.Exec("ALTER TABLE session_event DROP CONSTRAINT no_transient_rows"); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestAppendPacksNewFramesDirectlyAcrossSparseTail(t *testing.T) {
+	p, err := eventblock.NewPacker(eventblock.DefaultProfile(4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const kind = historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD
+	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{kind: p}})
+	id := opened(t, store)
+	var events []*eventlogpb.EventEntry
+	for i := uint64(1); i <= 10; i++ {
+		e := executionEvidenceEntry(i, true)
+		e.Event.GetBoundaryRecord().Payload = bytes.Repeat([]byte("provider evidence\x00"), 64)
+		events = append(events, e)
+	}
+	events[1] = entry(2) // A different kind may sit inside a block's cursor range.
+	appendEntries(t, store, id, events[:2]...)
+	forbidOrdinaryInserts(t, store, id, 3, 9)
+	// Fail checkpoint publication after both blocks and the remaining tail
+	// have been written. The next append must find the original partial tail.
+	if _, err := store.db.ExecContext(t.Context(), fmt.Sprintf(`ALTER TABLE session_history ADD CONSTRAINT fail_checkpoint
+		CHECK (id <> '%s' OR last_cursor < 10) NOT VALID`, id)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Append(t.Context(), id, events[2:])
+	if _, dropErr := store.db.ExecContext(t.Context(), "ALTER TABLE session_history DROP CONSTRAINT fail_checkpoint"); dropErr != nil {
+		t.Fatal(dropErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "fail_checkpoint") {
+		t.Fatalf("checkpoint failure: %v", err)
+	}
+	if raw, blocks := packedRows(t, store, id); raw != 2 || blocks != 0 {
+		t.Fatalf("rollback left %d rows and %d blocks", raw, blocks)
+	}
+	assertEntries(t, readPage(t, store, id, 0, 20).Entries, events[:2]...)
+
+	conflict := append(slices.Clone(events[2:]), entry(3))
+	_, err = store.Append(t.Context(), id, conflict)
+	assertError(t, err, ErrConflict)
+	// Include a replay of both a persisted cursor and a pending cursor.
+	appendEntries(t, store, id, append(slices.Clone(events[1:]), proto.CloneOf(events[2]))...)
+	if raw, blocks := packedRows(t, store, id); raw != 2 || blocks != 2 {
+		t.Fatalf("got %d rows and %d blocks", raw, blocks)
+	}
+	reader := NewStore(store.db, Options{})
+	assertEntries(t, readPage(t, reader, id, 0, 20).Entries, events...)
+	assertEntries(t, followPage(t, reader, id, 3, kind).Entries, events[3:]...)
+	// An acknowledgement lost after commit permits an exact replay.
+	if got := appendEntries(t, store, id, events...); got != 10 {
+		t.Fatalf("replay cursor %d", got)
+	}
+}
+
+func TestAppendSettlesAcrossPendingPagesBeforeWriting(t *testing.T) {
+	store := NewStore(testDB(t), Options{SettleDeltas: true, EventPackers: repackTestPackers(t)})
+	id := opened(t, store)
+	chunks := make([]string, 160)
+	for i := range chunks {
+		chunks[i] = "hello"
+	}
+	span := textSpan(chunks...).Entries
+	// Split a pair across commits. A single settlement spans stored and new
+	// cursors, with more pending events than one reverse scan page.
+	appendEntries(t, store, id, span[:3]...)
+	lastDelta := uint64(len(span) - 2)
+	forbidOrdinaryInserts(t, store, id, 4, lastDelta)
+	appendEntries(t, store, id, span[3:]...)
+	page := readPage(t, store, id, 0, 1000)
+	assertEntries(t, page.Entries, span[0], span[1], span[lastDelta], span[lastDelta+1])
+	if !slices.Equal(settledRanges(page), [][2]uint64{{3, lastDelta}}) {
+		t.Fatalf("settled ranges %v", settledRanges(page))
+	}
+	appendEntries(t, store, id, span...)
+}
+
+func TestAppendLeavesUneconomicalGroupsOutsideTail(t *testing.T) {
+	p, err := eventblock.NewPacker(eventblock.DefaultProfile(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind(observationNumber(entry(1))): p}})
+	id := opened(t, store)
+	appendEntries(t, store, id, entry(1))
+	appendEntries(t, store, id, entries(2, 5)...)
+	var count, compactable int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE compactable)
+		FROM session_event WHERE session_id=$1`, id).Scan(&count, &compactable); err != nil {
+		t.Fatal(err)
+	}
+	if count != 5 || compactable != 1 {
+		t.Fatalf("got %d rows with %d still eligible", count, compactable)
+	}
+	assertEntries(t, readPage(t, store, id, 0, 10).Entries, entries(1, 5)...)
+}
+
+func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t, &HTTPBodyRetentionPolicy{Retain: true})
+	// Expiry tests sweep every Session in this shared database.
+	t.Cleanup(func() {
+		if _, err := store.db.Exec("DELETE FROM session_http_body WHERE session_id=$1", id); err != nil {
+			t.Error(err)
+		}
+	})
+	store.options.EventPackers = repackTestPackers(t)
+	var batch []*eventlogpb.EventEntry
+	for cursor := uint64(1); cursor <= 32; cursor++ {
+		batch = append(batch, samplerHTTPBodyEntry(cursor, []byte("provider read"), true, time.Unix(123, 0)))
+	}
+	forbidOrdinaryInserts(t, store, id, 1, 32)
+	replay := proto.CloneOf(batch[0])
+	replay.Event.GetBoundaryRecord().Payload = nil
+	appendEntries(t, store, id, append(slices.Clone(batch), replay)...)
+	if count := httpBodyCount(t, store, id); count != len(batch) {
+		t.Fatalf("stored %d bodies", count)
+	}
+	fold, err := store.ReadFoldPage(t.Context(), id, 0, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fold.Entries) != len(batch) {
+		t.Fatalf("fold returned %d entries", len(fold.Entries))
+	}
+	for i, entry := range fold.Entries {
+		reference := proto.CloneOf(batch[i])
+		reference.Event.GetBoundaryRecord().Payload = nil
+		if !proto.Equal(entry, reference) {
+			t.Fatalf("unexpected HTTP reference at cursor %d", entry.Cursor)
+		}
+	}
+	assertEntries(t, readPage(t, store, id, 0, 32).Entries, batch...)
+}
