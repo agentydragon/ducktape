@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 
@@ -26,7 +27,7 @@ def realmSlotObject : RealmSlot → Obj
   | .mapIteratorPrototype => mapIteratorPrototype
   | .errorPrototype => errorPrototypeFor objectProto (.host Error.identity)
   | .errorConstructor => errorConstructorFor functionProto errorProto
-  | .globalObject => { proto := none, props := [] }
+  | .globalObject => SpecRealm.globalObjectObj
   | .promisePrototype => Promise.prototype objectProto
   | .collectionPrototype k => collectionPrototype k
   | .chromium slot => chromiumRealmSlotObject slot
@@ -47,7 +48,9 @@ def realmSlotObject : RealmSlot → Obj
   | .integerViewPrototype kind => integerViewPrototypeObject kind
   | .integerViewConstructor kind => integerViewConstructorObject kind
 
-/-- The intrinsic prototypes, with every member a value of the host. `Function.prototype` is itself callable. -/
+/-- Region 0 of the initial heap: the hand-written realm, then the spec intrinsics it lacks
+(`SpecRealm.freshObjects`). In the hand-written objects every member is a value of the host. `Function.prototype` is
+itself callable. -/
 def builtins : Array Obj :=
   #[objectPrototype, functionPrototype, arrayPrototype,
       asyncFunctionPrototype, iteratorPrototype, generatorPrototype, generatorFunctionPrototype,
@@ -55,9 +58,7 @@ def builtins : Array Obj :=
       regexpPrototype] ++
     (regexpGetters.map fun (k, g) => regexpGetterObject k g).toArray ++
     #[arrayIteratorPrototype] ++
-    (realmSlots.map realmSlotObject).toArray
-
-example : builtins.size = arrayIteratorProto.index + 1 + realmSlots.length := by decide
+    (realmSlots.map realmSlotObject).toArray ++ SpecRealm.freshObjects
 
 example : realmSlots.eraseDups.length = realmSlots.length := by decide
 

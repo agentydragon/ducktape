@@ -35,6 +35,11 @@ inductive SymbolId where
   | fresh (identity : Addr)
   deriving DecidableEq, Hashable, Repr
 
+/-- Whether a program may use the symbol as a property key (`toKey`): a well-known symbol only if it is honored. -/
+def SymbolId.keyable : SymbolId → Bool
+  | .wellKnown sym => sym.honored
+  | _ => true
+
 inductive Val where
   | undef
   | null
@@ -278,6 +283,9 @@ inductive ObjKind where
   | generator (start : SuspendedStart)
   /-- [[PromiseState]], [[PromiseResult]] and the pending reactions. -/
   | promise (slot : PromiseSlot)
+  /-- [[BooleanData]], [[NumberData]] or [[StringData]] of a wrapper object. A String wrapper also keeps its
+  `"length"` and index properties in `props`. -/
+  | primitiveWrapper (data : Primitive)
   deriving DecidableEq
 
 structure Obj where

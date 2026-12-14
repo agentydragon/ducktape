@@ -3259,6 +3259,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_promise_intrinsics",
         ":corejs_runtime_ecmascript_reg_exp_prototype",
+        ":corejs_runtime_ecmascript_spec_realm_heap",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_web_realm",
     ],
@@ -3335,6 +3336,23 @@ lean_library(
     srcs = [":corejs_runtime_ecmascript_spec_realm_table_source"],
     module_system = True,
     deps = [":corejs_runtime_ecmascript_spec_realm"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_spec_realm_heap",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/Heap.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_realm_layout",
+        ":corejs_runtime_ecmascript_spec_realm_table",
+    ],
+)
+
+executable_test(
+    name = "corejs_runtime_ecmascript_spec_realm_heap_test",
+    src = "EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/HeapTest.lean",
+    module_system = True,
+    deps = [":corejs_realm"],
 )
 
 lean_library(
