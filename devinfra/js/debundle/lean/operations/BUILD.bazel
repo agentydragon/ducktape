@@ -1910,6 +1910,30 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_machine",
+    testonly = True,
+    srcs = ["Operations/OrderedMachine.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_ordered_machine_axioms_test",
+    modules = ["Operations.OrderedMachine"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
+        "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
+        "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.staged",
+    ],
+    deps = [":operations_ordered_machine"],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
