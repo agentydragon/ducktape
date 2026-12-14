@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -52,7 +53,7 @@ func NewService(
 }
 
 func parseRequestID(value string) (uuid.UUID, error) {
-	id, err := uuid.Parse(value)
+	id, err := canonicaluuid.Parse(value)
 	if err != nil {
 		return uuid.Nil, invalidRequest("request_id must be a UUID")
 	}
@@ -81,7 +82,7 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 		return nil, err
 	}
 	if request.AfterId != nil {
-		after, err := uuid.Parse(*request.AfterId)
+		after, err := canonicaluuid.Parse(*request.AfterId)
 		if err != nil {
 			return nil, invalidRequest("after_id must be a UUID")
 		}

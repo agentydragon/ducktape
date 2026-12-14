@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -333,8 +333,7 @@ func (t *tools) getAction(ctx context.Context, input getActionInput) (*mcp.CallT
 func (t *tools) getActionPolicy(ctx context.Context, input getActionPolicyInput) (*mcp.CallToolResult, error) {
 	request := &pb.GetActionPolicyRequest{}
 	if input.Target != "" && input.Target != "self" {
-		id, err := uuid.Parse(input.Target)
-		if err != nil || id == uuid.Nil || id.String() != input.Target {
+		if !canonicaluuid.Valid(input.Target) {
 			return nil, toolError("target must be self or a canonical Identity UID")
 		}
 		request.IdentityUid = &input.Target
@@ -473,7 +472,7 @@ func (t *tools) namedReceipt(ctx context.Context, input namedRequest) (*pb.Actio
 }
 
 func parseRequestID(text string) (string, error) {
-	id, err := uuid.Parse(text)
+	id, err := canonicaluuid.Parse(text)
 	if err != nil {
 		return "", toolError(fmt.Sprintf("request_id %q is not a UUID: %v", text, err))
 	}

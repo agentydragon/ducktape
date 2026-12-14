@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 )
 
 // Decoder reads Action Service fields for MCP results and receipts.
@@ -37,7 +38,7 @@ func (d *Decoder) Enum(value protoreflect.Enum, prefix string) string {
 }
 
 func (d *Decoder) UUID(text string) uuid.UUID {
-	id, err := uuid.Parse(text)
+	id, err := canonicaluuid.Parse(text)
 	if err != nil {
 		d.Fail("core answered id %q: %w", text, err)
 	}

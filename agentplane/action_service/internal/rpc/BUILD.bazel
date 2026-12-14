@@ -40,6 +40,7 @@ go_library(
         "//agentplane/action_service/internal/shellpreview",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
+        "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",

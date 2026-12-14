@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
@@ -137,7 +138,7 @@ func (s *Service) releaseClaim(ctx context.Context, owner ClaimOwnerKind, reques
 	if request.GetClaimKey() == "" {
 		return status.Error(codes.InvalidArgument, "claim_key is required")
 	}
-	uid, err := uuid.Parse(request.GetIdentityUid())
+	uid, err := canonicaluuid.Parse(request.GetIdentityUid())
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "identity_uid must be a UUID")
 	}
@@ -152,7 +153,7 @@ func claimTarget(name, uid, key string) (uuid.UUID, error) {
 	if name == "" || key == "" {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "identity_name and claim_key are required")
 	}
-	parsed, err := uuid.Parse(uid)
+	parsed, err := canonicaluuid.Parse(uid)
 	if err != nil {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "identity_uid must be a UUID")
 	}

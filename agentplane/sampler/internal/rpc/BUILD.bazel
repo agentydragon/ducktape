@@ -12,6 +12,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc",
     visibility = ["//agentplane/sampler/cmd:__pkg__"],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
@@ -27,7 +28,6 @@ go_library(
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
-        "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//metadata",

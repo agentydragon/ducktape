@@ -14,6 +14,7 @@ go_library(
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
