@@ -381,3 +381,18 @@ grafana_dashboard_visual_test(
     src = "test_agentplane_postgres_dashboard_visual.py",
     dashboard = ":agentplane-postgres.json",
 )
+
+grafana_dashboard(
+    name = "agentplane_history",
+    srcs = ["agentplane_history.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_history_dashboard_visual_test",
+    src = "test_agentplane_history_dashboard_visual.py",
+    dashboard = ":agentplane-history.json",
+)

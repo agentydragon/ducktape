@@ -46,7 +46,13 @@ def test_embedded_dashboard_inputs_resolve_to_provisioned_datasource_uids(scratc
 def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
     resources = grafana_instance.chart(scratch_app).to_json()
     dashboards = {doc["metadata"]["name"]: doc["spec"] for doc in resources if doc["kind"] == "GrafanaDashboard"}
-    pages = {"agentplane", "agentplane-notifications", "agentplane-postgres", "agentplane-services"}
+    pages = {
+        "agentplane",
+        "agentplane-history",
+        "agentplane-notifications",
+        "agentplane-postgres",
+        "agentplane-services",
+    }
     for name in pages:
         assert dashboards[name]["folder"] == "Agentplane"
         dashboard = json.loads(dashboards[name]["json"])
