@@ -474,6 +474,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_machine_sem",
+    srcs = ["EsmSplit/CoreJS/MachineSem.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_compose",
+        ":corejs_rule_approx",
+    ],
+)
+
+lean_library(
     name = "corejs_rule_approx",
     srcs = ["EsmSplit/CoreJS/RuleApprox.lean"],
     module_system = True,
