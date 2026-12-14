@@ -4154,6 +4154,10 @@ Dispatcher mailbox). Receivers accept the new form before issuers write it. The 
 how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Its
 prerequisite, workload registrations in PostgreSQL, landed on 2026-12-05.
 
+Exercise [local process attachment](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment)
+with the real Runtime and no Kubernetes API. Use the same startup path for an operator
+running an Environment on a separate machine and for tests of command delivery and reconnect.
+
 ### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
 
 **Open operator decision.** Receivers either keep calling `ResolveWorkloadCredential` on every
