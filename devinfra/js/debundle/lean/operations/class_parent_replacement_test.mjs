@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { observeModule } from "../../TestSupport/observe_module.mjs";
+import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -14,7 +14,7 @@ function write(name, source) {
 const parent = "let Parent = class { constructor(helper) { this.helper = helper; } };";
 const child = `const Child = class extends Parent {
   constructor(helper) { super(helper); }
-  draw() { return Object.assign({}, this.helper, { seed: Math.random() }); }
+  compute() { return Object.assign({}, this.helper, { value: Math.random() }); }
 };`;
 const replace = "function replaceParent() { Parent = 0; }";
 const call = "replaceParent();";
@@ -23,7 +23,7 @@ class Leaf extends Child {}
 const helper = {};
 const instance = new Leaf(helper);
 export const forwarded = instance.helper === helper;
-if (!forwarded || typeof instance.draw !== "function" || instance.draw !== Child.prototype.draw) throw 0;`;
+if (!forwarded || typeof instance.compute !== "function" || instance.compute !== Child.prototype.compute) throw 0;`;
 
 // Neither defining the class nor forwarding to super should run the method.
 const host = write(
