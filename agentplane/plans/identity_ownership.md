@@ -159,6 +159,10 @@ and runs a command that fetches a private repository.
 On host replacement, check the new compute's binding against each Session before it runs
 there. Reattaching a workspace or harness store confers no authority.
 
+**Open question.** Agentplane services and the egress proxy use the same Identity object
+today. Should they ever use separate Identities? If so, specify when a Session authorized
+to execute on a host may use that host's egress grants through the commands it runs.
+
 ### Changing Identity together
 
 **Open: should either binding be mutable?** The operator leans yes for both (2026-12-14),
