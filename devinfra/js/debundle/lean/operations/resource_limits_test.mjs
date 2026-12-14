@@ -157,6 +157,60 @@ test("apply cannot guess the result of an unanswered call during conversion", as
   );
 });
 
+test("borrowed map looks up toString after a reentrant valueOf", async () => {
+  await checkMove(
+    `
+    let log = "";
+    function replace() {
+      log += "replace ";
+      this.toString = function () { log += "new "; return "1"; };
+    }
+    const length = {
+      valueOf() {
+        replace.apply(this, { length: { [Symbol.toPrimitive](hint) { log += hint + " "; return 0; } } });
+        return this;
+      },
+      toString() { throw "stale"; }
+    };
+    const receiver = { check: [].map, length, get 0() { log += "index "; } };
+    try { receiver.check(null); } catch { log += "caught"; }
+    return log;
+    `,
+    "number replace new caught"
+  );
+});
+
+test("borrowed every stops on an unanswered length call before callback rejection", async () => {
+  await checkMove(
+    `
+    const receiver = {
+      check: [].every,
+      length: { [Symbol.toPrimitive]() { return unavailableLength(); } }
+    };
+    try { receiver.check(null); } catch { return "caught"; }
+    `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
+test("borrowed filter preserves exhaustion inside length conversion", async () => {
+  await checkMove(
+    `
+    function target() {}
+    const length = {
+      valueOf() {
+        return target.apply(null, { length: 1000000, get 100000() { throw 29; } });
+      }
+    };
+    const receiver = { check: [].filter, length };
+    try { receiver.check(null); } catch (e) { return e; }
+    `,
+    29,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
 test("dense Set and Map snapshots consume the entry past 4096", async () => {
   await checkMove(
     `
