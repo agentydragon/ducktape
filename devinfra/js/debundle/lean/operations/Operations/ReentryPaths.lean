@@ -47,31 +47,17 @@ def boundary (k : Contract) (o : Obj) (s : State (h.world path)) (v : Val) (log 
     let some ⟨eq⟩ := StateMatch.objMatch obj o | throw "changed callback"
     return ⟨⟨same.1, eq ▸ found⟩, same.2⟩
 
-structure Delivery (c : Cursor p q (h.world path) d n k.registration) (arg : Bool) where
+structure Handoff (c : Cursor p q (h.world path) d n k.registration) where
   obj : Obj
   fallback : hostFallback c.atCall "register" k.callback
   allocated : c.atCall.objAt k.callback = some obj
   handed : State (h.world path)
   sent : toW (.obj k.callback) c.atCall = .ok (.handle k.slot) handed
   initial : AtBoundary k obj handed .null []
-  entered : State (h.world path)
-  asked : talk k.message handed = .ok (k.ask arg) entered
-  before : AtBoundary k obj entered .null ["register"]
-  result : Except Val Told
-  next : State (h.world path)
-  called : attempt (perform (callFn n) (construct n) hostCode [] (k.ask arg)) entered = .ok result next
-  reported : toldOf result next = .ok (report arg) next
-  written : AtBoundary k obj next (.bool arg) ["register"]
-
 variable {c : Cursor p q (h.world path) d n k.registration}
 
-theorem Delivery.retained (e : Delivery c arg) {reply : Except Val Val} {t : State (h.world path)}
-    (rest : RetainedReply k.slot n (report arg) e.next reply t) :
-    RetainedReply k.slot (n + 1) k.message e.handed reply t :=
-  .call e.asked e.called e.reported rest
-
-def deliver (c : Cursor p q (h.world path) d n k.registration) (arg : Bool) :
-    Except String (Delivery c arg) := do
+def handoff (c : Cursor p q (h.world path) d n k.registration) :
+    Except String (Handoff c) := do
   let .isTrue route := (inferInstance : Decidable (hostFallback c.atCall "register" k.callback = true))
     | throw "not a retained host call"
   match found : c.atCall.objAt k.callback with
@@ -80,26 +66,64 @@ def deliver (c : Cursor p q (h.world path) d n k.registration) (arg : Bool) :
     let ⟨slot, handed, ⟨sent, _⟩⟩ := handoffWitness found
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "wrong handed slot"
     let ⟨initial⟩ ← boundary k obj handed .null []
-    match ask : talk k.message handed with
-    | .ok (.call (.handle j) (.prim .undef) [.prim (.bool b)]) entered =>
-      let .isTrue request := (inferInstance : Decidable (j = k.slot ∧ b = arg))
-        | throw "wrong callback or argument"
-      have asked : talk k.message handed = .ok (k.ask arg) entered := by
-        rw [request.1, request.2] at ask
-        exact ask
-      let ⟨before⟩ ← boundary k obj entered .null ["register"]
-      match ran : attempt (perform (callFn n) (construct n) hostCode [] (k.ask arg)) entered with
-      | .ok result next =>
-        let ⟨written⟩ ← boundary k obj next (.bool arg) ["register"]
-        let valid ← (show Except String (PLift (toldOf result next = .ok (report arg) next)) from
-          match arg, result with
-          | false, .ok (.value (.prim (.bool false))) => .ok ⟨rfl⟩
-          | true, .error (.str "delivery") => .ok ⟨rfl⟩
-          | _, _ => .error "wrong callback outcome")
-        return ⟨obj, route, found, handed, same ▸ sent, initial, entered, asked, before,
-          result, next, ran, valid.down, written⟩
-      | _ => throw "callback did not complete"
-    | _ => throw "expected retained callback"
+    return ⟨obj, route, found, handed, same ▸ sent, initial⟩
+
+/-- One actual conversation tick, starting from any prior report. -/
+structure Step (k : Contract) (obj : Obj) (n : Nat) (msg : Told) (s : State (h.world path))
+    (prior : Val) (log : List String) (arg : Bool) where
+  entered : State (h.world path)
+  asked : talk msg s = .ok (k.ask arg) entered
+  before : AtBoundary k obj entered prior log
+  result : Except Val Told
+  next : State (h.world path)
+  called : attempt (perform (callFn n) (construct n) hostCode [] (k.ask arg)) entered = .ok result next
+  reported : toldOf result next = .ok (report arg) next
+  written : AtBoundary k obj next (.bool arg) log
+
+theorem Step.retained {obj : Obj} {msg : Told} {s t : State (h.world path)} {prior : Val}
+    {log : List String} {reply : Except Val Val} (e : Step k obj n msg s prior log arg)
+    (rest : RetainedReply k.slot n (report arg) e.next reply t) :
+    RetainedReply k.slot (n + 1) msg s reply t :=
+  .call e.asked e.called e.reported rest
+
+def step (k : Contract) (obj : Obj) (n : Nat) (msg : Told) (s : State (h.world path))
+    (prior : Val) (log : List String) (arg : Bool) :
+    Except String (Step k obj n msg s prior log arg) := do
+  match ask : talk msg s with
+  | .ok (.call (.handle j) (.prim .undef) [.prim (.bool b)]) entered =>
+    let .isTrue request := (inferInstance : Decidable (j = k.slot ∧ b = arg))
+      | throw "wrong callback or argument"
+    have asked : talk msg s = .ok (k.ask arg) entered := by
+      rw [request.1, request.2] at ask
+      exact ask
+    let ⟨before⟩ ← boundary k obj entered prior log
+    match ran : attempt (perform (callFn n) (construct n) hostCode [] (k.ask arg)) entered with
+    | .ok result next =>
+      let ⟨written⟩ ← boundary k obj next (.bool arg) log
+      let valid ← (show Except String (PLift (toldOf result next = .ok (report arg) next)) from
+        match arg, result with
+        | false, .ok (.value (.prim (.bool false))) => .ok ⟨rfl⟩
+        | true, .error (.str "delivery") => .ok ⟨rfl⟩
+        | _, _ => .error "wrong callback outcome")
+      return ⟨entered, asked, before,
+        result, next, ran, valid.down, written⟩
+    | _ => throw "callback did not complete"
+  | _ => throw "expected retained callback"
+
+structure Delivery (c : Cursor p q (h.world path) d n k.registration) (arg : Bool)
+    extends Handoff c where
+  tick : Step k obj n k.message handed .null ["register"] arg
+
+theorem Delivery.retained (e : Delivery c arg) {reply : Except Val Val} {t : State (h.world path)}
+    (rest : RetainedReply k.slot n (report arg) e.tick.next reply t) :
+    RetainedReply k.slot (n + 1) k.message e.handed reply t :=
+  e.tick.retained rest
+
+def deliver (c : Cursor p q (h.world path) d n k.registration) (arg : Bool) :
+    Except String (Delivery c arg) := do
+  let sent ← handoff c
+  let tick ← step k sent.obj n k.message sent.handed .null ["register"] arg
+  return ⟨sent, tick⟩
 
 def decision (close : Bool) : Reply :=
   if close then .raised (.str "closed") else .returned (.bool true)
@@ -126,7 +150,7 @@ def decideHost {c : Cursor p q (h.world path) d (n + 1) k.registration} (e : Del
     Except String (Σ after, PLift (Decided e close after)) := do
   let ⟨after, ⟨handled⟩⟩ ← dispatch c.toRequest (decision close)
   let ⟨valid⟩ ← boundary k e.obj after (.bool arg) (history close)
-  match answer : talk (report arg) e.next with
+  match answer : talk (report arg) e.tick.next with
   | .ok (.done (.prim (.bool true))) t =>
     let .isTrue yes := (inferInstance : Decidable (close = false)) | throw "expected host throw"
     let some ⟨eq⟩ := snapshotEq (snapshot t) (snapshot after) | throw "different dispatch state"
@@ -167,7 +191,7 @@ structure Prefix where
   reported : Snapshot
 
 def Delivery.key (e : Delivery c arg) : Prefix :=
-  ⟨point c, snapshot e.handed, snapshot e.entered, snapshot e.next⟩
+  ⟨point c, snapshot e.handed, snapshot e.tick.entered, snapshot e.tick.next⟩
 
 def prefixEq : SyntaxMatch.MatchEq Prefix
   | ⟨a, b, u, v⟩, ⟨i, j, x, y⟩ => do
