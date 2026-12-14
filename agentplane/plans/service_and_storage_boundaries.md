@@ -9,6 +9,10 @@ boundaries we would choose for those workflows today, then compare them with the
 layout. Consider code modules, deployments and databases separately. Keeping a clear API
 between two modules need not mean running two services or maintaining two databases.
 
+Strongly prefer fewer deployments when designs preserve the same functionality and API
+boundaries with comparable reliability, security and performance. For example, operating
+3–5 services instead of 15 under those conditions would be a substantial improvement.
+
 ## Review status
 
 ### Areas still to review
@@ -87,6 +91,12 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 For now, leave accounting and quotas for model tokens, inference cost and network bandwidth
 out of scope. For RAM and disk capacity, assume that passing through the information
 Kubernetes already reports is sufficient. Revisit that assumption if a concrete gap arises.
+
+The sampler, History and Dispatcher are the most likely components to need more capacity.
+For a similar mix of Sessions, expect their workloads to grow roughly in proportion to
+one another. Test that assumption before using independent scaling to justify separate
+deployments. For example, more native Sessions could increase History and Dispatcher
+traffic without adding work for the central sampler.
 
 ## What the review can change
 
@@ -315,6 +325,11 @@ requested, should a failure stop the turn with an error, allow work to continue 
 a visible gap in the transcript, or let the operator choose? This remains open.
 
 ### UI, replication and optional components
+
+For smaller installations, consider shipping several components in one binary and
+letting operators disable unused ones in configuration. Check what a disabled component
+still costs. For example, can an installation that only hosts native Sessions start
+without the central sampler's database or provider credentials?
 
 An operator app outage should leave unrelated work running. App components can share
 a process with control plane services where that fits. For example, serving the frontend
