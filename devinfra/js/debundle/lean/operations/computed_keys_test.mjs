@@ -3,12 +3,12 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, refuseMove } from "./check_move.mjs";
+import { previewAfterRefusal, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_keys");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-test("move an object literal with computed primitive keys ahead of a host call", () => {
+test("refuse strict publication across unsupported report and observe the placement preview in Node", () => {
   const out = path.join(process.env.TEST_TMPDIR, "computed-keys");
   const verdict = previewAfterRefusal([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], {
     level: "up-to-stop",
@@ -24,6 +24,18 @@ test("move an object literal with computed primitive keys ahead of a host call",
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);
   assert.deepEqual(observeModule(emittedConsumer, host), original);
+});
+
+test("refuse moving computed keys ahead of a write to the key", () => {
+  const source = `var small = "s"; const large = "l"; small = "changed";
+    var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true };
+    export { sizes };`;
+  const { entry, operation, out } = stageMove(source, [0, 1, 3], "early.mjs");
+  assert.deepEqual(observeModule(entry), {
+    output: "",
+    exports: { sizes: { 6: "six", changed: 100, l: 1000, null: true } },
+  });
+  strictRefusal([entry, operation, out]);
 });
 
 test("refuse a computed key that reads a binding before its initialization", () => {
