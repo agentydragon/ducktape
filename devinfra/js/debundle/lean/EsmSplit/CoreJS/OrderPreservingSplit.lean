@@ -47,14 +47,14 @@ def summarize (source : Program) : EsmSplit.Bundle :=
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
-def requestedPlacement (source : Program) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def requestedPlacement (source : Program) (spec : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   placementOf (summarize source) spec
 
-def Sound (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) (output : Program) :
+def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) (output : Program) :
     Prop :=
   Places (requestedPlacement source spec) source output ∧
     SameExports source output ∧ ScheduleEquivalent requested (fun _ => True) source output
@@ -68,7 +68,7 @@ def sourceStatements (source : Program) : List Stmt :=
 
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
-structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
+structure Construction (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee)
     (makePlan : EsmSplit.Bundle → EsmSplit.Plan := (EsmSplit.mkPlan · spec)) where
   bundle : EsmSplit.Bundle
   plan : EsmSplit.Plan
@@ -80,7 +80,7 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
 
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
-def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
+def checkedSplit (source : Program) (spec : EsmSplit.ModuleAssignment) (requested : Guarantee) :
     Except String (Construction source spec requested) := do
   unless !spec.privateEntryBody && (spec.sequential || spec.order.isEmpty) do
     throw

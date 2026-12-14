@@ -295,13 +295,13 @@ theorem UnitRef.claimsT_eq (B : Bundle) (i : Nat) (sel : UnitRef) :
     sel.claimsT B.toArray i = sel.claims B i := by
   cases sel <;> simp [UnitRef.claimsT, UnitRef.claims, Bundle.stmt]
 
-/-- `Spec.claimants`, reading statements from an array. -/
-def Spec.claimantsT (S : Spec) (arr : Array UnitSummary) (i : Nat) : List ModName :=
+/-- `ModuleAssignment.claimants`, reading statements from an array. -/
+def ModuleAssignment.claimantsT (S : ModuleAssignment) (arr : Array UnitSummary) (i : Nat) : List ModName :=
   (S.modules.filter fun (_, sels) => sels.any (·.claimsT arr i)).map (·.1)
 
-theorem Spec.claimantsT_eq (S : Spec) (B : Bundle) (i : Nat) :
+theorem ModuleAssignment.claimantsT_eq (S : ModuleAssignment) (B : Bundle) (i : Nat) :
     S.claimantsT B.toArray i = S.claimants B i := by
-  simp only [Spec.claimantsT, Spec.claimants, UnitRef.claimsT_eq]
+  simp only [ModuleAssignment.claimantsT, ModuleAssignment.claimants, UnitRef.claimsT_eq]
 
 /-- Index a module's statement refs once; retain name refs independently. -/
 def unitRefIndex (sels : List UnitRef) : Std.TreeSet Nat × List Name :=
@@ -348,10 +348,10 @@ def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
     (arr : Array UnitSummary) (i : Nat) : List ModName :=
   (mods.filter fun (_, idx) => indexedClaims arr i idx).map (·.1)
 
-theorem indexedClaimants_eq (S : Spec) (arr : Array UnitSummary) (i : Nat) :
+theorem indexedClaimants_eq (S : ModuleAssignment) (arr : Array UnitSummary) (i : Nat) :
     indexedClaimants (S.modules.map fun (m, sels) => (m, unitRefIndex sels)) arr i =
       S.claimantsT arr i := by
-  unfold indexedClaimants Spec.claimantsT
+  unfold indexedClaimants ModuleAssignment.claimantsT
   generalize S.modules = mods
   induction mods with
   | nil => rfl
@@ -406,7 +406,7 @@ theorem UnitRef.picksSomeT_iff (B : Bundle) (sel : UnitRef) :
   | stmt k => simp [UnitRef.picksSomeT, UnitRef.claims]
 
 /-- `Faithful`, with the claimants of each statement computed once and statement sets for the modules. -/
-def faithfulB (B : Bundle) (arr : Array UnitSummary) (S : Spec) (P : Plan) : Bool :=
+def faithfulB (B : Bundle) (arr : Array UnitSummary) (S : ModuleAssignment) (P : Plan) : Bool :=
   let n := B.length
   let indexed := S.modules.map fun (m, sels) => (m, unitRefIndex sels)
   let cl : List (Nat × List ModName) :=
@@ -427,11 +427,11 @@ theorem contains_foldl_insert (l : List Nat) (a : Nat) :
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert]
   simp
 
-theorem faithfulB_iff (B : Bundle) (S : Spec) (P : Plan) :
+theorem faithfulB_iff (B : Bundle) (S : ModuleAssignment) (P : Plan) :
     faithfulB B B.toArray S P = true ↔ Faithful B S P := by
   simp only [faithfulB, Faithful, Bool.and_eq_true, decide_eq_true_eq, nodupB_iff, List.all_eq_true,
     List.mem_map, beq_iff_eq, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂,
-    indexedClaimants_eq, Spec.claimantsT_eq, UnitRef.picksSomeT_iff, and_assoc,
+    indexedClaimants_eq, ModuleAssignment.claimantsT_eq, UnitRef.picksSomeT_iff, and_assoc,
     contains_foldl_insert, decide_eq_decide]
 
 /-! ## ExportsUnique, with a set -/
@@ -451,7 +451,7 @@ def orderOkB (arr : Array UnitSummary) (tab : Array NameSet) (ord : List Nat) : 
 
 /-! ## The instances -/
 
-instance (B : Bundle) (S : Spec) (P : Plan) : Decidable (Faithful B S P) :=
+instance (B : Bundle) (S : ModuleAssignment) (P : Plan) : Decidable (Faithful B S P) :=
   decidable_of_iff (faithfulB B B.toArray S P = true) (faithfulB_iff B S P)
 
 instance (B : Bundle) (P : Plan) : Decidable (Linkable B P) :=
@@ -470,7 +470,7 @@ instance (B : Bundle) (P : Plan) : Decidable (OrderOk B P) :=
   decidable_of_iff (orderOkB B.toArray B.readsTab P.execOrder = true)
     (by simp only [orderOkB, decide_eq_true_eq, OrderOk, Bundle.conflictT_eq])
 
-instance (B : Bundle) (S : Spec) (P : Plan) (order : Prop) [Decidable order] :
+instance (B : Bundle) (S : ModuleAssignment) (P : Plan) (order : Prop) [Decidable order] :
     Decidable (ValidWithOrder B S P order) := by
   unfold ValidWithOrder; infer_instance
 

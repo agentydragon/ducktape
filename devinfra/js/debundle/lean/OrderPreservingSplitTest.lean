@@ -25,7 +25,7 @@ private def source : Program :=
               (3, .decl .const "other" (.num 42))]
           exports := [("result", "result")] }] }
 
-private def spec : EsmSplit.Spec :=
+private def spec : EsmSplit.ModuleAssignment :=
   { entry
     modules := [(worker, [.name "seed", .name "read"]), (entry, [.stmt 2, .stmt 3])] }
 
@@ -54,7 +54,7 @@ def source (initial : Expr) : Program :=
     [⟨"entry.mjs", [], [(0, .decl .const "seed" initial), (2, .decl .const "result" (.var "seed"))],
         [("seed", "seed")]⟩]⟩
 
-def spec : EsmSplit.Spec :=
+def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs"
     modules := [("worker.mjs", [.name "seed"]), ("entry.mjs", [.name "result"])] }
 
@@ -67,7 +67,7 @@ theorem compactPlacement :
 each selected position back to its original unit ID before checking placement.
 This example does not interpret ordinal selectors for metadata positions. -/
 
-def requestedSourcePlacement (input : Program) (request : EsmSplit.Spec) : List UnitPlacement :=
+def requestedSourcePlacement (input : Program) (request : EsmSplit.ModuleAssignment) : List UnitPlacement :=
   match input.modules with
   | [m] =>
     (requestedPlacement input request).filterMap fun (index, owner) =>
@@ -93,13 +93,13 @@ theorem noCompactSound (candidate : Program) (requested : Guarantee) :
 /-- The strict obligations with the authored placement expressed in actual
 source unit IDs. This differs from `OrderPreservingSplit.Sound` until its placement
 mapping carries those IDs instead of compact list positions. -/
-def Sound (source : Program) (spec : EsmSplit.Spec) (output : Program) : Prop :=
+def Sound (source : Program) (spec : EsmSplit.ModuleAssignment) (output : Program) : Prop :=
   Places (requestedSourcePlacement source spec) source output ∧
     SameExports source output ∧ ScheduleEquivalent .allOutcomes (fun _ => True) source output
 
 /-- Construct the output, retaining the source IDs. The link and schedule
 checks produce proofs; no execution result is used as an equality oracle. -/
-def build (initial : Expr) (input : Program) (request : EsmSplit.Spec) :
+def build (initial : Expr) (input : Program) (request : EsmSplit.ModuleAssignment) :
     Except String { output : Program // Sound input request output } := do
   let some _ :=
     SyntaxMatch.programEq input

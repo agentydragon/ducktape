@@ -477,7 +477,7 @@ theorem split_holds_statements {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSp
   exact ⟨rfl, rfl⟩
 
 /-- A plan that `Valid` accepts runs every statement once. -/
-theorem valid_perm {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
+theorem valid_perm {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.Plan}
     (hvalid : EsmSplit.Valid B S P) (hlen : B.length = ss.length) :
     P.execOrder.Perm (List.range ss.length) := by
   obtain ⟨-, -, -, -, -, -, -, ⟨hnd, hlt, hall⟩, -⟩ := hvalid
@@ -821,7 +821,7 @@ The source module and declaration ordinal are obtained from the valid plan, not
 from a comparison of linked executions. `Linkable` currently requires the
 import's source to declare the name directly. The dense `FootprintsOfSyntax`
 representation does not itself represent non-executable export units. -/
-theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
+theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
     (hF : FramesOf ((List.range ss.length).zip ss) frames) {md : EsmSplit.Module}
@@ -874,7 +874,7 @@ theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
 
 /-- Any two generated imports of one source binding alias the same original
 cell, even when they occur in different modules. -/
-theorem split_import_alias {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
+theorem split_import_alias {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
     (hF : FramesOf ((List.range ss.length).zip ss) frames) {m₁ m₂ : EsmSplit.Module}
@@ -896,7 +896,7 @@ theorem split_import_alias {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.
 
 /-- **For a plan that `Valid` accepts, the scopes of the split agree with the scope of the bundle**, statement by
 statement, in whatever order the plan runs them. -/
-theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
+theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
     (hF : FramesOf ((List.range ss.length).zip ss) frames) :
@@ -1048,7 +1048,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
 
 /-- **For a plan that `Valid` accepts and that keeps the order, the scopes of the split agree with the scope of the
 bundle.** -/
-theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
+theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment}
     {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (horder : OrderKept ss P) : ScopesAgree (Program.single ss) (splitProgram ss B P) := by
   intro frames hF
@@ -1075,7 +1075,7 @@ theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.
 /-- **A split that `Valid` accepts and that keeps the order ends as its bundle does**, in every world, when the
 footprints say what the text says. -/
 theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
     (hfootprints : FootprintsOfSyntax ss B) (horder : OrderKept ss P) :
     (∀ r, Ends W display (Program.single ss) r → Ends W display (splitProgram ss B P) r) ∧
       (∀ r, Ends W display (splitProgram ss B P) r → Ends W display (Program.single ss) r) :=

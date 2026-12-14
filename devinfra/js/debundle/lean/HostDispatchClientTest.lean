@@ -16,7 +16,7 @@ private def bundle : EsmSplit.Bundle :=
    { src := "", defs := ["read"], lazy := ["value"] },
    { src := "", defs := ["result"], eager := ["read"], effect := true }]
 
-private def spec : EsmSplit.Spec :=
+private def spec : EsmSplit.ModuleAssignment :=
   { entry := "entry.mjs", sequential := true, order := ["reader.mjs"]
     modules := [("reader.mjs", [.stmt 0, .stmt 1]), ("entry.mjs", [.stmt 2])] }
 

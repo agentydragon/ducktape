@@ -56,7 +56,7 @@ theorem output_assignments (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.
   exact collectModules ss B P P.mods safe bounded
 
 /-- A faithful plan labels each unit with its unique authored claimant. -/
-theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
+theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.Plan}
     (faithful : EsmSplit.Faithful B S P) {id : Nat} {owner : String}
     (member : (id, owner) ∈ assignments P) : S.claimants B id = [owner] := by
   unfold assignments at member
@@ -94,7 +94,7 @@ theorem planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan
 /-- On the actual authored plan, every source unit is placed once and its
 owner is the unique module claimed by the specification. The coverage and
 path checks inspect only the source length and the plan. -/
-theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.ModuleAssignment)
     (name : String) (exports : List (Name × Name))
     (sourceSafe : EsmSplit.safeModulePath name = true)
     (safe : ∀ m ∈ (EsmSplit.mkPlan B S).mods, EsmSplit.safeModulePath m.name = true)
