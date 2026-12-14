@@ -135,7 +135,7 @@ func TestARebindRetargetsAnActiveConnectionToALabeledAccount(t *testing.T) {
 			ConnectionId: id, ExpectedVersion: version, Identity: identityMessage(identity),
 		})
 	}
-	rebound, err := rebind(c.GetId(), 1, otherIdentity)
+	rebound, err := rebind(c.GetId(), 1, auth.Identity{UID: otherIdentity.UID})
 	if err != nil {
 		t.Fatal(err)
 	}
