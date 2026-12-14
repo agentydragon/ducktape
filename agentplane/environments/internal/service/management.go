@@ -93,12 +93,20 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 		return nil, err
 	}
 	if selector := request.GetActingIdentity(); selector != nil {
-		if request.GetIdentity() != "" || request.GetIdentityUid() != "" || selector.GetUid() == "" {
+		if request.GetActingIdentityUid() != "" || request.GetIdentity() != "" || request.GetIdentityUid() != "" || selector.GetUid() == "" {
 			return nil, status.Error(codes.InvalidArgument, "supply exactly one acting Identity UID")
 		}
 		request = proto.CloneOf(request)
 		request.IdentityUid = selector.GetUid()
 		request.ActingIdentity = nil
+	} else if uid := request.GetActingIdentityUid(); uid != "" {
+		if request.GetIdentity() != "" || request.GetIdentityUid() != "" {
+			return nil, status.Error(codes.InvalidArgument, "supply exactly one acting Identity UID")
+		}
+		// Preserve the normalized create request used for retry receipts.
+		request = proto.CloneOf(request)
+		request.IdentityUid = uid
+		request.ActingIdentityUid = ""
 	}
 	if request.GetIdentity() == "" && request.GetIdentityUid() != "" {
 		name, err := s.launchIdentityName(ctx, request.GetIdentityUid())
@@ -165,10 +173,16 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 		identityUID := request.GetIdentityUid()
 		if selector := request.GetActingIdentity(); selector != nil {
 			// Older services interpret a legacy target with no Identity fields as a clear.
-			if request.GetEnvironment() == nil || identityName != "" || identityUID != "" || selector.GetUid() == "" {
+			if (request.GetEnvironment() == nil && request.GetEnvironmentUid() == "") || request.ActingIdentityUid != nil || identityName != "" || identityUID != "" || selector.GetUid() == "" {
 				return &management.InvalidSandboxError{Reason: "acting_identity requires an Environment selector and exactly one Identity UID"}
 			}
 			identityUID = selector.GetUid()
+		} else if request.ActingIdentityUid != nil {
+			// A server predating acting_identity_uid must reject the target, never clear it.
+			if request.GetEnvironmentUid() == "" || identityName != "" || identityUID != "" || request.GetActingIdentityUid() == "" {
+				return &management.InvalidSandboxError{Reason: "acting_identity_uid requires environment_uid and exactly one Identity UID"}
+			}
+			identityUID = request.GetActingIdentityUid()
 		}
 		if identityName == "" {
 			if identityUID == "" {
