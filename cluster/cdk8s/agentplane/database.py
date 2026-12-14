@@ -5,6 +5,7 @@ credentials for managed roles.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from cdk8s import ApiObjectMetadata
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
@@ -77,6 +78,8 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
+    # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
+    wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
 
 
 class Db(Construct):
@@ -138,6 +141,8 @@ class Db(Construct):
         }
         if props.log_min_duration_statement is not None:
             postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
+        if props.wal_compression is not None:
+            postgresql_parameters["wal_compression"] = props.wal_compression
 
         postgres_cluster = cnpg.cluster(
             self,
