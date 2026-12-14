@@ -321,9 +321,9 @@ on-disk block profile; none changes the event format or the cursor used to resum
 | `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
 | `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
 
-For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
-reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
-the exporter reads available events immediately without waiting to fill a page. See the
+Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
+worker yields the Session. A larger page can retain more bytes in memory per active worker; the
+exporter reads available events immediately without waiting to fill a page. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
