@@ -4127,3 +4127,23 @@ lean_proof_test(
     ],
     deps = [":operations_return_argument"],
 )
+
+test_runner(
+    name = "return_argument_runner",
+    src = "Operations/ReturnArgumentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_return_argument",
+        ":operations_source_allocation",
+        ":operations_source_evidence_replay",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "return_argument_test",
+    data = [":return_argument_runner"],
+    entry_point = "return_argument_test.mjs",
+    env = {"RETURN_ARGUMENT_RUNNER": "$(rootpath :return_argument_runner)"},
+)
