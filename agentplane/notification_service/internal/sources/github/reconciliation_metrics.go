@@ -16,6 +16,7 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 
+	apiWaitMetric                  = "agentplane_notifications_github_pr_api_wait_seconds"
 	apiRequestsMetric              = "agentplane_notifications_github_pr_api_requests_total"
 	apiRateLimitsMetric            = "agentplane_notifications_github_pr_api_rate_limits_total"
 	commentRepairsMetric           = "notification.github.comment.repaired"
@@ -32,6 +33,7 @@ var prRefreshResources = [...]string{
 // reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
 // Only bounded categories are attributes. Repository, installation and subscription IDs stay out of dimensions.
 type reconciliationMetrics struct {
+	apiWait        metric.Float64Histogram
 	apiRequests    metric.Int64Counter
 	apiRateLimits  metric.Int64Counter
 	commentRepairs metric.Int64Counter
@@ -44,6 +46,13 @@ type reconciliationMetrics struct {
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
 	metrics := &reconciliationMetrics{}
 	var err error
+	if metrics.apiWait, err = meter.Float64Histogram(apiWaitMetric,
+		metric.WithDescription("Elapsed time from first PR API budget deferral to readmission of that shared resource and scope."),
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(.1, .25, .5, 1, 2, 5, 10, 15, 30, 45, 60, 75, 90, 105, 120, 180, 300, 600, 900, 1800, 3600),
+	); err != nil {
+		return nil, err
+	}
 	if metrics.apiRequests, err = meter.Int64Counter(apiRequestsMetric,
 		metric.WithDescription("GitHub PR repair HTTP request budget decisions, including token mints and pagination")); err != nil {
 		return nil, err
