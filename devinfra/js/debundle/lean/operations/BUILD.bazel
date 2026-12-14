@@ -1838,6 +1838,34 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_graph_readback_trace",
+    testonly = False,
+    srcs = ["Operations/GraphReadbackTrace.lean"],
+    module_system = True,
+    deps = [":operations_graph_trace"],
+)
+
+lean_proof_test(
+    name = "operations_graph_readback_trace_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.GraphTrace",
+        "Operations.GraphReadbackTrace",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StartupTrace.transfer",
+        "EsmSplit.Approaches.Operations.GraphState.init_promises",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_context",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_startupReadback",
+    ],
+    deps = [
+        ":operations_graph_readback_trace",
+        ":operations_graph_trace",
+    ],
+)
+
+lean_library(
     name = "operations_deployment_startup",
     testonly = False,
     srcs = ["Operations/DeploymentStartup.lean"],
@@ -2160,6 +2188,22 @@ executable_test(
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_readback_trace_test",
+    src = "Operations/GraphReadbackTraceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_readback_trace",
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
