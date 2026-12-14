@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
@@ -162,11 +163,15 @@ func (s *Store) storeHTTPBody(ctx context.Context, tx *sql.Tx, sessionID uuid.UU
 	}
 	// Delayed exports can arrive after the capture-time deadline. The
 	// reference still commits, but no expired body is inserted.
-	_, err := tx.ExecContext(ctx, `INSERT INTO session_http_body
-		(session_id, cursor, payload, captured_at, expires_at)
-		SELECT $1, $2, $3, $4::timestamptz, $5::timestamptz
-		WHERE $5::timestamptz IS NULL OR $5::timestamptz > statement_timestamp()`,
-		sessionID, entry.GetCursor(), payload, captureTime, expiresAt)
+	storedPayload, err := httpbody.Encode(payload)
+	if err != nil {
+		return fmt.Errorf("encode retained HTTP body at %d: %w", entry.GetCursor(), err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_http_body
+		(session_id, cursor, payload, original_bytes, captured_at, expires_at, payload_format)
+		SELECT $1, $2, $3, $4, $5::timestamptz, $6::timestamptz, $7
+		WHERE $6::timestamptz IS NULL OR $6::timestamptz > statement_timestamp()`,
+		sessionID, entry.GetCursor(), storedPayload, len(payload), captureTime, expiresAt, httpbody.Zstd)
 	return err
 }
 
@@ -178,7 +183,7 @@ func activeHTTPBodySizes(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, c
 	if len(cursors) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cursor, octet_length(payload) FROM session_http_body
+	rows, err := tx.QueryContext(ctx, `SELECT cursor, COALESCE(original_bytes, octet_length(payload)) FROM session_http_body
 		WHERE session_id=$1 AND cursor=ANY($2) AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
 		sessionID, pq.Array(cursors))
 	if err != nil {
@@ -213,7 +218,7 @@ func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, e
 	if len(cursors) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cursor, payload FROM session_http_body
+	rows, err := tx.QueryContext(ctx, `SELECT cursor, payload, payload_format, COALESCE(original_bytes, 0) FROM session_http_body
 		WHERE session_id=$1 AND cursor=ANY($2) AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
 		sessionID, pq.Array(cursors))
 	if err != nil {
@@ -222,13 +227,19 @@ func rehydrateHTTPBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, e
 	defer rows.Close()
 	for rows.Next() {
 		var cursor uint64
-		var payload []byte
-		if err := rows.Scan(&cursor, &payload); err != nil {
+		var storedPayload []byte
+		var format httpbody.Format
+		var originalBytes int
+		if err := rows.Scan(&cursor, &storedPayload, &format, &originalBytes); err != nil {
 			return err
 		}
 		boundary := byCursor[cursor]
 		if boundary == nil {
 			return fmt.Errorf("retained HTTP body has no journal reference at cursor %d", cursor)
+		}
+		payload, err := httpbody.Decode(storedPayload, format, originalBytes)
+		if err != nil {
+			return fmt.Errorf("decode retained HTTP body at cursor %d: %w", cursor, err)
 		}
 		computed := sha256.Sum256(payload)
 		if !bytes.Equal(computed[:], boundary.GetHttpBodySha256()) {
