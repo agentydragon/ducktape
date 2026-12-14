@@ -39,6 +39,18 @@ func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
 	})}
 }
 
+// PruneLegacyHTTPBodies uses the production maintenance handshake against the test ingress.
+func (s *Source) PruneLegacyHTTPBodies(ctx context.Context, id string, probe *historyexport.HTTPBodyHandoffProbe) error {
+	_, err := s.store.PruneLegacyHTTPBodies(ctx, id, sessionstore.HTTPBodyPruneOptions{
+		Apply: true, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget,
+		BeforeBatch: func(context.Context, int64) error { return nil },
+		ConfirmHandoff: func(ctx context.Context, session string) (uint64, error) {
+			return probe.Cursor(ctx, s.store, session)
+		},
+	})
+	return err
+}
+
 func (s *Source) Outbox() historyexport.Outbox { return s.store }
 
 // LostOwnership reports whether an error is the Store's owner-generation fence error.

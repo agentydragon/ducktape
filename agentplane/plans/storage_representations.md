@@ -142,8 +142,8 @@ and is outside the native delta kinds that History settles.
 The [Sampler capture settings](../sampler/README.md#provider-http-diagnostics) and
 [History retention window](../history_service/README.md#runner-ingress) apply across provider
 APIs. Native harness frames, request recipes and provider-side `store` are separate decisions.
-For staging, first roll out readers and writers, then enable release after handoff and a
-seven-day window from capture. Verify new traffic before scheduling any historical work.
+Check release after handoff and the seven-day window on new staging traffic before each
+historical maintenance run.
 
 For normal production, propose **release after export** in the sampler and **none** in History.
 When both choices are explicit, the deployment can skip capture at the source and save both
@@ -157,24 +157,21 @@ The sampler can hold pending bytes longer during an outage, or keep them indefin
 configured to do so. These two settings alone cannot guarantee a deletion deadline across
 both stores.
 
-#### Deferred historical conversion
+#### Apply retention to the historical backlog
 
-New `provider_wire/received` records contain binary HTTP reads. Enabling retention does
-not scan inline records. Plan a separate maintenance run for old ordinary rows, packed
-blocks and detached copies. Check disk and WAL archive headroom and physical replica lag.
-Start with a dry run, measure replacement bytes and WAL on a canary, and bound each
-resumable batch. Stop if archiving or replication falls behind.
+Run the [guarded cleanup](../httpbody/maintenance/README.md) separately from deployment.
+Verify physical streaming and archive headroom before starting a canary. Compare payload savings,
+WAL volume, vacuum progress and remaining space on both database volumes before expanding the scope.
 
-- Release Sampler copies only after confirming handoff to the intended History destination.
-  Keep pending reads available for retry even for inactive Sessions.
-- In History, apply the current window from original capture time. Skip re-encoding expired
-  bytes. For a surviving JSON record, gather all fragments of one read in order, verify the
-  original digests, then decode its base64 once. A split inside the base64 string need not
-  become a storage boundary. Preserve cursor reads, source links and replay checks. Flag
-  incomplete or inconsistent records for review.
-- Verify both inventories, including skipped ranges. Once no legacy records depend on them,
-  remove temporary conversion tools, compatibility paths and obsolete schema. Keep a
-  compatible restore image for older backups.
+- In Sampler, compare the checkpoint estimate with live acknowledgements. Investigate any
+  difference. Keep pending reads available for retry, including reads from inactive Sessions.
+- In History, leave recent inline reads intact until the configured window elapses. Repeat the
+  scan after the last legacy capture ages out. No base64 conversion is needed to discard an
+  expired fragment. Check that both journals agree on the digest of the original bytes.
+- Verify that no eligible inline bodies, unexplained skips or pending legacy exports remain.
+  Inventory detached formats separately. Once no live reader, stored row or supported rollback
+  depends on them, remove both temporary commands, the guard, conversion tests, obsolete schema
+  and compatibility paths. Keep a compatible restore image for older backups.
 
 If History is restored behind the released prefix, replay the immutable events and report
 unavailable diagnostics explicitly. A missing body must never cause a provider or tool call

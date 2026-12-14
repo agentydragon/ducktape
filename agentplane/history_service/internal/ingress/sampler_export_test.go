@@ -3,6 +3,7 @@ package ingress
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"sync"
@@ -13,7 +14,9 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -401,6 +404,93 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 	}
 	if found != want {
 		t.Fatalf("session pending=%t, want %t; pending IDs %q", found, want, ids)
+	}
+}
+
+func TestLegacyHTTPPruningUsesLiveHistoryPrefix(t *testing.T) {
+	// Old writers keep inline bodies at both ends. Leave a second read local
+	// and advance the checkpoint past the actual receiver to simulate a restore.
+	probeCall := newSamplerExportPlan(0, 0, false)
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{HTTPBodySamplerActor: transport.CentralSamplerURI},
+		newSamplerExportPlan(0, 0, false), probeCall, newSamplerExportPlan(0, 0, false))
+	ctx := t.Context()
+	id := f.openSession(t)
+	scenario, err := f.source.StartRecoveryScenario(ctx, id, "historical-handoff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scenario.Release(ctx)
+	_, sink, err := scenario.BeginSampling(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(data string) uint64 {
+		t.Helper()
+		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte(data)}, false); err != nil {
+			t.Fatal(err)
+		}
+		cursor, err := f.source.Outbox().CurrentCursor(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cursor
+	}
+	first := record(": exported\n\n")
+	exportSamplerHistoryThrough(t, f, id, first)
+	second := record(": pending\n\n")
+	if err := f.source.Outbox().CommitCheckpoint(ctx, id, f.target, second); err != nil {
+		t.Fatal(err)
+	}
+	f.source = f.source.WithHTTPBodyPolicy(f.target, false)
+	probe, err := historyexport.OpenHTTPBodyHandoffProbe(f.target, "", f.tls, callDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err := f.source.PruneLegacyHTTPBodies(ctx, id, probe); err != nil {
+		t.Fatal(err)
+	}
+	assertSamplerExportCheckpoint(t, f, id, &second)
+	source, err := f.source.Outbox().Events(ctx, id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probeCall.entriesReceived() != 0 || history.GetLastCursor() != first || uint64(len(source)) != second {
+		t.Fatal("maintenance sent events or changed a journal cursor")
+	}
+	released := source[first-1].GetEvent().GetBoundaryRecord()
+	digest := sha256.Sum256([]byte(": exported\n\n"))
+	if len(released.GetPayload()) != 0 || !bytes.Equal(released.GetHttpBodySha256(), digest[:]) ||
+		string(source[second-1].GetEvent().GetBoundaryRecord().GetPayload()) != ": pending\n\n" ||
+		string(history.GetEntries()[first-1].GetEvent().GetBoundaryRecord().GetPayload()) != ": exported\n\n" {
+		t.Fatal("maintenance released the wrong prefix or changed History")
+	}
+
+	// A normal export still delivers the pending body despite the stale local
+	// checkpoint. Applying History's 'none' policy produces the same hash.
+	exportSamplerHistoryThrough(t, f, id, second)
+	packer, err := eventblock.NewPacker(eventblock.DefaultProfile(32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pruner := storage.NewStore(f.historyDB, storage.Options{
+		HTTPBodySamplerActor: transport.CentralSamplerURI, HTTPBodyRetention: &storage.HTTPBodyRetentionPolicy{},
+		EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: packer},
+	})
+	result, err := pruner.PruneLegacyHTTPBodies(ctx, uuid.MustParse(id), true, func(context.Context, int64) error { return nil })
+	if err != nil || result.Bodies != 2 {
+		t.Fatalf("History cleanup = %+v, %v", result, err)
+	}
+	page, err := pruner.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.GetLastCursor() != second || !proto.Equal(page.GetEntries()[first-1], source[first-1]) {
+		t.Fatal("History and Sampler disagree on the pruned event or journal cursor")
 	}
 }
 
