@@ -199,3 +199,78 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   assert.equal(await play(out, "go", { mutate: true }), false);
   assert.equal(await play(out, "no", { mutate: true }), false);
 });
+
+test("a first return supplies the second request and both later replies keep the prefix", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { host, open, confirm } from "./host.mjs";
+    export const ticket = "ticket";
+    export const idle = "idle";
+    function receive(value) { return value; }
+    export let live = idle;
+    host.read = () => live;
+    const start = open;
+    const finish = confirm;
+    const token = start(ticket);
+    live = token;
+    const answer = finish(live);
+    live = receive(answer);`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { mode: "accepted", events: [], corrupt: false };
+    export function open(ticket) {
+      if (ticket !== "ticket") throw "wrong ticket";
+      host.events.push("open");
+      if (host.mode === "offline") throw "offline";
+      return "token";
+    }
+    export function confirm(token) {
+      if (host.events[0] !== "open" || token !== "token") throw "wrong prefix";
+      host.before = host.read();
+      if (host.mode === "expired") {
+        host.events.push(host.corrupt ? "wrong" : "expired");
+        throw "expired";
+      }
+      host.events.push("accepted");
+      return "accepted";
+    }`
+  );
+  const root = temp();
+  const log = path.join(root, "ops.json");
+  const out = path.join(root, "out");
+  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.match(readFileSync(path.join(out, "callback.mjs"), "utf8"), /function deliver\(/);
+
+  async function play(tree, mode, corrupt = false) {
+    const dir = temp();
+    cpSync(tree, dir, { recursive: true });
+    const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+    host.mode = mode;
+    host.corrupt = corrupt;
+    const start = import(pathToFileURL(path.join(dir, "entry.mjs")));
+    if (mode === "accepted") assert.equal((await start).live, "accepted");
+    else await assert.rejects(start, (reason) => reason === mode);
+    assert.equal(host.before, mode === "offline" ? undefined : "token");
+    assert.equal(host.read(), { offline: "idle", expired: "token", accepted: "accepted" }[mode]);
+    return host.events;
+  }
+
+  for (const tree of [input, out]) {
+    assert.deepEqual(await play(tree, "offline"), ["open"]);
+    assert.deepEqual(await play(tree, "accepted"), ["open", "accepted"]);
+    assert.deepEqual(await play(tree, "expired"), ["open", "expired"]);
+    // Same thrown value and live cell. Only the unrecorded effect changed.
+    assert.deepEqual(await play(tree, "accepted", true), ["open", "accepted"]);
+    assert.deepEqual(await play(tree, "expired", true), ["open", "wrong"]);
+  }
+});
