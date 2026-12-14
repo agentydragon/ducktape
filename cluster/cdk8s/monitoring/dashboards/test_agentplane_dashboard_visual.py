@@ -31,6 +31,8 @@ def _samples() -> str:
             if metric in {
                 "kube_deployment_status_replicas_available",
                 "sampler_pending_provider_events",
+                "sampler_history_export_pending_sessions",
+                "sampler_history_export_pending_entries",
                 "cnpg_backends_total",
                 "kube_pod_container_status_restarts_total",
             }:
@@ -178,6 +180,20 @@ def _samples() -> str:
         series("container_cpu_usage_seconds_total", container + ',cpu="total"', amount * 5, counter=True)
         series("container_memory_working_set_bytes", container, amount * 2**28)
     series("cnpg_backends_total", ns + ',datname="central_sampler",state="active"', 10)
+    for datname, scale in [("central_sampler", 12), ("actions", 4)]:
+        labels = f'{ns},datname="{datname}",pod="postgres-1"'
+        series("cnpg_sampler_wal_bytes_total", labels, scale * 1000, counter=True)
+        series("cnpg_sampler_wal_records_total", labels, scale * 20, counter=True)
+        series("cnpg_sampler_wal_fpi_total", labels, scale, counter=True)
+    series("cnpg_sampler_wal_cluster_bytes_total", ns + ',pod="postgres-1"', 20_000, counter=True)
+    series("cnpg_sampler_wal_cluster_fpi_total", ns + ',pod="postgres-1"', 20, counter=True)
+    series("cnpg_pg_stat_archiver_archived_count", ns + ',pod="postgres-1"', 5, counter=True)
+    series("cnpg_pg_stat_archiver_failed_count", ns + ',pod="postgres-1"', 0.1, counter=True)
+    backup_bucket = 'namespace="seaweedfs",bucket="agentplane-staging-db-backups"'
+    series("SeaweedFS_s3_bucket_size_bytes", backup_bucket, 8 * 2**30)
+    series("SeaweedFS_s3_bucket_physical_size_bytes", backup_bucket, 7 * 2**30)
+    series("sampler_history_export_pending_sessions", job, 3)
+    series("sampler_history_export_pending_entries", job, 27)
     return "\n".join([*lines, "# EOF", ""])
 
 
@@ -198,6 +214,35 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for legend in ("Completions", "Single read"):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for title in (
+            "PostgreSQL WAL · cluster and database attribution",
+            "WAL bytes per full-page image · indicator",
+            "Full-page images · cluster and statement activity",
+            "Archived WAL · raw 16 MiB equivalents",
+            "WAL archive failures · 15 min",
+            "Agentplane database backup bucket size",
+            "Agentplane backup bucket · net logical size change",
+            "History export backlog · Sessions",
+            "History export backlog · entries",
+        ):
+            await expect(page.get_by_role("region", name=title, exact=True)).to_be_visible()
+        for title, wal_legends in [
+            (
+                "PostgreSQL WAL · cluster and database attribution",
+                ("central_sampler · statements", "actions · statements", "Cluster total"),
+            ),
+            (
+                "WAL bytes per full-page image · indicator",
+                ("central_sampler · statements", "actions · statements", "Cluster total"),
+            ),
+            (
+                "Full-page images · cluster and statement activity",
+                ("central_sampler · statements", "actions · statements", "Cluster total"),
+            ),
+        ]:
+            panel = page.get_by_role("region", name=title, exact=True)
+            for legend in wal_legends:
+                await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
         latency = page.get_by_role("region", name="Completion · first read to commit", exact=True)
         for legend in ("Median", "p95"):
             await expect(latency.get_by_text(legend, exact=True)).to_be_visible()

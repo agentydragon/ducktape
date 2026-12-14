@@ -1,6 +1,7 @@
 """The staging PostgreSQL WAL compression trial is explicit and opt-in."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest_bazel
@@ -16,6 +17,24 @@ def test_staging_postgres_uses_lz4(staging_manifests: list[dict[str, Any]]) -> N
     assert postgres["spec"]["postgresql"]["parameters"]["wal_compression"] == "lz4"
 
 
+def test_staging_postgres_adds_sampler_wal_queries_without_replacing_cnpg_defaults(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
+    postgres = find_resource(staging_manifests, "Cluster", "postgres", namespace=staging.ENV.namespace)
+    query_maps = postgres["spec"]["monitoring"]["customQueriesConfigMap"]
+    assert query_maps == [
+        {"key": "queries", "name": "cnpg-default-monitoring"},
+        {"key": "queries", "name": "postgres-sampler-wal-queries"},
+    ]
+    config = find_resource(
+        staging_manifests, "ConfigMap", "postgres-sampler-wal-queries", namespace=staging.ENV.namespace
+    )
+    query = config["data"]["queries"]
+    assert "JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid" in query
+    assert "WHERE s.toplevel" in query
+    assert "FROM pg_catalog.pg_stat_wal" in query
+
+
 def test_wal_compression_is_unset_without_an_explicit_choice(scratch_app_factory: Callable[[], App]) -> None:
     chart = Chart(scratch_app_factory(), "agentplane-db-test")
     database.Db(
@@ -23,6 +42,24 @@ def test_wal_compression_is_unset_without_an_explicit_choice(scratch_app_factory
     )
     postgres = find_resource(chart.to_json(), "Cluster", "postgres", namespace=staging.ENV.namespace)
     assert "wal_compression" not in postgres["spec"]["postgresql"]["parameters"]
+
+
+def test_wal_queries_are_not_attached_without_central_sampler(scratch_app_factory: Callable[[], App]) -> None:
+    chart = Chart(scratch_app_factory(), "agentplane-db-test")
+    database.Db(
+        chart,
+        "db",
+        replace(staging.ENV, central_sampler=None),
+        database.DbProps(instances=1, wal_archive=False, profile=cnpg.OVH_PIRAEUS_SSD),
+    )
+    resources = chart.to_json()
+    postgres = find_resource(resources, "Cluster", "postgres", namespace=staging.ENV.namespace)
+    assert "customQueriesConfigMap" not in postgres["spec"]["monitoring"]
+    assert not any(
+        resource.get("kind") == "ConfigMap"
+        and resource.get("metadata", {}).get("name") == "postgres-sampler-wal-queries"
+        for resource in resources
+    )
 
 
 if __name__ == "__main__":

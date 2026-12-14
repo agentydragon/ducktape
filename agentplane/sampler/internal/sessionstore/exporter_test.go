@@ -188,6 +188,57 @@ func TestExportSnapshotDescribesTheSameCursorItReturns(t *testing.T) {
 	}
 }
 
+func TestHistoryExportBacklogCountsEntriesAfterDestinationCheckpoint(t *testing.T) {
+	store := newTestStore(t)
+	first := exportFixtureSession(t, store)
+	second := exportFixtureSession(t, store)
+	for _, id := range []string{first.ID, first.ID, second.ID} {
+		if err := admitExportEvent(t.Context(), store, id, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstCursor, err := store.CurrentCursor(t.Context(), first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondCursor, err := store.CurrentCursor(t.Context(), second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allEntries := int64(firstCursor + secondCursor)
+	backlog, err := store.HistoryExportBacklog(t.Context(), "history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog != (ExportBacklog{PendingSessions: 2, PendingEntries: allEntries}) {
+		t.Fatalf("initial backlog = %+v, want two Sessions and %d entries", backlog, allEntries)
+	}
+	if err := store.CommitCheckpoint(t.Context(), first.ID, "history", 1); err != nil {
+		t.Fatal(err)
+	}
+	backlog, err = store.HistoryExportBacklog(t.Context(), "history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog != (ExportBacklog{PendingSessions: 2, PendingEntries: allEntries - 1}) {
+		t.Fatalf("partial backlog = %+v, want two Sessions and %d entries", backlog, allEntries-1)
+	}
+	if err := store.CommitCheckpoint(t.Context(), first.ID, "history", firstCursor); err != nil {
+		t.Fatal(err)
+	}
+	backlog, err = store.HistoryExportBacklog(t.Context(), "history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backlog != (ExportBacklog{PendingSessions: 1, PendingEntries: int64(secondCursor)}) {
+		t.Fatalf("completed backlog = %+v, want one Session and %d entries", backlog, secondCursor)
+	}
+	empty, err := store.HistoryExportBacklog(t.Context(), "")
+	if err != nil || empty != (ExportBacklog{}) {
+		t.Fatalf("unconfigured History target backlog = %+v, err = %v", empty, err)
+	}
+}
+
 func TestCommitCheckpointWhileConversationLocked(t *testing.T) {
 	store := newTestStore(t)
 	session := exportFixtureSession(t, store)

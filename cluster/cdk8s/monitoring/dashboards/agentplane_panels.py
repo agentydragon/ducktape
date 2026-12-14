@@ -58,7 +58,15 @@ class AgentplaneDashboard:
             panel.color_mode(common.BigValueColorMode.NONE)
         self._dashboard.with_panel(panel)
 
-    def chart(self, number: int, title: str, unit: str, description: str, *queries: tuple[str, str]) -> None:
+    def chart(
+        self,
+        number: int,
+        title: str,
+        unit: str,
+        description: str,
+        *queries: tuple[str, str],
+        min_value: float | None = 0,
+    ) -> None:
         panel = (
             line_panel()
             .id(number + 5)
@@ -66,9 +74,10 @@ class AgentplaneDashboard:
             .description(description)
             .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (number % 2), y=4 + 8 * (number // 2)))
             .unit(unit)
-            .min(0)
             .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
         )
+        if min_value is not None:
+            panel.min(min_value)
         for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
             panel.with_target(mimir_query(expr, legend, ref))
         self._dashboard.with_panel(panel)
