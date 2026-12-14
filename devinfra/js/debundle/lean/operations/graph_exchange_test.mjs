@@ -35,6 +35,54 @@ test("advancing an array that reads the scalar would hit its temporal dead zone"
   assert.deepEqual(observeModule(reordered.entry), { output: "", error: "ReferenceError" });
 });
 
+const offset = "const offset = 5;";
+const sum = "export const total = values[0] * scale + values[1] * offset;";
+
+test("a certified scalar swap cannot carry a dependent array past its supplier", () => {
+  const dependent = "const values = [scale, 4];";
+  const source = [scalar, offset, dependent, sum].join("\n");
+  const first = stageMove(source, [1]);
+  certify(first.entry, first.operation, first.out);
+  assert.deepEqual(observeModule(path.join(first.out, "entry.mjs")), { exports: { total: 29 }, output: "" });
+
+  // Moving offset and values together also requires values to cross scale.
+  const { entry, operation, out } = stageMove(source, [1, 2]);
+  const verdict = strictRefusal([entry, operation, out]);
+  assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  writeFileSync(entry, [offset, dependent, scalar, sum].join("\n"));
+  assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+});
+
+for (const [direction, declarations, units, moved] of [
+  ["ahead of", [scalar, offset, array], [2], { values: [2, 4] }],
+  ["behind", [array, scalar, offset], [1, 2], { scale: 3, offset: 5 }],
+]) {
+  test(`exchange a literal array ${direction} two independent scalars`, () => {
+    const { entry, operation, out } = stageMove([...declarations, sum].join("\n"), units);
+    const original = observeModule(entry);
+    assert.deepEqual(original, { exports: { total: 26 }, output: "" });
+    const verdict = certify(entry, operation, out);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+    assert.deepEqual(observeModule(path.join(out, "moved.mjs")), { exports: moved, output: "" });
+  });
+}
+
+for (const [elements, total] of [
+  ["scale, 4", 29],
+  ["2, offset", 31],
+]) {
+  test(`refuse to advance [${elements}] past its input and an independent scalar`, () => {
+    const dependent = `const values = [${elements}];`;
+    const { entry, operation, out } = stageMove([scalar, offset, dependent, sum].join("\n"), [2]);
+    assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
+    const verdict = strictRefusal([entry, operation, out]);
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+    writeFileSync(entry, [dependent, scalar, offset, sum].join("\n"));
+    assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
+  });
+}
+
 for (const [entry, trace, modules] of [
   ["values.mjs", ["values", 42, 5, 12], ["right.mjs", "trace.mjs", "values.mjs"]],
   [
