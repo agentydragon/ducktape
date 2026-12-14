@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -23,6 +24,17 @@ def ecmascriptBindings : List (String × String) :=
   [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
   sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
   IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
+
+/-- The isolated realm exposes its global this value through the writable
+globalThis binding and its standard constructors through ordinary global
+object properties. These reads need evidence separate from identifier reads. -/
+def ecmascriptGlobal : HostPremises :=
+  { typeofIdentities := [("globalThis", .object)]
+    refs := (.binding "globalThis", .identity "globalThis") ::
+      (.property Symbol.prototypeHandle "toString", .identity Symbol.toStringHandle) ::
+      (.property Symbol.prototypeHandle "valueOf", .identity Symbol.valueOfHandle) ::
+      (("globalThis", "globalThis") :: ecmascriptBindings).map fun (key, id) =>
+        (.property "globalThis" key, .identity id) }
 
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]

@@ -1732,6 +1732,39 @@ creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
+Use `--host-promise ecmascript-global` alongside `ecmascript` for an isolated
+realm whose `globalThis` binding and standard global object properties retain
+their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
+The profile also observes the initial `Symbol.prototype.toString` and
+`valueOf` methods. These are separate observations from reading the
+corresponding identifiers.
+Use this profile only in the reference world. It conflicts with `--deployment`
+(including pinned Node and Window) and the `window-startup` promise.
+
+Reading the global object gives no evidence that the host permits string
+compilation. Only add `--reference-string-compilation` when the reference
+realm also permits `HostEnsureCanCompileStrings`. It requires both promises
+above and appears as `referenceStringCompilation: true` in the verdict.
+This is an explicit choice of startup witness, not a claim about other hosts.
+The
+[Function constructor](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
+accepts exactly one primitive string: `""` or a single non-strict return
+statement whose expression is `this`, `true`, `false` or `null`. Calling or
+constructing the original `Function` creates a fresh function. An empty
+body returns `undefined` when called. A plain call of a function with
+`return this` returns the realm's global object. Omitted bodies, parameters,
+effectful source conversions, extra statements and construction through the
+result remain unsupported.
+
+With `ecmascript-global`, add `--host-promise global-property-undefined:<key>`
+only when reading that property of the global object has no effects and
+returns `undefined` throughout startup. This gives no answer for an identifier
+lookup or an `in` check. The reference run guards against adding the key to
+`Object.prototype`. Writes to the host object
+itself stop startup, including through aliases and calls. These checks do
+not establish the initial host state. An absent property before and after
+initialization alone cannot rule out a temporary mutation.
+
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):
