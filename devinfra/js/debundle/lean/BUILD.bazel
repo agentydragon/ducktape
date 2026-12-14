@@ -1895,6 +1895,23 @@ lean_proof_test(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_primitive_conversion_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.Fuel",
+    ],
+    required_theorems = [
+        "CoreJS.fuel_mono",
+        "CoreJS.reachFrame_applyBinary",
+        "CoreJS.reachFrame_defaultPrimitive",
+    ],
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_fuel",
+    ],
+)
+
 lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],

@@ -39,8 +39,8 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
     guard op.numberArithmetic
     let a ← checkClosed x
     let b ← checkClosed y
-    match opResult : binop op a.value b.value with
-    | .ok (.num v) =>
+    match convert : objectAddition op a.value b.value, opResult : binop op a.value b.value with
+    | false, .ok (.num v) =>
       return ⟨.num v, by
         intro w fuel env
         cases fuel with
@@ -52,8 +52,9 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
           rw [value, pure_bind]
           rcases b.result w fuel env with exhausted | value
           · rw [exhausted]; exact .inl rfl
-          rw [value, pure_bind, binop_numericResult opResult w.hostObject]; exact .inr rfl⟩
-    | _ => none
+          rw [value, pure_bind, applyBinary, convert, if_neg (by decide), binop_numericResult opResult w.hostObject]
+          exact .inr rfl⟩
+    | _, _ => none
   -- A projected own read `.seq .undef literal`.
   | .seq x y => do
     let a ← checkClosed x
