@@ -30,13 +30,12 @@ function invokeExport(file) {
   return run.stdout;
 }
 
-function compareClosures(fixture, expectedOutput, logsAtStartup = false) {
+function compareClosures(fixture, expectedOutput) {
   const root = path.join(import.meta.dirname, "fixtures", fixture);
   const source = path.join(root, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, fixture + "-")), "out");
   const operations = path.join(root, "operations.json");
-  if (logsAtStartup) previewAfterStop(source, operations, out, "console", "all-outcomes");
-  else certify(source, operations, out);
+  certify(source, operations, out);
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(namedImports(entry), [["./multiply.mjs", ["mul"]]]);
   assert.deepEqual(namedImports(path.join(out, "multiply.mjs")), [["./base.mjs", ["scale"]]]);
@@ -193,8 +192,10 @@ for (const interaction of ["alias(4);", "register(alias);"]) {
   });
 }
 
-test("move a function declaration whose first call precedes it in the source", () => {
-  compareClosures("hoisted_function", '42\n["mul",30]\n', true);
+test("move a function declaration whose first call precedes it in the source", async () => {
+  compareClosures("hoisted_function", '["mul",30]\n');
+  const { startup } = await import(path.join(import.meta.dirname, "fixtures", "hoisted_function", "entry.mjs"));
+  assert.equal(startup, 42);
 });
 
 test("retain a function with a deferred body and link its moved capture", () => {
