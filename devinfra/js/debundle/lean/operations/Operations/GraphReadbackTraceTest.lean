@@ -374,6 +374,15 @@ private def checkStagedRejection
     let blocked ← refuseBody afterThrow callback
     expectUnsupportedControl "deferred function blocked: unsupported body" #[addedJob, listenerJob]
       (run fuel blocked)
+    -- The last handler can stop with an empty FIFO but a still-pending delivery.
+    let blockedLast ← refuseBody afterThrow finish
+    let stopped := run fuel blockedLast
+    expectUnsupportedControl "deferred function blocked: unsupported body" #[] stopped
+    let .unknown _ state := stopped | throw (IO.userError "lost stopped delivery")
+    let .ok (.num 3456) _ := readCell cells.progress state
+      | throw (IO.userError "lost the successful prefix before the stop")
+    unless (state.objAt delivery).bind Obj.promise == some (.pending []) do
+      throw (IO.userError "a stopped listener settled delivery")
     let .fuel := run 0 afterThrow
       | throw (IO.userError "exhausted delivery became a completed trace")
     return

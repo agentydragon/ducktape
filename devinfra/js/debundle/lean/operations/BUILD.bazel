@@ -2080,6 +2080,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RetainedDelivery.resume_staged_eq",
         "EsmSplit.Approaches.Operations.RetainedDelivery.retained_resolves",
         "EsmSplit.Approaches.Operations.RetainedDelivery.settle_success",
+        "EsmSplit.Approaches.Operations.RetainedDelivery.trace_success",
     ],
     deps = [":operations_graph_readback_delivery"],
 )
