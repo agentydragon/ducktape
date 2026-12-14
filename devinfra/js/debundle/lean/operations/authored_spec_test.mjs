@@ -534,7 +534,6 @@ test("authored startup reconciles ambient promises with represented Window value
 test("a Window expando is a global property that globalThis, window and self share", () => {
   const deployment = path.join(tmp, "window-expando.json");
   const entry = path.join(tmp, "main.js");
-  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
   const expandos = [{ owner: "window", key: "_config", kind: "handle" }];
   const write = (extra = {}) =>
     writeFileSync(
