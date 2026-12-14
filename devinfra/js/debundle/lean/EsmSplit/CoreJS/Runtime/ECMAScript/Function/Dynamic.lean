@@ -50,15 +50,16 @@ def index? (name : String) : Option Nat := do
 def isIdentity (name : String) : Bool := (index? name).isSome
 
 /-- [OrdinaryCallBindThis](https://tc39.es/ecma262/#sec-ordinarycallbindthis)
-substitutes the realm's global this value on nullish receivers. A program
+substitutes the realm's global this value, the host identity `global`, on
+nullish receivers. A program
 object already has the required identity. Decline primitive boxing and
 opaque receivers. The closed literals cannot observe the receiver. -/
-private def applyBody (body : Body) (receiver : WVal) : Request :=
+private def applyBody (global : String) (body : Body) (receiver : WVal) : Request :=
   match body, receiver with
   | .empty, _ => .done (.prim .undef)
   | .boolean value, _ => .done (.prim (.bool value))
   | .null, _ => .done (.prim .null)
-  | .thisValue, .prim .undef | .thisValue, .prim .null => .done (.host "globalThis")
+  | .thisValue, .prim .undef | .thisValue, .prim .null => .done (.host global)
   | .thisValue, .handle _ => .done receiver
   | .thisValue, _ => .unknown "unsupported dynamic function receiver"
 
@@ -70,7 +71,7 @@ selects the fixed %Function.prototype%. A fresh host identity preserves
 allocation and prevents unsupported function reflection from guessing values.
 Only the allocated function can invoke the body, without lexical captures.
 Construction through the result and alternative new targets stay unsupported. -/
-def start (msg : Told) (bodies : Array Body) : Option (Request × Array Body) := do
+def start (global : String) (msg : Told) (bodies : Array Body) : Option (Request × Array Body) := do
   let .host name receiver args construct := msg | none
   if name == IntrinsicName.function then
     if construct then
@@ -80,35 +81,35 @@ def start (msg : Told) (bodies : Array Body) : Option (Request × Array Body) :=
     return (.done (.host (identity bodies.size)), bodies.push body)
   guard (!construct)
   let body ← bodies[← index? name]?
-  return (applyBody body receiver, bodies)
+  return (applyBody global body receiver, bodies)
 
 /-- A call and construction with the intrinsic new target each allocate the
 next registry slot for exactly one empty source string. -/
-theorem empty_compile (before : Array Body) (receiver : WVal) :
+theorem empty_compile (global : String) (before : Array Body) (receiver : WVal) :
     let allocated := some (Request.done (.host (identity before.size)), before.push .empty)
-    start (.host IntrinsicName.function receiver [.prim (.str (.text ""))] false) before = allocated ∧
-    start (.host IntrinsicName.function (.host IntrinsicName.function) [.prim (.str (.text ""))] true)
+    start global (.host IntrinsicName.function receiver [.prim (.str (.text ""))] false) before = allocated ∧
+    start global (.host IntrinsicName.function (.host IntrinsicName.function) [.prim (.str (.text ""))] true)
       before = allocated := by
   exact ⟨rfl, rfl⟩
 
 /-- Calling a registered empty body ignores the receiver and already
 evaluated arguments, returns undefined, and leaves every slot intact. -/
-theorem empty_call {name : String} {i : Nat} {bodies : Array Body}
+theorem empty_call {global name : String} {i : Nat} {bodies : Array Body}
     (call : name ≠ IntrinsicName.function) (index : index? name = some i)
     (found : bodies[i]? = some .empty) (receiver : WVal) (args : List WVal) :
-    start (.host name receiver args false) bodies = some (.done (.prim .undef), bodies) := by
+    start global (.host name receiver args false) bodies = some (.done (.prim .undef), bodies) := by
   simp [start, call, index, found, guard, applyBody]
 
 /-- A successful invocation cannot select a different program object,
 expose a capture or change the function registry. A returned global object
 requires a nullish receiver. This is a property of the host dispatcher,
 independent of which source strings the lexer accepts. -/
-theorem call_result {name receiver args before after value}
+theorem call_result {global name receiver args before after value}
     (call : name ≠ IntrinsicName.function)
-    (ok : start (.host name receiver args false) before = some (.done value, after)) :
+    (ok : start global (.host name receiver args false) before = some (.done value, after)) :
     after = before ∧
       (value = .prim .undef ∨ value = .prim .null ∨ (∃ b, value = .prim (.bool b)) ∨
-       (value = .host "globalThis" ∧ (receiver = .prim .undef ∨ receiver = .prim .null)) ∨
+       (value = .host global ∧ (receiver = .prim .undef ∨ receiver = .prim .null)) ∨
        (∃ k, receiver = .handle k ∧ value = .handle k)) := by
   cases index : index? name with
   | none => simp [start, call, index] at ok
@@ -116,7 +117,7 @@ theorem call_result {name receiver args before after value}
     cases found : before[i]? with
     | none => simp [start, call, index, found] at ok
     | some body =>
-      have h : applyBody body receiver = .done value ∧ before = after := by
+      have h : applyBody global body receiver = .done value ∧ before = after := by
         simpa [start, call, index, found, guard] using ok
       refine ⟨h.2.symm, ?_⟩
       have result := h.1

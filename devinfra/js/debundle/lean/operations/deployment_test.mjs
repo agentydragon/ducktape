@@ -419,6 +419,7 @@ test("invalid and unknown deployment fields are refused before publication", () 
       { ...first, features: { openFilePicker: false, windowPresence: { showOpenFilePicker: true } } },
       /features\.windowPresence\.showOpenFilePicker/,
     ],
+    [{ ...first, features: { stringCompilation: true } }, /features\.stringCompilation/],
     [{ ...first, now: [123] }, /deployment\.now/],
   ]) {
     const { status, verdict, out } = split(deployment);
@@ -523,5 +524,54 @@ test("host promises cannot override deployment observations, even before a probe
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.ok(verdict.hostPromises.some(({ id }) => id === worker[1]));
+  }
+});
+
+function compile(stringCompilation, body) {
+  const features = stringCompilation ? { stringCompilation } : {};
+  return split(
+    { version: 1, profile: "window", features },
+    ["--host-promise", "ecmascript"],
+    `const marker = 7;\nconst F = Function;\n${body}`
+  );
+}
+
+test("a Window that allows string compilation runs closed Function bodies against the Window", () => {
+  const { status, verdict } = compile(
+    "allowed",
+    `const read = F("return this");
+    const owner = { read };
+    const first = new F("");
+    if (read() !== window || owner.read() !== owner || first === new F("") || first() !== undefined) throw 1;
+    export const allowsEval = typeof first === "function";`
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("a Window that blocks string compilation throws a catchable error before any function exists", () => {
+  const { status, verdict } = compile(
+    "blocked",
+    `let allowsEval = true;
+    try { new F(""); } catch (_) { allowsEval = false; }
+    if (allowsEval) throw 1;
+    export { allowsEval };`
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+});
+
+test("string compilation stops startup when it is undeclared or outside the modeled cases", () => {
+  for (const [policy, body, reason] of [
+    [undefined, 'try { new F(""); } catch (_) {}', /unimplemented host constructor %Function%/],
+    ["allowed", 'F("return 1");', /unimplemented host function %Function%/],
+    ["blocked", "try { F({ toString() { return ''; } }); } catch (_) {}", /coerces a non-string argument/],
+  ]) {
+    const { status, verdict, out } = compile(policy, body);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, reason);
+    assert.equal(existsSync(out), false);
   }
 });

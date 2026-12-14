@@ -410,7 +410,7 @@ structure RealmState extends State where
 def bareStart (allowCompilation : Bool) (msg : Told) (s : RealmState) :
     Option (HostDispatch.Next RealmState Frame) := do
   if allowCompilation then
-    if let some (answer, functions) := DynamicFunction.start msg s.functions then
+    if let some (answer, functions) := DynamicFunction.start "globalThis" msg s.functions then
       return ⟨answer, {s with functions}, none⟩
   -- The generic native dispatcher must never retry an unpermitted or
   -- unrecognized Function constructor request.

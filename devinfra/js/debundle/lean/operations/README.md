@@ -300,6 +300,14 @@ an object with `available` and optional presence observations for `readText`,
 `writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
 `features.outsideEvent` supplies an undefined `window.event` when the entry runs
 outside event dispatch.
+`features.stringCompilation` states whether the Window permits
+`HostEnsureCanCompileStrings`, for example under its Content Security Policy.
+With `"allowed"`, `Function` accepts the same closed bodies as
+[`--reference-string-compilation`](#host-promises), and a plain call of
+`return this` returns `window`. With `"blocked"`, `Function` throws an
+`EvalError` when every argument is a primitive string. Other arguments stop
+startup. When the field is omitted, every `Function` call or construction
+stops startup.
 
 The optional `dom` object supplies `windowInterfaces` as an array of interface
 names and `documentPresence` and `inlineStylePresence` as boolean maps. Set

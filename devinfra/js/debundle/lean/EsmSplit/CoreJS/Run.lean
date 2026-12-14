@@ -258,6 +258,7 @@ def errorKind : String → Except String ErrorKind
   | "SyntaxError" => pure .syntax
   | "RangeError" => pure .range
   | "URIError" => pure .uri
+  | "EvalError" => pure .eval
   | name => throw s!"an error the model has no kind for: {name}"
 
 /-- A replay can supply its own host identity named, for example, "Object.assign".
@@ -491,6 +492,7 @@ def describe {W : World} (s : State W) : Val → String
   | .error .syntax _ => "SyntaxError"
   | .error .range _ => "RangeError"
   | .error .uri _ => "URIError"
+  | .error .eval _ => "EvalError"
   | .host _ => "host"
 
 private def showSymbol (a : Addr) : String :=
