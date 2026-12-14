@@ -291,12 +291,10 @@ private theorem templateArray_nodes {A : HeapNode → Prop} (root : A (.obj arra
     (values : List Val) (raw : Option Val) (safe : ∀ v ∈ values, SafeVal A v)
     (rawSafe : ∀ v ∈ raw, SafeVal A v) : ∀ n ∈ (templateArrayObject values raw).nodes, A n := by
   intro node hn
-  simp only [templateArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
-    Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
-    or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [templateArrayObject, Obj.array_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with (⟨item, hitem, rfl⟩ | rfl) | ⟨v, hv, rfl⟩
     · exact safe item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · cases hnode
@@ -306,12 +304,10 @@ theorem sparseArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (
     (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ n ∈ (sparseArrayObject holes values).nodes, A n := by
   intro node hn
-  simp only [sparseArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
-    List.mem_filter, Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil,
-    List.mem_nil_iff, or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [sparseArrayObject, Obj.array_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map, List.mem_filter] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, ⟨hitem, _⟩, rfl⟩ | rfl
     · exact safe item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · cases hnode

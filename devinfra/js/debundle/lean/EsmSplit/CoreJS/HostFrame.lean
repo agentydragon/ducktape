@@ -120,12 +120,10 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ node ∈ (constructedArrayObject length values).nodes, A node := by
   intro node hn
-  simp only [constructedArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, List.nil_append, List.mem_append, List.mem_flatMap,
-    List.mem_map, Option.toList_some, List.mem_singleton, Option.toList_none,
-    List.flatMap_nil, List.mem_nil_iff, or_false] at hn
-  rcases hn with hroot | ⟨p, hmem, hnode⟩
-  · obtain ⟨_, rfl, rfl⟩ := hroot
-    exact root
+  simp only [constructedArrayObject, Obj.array_nodes, List.mem_cons, List.mem_nil_iff, or_false,
+    List.mem_flatMap, List.mem_append, List.mem_map] at hn
+  rcases hn with rfl | ⟨p, hmem, hnode⟩
+  · exact root
   · rcases hmem with ⟨item, hitem, rfl⟩ | hlength
     · exact safe item.1 (List.fst_mem_of_mem_zipIdx hitem) node hnode
     · subst p
