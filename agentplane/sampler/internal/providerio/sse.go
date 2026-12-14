@@ -64,6 +64,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	// HTTP samples capture raw reads before parsing. Direct transcript readers
 	// already have their bytes and must not create extra wire evidence.
 	if captured, ok := reader.(capturedBody); ok && sink != nil {
+		captured.omitWireCapture = captured.omitWireCapture || hooks.OmitHTTPBodyCapture
 		batch.metrics = samplermetrics.NewStream(ctx, io.LimitReader(captured.Reader, protocol.MaxProviderStreamBytes))
 		defer batch.metrics.Close()
 		captured.Reader = batch.metrics
@@ -85,7 +86,10 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				// an unparsed terminal, or past a read that already returned EOF.
 				var next protocol.ReadyWire
 				if stream != nil && batch.projected && len(buffered) == 0 && stream.err == nil {
-					next = stream.start(lines.Size())
+					ready := stream.start(lines.Size())
+					if !hooks.OmitHTTPBodyCapture {
+						next = ready
+					}
 				}
 				if err := batch.flush(ctx, sink, hooks, next); err != nil {
 					return err
@@ -168,7 +172,7 @@ func (s *streamBody) Read(p []byte) (int, error) {
 	// confirms that the read finished and the buffer is already durable.
 	wire, pending := <-s.ready
 	s.ready = nil
-	if pending && len(wire) > 0 {
+	if pending && len(wire) > 0 && !s.omitWireCapture {
 		if err := protocol.RecordProviderEvidence(s.ctx, s.sink, protocol.WireBytes{Bytes: wire}, false); err != nil {
 			return 0, err
 		}

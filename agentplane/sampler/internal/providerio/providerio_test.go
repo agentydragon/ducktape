@@ -7,13 +7,98 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
+
+type evidenceSink struct {
+	records  []protocol.EvidenceRecord
+	sawReady bool
+}
+
+func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	if next != nil {
+		s.sawReady = true
+	}
+	s.records = append(s.records, records...)
+	return nil
+}
+
+func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
+	const body = "private provider error details"
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"X-Request-Id": []string{"req_fixture"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://fixture.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &evidenceSink{}
+	response, err := Do(client, request, "x-request-id", sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil || string(got) != body {
+		t.Fatalf("response body=%q err=%v, want readable body %q", got, err, body)
+	}
+	if len(sink.records) != 1 {
+		t.Fatalf("records=%v, want only the HTTP response head", sink.records)
+	}
+	head, ok := sink.records[0].Payload.(protocol.HTTPResponseHead)
+	if !ok || head.HTTPStatus != http.StatusBadRequest || head.ProviderRequestID != "req_fixture" {
+		t.Fatalf("response head=%+v, want status and request ID", sink.records[0].Payload)
+	}
+}
+
+func TestReadSSEOmitCaptureDoesNotSendReadyWire(t *testing.T) {
+	const first = "data: first\n\n"
+	const second = "data: second\n\n"
+	const third = "data: third\n\n"
+	reader := capturedBody{
+		Reader: io.MultiReader(strings.NewReader(first), strings.NewReader(second), strings.NewReader(third)),
+		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
+	}
+	sink := reader.sink.(*evidenceSink)
+	dispatches := 0
+	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1, OmitHTTPBodyCapture: true}, protocol.APIStyleResponses,
+		func(data string, batch *Batch) error {
+			dispatches++
+			batch.Add(protocol.EvidenceRecord{
+				Payload:      protocol.HTTPResponseHead{HTTPStatus: http.StatusOK},
+				Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{Text: data}}}},
+			}, nil)
+			return nil
+		})
+	if !errors.Is(err, io.EOF) || dispatches != 3 {
+		t.Fatalf("ReadSSE err=%v dispatches=%d, want all parsed frames followed by EOF", err, dispatches)
+	}
+	if sink.sawReady {
+		t.Fatal("raw read-ahead was sent to the evidence sink with capture omitted")
+	}
+	if len(sink.records) != 3 {
+		t.Fatalf("stored parsed records=%d, want 3", len(sink.records))
+	}
+	for _, record := range sink.records {
+		if _, ok := record.Payload.(protocol.WireBytes); ok {
+			t.Fatal("raw wire bytes were persisted with capture omitted")
+		}
+		if len(record.Observations) != 1 {
+			t.Fatalf("parsed observations=%v, want one observation for each event", record.Observations)
+		}
+	}
+}
 
 func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
 	started := make(chan struct{})

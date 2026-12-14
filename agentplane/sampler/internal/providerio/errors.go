@@ -44,13 +44,31 @@ func ParseProviderRetryAfter(value string) time.Duration {
 }
 
 // ProviderStatusError types a non-success provider HTTP response: transient, with its Retry-After
-// hint, for HTTP 408, 429 and 5xx; otherwise a known failure carrying evidence. provider names the
-// API in the transient message.
-func ProviderStatusError(response *http.Response, provider string, evidence map[string]any) error {
-	if status := response.StatusCode; status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+// hint, for HTTP 408, 429 and 5xx; otherwise a known failure carrying bounded status metadata.
+// requestIDHeader identifies the provider's request ID header. Raw bodies remain in WireBytes
+// evidence when capture is enabled; they are never copied into error evidence.
+func ProviderStatusError(response *http.Response, provider, requestIDHeader string) error {
+	status := response.StatusCode
+	evidence := map[string]any{
+		"category":    "provider_http_error",
+		"provider":    provider,
+		"http_status": status,
+	}
+	if requestID := boundedHeaderValue(response.Header.Get(requestIDHeader), 256); requestID != "" {
+		evidence["provider_request_id"] = requestID
+	}
+	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
 		return &protocol.ProviderTransientError{Cause: fmt.Errorf("%s returned HTTP %d", provider, status), RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After"))}
 	}
 	return &protocol.KnownFailureError{Evidence: evidence}
+}
+
+func boundedHeaderValue(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if len(value) > limit {
+		return value[:limit]
+	}
+	return value
 }
 
 // ProviderContextError reports a typed phase cancellation when a stream operation observes its
