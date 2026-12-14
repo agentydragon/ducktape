@@ -28,13 +28,19 @@ func layoutMismatch(message string) *unready {
 
 func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
-	pvc, err := r.claim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name))
+	pvc, err := r.claim(ctx, sandbox, workspaceClaimName(sandbox))
 	if err != nil {
 		return nil, err
 	}
 	var binding *sandboxapi.WorkspaceBinding
 	if sandbox.Status.Volumes != nil {
 		binding = sandbox.Status.Volumes.Workspace
+	}
+	if sandbox.Spec.WorkspaceVolumeUID != "" {
+		if binding == nil || workspace == nil || binding.Layout != workspace.Layout {
+			return layoutMismatch("attached workspace layout differs from the template"), nil
+		}
+		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 	}
 	if workspace == nil {
 		// A VM template's DataVolume claim is not a managed workspace claim.

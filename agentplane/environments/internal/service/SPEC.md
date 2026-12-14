@@ -104,6 +104,17 @@ Deletion uses the pinned UID as a precondition. Retry while the PVC is terminati
 Once the PVC is confirmed absent the service retires the UUID, so a delayed create
 cannot recreate the storage. Existing Sandbox-owned claims are outside this API.
 
+Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
+`CreateEnvironment` after every service and controller replica supports these fields.
+Each supplied Volume must have a pinned claim in the managed namespace and match
+the purpose and layout of its template slot. Its own storage class and size apply.
+An omitted slot keeps its template's claim lifecycle.
+
+The Sandbox insert reserves both requested Volumes atomically. Reservations are
+exclusive and immutable through suspension and teardown. Removing the Sandbox row
+releases them without deleting the claims. A Volume deletion reserves the Volume
+before calling Kubernetes so no new attachment can race the delete.
+
 ## Runtime diagnostics
 
 `GetRuntimeDiagnostics` is the App-only live diagnostic read described in the

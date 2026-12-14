@@ -124,7 +124,12 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 ## State PVC
 
-- Every Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
+- A manager can [attach independent Volumes](internal/service/SPEC.md#independent-volumes)
+  at creation. These keep their own names and UIDs, survive Sandbox deletion and never
+  receive Sandbox ownership labels. The controller checks their recorded layout, claim
+  UID and volume mode before startup. A pending PVC can wait for its first consumer.
+  The default creation and cleanup rules below apply to template-owned storage.
+- By default a Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
   the Sandbox is created, whether or not it is running.
 - `stateVolume.layout` is required and accepts `DirectoryTree` for Pod and VM templates, or
   `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.

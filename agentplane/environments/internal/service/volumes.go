@@ -177,6 +177,12 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if pin == nil || pin.Namespace != s.namespace {
 		return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
 	}
+	if err := s.records.BeginVolumeDeletion(ctx, id); err != nil {
+		if errors.Is(err, recordstore.ErrVolumeConflict) {
+			return nil, status.Error(codes.FailedPrecondition, "volume attached or retired")
+		}
+		return nil, status.Error(codes.Internal, "reserving volume deletion failed")
+	}
 	state, err := volumebacking.CheckClaim(ctx, s.objects, *pin)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "PVC state unconfirmed")

@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/google/uuid"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
@@ -69,5 +70,57 @@ func TestVolumeRejectsInconsistentLayout(t *testing.T) {
 		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), StorageClass: "piraeus-ssd-local", CapacityBytes: 10 << 30, Purpose: Workspace, Layout: layout}); err == nil {
 			t.Fatalf("accepted %+v", layout)
 		}
+	}
+}
+
+func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	spec := templateSpec("state")
+	spec.Pod = &corev1.PodTemplateSpec{}
+	if _, err := s.CreateTemplate(ctx, testTemplate, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	volume := Volume{UID: uuid.New(), Purpose: HarnessStore, Layout: spec.StateVolume.Layout, StorageClass: "fast", CapacityBytes: 1 << 30}
+	if _, err := s.CreateVolume(ctx, volume); err != nil {
+		t.Fatal(err)
+	}
+	pin := ClaimPin{Namespace: testNamespace, Name: "data", UID: "original"}
+	if err := s.PinClaim(ctx, volume.UID, pin); err != nil {
+		t.Fatal(err)
+	}
+	box := testSandbox("first", "", testTemplate, "")
+	box.Spec.HarnessStoreUID = volume.UID.String()
+	// This template has no workspace. Both the Sandbox and the first reservation must roll back.
+	box.Spec.WorkspaceVolumeUID = uuid.NewString()
+	if err := s.Create(ctx, box); !errors.Is(err, ErrVolumeConflict) {
+		t.Fatalf("unsupported workspace: %v", err)
+	}
+	box.Spec.WorkspaceVolumeUID = ""
+	if err := s.Create(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, s, box).Status.Volumes.State; got.Name != pin.Name || got.UID != pin.UID {
+		t.Fatal(got)
+	}
+	another := testSandbox("second", "", testTemplate, "")
+	another.Spec.HarnessStoreUID = volume.UID.String()
+	if err := s.Create(ctx, another); !errors.Is(err, ErrVolumeConflict) {
+		t.Fatalf("concurrent host: %v", err)
+	}
+	if err := s.RequestDeletion(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, volume.UID); !errors.Is(err, ErrVolumeConflict) {
+		t.Fatalf("deletion before teardown: %v", err)
+	}
+	if err := s.Remove(ctx, box); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, volume.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(ctx, another); !errors.Is(err, ErrVolumeConflict) {
+		t.Fatalf("attached during deletion: %v", err)
 	}
 }

@@ -30,6 +30,19 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	if sandbox.Status.Volumes != nil {
 		binding = sandbox.Status.Volumes.State
 	}
+	if sandbox.Spec.HarnessStoreUID != "" {
+		if binding == nil {
+			return layoutMismatch("independent harness store has no binding"), nil
+		}
+		template, blocked, err := r.template(ctx, sandbox)
+		if err != nil || blocked != nil {
+			return blocked, err
+		}
+		if template.Spec.StateVolume.Layout != binding.Layout {
+			return layoutMismatch("harness store layout differs from the template"), nil
+		}
+		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
+	}
 	if pvc == nil {
 		if binding != nil {
 			return layoutMismatch("the recorded state claim is missing"), nil
@@ -89,4 +102,39 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		}
 	}
 	return nil, nil
+}
+
+func stateClaimName(sb *sandboxapi.Sandbox) string {
+	if sb.Spec.HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
+		return sb.Status.Volumes.State.Name
+	}
+	return StateVolumeName(sb.Name)
+}
+
+func workspaceClaimName(sb *sandboxapi.Sandbox) string {
+	if sb.Spec.WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
+		return sb.Status.Volumes.Workspace.Name
+	}
+	return WorkspaceVolumeName(sb.Name)
+}
+
+func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) *unready {
+	if pvc == nil {
+		return layoutMismatch("attached claim is missing")
+	}
+	if uid == "" || string(pvc.UID) != uid {
+		return layoutMismatch("attached claim was replaced")
+	}
+	if !pvc.DeletionTimestamp.IsZero() || pvc.Status.Phase == corev1.ClaimLost {
+		return layoutMismatch("attached claim is terminating or lost")
+	}
+	// A WaitForFirstConsumer class needs the workload to exist before binding.
+	mode := corev1.PersistentVolumeFilesystem
+	if layout.Type == templatespec.BlockFilesystem {
+		mode = corev1.PersistentVolumeBlock
+	}
+	if templatespec.ClaimMode(pvc.Spec) != mode {
+		return layoutMismatch("attached claim has the wrong volume mode")
+	}
+	return nil
 }

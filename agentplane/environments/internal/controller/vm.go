@@ -201,9 +201,9 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 			}
 		}
 	}
-	instance.Volumes = append(instance.Volumes, pvcVolume(volume, StateVolumeName(sandbox.Name)))
+	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(sandbox)))
 	if workspace != nil {
-		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, WorkspaceVolumeName(sandbox.Name)))
+		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(sandbox)))
 		if workspace.Layout.Type == templatespec.DirectoryTree {
 			instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{
 				Name: workspace.Name, Virtiofs: &kubevirtv1.FilesystemVirtiofs{},

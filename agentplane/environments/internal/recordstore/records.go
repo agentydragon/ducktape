@@ -45,7 +45,7 @@ func (r Records) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbo
 // apiError is the API server's error for a refused row write.
 func apiError(sandbox *sandboxapi.Sandbox, err error) error {
 	switch {
-	case errors.Is(err, ErrChanged):
+	case errors.Is(err, ErrChanged), errors.Is(err, ErrVolumeConflict):
 		return apierrors.NewConflict(sandboxResource, sandbox.Name, err)
 	case errors.Is(err, ErrNameTaken):
 		return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)

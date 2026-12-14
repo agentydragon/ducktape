@@ -426,3 +426,42 @@ func TestTemplateEditAfterBindingPersistenceCannotChangeValidatedAttachment(t *t
 		t.Fatalf("recorded layout = %s", got)
 	}
 }
+
+func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
+	template := workspaceTemplate("pod", templatespec.DirectoryTree)
+	state := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "external-state", UID: "original-state"}}
+	workspace := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "external-workspace", UID: "original-workspace"}}
+	r, c := newReconciler(t, true, template, state, workspace)
+	box := getSandbox(t, r)
+	box.Spec.HarnessStoreUID = "store"
+	box.Spec.WorkspaceVolumeUID = "workspace"
+	box.Status.Volumes = &sandboxapi.SandboxVolumes{
+		State:     &sandboxapi.StateBinding{Name: state.Name, UID: string(state.UID), Layout: template.Spec.StateVolume.Layout},
+		Workspace: &sandboxapi.WorkspaceBinding{Name: workspace.Name, UID: string(workspace.UID), Layout: template.Spec.WorkspaceVolume.Layout},
+	}
+	recordLegacySandbox(t, r, box)
+	reconcileOnce(t, r)
+	pod := getPod(t, c)
+	if pod == nil {
+		t.Fatal(getSandbox(t, r).Status)
+	}
+	for _, claim := range []*corev1.PersistentVolumeClaim{state, workspace} {
+		if !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+			return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim.Name
+		}) {
+			t.Fatalf("missing attachment %s", claim.Name)
+		}
+	}
+	deleteSandbox(t, r)
+	for range 5 {
+		reconcileOnce(t, r)
+	}
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+		t.Fatalf("teardown: %v", err)
+	}
+	for _, pvc := range []*corev1.PersistentVolumeClaim{state, workspace} {
+		if err := c.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: pvc.Name}, pvc); err != nil || !pvc.DeletionTimestamp.IsZero() {
+			t.Fatalf("retained claim %s: %v", pvc.Name, err)
+		}
+	}
+}

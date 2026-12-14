@@ -159,6 +159,9 @@ message CreateEnvironmentRequest {
   // Present only for an authorized Action Service launch. Included in the create intent;
   // the Action Service separately owns the launcher policy grants.
   EnvironmentLaunchOrigin launch_origin = 13;
+  // Direct managers can attach independent storage at creation. Empty selects template defaults.
+  string workspace_volume_uid = 17;
+  string harness_store_uid = 18;
 }
 
 message EnvironmentLaunchOrigin {

@@ -3,6 +3,9 @@ SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE environment_volume (
     uid uuid PRIMARY KEY CHECK (uid <> '00000000-0000-0000-0000-000000000000'),
+    sandbox_uid uuid REFERENCES sandbox_record(uid) ON DELETE SET NULL,
+    deleting boolean NOT NULL DEFAULT false,
+    CHECK (sandbox_uid IS NULL OR NOT deleting),
     retired boolean NOT NULL DEFAULT false,
     purpose text NOT NULL CHECK (purpose IN ('Workspace', 'HarnessStore')),
     storage_class text NOT NULL CHECK (storage_class <> ''),
