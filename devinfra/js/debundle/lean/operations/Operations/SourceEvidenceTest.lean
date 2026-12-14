@@ -145,9 +145,40 @@ private def apiStage (root : System.FilePath) (label : String) (author p : Calla
   unless verdict.isOk == !stale && (← out.pathExists) == !stale do
     throw (IO.userError s!"{label}: unexpected promotion {repr verdict}")
 
+private def method (tag : String) := "read /* " ++ tag ++ " */ () { return 7; }"
+
+private def methodPlan (root : System.FilePath) (tag : String) : IO CallableReceiver.Plan := do
+  let source := "/* 🌱 */ const api = { " ++ method tag ++ " }; " ++ kept ++
+    " export { kept }; export const read = api.read;"
+  IO.FS.writeFile (root / (tag ++ ".mjs")) source
+  IO.ofExcept (CallableReceiver.prepare [(entry, source)] entry [.move ⟨entry, target, [0], .exact []⟩])
+
+private def methodStage (root : System.FilePath) (label : String) (author p : CallableReceiver.Plan) :
+    IO Unit := do
+  let out := root / label
+  let verdict ← certifyOutput (← outputParts author) out (root / "work") fun tree => do
+    let _ ← IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
+    let decoded ← IO.ofExcept (GraphRealization.decode p.input p.final tree)
+    let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
+    let some owner := installed.find target | throw (IO.userError "missing method owner")
+    let [(0, .decl _ _ (.obj [.method _ f]))] := owner.body
+      | throw (IO.userError "expected a moved method")
+    unless f.kind == .method && f.sourceSite.isNone do
+      throw (IO.userError "unexpected ordinary source site")
+    let view ← IO.ofExcept (LiveClosureSource.check p tree)
+    unless view.input.entries == [((1, 1), kept)] do
+      throw (IO.userError "expected only the ordinary sibling")
+    return .ok ()
+  IO.ofExcept verdict
+
 public def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "expected output directory")
   let root := System.FilePath.mk dir
+  let old ← methodPlan root "before"
+  let new ← methodPlan root "change"
+  methodStage root "before" old old
+  methodStage root "change" new new
+  methodStage root "crossed" new old
   let a ← apiPlan root "left"
   let b ← apiPlan root "edit"
   apiStage root "left" a a "left"
