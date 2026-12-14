@@ -203,6 +203,15 @@ compaction. Parsed provider events, model context, usage and tool outcomes remai
 | `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
 | `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
 
+New `provider_wire/received` records carry the bytes read from the HTTP response directly in
+the protobuf payload (`application/octet-stream`). Sampler splits reads over 1 MiB at byte
+boundaries. The digest covers each fragment’s original bytes. Older `application/json` records
+retain their base64 wrapper. Use the record’s `media_type` when inspecting mixed journals.
+
+Each new detached `payload` is a standard zstd frame. The `payload_format` column records
+`zstd` or `identity` for older uncompressed rows. Sampler bounds decompression by
+`original_bytes` and checks the digest before serving or exporting the fragment.
+
 Without a History target, `false` skips capture. With an independently configured target, set
 `omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
 Pending bodies can outlive History's retention period while the sampler waits for handoff.
@@ -216,7 +225,7 @@ Changing the target cannot acknowledge the old target's pending rows. See the
 [evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
 
 To check a backlog or verify that an old destination has drained, run this read-only query
-against the sampler database. It counts the stored JSON fragment bytes, excluding table overhead.
+against the sampler database. It counts the stored fragment bytes, excluding table overhead.
 
 ```sql
 SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,
