@@ -4,6 +4,7 @@ credentials for managed roles.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -25,8 +26,9 @@ from cnpg_database_crds.io.cnpg.postgresql import (
 )
 from constructs import Construct
 
+from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
@@ -78,6 +80,7 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
+    database_reader: Mapping[Database, tuple[str, ...]] | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
 
@@ -91,17 +94,29 @@ class Db(Construct):
         super().__init__(scope, id)
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
-        roles = [
-            role.value
-            for role in Database
-            if role != Database.APP and (role != Database.CENTRAL_SAMPLER or env.central_sampler is not None)
-        ]
+        databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
-        monitor_roles: list[ClusterSpecManagedRoles] = []
+        auxiliary_roles: list[ClusterSpecManagedRoles] = []
+        if props.database_reader is not None:
+            _role_credentials(
+                self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
+            )
+            auxiliary_roles.append(
+                ClusterSpecManagedRoles(
+                    name=READER_ROLE,
+                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
+                    login=True,
+                    password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(READER_ROLE)),
+                )
+            )
+            grant_network_policy(self, cluster)
+            for database in databases:
+                grant_job(self, cluster=cluster, database=database, tables=props.database_reader[database])
         if props.http_body_monitor:
             _role_credentials(
                 self,
@@ -111,7 +126,7 @@ class Db(Construct):
                 database_name="postgres",
             )
             # Reconcile ensure: absent before removing this role so CNPG drops the login.
-            monitor_roles.append(
+            auxiliary_roles.append(
                 ClusterSpecManagedRoles(
                     name=_HTTP_BODY_MONITOR_ROLE,
                     ensure=ClusterSpecManagedRolesEnsure.PRESENT,
@@ -182,7 +197,7 @@ class Db(Construct):
                         password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
                     )
                 ]
-                + monitor_roles
+                + auxiliary_roles
             ),
         )
 
