@@ -291,6 +291,21 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_registration_readback",
+    testonly = True,
+    srcs = ["Operations/RegistrationReadback.lean"],
+    module_system = True,
+    deps = [":operations_graph_trace"],
+)
+
+lean_proof_test(
+    name = "registration_readback_axioms_test",
+    modules = ["Operations.RegistrationReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.Readback.registrationWrite"],
+    deps = [":operations_registration_readback"],
+)
+
+lean_library(
     name = "operations_normal_export",
     testonly = True,
     srcs = ["Operations/NormalExport.lean"],
