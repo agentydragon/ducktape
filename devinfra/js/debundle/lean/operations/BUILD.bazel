@@ -128,6 +128,13 @@ js_test(
 )
 
 js_test(
+    name = "prefix_outcomes_node_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "prefix_outcomes_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "retained_alias_test",
     data = [
         "fixtures/retained_alias/entry.mjs",
@@ -2670,6 +2677,36 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RetainedAlias.transfer",
     ],
     deps = [":operations_retained_alias"],
+)
+
+lean_library(
+    name = "operations_prefix_outcomes",
+    testonly = True,
+    srcs = ["Operations/PrefixOutcomes.lean"],
+    module_system = True,
+    deps = [":operations_exchange_cut"],
+)
+
+lean_proof_test(
+    name = "prefix_outcomes_axioms_test",
+    modules = ["Operations.PrefixOutcomes"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.installed",
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.reaches_iff",
+    ],
+    deps = [":operations_prefix_outcomes"],
+)
+
+executable_test(
+    name = "prefix_outcomes_test",
+    src = "Operations/PrefixOutcomesTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_prefix_outcomes",
+        ":operations_retained_alias",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(

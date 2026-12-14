@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+function temp() {
+  return mkdtempSync(path.join(process.env.TEST_TMPDIR, "question-"));
+}
+
+function split(allow, denial = 'throw "denied";') {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { ask, register } from "./host.mjs";
+    export const marker = true;
+    let live = false;
+    function receive(value) { live = value; return live; }
+    const question = ask;
+    const saved = register;
+    const allowed = question(marker);
+    if (!allowed) { ${denial} }
+    export const result = saved(receive);
+    export const seen = live;
+    export { live as current };`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { allow: ${allow}, events: [] };
+    export function ask(marker) {
+      host.events.push("ask");
+      return marker && host.allow;
+    }
+    export function register(callback) {
+      host.events.push("register");
+      host.retained = callback;
+      const value = callback(true);
+      host.events.push("reply");
+      return value;
+    }`
+  );
+  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
+  const root = temp();
+  const log = path.join(root, "ops.json");
+  const out = path.join(root, "out");
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, allow ? 0 : 1, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(existsSync(out), allow);
+  if (allow) {
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(verdict.guarantee, "all-outcomes");
+  } else {
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.reference.end, "threw");
+  }
+  return { input, out };
+}
+
+async function observe(tree, allow, name) {
+  const dir = temp();
+  cpSync(tree, dir, { recursive: true });
+  const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+  host.allow = allow;
+  const startup = import(pathToFileURL(path.join(dir, "entry.mjs")));
+  if (!allow) {
+    await assert.rejects(startup, (reason) => reason === "denied");
+    assert.equal(host.retained, undefined);
+    return host.events;
+  }
+  const api = await startup;
+  assert.equal(host.retained.name, name);
+  assert.equal(api.result, true);
+  assert.equal(api.current, true);
+  assert.equal(host.retained(false), false);
+  assert.equal(api.current, false);
+  assert.equal(api.seen, true);
+  return host.events;
+}
+
+test("both replies on original and exchanged modules, including delivery after startup", async () => {
+  const { input, out } = split(true);
+  for (const [tree, name] of [
+    [input, "receive"],
+    [out, "deliver"],
+  ]) {
+    assert.deepEqual(await observe(tree, true, name), ["ask", "register", "reply"]);
+    assert.deepEqual(await observe(tree, false, name), ["ask"]);
+  }
+  split(false);
+});
+
+test("a grant recording misses a changed denial", async () => {
+  const { out } = split(true, 'throw "different";');
+  assert.deepEqual(await observe(out, true, "deliver"), ["ask", "register", "reply"]);
+  const { host } = await import(pathToFileURL(path.join(out, "host.mjs")));
+  host.allow = false;
+  await assert.rejects(import(pathToFileURL(path.join(out, "entry.mjs"))), (reason) => reason === "different");
+  assert.deepEqual(host.events, ["ask"]);
+});
