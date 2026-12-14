@@ -31,7 +31,7 @@ export async function getEnvironmentResources(
 ): Promise<EnvironmentResources> {
   const result = fromJson(
     EnvironmentResourcesSchema,
-    await environmentJSON(`${environmentPath(target)}:resources?target.uid=${encodeURIComponent(target.uid)}`, {
+    await environmentJSON(`${environmentPath(target)}:resources`, {
       signal,
     })
   );
@@ -69,10 +69,7 @@ export async function getRuntimeDiagnostics(target: EnvironmentTarget): Promise<
   if (!target.namespace || !target.name || !target.uid) throw new Error("Complete Environment target is required");
   const response = fromJson(
     GetRuntimeDiagnosticsResponseSchema,
-    await environmentJSON(
-      `${environmentPath(target)}:runtime-diagnostics?target.uid=${encodeURIComponent(target.uid)}`,
-      { headers: { Accept: "application/json" } }
-    )
+    await environmentJSON(`${environmentPath(target)}:runtime-diagnostics`, { headers: { Accept: "application/json" } })
   );
   if (
     response.target?.namespace !== target.namespace ||
@@ -87,7 +84,7 @@ export async function getRuntimeDiagnostics(target: EnvironmentTarget): Promise<
 }
 
 const environmentPath = (target: EnvironmentTarget): string =>
-  `/upstream/environments/v1/environments/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.name)}`;
+  `/upstream/environments/v1/environment-uids/${encodeURIComponent(target.uid)}`;
 
 async function environmentJSON(path: string, init?: RequestInit): Promise<JsonObject> {
   const body = await fetchJson(path, init);
@@ -147,7 +144,7 @@ export async function launchEnvironment(
 }
 
 export async function suspendEnvironment(target: EnvironmentTarget): Promise<void> {
-  const request = create(EnvironmentMutationRequestSchema, { target });
+  const request = create(EnvironmentMutationRequestSchema, {});
   await environmentJSON(
     `${environmentPath(target)}:suspend`,
     environmentPost("POST", toJsonString(EnvironmentMutationRequestSchema, request))
@@ -155,7 +152,7 @@ export async function suspendEnvironment(target: EnvironmentTarget): Promise<voi
 }
 
 export async function resumeSandbox(target: EnvironmentTarget): Promise<void> {
-  const request = create(ResumeEnvironmentRequestSchema, { target });
+  const request = create(ResumeEnvironmentRequestSchema, {});
   const response = fromJson(
     ResumeEnvironmentResponseSchema,
     await environmentJSON(
@@ -176,7 +173,7 @@ export async function resumeSandbox(target: EnvironmentTarget): Promise<void> {
 }
 
 export async function deleteEnvironment(target: EnvironmentTarget): Promise<void> {
-  await environmentJSON(`${environmentPath(target)}?target.uid=${encodeURIComponent(target.uid)}`, {
+  await environmentJSON(`${environmentPath(target)}`, {
     method: "DELETE",
   });
 }
@@ -185,7 +182,7 @@ export async function deleteEnvironment(target: EnvironmentTarget): Promise<void
 export async function getEnvironmentIdentityRecord(target: EnvironmentTarget): Promise<string | null> {
   const record = fromJson(
     EnvironmentIdentityRecordSchema,
-    await environmentJSON(`${environmentPath(target)}:identity-record?target.uid=${encodeURIComponent(target.uid)}`)
+    await environmentJSON(`${environmentPath(target)}:identity-record`)
   );
   return record.identity?.name || null;
 }
@@ -194,10 +191,8 @@ export async function setEnvironmentIdentity(
   target: EnvironmentTarget,
   identity: Pick<Identity, "name" | "uid"> | null
 ): Promise<void> {
-  if (identity && (!identity.name || !identity.uid)) throw new Error("An exact Identity is required to bind a Sandbox");
+  if (identity && !identity.uid) throw new Error("An exact Identity is required to bind a Sandbox");
   const request = create(SetEnvironmentIdentityRequestSchema, {
-    target,
-    identityName: identity?.name ?? "",
     identityUid: identity?.uid ?? "",
   });
   await environmentJSON(
@@ -207,7 +202,7 @@ export async function setEnvironmentIdentity(
 }
 
 export async function setEnvironmentWakeOnSend(target: EnvironmentTarget, wakeOnSend: boolean): Promise<void> {
-  const request = create(SetEnvironmentWakeOnSendRequestSchema, { target, wakeOnSend });
+  const request = create(SetEnvironmentWakeOnSendRequestSchema, { wakeOnSend });
   await environmentJSON(
     `${environmentPath(target)}:wake-policy`,
     environmentPost("PATCH", toJsonString(SetEnvironmentWakeOnSendRequestSchema, request))
@@ -216,7 +211,6 @@ export async function setEnvironmentWakeOnSend(target: EnvironmentTarget, wakeOn
 
 export async function setEnvironmentIdleSuspend(target: EnvironmentTarget, seconds: number | null): Promise<void> {
   const request = create(SetEnvironmentIdleSuspendRequestSchema, {
-    target,
     idleSuspendAfter: seconds === null ? undefined : create(DurationSchema, { seconds: BigInt(seconds) }),
   });
   await environmentJSON(

@@ -147,8 +147,7 @@ it("watches exact target identity and clears the old descriptor before observing
   const { served } = stubWatchFetch();
   const target = create(EnvironmentTargetSchema, { namespace: "test-namespace", name: "test-box", uid: "old" });
   const { container, root } = await mount(<Detail target={target} />);
-  expect(served[0]?.url.pathname).toBe("/upstream/environments/v1/environments/test-namespace/test-box:watch");
-  expect(served[0]?.url.searchParams.get("target.uid")).toBe("old");
+  expect(served[0]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/old:watch");
   await act(async () => {
     served[0]?.send({
       environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "old", "test-namespace")),
@@ -159,7 +158,7 @@ it("watches exact target identity and clears the old descriptor before observing
   await act(async () => root.render(<Detail target={replacement} />));
   expect(served[0]?.signal?.aborted).toBe(true);
   expect(container.textContent).toBe("waiting");
-  expect(served[1]?.url.searchParams.get("target.uid")).toBe("new");
+  expect(served[1]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/new:watch");
   await act(async () => {
     served[1]?.send({
       environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "new", "test-namespace")),
