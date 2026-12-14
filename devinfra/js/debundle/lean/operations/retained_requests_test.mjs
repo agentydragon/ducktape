@@ -8,13 +8,16 @@ import { certify } from "./exchange_checks.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/retained_requests");
 
-// The third move takes the entry's last read of `first` into a worker. The entry
+// The third move takes the entry's last read of `first` into third.mjs. The entry
 // still requests `first.mjs` before `second.mjs`, so the two effects keep their order.
-test("an importer keeps an earlier request whose last named use moved into a later worker", async () => {
+test("an importer keeps an earlier request whose last named use moved into third.mjs", async () => {
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const verdict = certify(path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "first.mjs", "second.mjs", "shared.mjs", "third.mjs"]);
-  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /"\.\/first\.mjs"[\s\S]*"\.\/second\.mjs"/);
+  const entry = readFileSync(path.join(out, "entry.mjs"), "utf8");
+  assert.match(entry, /import\s+"\.\/first\.mjs"[\s\S]*"\.\/second\.mjs"/);
+  const thirdModule = readFileSync(path.join(out, "third.mjs"), "utf8");
+  assert.match(thirdModule, /import\s*\{[^}]*\bfirst\b[^}]*\}\s*from\s*"\.\/first\.mjs"/);
   for (const tree of [fixture, out]) {
     const { order, second, third } = await import(path.join(tree, "entry.mjs"));
     assert.deepEqual(order, ["first", "second", "entry"]);
