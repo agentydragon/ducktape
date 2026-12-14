@@ -217,11 +217,29 @@ private theorem primitiveResult_le (v : Val) {next next' : M W Val} (h : next �
     primitiveResult v next ⊑ primitiveResult v next' := by
   cases v <;> first | exact h | exact M.le_refl _
 
+private theorem getOrdinaryFromWith_le {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (base : Val) (key : PropertyKey) :
+    getOrdinaryFromWith (fun x => x) call a base key ⊑
+      getOrdinaryFromWith (fun x => x) call' a base key := by
+  unfold getOrdinaryFromWith
+  apply M.le_bind (M.le_refl _)
+  intro property
+  cases property with
+  | none => exact M.le_refl _
+  | some property =>
+    cases property with
+    | data .. => exact M.le_refl _
+    | accessor getter .. =>
+      cases getter with
+      | undef => exact M.le_refl _
+      | _ => exact h _ _ _
+    | named .. => exact M.le_refl _
+
 private theorem ordinaryPrimitiveStep_le {call call' : Call W} (h : Call.le call call') (a : Addr)
     (name : String) {next next' : M W Val} (hn : next ⊑ next') :
     ordinaryPrimitiveStep call a name next ⊑ ordinaryPrimitiveStep call' a name next' := by
   unfold ordinaryPrimitiveStep
-  apply M.le_bind (getOrdinaryFromWith_le h _ _ _)
+  apply M.le_bind (getOrdinaryFromWith_le h a (.obj a) (.str name))
   intro method
   cases method <;> try exact hn
   case obj f =>
@@ -237,7 +255,7 @@ private theorem defaultPrimitive_le {call call' : Call W} (h : Call.le call call
   cases v <;> try exact M.le_refl _
   case obj a =>
     unfold defaultPrimitive
-    apply M.le_bind (getOrdinaryFromWith_le h _ _ _)
+    apply M.le_bind (getOrdinaryFromWith_le h a (.obj a) (.symbol (.wellKnown .toPrimitive)))
     intro hook
     cases hook <;> first
       | exact ordinaryPrimitiveStep_le h _ _ (ordinaryPrimitiveStep_le h _ _ (M.le_refl _))
