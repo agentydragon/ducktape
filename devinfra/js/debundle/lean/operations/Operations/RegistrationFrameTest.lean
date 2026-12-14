@@ -34,20 +34,24 @@ private abbrev host (fail : Bool) : World where
 -- Preserve decoder-assigned unit identities when exchanging the two declarations.
 private def exchange (decl rhs : String) : IO (Program × Program) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource (
-    "export let live = false; function reader(next) { live = " ++ rhs ++ "; return live; } " ++
+    "export let live = false; export function write(next) { live = next; return live; } " ++
+    "function reader(next) { return write(" ++ rhs ++ "); } " ++
     "const saved = register; " ++ decl ++ " export const result = saved(reader); " ++
     "export const seen = live;"))
   let file ← IO.ofExcept (GraphModule.fromAST "main.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
-  let p := graph.installed
-  let [m] := p.modules | throw (IO.userError "expected a single decoded module")
-  let [live, reader, saved, pivot, call, seen] := m.body | throw (IO.userError "unexpected decoder units")
-  return (p, { p with modules := [{ m with body := [live, reader, saved, call, pivot, seen] }] })
+  let move : MoveOperation := ⟨file.name, "writer.mjs", [0, 1], .exact []⟩
+  let split ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
+  let p := split.layout.installed
+  let some m := p.modules.find? (·.name == file.name) | throw (IO.userError "missing callback module")
+  let [reader, saved, pivot, call, seen] := m.body | throw (IO.userError "unexpected decoder units")
+  let exchanged := { m with body := [reader, saved, call, pivot, seen] }
+  return (p, { p with modules := p.modules.map fun part => if part.name == m.name then exchanged else part })
 
 private def check {p q : Program} (pair : CheckedProbePair p q) : Option (Certificate p q) := do
-  let [live, reader, saved, pivot, call, seen] := unitsOf pair.before.linked | none
-  check? pair [live, reader, saved] pivot call [seen]
+  let [live, writer, reader, saved, pivot, call, seen] := unitsOf pair.before.linked | none
+  check? pair [live, writer, reader, saved] pivot call [seen]
 
 private def observe (p : Program) (fail : Bool) : IO Unit := do
   let some names := exports (host fail) p | throw (IO.userError "link failed")
@@ -130,6 +134,18 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       | _ => throw (IO.userError "unexpected model stop")
 
 
+private def corrupt (input : GraphInput) (state : GraphState)
+    (printed : EsmSplit.ModuleFiles.Readback) (file : String) (edit : String → String) : IO Unit := do
+  let text ← IO.FS.readFile (printed.directory / file)
+  let changed := edit text
+  if changed == text then throw (IO.userError s!"mutation missed {file}: {text}")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
+  let tree := { printed with files := printed.files.insert file parsed.program }
+  let wrong := GraphRealization.decode input state tree
+  if (ConstructedOutput.checkDecodedOutput wrong state.checked.program).isOk ||
+      (state.checkInstallation wrong).isOk then
+    throw (IO.userError s!"accepted changed {file}")
+
 private def stagedCrossing : IO Unit := do
   let (input, state) ← stage
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
@@ -166,6 +182,10 @@ private def stagedCrossing : IO Unit := do
       let actual := GraphRealization.decode input state printed
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      corrupt input state printed "writer.mjs" fun text =>
+        (text.replace "live = next" "live = false").replace "return live" "return next"
+      corrupt input state printed "entry.mjs" fun text =>
+        text.replace "export {live," "export {seen as live,"
       match normal : runProgram (host false) state.startupDisplay 100 state.installed with
       | .ok () final =>
         have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
@@ -204,6 +224,10 @@ public def main : IO Unit := do
   -- alternate schedule hits TDZ; the host catches it and returns false.
   let (unsafeEarly, unsafeLate) ← exchange decl "flag"
   let unsafePair ← IO.ofExcept (checkProbePair unsafeEarly unsafeLate)
+  let [_, _, reader, _, pivot, _, _] := unitsOf unsafePair.before.linked
+    | throw (IO.userError "unexpected capture schedule")
+  if PrivateFrame.permits (pivot.id + 1) reader then
+    throw (IO.userError "callback no longer captures the flag region")
   if (check unsafePair).isSome then throw (IO.userError "callback capture passed the frame check")
   let some mismatch := NormalExport.refute? (admitted (host false)) [] unsafeEarly unsafeLate "live" 100
     | throw (IO.userError "the captured flag did not distinguish live")
