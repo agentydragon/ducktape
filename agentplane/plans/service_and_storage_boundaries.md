@@ -79,10 +79,8 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 ### Which resource limits matter for this review?
 
 For now, leave accounting and quotas for model tokens, inference cost and network bandwidth
-out of scope. Consider other limits primarily where they affect whether work can run.
-For example, Kubernetes may leave a Pod pending because no eligible node has enough RAM
-or the SSD capacity its volumes require. What can the agent and operator learn about the
-blocked start, and what happens to queued work if capacity never becomes available?
+out of scope. For RAM and disk capacity, assume that passing through the information
+Kubernetes already reports is sufficient. Revisit that assumption if a concrete gap arises.
 
 ## What the review can change
 
