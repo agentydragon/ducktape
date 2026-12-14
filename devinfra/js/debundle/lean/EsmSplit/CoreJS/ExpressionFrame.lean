@@ -39,6 +39,27 @@ theorem reachFrame_binop {r R cells A} (op : BinOp) (left right : Val) :
   reachFrame_lift _ fun value result node edge => by
     rw [binop_nodes op left right value W.hostObject result] at edge; cases edge
 
+private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base, SafeVal A f → SafeVal A base → ReachFrame G r R cells A (SafeVal A) (call f base []))
+    {a} (ha : A (.obj a)) (base : Val) (hb : SafeVal A base) (key : PropertyKey) :
+    ReachFrame G r R cells A (SafeVal A) (getOrdinaryFromWith (fun x => x) call a base key) := by
+  unfold getOrdinaryFromWith
+  apply (reachFrame_lookupProp away ha key).bind
+  intro result safe
+  cases result with
+  | none => exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
+  | some prop =>
+    have hp := safe prop rfl
+    cases prop with
+    | data v _ _ _ => exact reachFrame_pure r R cells A v hp
+    | accessor getter setter _ _ =>
+      have hg : SafeVal A getter := fun node hn => hp node (List.mem_append_left _ hn)
+      cases getter with
+      | undef => exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
+      | _ => exact framed _ _ hg hb
+    | named key _ _ _ => exact reachFrame_displayName key
+
 private theorem reachFrame_primitiveResult {r R cells A} (v : Val) (hv : SafeVal A v)
     {next : M W Val} (hn : ReachFrame G r R cells A (SafeVal A) next) :
     ReachFrame G r R cells A (SafeVal A) (primitiveResult v next) := by
