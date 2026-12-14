@@ -1003,6 +1003,17 @@ A command already delivered to the old attachment can still have an unknown outc
   becomes `Unreachable`. Agentplane can keep the Session targeted at `env-24` without
   promising to start a new process or replay a command with an unknown outcome.
 
+**Proposed test fixture:** give operators and tests the same way to start the Environment
+Runtime on a machine outside Kubernetes. A test starts the real process with a temporary
+workspace and a test workload credential. With no cluster or Kubernetes API available,
+have a Session execute a command through Agentplane and read back a file it wrote. Stop
+the process and verify that the target becomes unreachable. Restart it and verify that
+the Session can use the same workspace through the new authenticated attachment.
+
+Build on the [standalone Runtime tests](../env/e2e/README.md). Move command, file and
+reconnect tests that need only this path off the cluster. Keep cluster tests for Pod
+provisioning, credential mounts and volume lifecycle.
+
 #### Which target does a caller need for a command or a turn?
 
 A hosted harness runs the agent loop for a **Session**. For example, one Codex app-server can
