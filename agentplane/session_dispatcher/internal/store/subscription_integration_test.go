@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"testing"
@@ -13,7 +14,7 @@ func pendingSubscription(t *testing.T, s *Store, session string) uuid.UUID {
 	t.Helper()
 	sub, err := s.CreateSubscription(t.Context(), session, SubscriptionSpec{
 		Provider: "github", ProviderSPIFFEID: testStoreCaller().SPIFFEID,
-		Source: []byte{10, 1, 'a'}, Key: uuid.NewString(), Days: 1,
+		Source: []byte{18, 3, 10, 1, 'a'}, Key: uuid.NewString(), Days: 1,
 	}, SubscriptionLimits{PerSession: 64, SessionsPerIdentity: 2}, ownerCaller())
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +100,7 @@ func TestLateSubscriptionDecision(t *testing.T) {
 			t.Fatalf("late decision %s: %v", id, err)
 		}
 	}
-	if mailbox, err := s.GetMailbox(ctx, session, ownerCaller()); err != nil || mailbox.LastCursor != 0 {
+	if mailbox, err := s.GetMailbox(ctx, session, ownerCaller()); err != nil || mailbox.LastCursor != 1 {
 		t.Fatalf("late decision advanced mailbox: %+v %v", mailbox, err)
 	}
 }
@@ -181,5 +182,33 @@ func TestConcurrentSessionsCompeteForOneSubscriptionSlot(t *testing.T) {
 	a, b := <-results, <-results
 	if !(a == nil && errors.Is(b, ErrSubscriptionQuota) || b == nil && errors.Is(a, ErrSubscriptionQuota)) {
 		t.Fatalf("expected one creation and one quota refusal, got %v and %v", a, b)
+	}
+}
+
+func TestArchiveSummarizesLiveSubscriptionsOnce(t *testing.T) {
+	ctx := t.Context()
+	const session = "archive-watches"
+	s := mailboxFixture(t, session)
+	active := pendingSubscription(t, s, session)
+	pending := pendingSubscription(t, s, session)
+	rejected := pendingSubscription(t, s, session)
+	if _, err := s.DecideSubscription(ctx, active, SubscriptionDecision{Accepted: true}, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DecideSubscription(ctx, rejected, SubscriptionDecision{Detail: "denied"}, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []admissionChange{archiveSession, closeSession, unarchiveSession, reopenSession, reopenSession, closeSession, reopenSession} {
+		if _, err := s.setAdmission(ctx, session, testStoreCaller(), change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, entries, err := s.MailboxEntriesAfter(ctx, session, 0, 10, ownerCaller())
+	if err != nil || len(entries) != 3 || box.Acknowledged != 0 {
+		t.Fatalf("mailbox %+v entries %v: %v", box, entries, err)
+	}
+	event := entries[2].Content.(MailboxEvent)
+	if len(event.SubscriptionIDs) != 2 || !slices.Contains(event.SubscriptionIDs, active.String()) || !slices.Contains(event.SubscriptionIDs, pending.String()) || bytes.Count(event.Payload, []byte(`"repository":"a"`)) != 2 {
+		t.Fatalf("summary: %+v %s", event, event.Payload)
 	}
 }

@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 var ErrSubscriptionInactive = errors.New("subscription cancelled or expired")
@@ -272,4 +275,55 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 		return nil, err
 	}
 	return entry, nil
+}
+
+// cancelWatches runs under the admission lock. Only the closing transition
+// consumes live rows. The close trigger remains a fallback for old replicas.
+func cancelWatches(ctx context.Context, tx *sql.Tx, session string, caller Caller) error {
+	rows, err := tx.QueryContext(ctx, `WITH ended AS (
+		UPDATE mailbox_subscription SET cancelled_at = statement_timestamp()
+		WHERE session_id = $1 AND cancelled_at IS NULL AND accepted IS NOT FALSE
+		  AND expires_at > statement_timestamp()
+		RETURNING subscription_id, source_spec
+	) SELECT subscription_id, source_spec FROM ended ORDER BY subscription_id`, session)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	var sources []json.RawMessage
+	for rows.Next() {
+		var id string
+		var spec []byte
+		if err := rows.Scan(&id, &spec); err != nil {
+			return err
+		}
+		source := new(notificationspb.Source)
+		if err := proto.Unmarshal(spec, source); err != nil {
+			return err
+		}
+		data, err := protojson.Marshal(source)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		sources = append(sources, data)
+	}
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return err
+	}
+	mailbox, err := lockMailbox(ctx, tx, session, caller)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(struct {
+		Message   string            `json:"message"`
+		Cancelled []json.RawMessage `json:"cancelled"`
+	}{"Closing this Session cancelled these subscriptions. Check for missed updates and resubscribe with fresh keys if needed.", sources})
+	if err != nil {
+		return err
+	}
+	// Each subscription can only be cancelled once, even across close/reopen cycles.
+	_, err = appendMailboxEvent(ctx, tx, mailbox, MailboxEvent{Provider: "dispatcher", SourceEventKey: "subscriptions-cancelled:" + ids[0], SubscriptionIDs: ids, Payload: payload})
+	return err
 }
