@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import re
 from typing import ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI, PolicyServicePeer, ServiceSPIFFEID
+
+
+def _valid_http_body_retention(value: str) -> bool:
+    if value in {"none", "indefinite"}:
+        return True
+    match = re.fullmatch(r"([1-9][0-9]*)([smhd])", value)
+    if match is None:
+        return False
+    amount = int(match.group(1))
+    unit_ns = {"s": 1_000_000_000, "m": 60_000_000_000, "h": 3_600_000_000_000, "d": 86_400_000_000_000}
+    return amount <= (2**63 - 1) // unit_ns[match.group(2)]
 
 
 class IngressSettings(BaseModel):
@@ -32,8 +44,22 @@ class IngressSettings(BaseModel):
         description="Remove an item's streamed delta entries from stored history once its retained "
         "completion provably holds their concatenation. Turn off to keep every entry for debugging.",
     )
+    http_body_retention: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Retention for separate central Sampler HTTP bodies: none, indefinite, or a positive integer "
+        "duration in seconds, minutes, hours or days. "
+        "When omitted, digest-bearing records retain bodies indefinitely.",
+    )
 
     _sorted_writer_namespaces = field_serializer("writer_namespaces", return_type=list[str])(sorted)
+
+    @field_validator("http_body_retention")
+    @classmethod
+    def validate_http_body_retention(cls, value: str | None) -> str | None:
+        if value is not None and not _valid_http_body_retention(value):
+            raise ValueError("must be none, indefinite, or a positive integer duration such as 24h or 7d")
+        return value
 
 
 class Settings(BaseModel):

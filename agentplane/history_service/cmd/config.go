@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -61,6 +62,9 @@ type ingressConfig struct {
 	// SettleDeltas removes an item's streamed delta entries from stored history once its retained completion
 	// provably holds their concatenation. Off keeps every entry, for debugging.
 	SettleDeltas bool `mapstructure:"settle_deltas"`
+	// Omission keeps legacy non-digest records inline; digest-bearing records use the default
+	// indefinite retention policy. An explicit value controls separately retained body copies.
+	HTTPBodyRetention *string `mapstructure:"http_body_retention"`
 }
 
 func (c ingressConfig) packers() (map[historypb.EventKind]*eventblock.Packer, error) {
@@ -154,6 +158,11 @@ func (c *config) validate() error {
 	if c.Ingress.SamplerServiceActor != "" {
 		if err := auth.ValidateServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
 			return fmt.Errorf("invalid ingress.sampler_service_actor: %w", err)
+		}
+	}
+	if c.Ingress.HTTPBodyRetention != nil {
+		if _, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention); err != nil {
+			return fmt.Errorf("invalid ingress.http_body_retention: %w", err)
 		}
 	}
 	if err := c.RPC.Validate(); err != nil {
