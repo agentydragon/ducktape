@@ -21,7 +21,11 @@ public def main : IO Unit := do
   IO.FS.writeFile (root / "modules" / "left" / "nested" / "a.yaml") "members: []\n"
   IO.FS.writeFile (root / "modules" / "right" / "b.yaml") "members: []\n"
   IO.FS.writeFile (root / "modules" / "right" / "MiXeD" / "Name.yaml") "members: []\n"
-  IO.FS.writeFile (root / "modules" / "right" / "ignored.yml") "invalid: [\n"
+  let unsupported := root / "modules" / "right" / "MiXeD" / "other.yml"
+  IO.FS.writeFile unsupported "members: []\n"
+  let mixed ← (loadTree (root / "config.yaml") (root / "modules")).toBaseIO
+  check (failed mixed) "unsupported selector extension accepted in a mixed tree"
+  IO.FS.removeFile unsupported
   let tree ← loadTree (root / "config.yaml") (root / "modules")
   check (tree.modules.map (fun m => (m.chunk, m.path, m.canonicalPath)) == #[
     ("main", "nested/a", "nested/a"), ("other", "MiXeD/Name", "mixed/name"), ("other", "b", "b")])

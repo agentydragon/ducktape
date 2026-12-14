@@ -135,6 +135,7 @@ import_order: {main: [left, right]}
     if (name !== "right.yaml") {
       assert.equal(result.status, 1, result.stdout);
       assert.match(verdict.reason, /main::right.*selector module/);
+      if (name === "right.yml") assert.match(verdict.reason, /right\.yml.*\.yaml/);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
       continue;
@@ -611,4 +612,46 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.match(stale.verdict.reason, /threw/);
   assert.equal(stale.verdict.certificateStartup, undefined);
   assert.equal(existsSync(stale.out), false);
+});
+
+test("reject a sole .yml selector even without import_order and load the ordered .yaml split", async () => {
+  const root = path.join(tmp, "unordered-extension");
+  const entry = path.join(root, "entry.mjs");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(root);
+  writeFileSync(entry, "const a = 5; export const result = a + 1;");
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  const settings = `main_chunk_id: main
+module_roots: {input: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+`;
+  for (const name of ["part.yml", "part.yaml"]) {
+    writeFileSync(spec, settings + (name === "part.yaml" ? "import_order: {main: [part]}\n" : ""));
+    const dir = path.join(root, name);
+    const out = path.join(dir, "out");
+    mkdirSync(path.join(dir, "input"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "input", name),
+      "source_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
+    );
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      ["--renames=on", "--spec-config", spec, "--modules-root", dir, "--chunk", "main=entry.mjs", entry, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    const verdict = JSON.parse(result.stdout);
+    if (name === "part.yml") {
+      assert.equal(result.status, 1, result.stdout);
+      assert.equal(verdict.status, "rejected");
+      assert.match(verdict.reason, /unsupported selector module part\.yml.*\.yaml/);
+      assert.equal(verdict.certificateStartup, undefined);
+      assert.equal(existsSync(out), false);
+      continue;
+    }
+    certified({ status: result.status, verdict });
+    assert.equal((await load(out, "main/part.mjs")).first, 5);
+    assert.equal((await load(out, "entry.mjs")).result, 6);
+  }
 });

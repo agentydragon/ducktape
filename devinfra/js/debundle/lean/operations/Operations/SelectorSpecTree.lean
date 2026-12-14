@@ -38,12 +38,14 @@ def validateRoots (roots : Array (String × String)) : Except String Unit := do
       if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
         throw s!"overlapping module roots: {root}, {other}"
 
-private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
+private partial def yamlFiles (chunk : String) (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
   let mut files := #[]
   for entry in ← dir.readDir do
     let name := parentPath ++ entry.fileName
     if (← entry.path.metadata).type == .dir then
-      files := files ++ (← yamlFiles entry.path (name ++ "/"))
+      files := files ++ (← yamlFiles chunk entry.path (name ++ "/"))
+    else if name.endsWith ".yml" then
+      throw (IO.userError s!"{chunk}::{name.dropEnd 4}: unsupported selector module {name}; use .yaml instead of .yml")
     else if name.endsWith ".yaml" then
       files := files.push (name, entry.path)
   return files
@@ -56,7 +58,7 @@ def loadTree (configPath modulesRoot : System.FilePath) : IO Tree := do
   let mut modules : Array TreeModule := #[]
   for (root, chunk) in config.moduleRoots do
     let directory := if root.isEmpty then modulesRoot else modulesRoot / root
-    for (relative, file) in ← yamlFiles directory "" do
+    for (relative, file) in ← yamlFiles chunk directory "" do
       let rawName := (relative.dropEnd 5).toString
       let canonicalPath ← IO.ofExcept ((canonicalModulePath rawName).mapError fun why => s!"{file}: {why}")
       if modules.any (fun old => old.chunk == chunk && old.canonicalPath == canonicalPath) then
