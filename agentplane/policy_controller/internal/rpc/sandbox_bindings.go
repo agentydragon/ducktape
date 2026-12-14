@@ -112,6 +112,10 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
 	}
+	// API-only controllers cannot verify Sandbox ownership, even for a known binding.
+	if s.environments == nil {
+		return nil, errSandboxEvidenceUnavailable
+	}
 	name, err := s.recordName(ctx, identitystore.Binding, request.GetBindingName(), request.GetBindingUid())
 	if err != nil {
 		return nil, err
