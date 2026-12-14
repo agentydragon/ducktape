@@ -1082,7 +1082,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: identity,
+		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)

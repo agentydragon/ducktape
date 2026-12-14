@@ -602,6 +602,7 @@ message InspectWorkloadRegistrationResponse {
   bool deleting = 5;
 }
 message EnsureWorkloadRegistrationRequest {
+  // Select the acting Identity by owner.subject.uid. A supplied subject name must match.
   WorkloadRegistrationOwner owner = 1;
   oneof binding {
     string pod_uid = 2;
