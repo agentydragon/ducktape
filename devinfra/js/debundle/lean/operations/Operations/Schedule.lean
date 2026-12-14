@@ -61,6 +61,10 @@ def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered links => .ordered links
   | .exchanged _ result _ => .behavioral result.strength result.holds
 
+theorem Checked.ordered_strength (links : HoistedFunctionLink.OrderedLinks a b) :
+    (Checked.ordered links : Checked ps a b allow).proof.strength = .allOutcomes := by
+  simp [Checked.proof, MoveProof.strength]
+
 def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutcomesFailure)
   | .ordered _ => none
   | .exchanged _ _ failure => failure

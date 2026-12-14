@@ -2428,6 +2428,7 @@ lean_proof_test(
         "Operations.GraphTrace",
         "Operations.GraphReadbackTrace",
         "Operations.GraphReadbackThenStep",
+        "Operations.Schedule",
         "Operations.UnitTrace",
     ],
     required_theorems = [
@@ -2435,6 +2436,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.runCheckedStartupThenHead_eq_of_match",
         "EsmSplit.Approaches.Operations.runDecodedStartupThenHead_eq_of_traceReadback",
         "EsmSplit.Approaches.Operations.GraphState.init_promises",
+        "EsmSplit.Approaches.Operations.GraphState.init_installation",
+        "EsmSplit.Approaches.Operations.Checked.ordered_strength",
+        "EsmSplit.Approaches.Operations.GraphState.apply_startupTraceRead",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_context",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_startupReadback",
@@ -2443,6 +2447,7 @@ lean_proof_test(
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
         ":operations_graph_trace",
+        ":operations_schedule",
     ],
 )
 

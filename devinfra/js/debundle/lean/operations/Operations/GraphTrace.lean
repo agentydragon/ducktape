@@ -131,6 +131,27 @@ def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
 
+/-- An accepted ordered operation connects both template installations to
+the source trace under the final display. Every live entry read uses the
+same cell and the state left by that completion or throw. -/
+theorem GraphState.apply_startupTraceRead {ps entry input state next op existing w fuel final ending}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : state.apply op existing = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    (admitted : HostPromise.Worlds ps w)
+    (source : CheckedLink state.installed w next.startupDisplay)
+    (trace : StartupTrace source fuel final ending) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
+    (∃ target : CheckedLink next.layout.installed w next.startupDisplay, StartupTrace target fuel final ending) ∧
+    ∀ cells, LinkedBehavior.exports w state.installed = some cells → ∀ name addr, (name, addr) ∈ cells →
+      StartupRead next.layout.installed next.startupDisplay fuel name addr ending (readCell addr final) := by
+  have log := applyAll_snoc (applyAll_nil (·.apply · existing) state) accepted
+  let checked : Checked ps state.installed next.layout.installed false :=
+    .ordered (apply_orderedLinks accepted ordered)
+  exact ⟨init_installation initialized, applyAll_installation initialized log,
+    checked.startupTraceRead (Checked.ordered_strength _) admitted source trace⟩
+
 /-- A normal run of the original and its transfer to the certified candidate,
 in the same admitted world, at the same bound and with the same final state. -/
 @[expose]

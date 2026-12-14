@@ -782,11 +782,19 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
 
 private theorem GraphState.init_installed {ps entry input state}
     (initialized : GraphState.init ps entry input = .ok state) :
-    state.Installed ∧ state.layout.moves = [] ∧ state.widths = input.widths := by
+    state.Installed ∧ state.layout.moves = [] ∧ state.widths = input.widths ∧
+      LinkedInput.installTemplates state.before state.templates = .ok state.installed := by
   simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
-  exact ⟨⟨‹LinkedInput.installTemplates _ _ = .ok _›, ‹PLift _›.down⟩, rfl, rfl⟩
+  have installed := ‹LinkedInput.installTemplates _ _ = .ok _›
+  exact ⟨⟨installed, ‹PLift _›.down⟩, rfl, rfl, installed⟩
+
+/-- The original link uses the input graph with its registered templates installed. -/
+theorem GraphState.init_installation {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) :
+    LinkedInput.installTemplates state.before state.templates = .ok state.installed :=
+  (init_installed initialized).2.2.2
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -2177,7 +2185,7 @@ theorem GraphState.applyAll_placement {ps entry input} {state next : GraphState}
     (initialized : GraphState.init ps entry input = .ok state)
     (accepted : applyAll (·.apply · existing) state ops = .ok next) :
     PlacementIntent.Realizes state.before input.widths (ops.flatMap Operation.moveOps) next.checked.program := by
-  obtain ⟨start, empty, widths⟩ := init_installed initialized
+  obtain ⟨start, empty, widths, _⟩ := init_installed initialized
   obtain ⟨_, original, install, moves, sizes⟩ := applyAll_installed accepted
   have placed := (install start).2
   rwa [moves, empty, List.nil_append, sizes, widths, original] at placed
