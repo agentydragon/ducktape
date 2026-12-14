@@ -15,6 +15,8 @@ set_option maxRecDepth 8000
 set_option maxHeartbeats 2000000
 
 attribute [local cbv_eval] List.mergeSort_singleton String.intercalate_singleton
+-- The realm heap is large, and these runs never read it.
+attribute [local cbv_opaque] builtins
 
 def request : Expr := .prim (.unresolvedImport (some "main") "../missing.mjs") []
 

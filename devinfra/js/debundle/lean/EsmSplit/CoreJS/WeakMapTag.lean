@@ -53,6 +53,12 @@ is unchanged, including when an inherited descriptor has a getter. -/
 theorem hasProp_host_symbol {s t : State W} {name : String} {key : SymbolId} {v : Val}
     (ok : hasProp (.symbol key) (.host name) s = .ok v t) :
     key = .wellKnown .toStringTag ∧ t = s ∧ ∃ found, v = .bool found ∧ FunctionTagResult s name found := by
+  cases keyable : key.keyable
+  · simp [hasProp, toKey, keyable, lift, bind, unknown] at ok
+  change (do match ← toKey (.symbol key) with
+    | .str k => observeHostIn name k
+    | k => hasHostSymbol name k : M W Val) s = .ok v t at ok
+  simp only [toKey, keyable, if_true] at ok
   change hasHostSymbol name (.symbol key) s = .ok v t at ok
   by_cases same : key = .wellKnown .toStringTag
   · subst key

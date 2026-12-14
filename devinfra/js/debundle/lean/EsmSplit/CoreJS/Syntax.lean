@@ -111,9 +111,10 @@ inductive RegExpGetter where
   | flag (letter : Char)
   deriving DecidableEq, Repr
 
-/-- The modeled well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
-A symbol joins only when every modeled operation that consults it does so; `Symbol.species` would
-need the Array and Promise methods to honor it. -/
+/-- The well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
+A symbol is honored (`all`) only when every modeled operation that consults it does so. The rest exist
+because intrinsics hold them (`Symbol.species`, `Array.prototype[Symbol.unscopables]`), but no program can
+use one as a key (`toKey`): `Symbol.species` would need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
@@ -126,8 +127,13 @@ inductive WellKnownSymbol where
   | isConcatSpreadable
   | dispose
   | asyncDispose
+  | species
+  | unscopables
+  | matchAll
+  | search
   deriving DecidableEq, Hashable, Repr
 
+/-- The honored symbols. -/
 def WellKnownSymbol.all : List WellKnownSymbol :=
   [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
@@ -144,6 +150,17 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .isConcatSpreadable => "isConcatSpreadable"
   | .dispose => "dispose"
   | .asyncDispose => "asyncDispose"
+  | .species => "species"
+  | .unscopables => "unscopables"
+  | .matchAll => "matchAll"
+  | .search => "search"
+
+def WellKnownSymbol.honored (sym : WellKnownSymbol) : Bool :=
+  WellKnownSymbol.all.contains sym
+
+/-- Every well-known symbol, by its `Symbol` member name, honored or not. -/
+def WellKnownSymbol.ofSpecMember? (member : String) : Option WellKnownSymbol :=
+  (WellKnownSymbol.all ++ ([.species, .unscopables, .matchAll, .search] : List WellKnownSymbol)).find? (·.member == member)
 
 def WellKnownSymbol.description (sym : WellKnownSymbol) : String :=
   "Symbol." ++ sym.member

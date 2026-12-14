@@ -54,9 +54,10 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
     IntegerViewKind.ofHostHandle? kind.name = none := by
   have heap : (initialState W regions display).heap[0]? = some builtins := by
     simp [initialState, Array.getElem?_append]
-  have atSlot (a : Addr) (root : a.region = 0) :
-      (initialState W regions display).objAt a = builtins[a.index]? := by
-    simp [State.objAt, root, heap]
+  have atSlot (a : Addr) (root : a.region = 0) (hand : a.index < handWritten.size := by
+        rw [handWritten_size]; first | decide | cases kind <;> decide) :
+      (initialState W regions display).objAt a = handWritten[a.index]? := by
+    simp [State.objAt, root, heap, builtins_getElem?_handWritten hand]
   have record : (initialState W regions display).objAt integerViewGlobals = some integerViewGlobalObject := by
     rw [atSlot _ rfl]
     rfl

@@ -10,6 +10,9 @@ are explicit CoreJS fixtures; this file does not add a decoder or a move rule. -
 
 open CoreJS CoreJS.LinkedBehavior
 
+-- The realm heap is large; these checks never read it.
+attribute [local cbv_opaque] builtins
+
 namespace SparseMetadataExamples
 
 set_option maxRecDepth 16000
