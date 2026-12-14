@@ -2,6 +2,7 @@ module
 
 import Operations.GraphReadbackTrace
 import Operations.GraphRealization
+import Operations.GraphReadbackThenStep
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -179,6 +180,74 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                           next.startupDisplay fuel final) baseline.symm) matched0
                       let startup : MatchedStartup next.promises next.installed next.layout.installed
                           next.startupDisplay := ⟨world, fuel, final, admittedNext, matched⟩
+                      let [job] := final.jobs.toList
+                        | throw (IO.userError "expected the traced startup's one FIFO job")
+                      let .reaction .fulfill (some capability) (some (.obj handler)) argument := job
+                        | throw (IO.userError "the traced FIFO head was not an ordinary fulfilled then reaction")
+                      unless argument == .undef do
+                        throw (IO.userError "the queued then reaction lost its actual undefined argument")
+                      let .obj capabilityPromise := capability.promise
+                        | throw (IO.userError "the queued then reaction lost its derived Promise")
+                      let some handlerObject := final.objAt handler
+                        | throw (IO.userError "the queued then reaction's stored handler is missing")
+                      let some (.closure _ captured _) := handlerObject.code
+                        | throw (IO.userError "the queued then reaction's stored handler is not the expected closure")
+                      unless captured.vars.lookup "progress" == some progressAddr do
+                        throw (IO.userError "the stored then handler did not capture the live progress export cell")
+                      let stepEq := runCheckedStartupThenHead_eq_of_match matched
+                      match sourceStep : runCheckedStartupThenHead next.startupDisplay fuel next.installed with
+                      | .ok (settledPromise, .undef) afterStep =>
+                        unless settledPromise == capabilityPromise do
+                          throw (IO.userError "the queued capability settled a different Promise")
+                        unless afterStep.jobs.toList == [] do
+                          throw (IO.userError "the FIFO job step did not leave the traced queue tail")
+                        let some settledObject := afterStep.objAt capabilityPromise
+                          | throw (IO.userError "the capability Promise disappeared after settlement")
+                        unless settledObject.promise == some (.fulfilled .undef) do
+                          throw (IO.userError "the handler's undefined completion did not fulfill its capability Promise")
+                        let .ok (.num 2) _ := readCell progressAddr afterStep
+                          | throw (IO.userError "the real progress export did not advance to 2 after its queued handler")
+                        unless progressAddr != decoyAddr do
+                          throw (IO.userError "the progress export unexpectedly aliases the same-valued decoy")
+                        let .ok (.num 42) _ := readCell decoyAddr afterStep
+                          | throw (IO.userError "the post-step wrong-cell control no longer reads the decoy value")
+                        have candidateStepEq :
+                            runCheckedStartupThenHead next.startupDisplay fuel next.layout.installed =
+                              .ok (settledPromise, .undef) afterStep := by
+                          rw [← stepEq, sourceStep]
+                        match candidateStep : runCheckedStartupThenHead next.startupDisplay fuel
+                            next.layout.installed with
+                        | .ok (candidatePromise, .undef) candidateAfter =>
+                          unless candidatePromise == settledPromise do
+                            throw (IO.userError "the installed exchange settled a different capability Promise")
+                          let .ok (.num 2) _ := readCell progressAddr candidateAfter
+                            | throw (IO.userError "the installed exchange did not read 2 from the same live progress address")
+                          let some candidateSettledObject := candidateAfter.objAt capabilityPromise
+                            | throw (IO.userError "the installed exchange lost the settled capability Promise")
+                          unless candidateSettledObject.promise == some (.fulfilled .undef) do
+                            throw (IO.userError "the installed exchange did not settle its capability to undefined")
+                          have samePostState : candidateAfter = afterStep := by
+                            rw [candidateStepEq] at candidateStep
+                            cases candidateStep
+                            rfl
+                          let _samePostState := samePostState
+                        | .ok (_, result) _ =>
+                          throw (IO.userError s!"the installed exchange returned unexpected {reprStr result}")
+                        | .throw value _ =>
+                          throw (IO.userError s!"the installed exchange's queued then handler threw {reprStr value}")
+                        | .unknown why _ =>
+                          throw (IO.userError s!"the installed exchange then step was unsupported: {why}")
+                        | .fuel => throw (IO.userError "the installed exchange then step exhausted fuel")
+                        | .violated promise =>
+                          throw (IO.userError s!"the installed exchange then step violated {promise}")
+                        pure ()
+                      | .throw value _ =>
+                        throw (IO.userError s!"the queued then handler abruptly threw {reprStr value}")
+                      | .unknown why _ =>
+                        throw (IO.userError s!"the queued then step was unsupported: {why}")
+                      | .fuel => throw (IO.userError "the queued then step exhausted its fuel")
+                      | .violated promise =>
+                        throw (IO.userError s!"the queued then step violated {promise}")
                       let stagedPublication ← printGraph input next fun staged => do
                         let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
                           initialized run exactRun staged.decoded admitted source trace
