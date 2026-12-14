@@ -104,6 +104,50 @@ If lag rises, check wire-to-projection and the storage phases. A high completion
 lag alone can include network buffering. For a single thread, use the
 [journal matching procedure](stream_latency.md) to correlate exact attempts.
 
+## History export backlog
+
+When `history_target` is configured, the Sampler exports these aggregate
+gauges from the shared PostgreSQL journal:
+
+- `sampler_history_export_pending_sessions` counts Sessions with entries beyond
+  their last completed History snapshot.
+- `sampler_history_export_pending_entries` sums those unexported journal
+  entries across Sessions.
+
+Each replica samples the same database-wide values. Use `max` across Sampler
+instances; summing them multiplies the backlog by the replica count. A failed
+database read omits both samples and leaves unrelated metrics exportable. These
+gauges exclude the separate HTTP-body handoff cleanup queue and do not expose
+Session identifiers.
+
+## PostgreSQL WAL and archive metrics
+
+Agentplane staging's CNPG Cluster adds `sampler_wal_metrics.yaml` to its own
+monitoring queries while retaining CNPG's standard query ConfigMap. The custom
+query is scoped to the `central_sampler` database for collection, then joins
+`pg_stat_statements.dbid` to `pg_database` to attribute top-level statement WAL
+bytes, records and full-page images across databases. Those series are named
+`cnpg_sampler_wal_bytes_total`, `cnpg_sampler_wal_records_total` and
+`cnpg_sampler_wal_fpi_total`, with a `datname` label. `cnpg_sampler_wal_cluster_*`
+series read PostgreSQL's cluster-wide `pg_stat_wal` counters. The custom
+queries are not part of the global CNPG monitoring Secret, so unrelated CNPG
+Clusters need no `central_sampler` database or `pg_stat_statements` extension.
+
+Calculate rates per PostgreSQL Pod before aggregating. Counter rates handle
+statistics resets and promotion to another Pod; select one current rate rather
+than summing per-Pod rates. `pg_stat_statements` can evict old query entries,
+which can lower its aggregate counters; Prometheus may interpret that decrease
+as a counter reset and show a rate spike. The top-level statement series also
+omit background and non-statement WAL, so compare them with the cluster total.
+
+The dashboard shows WAL bytes per reported full-page image as a workload-
+sensitive indicator. PostgreSQL does not expose a counter for the original
+uncompressed bytes or the bytes saved by `wal_compression`; the ratio is not a
+compression ratio. CNPG's `pg_stat_archiver` counters track archive activity
+and failures. The Agentplane database backup bucket gauges measure SeaweedFS
+logical and physical bytes for compressed base backups and WAL across the
+shared Cluster, including retention deletions in the net growth trend.
+
 ## Tuning buffered writes
 
 Set these optional central sampler fields in the environment's `central_sampler`

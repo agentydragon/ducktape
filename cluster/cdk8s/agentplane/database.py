@@ -8,12 +8,14 @@ from dataclasses import dataclass
 from typing import Literal
 
 from cdk8s import ApiObjectMetadata
+from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
     ClusterSpecManagedRolesPasswordSecret,
+    ClusterSpecMonitoringCustomQueriesConfigMap,
     ClusterSpecPostgresql,
     ClusterSpecPrimaryUpdateMethod,
     ClusterSpecResources,
@@ -24,6 +26,7 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecExtensionsEnsure,
 )
 from constructs import Construct
+from python.runfiles import Runfiles
 
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
@@ -33,6 +36,7 @@ from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
+_SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -144,6 +148,22 @@ class Db(Construct):
         if props.wal_compression is not None:
             postgresql_parameters["wal_compression"] = props.wal_compression
 
+        custom_queries = None
+        if env.central_sampler is not None:
+            query_file = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/agentplane/sampler_wal_metrics.yaml"
+            k8s.KubeConfigMap(
+                self,
+                "sampler-wal-metrics-queries",
+                metadata=k8s.ObjectMeta(name=_SAMPLER_WAL_METRICS_CONFIG_MAP, namespace=env.namespace),
+                data={"queries": query_file.read_text(encoding="utf-8")},
+            )
+            # Preserve CNPG's standard query ConfigMap while adding the
+            # Agentplane-specific queries only to this Cluster.
+            custom_queries = [
+                ClusterSpecMonitoringCustomQueriesConfigMap(name="cnpg-default-monitoring", key="queries"),
+                ClusterSpecMonitoringCustomQueriesConfigMap(name=_SAMPLER_WAL_METRICS_CONFIG_MAP, key="queries"),
+            ]
+
         postgres_cluster = cnpg.cluster(
             self,
             "cluster",
@@ -161,6 +181,7 @@ class Db(Construct):
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
             postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
+            custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
             managed=ClusterSpecManaged(

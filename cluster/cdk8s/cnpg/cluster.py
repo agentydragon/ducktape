@@ -18,6 +18,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecCertificates,
     ClusterSpecManaged,
     ClusterSpecMonitoring,
+    ClusterSpecMonitoringCustomQueriesConfigMap,
     ClusterSpecPlugins,
     ClusterSpecPostgresql,
     ClusterSpecPrimaryUpdateMethod,
@@ -143,6 +144,7 @@ def cluster(
     postgresql: ClusterSpecPostgresql | None = None,
     resources: ClusterSpecResources | None = None,
     primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None,
+    custom_queries_config_map: Sequence[ClusterSpecMonitoringCustomQueriesConfigMap] | None = None,
 ) -> Cluster:
     """`ref`'s CNPG `Cluster`. Keywords are `ClusterSpec` fields under the same names and types,
     except `initdb` (`bootstrap.initdb`; `None` leaves CNPG's default, an `app` database and
@@ -188,7 +190,9 @@ def cluster(
                 )
             ),
             # TODO: Migrate to manually managed PodMonitors (enablePodMonitor is deprecated).
-            monitoring=ClusterSpecMonitoring(enable_pod_monitor=True),
+            monitoring=ClusterSpecMonitoring(
+                enable_pod_monitor=True, custom_queries_config_map=custom_queries_config_map
+            ),
         ),
     )
 

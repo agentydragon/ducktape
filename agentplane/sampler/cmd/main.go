@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
@@ -117,6 +118,16 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("logs_directory", err)
 	}
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
+	if settings.HistoryTarget != "" {
+		registration, err := exportmetrics.Register(otel.Meter("agentplane/sampler/export"), func(ctx context.Context) (exportmetrics.Backlog, error) {
+			backlog, err := store.HistoryExportBacklog(ctx, settings.HistoryTarget)
+			return exportmetrics.Backlog{PendingSessions: backlog.PendingSessions, PendingEntries: backlog.PendingEntries}, err
+		})
+		if err != nil {
+			return atStartupStage("history_export_metrics", err)
+		}
+		defer registration.Unregister()
+	}
 	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
