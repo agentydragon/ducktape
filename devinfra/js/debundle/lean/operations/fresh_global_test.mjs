@@ -210,3 +210,43 @@ test("permission cannot authorize writes through a compiled alias or conflicting
     check("globalThis.__cache = seed;", [...flags, "--host-promise", promise], /isolated reference/);
   }
 });
+
+test("strict startup refuses transient inheritance through the VM global prototype", () => {
+  // The VM has a mutable object between globalThis and Object.prototype.
+  // Looking only before and after startup misses both changes.
+  const read = `
+    const parent = Object.getPrototypeOf(globalThis);
+    parent.__cache = 7;
+    parent.navigator = true;
+    const value = globalThis.__cache;
+    const tag = typeof navigator;
+    delete parent.__cache;
+    delete parent.navigator;
+    if ("__cache" in globalThis || "navigator" in globalThis) throw 1;
+    if (value === 7 && tag === "boolean") throw 2;
+  `;
+  const write = `
+    const root = Function("return this")();
+    const getParent = Object.getPrototypeOf;
+    const parent = getParent(root);
+    let observed;
+    Object.defineProperty(parent, "__cache", {
+      configurable: true, set(value) { observed = value; }
+    });
+    globalThis.__cache = 7;
+    delete globalThis.__cache;
+    delete parent.__cache;
+    if ("__cache" in globalThis) throw 1;
+    if (observed === 7) throw 2;
+  `;
+  for (const [body, flags] of [
+    [read, [...fresh, ...absent, "--host-promise", "ecmascript"]],
+    [write, [...fresh, ...isolated, permission]],
+  ]) {
+    assert.throws(
+      () => runInNewContext('"use strict";' + body),
+      (e) => e === 2
+    );
+    check(body, flags, /prototype of a primitive or a host value/);
+  }
+});
