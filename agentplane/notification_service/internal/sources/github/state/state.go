@@ -63,9 +63,17 @@ func NewSubjectKey(repositoryID int64, subject githubmodel.Subject) (SubjectKey,
 
 // RefreshKey identifies a shared access, subject, or pull request resource refresh row.
 type RefreshKey interface {
+	// ResourceName is a bounded category for refresh metrics, never a row identifier.
+	ResourceName() string
 	// refresh is the table holding the key's row, with the refresh lease's columns, and the row's key values.
 	refresh() (lease.Table, []any)
 }
+
+func (AccessKey) ResourceName() string           { return "access" }
+func (k SubjectKey) ResourceName() string        { return k.Kind }
+func (k CommitRefreshKey) ResourceName() string  { return string(k.Event) }
+func (ReviewRefreshKey) ResourceName() string    { return string(githubmodel.EventPullRequestReview) }
+func (k CommentRefreshKey) ResourceName() string { return string(k.Event) }
 
 // refreshTable is a table of shared refresh rows identified by key; each row's claim/claim_until is a lease.
 func refreshTable(name string, key ...string) lease.Table {

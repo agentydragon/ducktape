@@ -290,6 +290,16 @@ lookups have a separate App budget. Token mints and subsequent pages count again
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
 `Retry-After` suspend requests within that scope.
 
+A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
+compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
+
+- `agentplane_notifications_github_pr_api_requests_total` counts request attempts by `outcome`.
+  `admitted` charges the budget. `local_pacing` and `github_backoff` defer the request before
+  it reaches GitHub. An active GitHub block takes precedence when both limits apply.
+- `agentplane_notifications_github_pr_api_rate_limits_total` counts GitHub responses that
+  impose a block, including successful responses with no quota remaining. One such response
+  can defer many later requests.
+
 During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
 idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the
 interval. On rollback leave the budget table in place and verify webhook-triggered delivery.

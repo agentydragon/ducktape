@@ -9,7 +9,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func TestPeriodicPRRepairConvergesWithoutWebhooksAfterRestart(t *testing.T) {
@@ -128,7 +131,26 @@ func TestPRMaintenanceSeedsOnlyIdleLiveFollowers(t *testing.T) {
 	}
 }
 
+func requireBudgetCount(t *testing.T, data map[string]metricdata.Metrics, name, resource, scope, outcome string, want int64) {
+	t.Helper()
+	labels := []attribute.KeyValue{attribute.String("resource", resource), attribute.String("scope", scope)}
+	if outcome != "" {
+		labels = append(labels, attribute.String("outcome", outcome))
+	}
+	expected := attribute.NewSet(labels...)
+	for _, point := range data[name].Data.(metricdata.Sum[int64]).DataPoints {
+		if point.Attributes.Equals(&expected) {
+			if point.Value != want {
+				t.Errorf("%s %v = %d, want %d", name, labels, point.Value, want)
+			}
+			return
+		}
+	}
+	t.Errorf("missing %s %v", name, labels)
+}
+
 func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing.T) {
+	reader := metrics.Global(t)
 	h := newHarness(t)
 	reviewsOnly := githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}
 	h.follow(pullRequestSource(7, reviewsOnly), "first")
@@ -139,6 +161,9 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
 		t.Fatal(err)
 	}
 
+	beforePages := metrics.Collect(t, reader)
+	requireBudgetCount(t, beforePages, apiRequestsMetric, "pull_request_review", "installation", "admitted", 2)
+	requireBudgetCount(t, beforePages, apiRequestsMetric, "pull_request_review", "installation", "local_pacing", 0)
 	h.provider.prRequestSpacing = time.Hour
 	h.provider.prRequestBurst = 1
 	h.fake.Forget()
@@ -184,9 +209,14 @@ func TestPRRequestBudgetPersistsDebtAndLetsAnAdmittedCollectionFinish(t *testing
         SELECT count(*) FROM github_review_refresh WHERE subject_key = '8' AND claim IS NULL AND error IS NULL`); working != 1 {
 		t.Fatal("budget admission should release the review lease without recording a GitHub error")
 	}
+	data := metrics.Collect(t, reader)
+	requireBudgetCount(t, data, apiRequestsMetric, "pull_request_review", "installation", "admitted", 4)
+	requireBudgetCount(t, data, apiRequestsMetric, "pull_request_review", "installation", "local_pacing", 1)
+	requireBudgetCount(t, data, apiRateLimitsMetric, "pull_request_review", "installation", "", 0)
 }
 
 func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testing.T) {
+	reader := metrics.Global(t)
 	h := newHarness(t)
 	sub := h.follow(pullRequestSource(7), "follow")
 	claim := h.claim()
@@ -204,6 +234,11 @@ func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testin
 	if checks, statuses := h.fake.Count(checkRunsPath), h.fake.Count(commitStatusesPath); checks != 1 || statuses != 0 {
 		t.Fatalf("requests = %d checks, %d statuses; want the check's rate limit to defer the status request", checks, statuses)
 	}
+	data := metrics.Collect(t, reader)
+	requireBudgetCount(t, data, apiRateLimitsMetric, "check_run", "installation", "", 1)
+	requireBudgetCount(t, data, apiRequestsMetric, "status", "installation", "github_backoff", 1)
+	requireBudgetCount(t, data, apiRequestsMetric, "status", "installation", "local_pacing", 0)
+	requireBudgetCount(t, data, apiRateLimitsMetric, "status", "installation", "", 0)
 	next := h.subscription(sub.ID).NextSourceCheckAt
 	if next == nil || time.Until(*next) < 110*time.Second || time.Until(*next) > 120*time.Second {
 		t.Fatalf("next check = %v; want GitHub's retry delay", next)
@@ -211,10 +246,31 @@ func TestPRBudgetSharesProviderBackoffAcrossResourcesInOneInstallation(t *testin
 	h.restart()
 	ctx := t.Context()
 	app, spacing, burst := h.provider.appID, h.provider.prRequestSpacing, h.provider.prRequestBurst
-	if err := h.provider.state.TakeAPIRequest(ctx, app, baseInstallation, spacing, burst, true); err == nil {
+	if _, err := h.provider.state.TakeAPIRequest(ctx, app, baseInstallation, spacing, burst, true); err == nil {
 		t.Fatal("another replica admitted a continuation before the provider backoff")
 	}
-	if err := h.provider.state.TakeAPIRequest(ctx, app, forkInstallation, spacing, burst, false); err != nil {
+	if _, err := h.provider.state.TakeAPIRequest(ctx, app, forkInstallation, spacing, burst, false); err != nil {
 		t.Fatalf("GitHub rate limit escaped to another installation: %v", err)
 	}
+}
+
+func TestPRBudgetSeparatesAppDiscoveryFromInstallationAndTokenMint(t *testing.T) {
+	reader := metrics.Global(t)
+	h := newHarness(t)
+	h.follow(pullRequestSource(7), "follow")
+	// Authorization at subscription creation is outside the PR repair budget.
+	before := metrics.Collect(t, reader)
+	requireBudgetCount(t, before, apiRequestsMetric, "access", "app", "admitted", 0)
+	requireBudgetCount(t, before, apiRequestsMetric, "access", "installation", "admitted", 0)
+
+	h.restart() // Discard the installation token cached during authorization.
+	postgres.Exec(t, h.db, "UPDATE github_repository_access SET valid_until = NULL")
+	h.fake.Respond("/repos/owner/repo/installation", http.StatusOK,
+		map[string]string{"X-RateLimit-Remaining": "0"}, `{"id":11}`)
+	h.reconcileAll(h.claim())
+	data := metrics.Collect(t, reader)
+	requireBudgetCount(t, data, apiRequestsMetric, "access", "installation", "admitted", 2)
+	requireBudgetCount(t, data, apiRequestsMetric, "access", "app", "admitted", 1)
+	requireBudgetCount(t, data, apiRateLimitsMetric, "access", "app", "", 1)
+	requireBudgetCount(t, data, apiRateLimitsMetric, "access", "installation", "", 0)
 }
