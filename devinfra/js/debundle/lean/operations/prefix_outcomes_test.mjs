@@ -348,3 +348,85 @@ test("the third request sees both earlier writes and its throw skips the continu
     assert.deepEqual(await play("expired", "permit", true), [...confirmed, "wrong"]);
   }
 });
+
+test("retained reentry keeps the live alias after a callback return or throw", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { host, register, adjust, confirm } from "./host.mjs";
+    export const marker = true;
+    export let live = null;
+    function receive(next) {
+      live = next;
+      if (next) throw "delivery";
+      return next;
+    }
+    host.read = () => live;
+    const saved = register;
+    const finish = confirm;
+    export const result = saved(receive);
+    export let mirror = adjust(live);
+    export const answer = finish(receive);
+    export { live as current };`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { argument: false, mode: "accepted", events: [] };
+    export function register(callback) {
+      host.callback = callback;
+      host.events.push(["register", host.read()]);
+      try {
+        host.events.push(["return", callback(host.argument), host.read()]);
+      } catch (error) {
+        host.events.push(["throw", error, host.read()]);
+      }
+      if (host.mode === "closed") throw "closed";
+      return true;
+    }
+    export function adjust(value) {
+      host.events.push(["adjust", value]);
+      return value;
+    }
+    export function confirm(callback) {
+      host.events.push(["confirm", callback === host.callback, host.read()]);
+      if (host.mode === "expired") throw "expired";
+      return "accepted";
+    }`
+  );
+  const out = splitConfirmation(entry);
+  for (const tree of [input, out]) {
+    for (const argument of [false, true]) {
+      for (const mode of ["closed", "expired", "accepted"]) {
+        const dir = temp();
+        cpSync(tree, dir, { recursive: true });
+        const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+        host.argument = argument;
+        host.mode = mode;
+        const start = import(pathToFileURL(path.join(dir, "entry.mjs")));
+        if (mode === "accepted") {
+          const api = await start;
+          assert.equal(api.answer, "accepted");
+          assert.equal(api.result, true);
+          assert.equal(api.current, argument);
+          const deliver = host.callback;
+          if (argument) assert.equal(deliver(false), false);
+          else
+            assert.throws(
+              () => deliver(true),
+              (reason) => reason === "delivery"
+            );
+          assert.equal(api.live, !argument);
+          assert.equal(api.current, !argument);
+          assert.equal(api.mirror, argument);
+        } else {
+          await assert.rejects(start, (reason) => reason === mode);
+          assert.equal(host.read(), argument);
+        }
+        const events = [["register", null], argument ? ["throw", "delivery", true] : ["return", false, false]];
+        if (mode !== "closed") events.push(["adjust", argument], ["confirm", true, argument]);
+        assert.deepEqual(host.events, events);
+      }
+    }
+  }
+});
