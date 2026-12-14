@@ -1,4 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 
 package(default_testonly = True)
 
@@ -37,5 +38,12 @@ lean_proof_test(
         "WindowClock.evaluate",
         "WindowClock.profile",
     ],
+    deps = [":eval"],
+)
+
+executable_test(
+    name = "controls_test",
+    src = "WindowClock/Controls.lean",
+    module_system = True,
     deps = [":eval"],
 )
