@@ -60,3 +60,5 @@ assert.deepEqual([allocation.a(), allocation.b(), allocation.c()], [7, 9, 7]);
 assert.equal(allocation.leftText, "function () { /* A */ return value; }");
 assert.equal(allocation.b.toString(), allocation.leftText);
 assert.equal(allocation.rightText, "function () { /* B */ return value; }");
+assert.equal(allocation.first, allocation.leftText);
+assert.equal(allocation.repeat, allocation.leftText);
