@@ -53,3 +53,10 @@ for (const name of [
 ]) {
   assert.equal(existsSync(path.join(root, name)), false, name);
 }
+
+const allocation = await import(pathToFileURL(path.join(root, "allocation", "entry.mjs")).href);
+assert.notEqual(allocation.a, allocation.b);
+assert.deepEqual([allocation.a(), allocation.b(), allocation.c()], [7, 9, 7]);
+assert.equal(allocation.leftText, "function () { /* A */ return value; }");
+assert.equal(allocation.b.toString(), allocation.leftText);
+assert.equal(allocation.rightText, "function () { /* B */ return value; }");

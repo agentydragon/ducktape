@@ -204,6 +204,29 @@ def Allocation.check? {initial : State World.probe}
           ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
     else none
 
+/-- Check the live capture and empty reader entry. Since the value call
+preserves the entire state, its output state is the source read's input. -/
+def Allocation.observe? {initial : State World.probe}
+    (r : Allocation origin initial fn arg) (current : State World.probe) (receiver : Addr)
+    (n : Nat) : Option (PLift (
+      callFn (n + 4) (.obj receiver) .undef [] current = .ok arg current ∧
+      RecursiveSource.call (some c.view) (n + 1) (.obj functionToString) (.obj receiver) [] current =
+        .ok (.str origin.text) current)) := do
+  let ⟨_, live, source⟩ ← r.check? current receiver n
+  let closed := captured r.env origin.d.child
+  match binding : closed.vars.lookup origin.d.param with
+  | none => none
+  | some cell =>
+    let ⟨value⟩ ← SyntaxMatch.scalarEq (current.cellAt cell) (some ⟨some arg, true⟩)
+    match entry : enterFunction origin.d.child closed .undef [] .undef current with
+    | .ok inner after =>
+      let ⟨scope⟩ ← SyntaxMatch.scalarEq inner { closed with this := .undef }
+      let ⟨unchanged⟩ ← StateMatch.probe after current
+      return ⟨by
+        rw [scope, unchanged] at entry
+        exact ⟨Live.call live entry binding value n, source⟩⟩
+    | _ => none
+
 /-- Even a second approved key cannot substitute for the allocated site's key. -/
 theorem Allocation.no_swap (r : Allocation origin start fn arg) {o g scope fields key}
     (found : r.state.objAt r.addr = some o) (code : o.code = some (.closure g scope fields))

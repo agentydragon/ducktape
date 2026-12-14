@@ -3022,6 +3022,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.check?",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.live",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.no_swap",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.observe?",
         "EsmSplit.Approaches.Operations.SourceAllocation.origin?",
         "EsmSplit.Approaches.Operations.SourceAllocation.allocate?",
         "EsmSplit.Approaches.Operations.SourceAllocation.Live.call",
@@ -3059,6 +3060,7 @@ test_runner(
     src = "Operations/SourceEvidenceReplayTest.lean",
     module_system = True,
     deps = [
+        ":operations_source_allocation",
         ":operations_source_evidence_replay",
         ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:estree_emit",
