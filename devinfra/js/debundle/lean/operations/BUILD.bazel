@@ -1851,6 +1851,7 @@ lean_library(
     srcs = ["Operations/GraphReadbackThenStep.lean"],
     module_system = True,
     deps = [
+        ":operations_graph_readback_trace",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
@@ -1869,6 +1870,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupTrace.transfer",
         "EsmSplit.Approaches.Operations.runCheckedStartupThenHead_eq_of_match",
+        "EsmSplit.Approaches.Operations.runDecodedStartupThenHead_eq_of_traceReadback",
         "EsmSplit.Approaches.Operations.GraphState.init_promises",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_baseline",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_context",

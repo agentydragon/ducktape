@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+public import Operations.GraphReadbackTrace
 public import Operations.UnitTrace
 
 @[expose] public section
@@ -30,15 +31,25 @@ def validCapability (handed : Array Addr)
       resolve != reject && resolvesPromise && rejectsPromise
   | _, _ => false
 
+/-- The accepted then callback must still be the handler captured by the
+traced job, and its `progress` binding must still point at the public cell. -/
+def validThenHandler (expectedHandler progressCell : Addr)
+    (state : State w) (handler : Addr) : Bool :=
+  handler == expectedHandler &&
+    match (state.objAt handler).bind Obj.code with
+    | some (.closure _ captured _) => captured.vars.lookup "progress" == some progressCell
+    | _ => false
+
 /-- Run only one ordinary fulfilled `.then` job whose handler returns
 `undefined`. The queue head is removed before the handler runs, and the
 capability's own resolving functions must settle its pending intrinsic
-promise to that exact primitive. Other heads, malformed records, abrupt
-handler outcomes, and results needing Promise resolution stop without success.
-This is a local step, not a host checkpoint or queue-draining claim. -/
+promise to that exact primitive. The stored handler must retain the expected
+public-cell capture. Other heads, malformed records, abrupt handler outcomes,
+and results needing Promise resolution stop without success. This is a local
+step, not a host checkpoint or queue-draining claim. -/
 def runThenFulfillmentHead {w : World} (fuel : Nat)
-    (validCapabilityFor : State w → Addr → PromiseCapability → Bool) :
-    M w (Addr × Val) := do
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool) : M w (Addr × Val) := do
   let before ← getState
   let .reaction .fulfill (some capability) (some (.obj handler)) argument :: later :=
       before.jobs.toList
@@ -50,6 +61,8 @@ def runThenFulfillmentHead {w : World} (fuel : Nat)
     | unknown "the then reaction capability Promise is not pending"
   unless validCapabilityFor before promise capability do
     unknown "the then reaction capability has malformed resolving functions"
+  unless validHandlerFor before handler do
+    unknown "the then reaction handler does not retain the traced public-cell capture"
 
   modifyState fun state => { state with jobs := later.toArray }
   let result ← callFn fuel (.obj handler) .undef [argument]
@@ -68,13 +81,46 @@ Startup failures retain their original result; only a normal completed startup
 reaches the bounded job step. -/
 def runCheckedStartupThenHead (w : World)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool)
     (display : Display) (fuel : Nat) (program : Program) : Res w (Addr × Val) :=
   match runProgram w display fuel program with
-  | .ok () state => runThenFulfillmentHead fuel validCapabilityFor state
+  | .ok () state => runThenFulfillmentHead fuel validCapabilityFor validHandlerFor state
   | .throw value state => .throw value state
   | .unknown why state => .unknown why state
   | .fuel => .fuel
   | .violated promise => .violated promise
+
+/-- Decode the staged program's template installation at runtime before
+running its startup and one bounded FIFO head. An installation error remains
+`none`; the caller may only treat success as a modeled run. -/
+def runDecodedStartupThenHead (w : World)
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool)
+    (display : Display) (fuel : Nat) {actual : Except String Program}
+    (templates : List LinkedInput.TemplateSite) : Option (Res w (Addr × Val)) :=
+  match actual >>= (LinkedInput.installTemplates · templates) with
+  | .error _ => none
+  | .ok installed => some (runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel installed)
+
+/-- The source trace and the staged installed trace end in the same concrete
+state. Stepping the actual staged installation therefore gives the same
+result and post-state as stepping that traced state directly. -/
+theorem runDecodedStartupThenHead_eq_of_traceReadback
+    {w : World} {source installed : Program} {actual : Except String Program}
+    {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
+    {module : String} {cell : Addr} {final : State w}
+    (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool)
+    (sourceRun : runProgram w display fuel source = .ok () final)
+    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (progressReadback : StartupTraceReadback installed display fuel module "progress"
+      cell final (.ok ()) (readCell cell final)) :
+    some (runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel source) =
+      runDecodedStartupThenHead (actual := actual) w validCapabilityFor validHandlerFor display fuel templates := by
+  unfold runDecodedStartupThenHead
+  rw [installation]
+  obtain ⟨target, cells, resolved, member, trace, installedRun, read⟩ := progressReadback
+  simp [runCheckedStartupThenHead, sourceRun, installedRun]
 
 /-- An exact completed startup match gives both programs the same full state,
 including their queued jobs. Applying the same bounded head step therefore
@@ -82,9 +128,10 @@ produces the same result and post-state. -/
 theorem runCheckedStartupThenHead_eq_of_match {w : World} {before after : Program} {display : Display}
     {fuel : Nat} {final : State w}
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
+    (validHandlerFor : State w → Addr → Bool)
     (matched : EsmSplit.Approaches.Operations.StartupMatch before after w display fuel final) :
-    runCheckedStartupThenHead w validCapabilityFor display fuel before =
-      runCheckedStartupThenHead w validCapabilityFor display fuel after := by
+    runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel before =
+      runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel after := by
   unfold runCheckedStartupThenHead
   rw [matched.source, matched.candidate]
 
