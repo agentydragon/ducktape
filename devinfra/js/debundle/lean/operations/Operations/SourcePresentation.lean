@@ -1,0 +1,101 @@
+module
+
+public import Operations.CallableReceiver
+public import EsmSplit.ESTree.OutputCheck
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.SourcePresentation
+
+open CoreJS ModuleFiles CallableReceiver
+
+inductive Mode where
+  | unchanged
+  | final
+
+abbrev Key := Nat × Nat
+
+/-- Input-only prediction. The original parser supplies UTF-16 identifier
+spans; only the final accepted binding map selects replacement spellings.
+Use the original node too, so no emitted literal can authorize an edit. -/
+def expected? (plan : Plan) (mode : Mode) (key : Key) : Option String := do
+  let unit ← (plan.initial.locateUnitSource (.ofNat key.1)).toOption
+  guard (plan.final.locateUnit (.ofNat key.1) == some (unit.module, unit.ordinal))
+  let [(_, raw)] := plan.sources.filter (·.1 == unit.module) | none
+  let [part] := plan.final.parts.toList.filter (·.file.name == unit.module) | none
+  guard (part.file.source == raw)
+  let original := CallableSource.Location.mk raw unit.node
+  let pristine ← CallableSource.raw? original key.1 key.2
+  match mode with
+  | .unchanged => return pristine
+  | .final =>
+    let spans ← CallableSource.ranges? key.1 unit.node.item
+    let span ← spans[key.2 - 1]?
+    let input ← (ESTree.OutputCheck.original raw part.renames).toOption
+    (input.renderSlice span (ESTree.Node.ofModuleItem unit.node.item)).toOption
+
+variable {plan : Plan} {tree : Readback} {fuel : Nat} {mode : Mode} {name : String}
+
+structure View (r : Replay plan tree fuel) (mode : Mode) (name : String) where
+  cell : Addr
+  addr : Addr
+  key : Key
+  text : String
+  original : r.original.receiver? name = some (cell, addr)
+  staged : r.staged.receiver? name = some (cell, addr)
+  before : keyAt? r.original.state addr = some key
+  after : keyAt? r.staged.state addr = some key
+  derived : expected? plan mode key = some text
+  physical : ∃ src dst, CallableSource.locations? plan.input plan.initial plan.final tree key.1 =
+    some (src, dst) ∧ CallableSource.raw? dst key.1 key.2 = some text
+
+variable {r : Replay plan tree fuel}
+
+/-- The caller chooses the public export, never a source coordinate or text. -/
+def check? (r : Replay plan tree fuel) (mode : Mode) (name : String) : Option (View r mode name) := do
+  match source : r.original.receiver? name with
+  | none => none
+  | some (cell, addr) =>
+    if staged : r.staged.receiver? name = some (cell, addr) then
+      match before : keyAt? r.original.state addr with
+      | none => none
+      | some key =>
+        if after : keyAt? r.staged.state addr = some key then
+          match derived : expected? plan mode key with
+          | none => none
+          | some text =>
+            match located : CallableSource.locations? plan.input plan.initial plan.final tree key.1 with
+            | none => none
+            | some (src, dst) =>
+              if exactText : CallableSource.raw? dst key.1 key.2 = some text then
+                return ⟨cell, addr, key, text, source, staged, before, after, derived, src, dst, located, exactText⟩
+              else none
+        else none
+    else none
+
+theorem View.installed (v : View r mode name) :
+    (GraphRealization.decode plan.input plan.final tree >>=
+      (LinkedInput.installTemplates · plan.final.templates)) = .ok plan.final.layout.installed ∧
+    runProgram World.probe plan.final.startupDisplay fuel plan.final.layout.installed = .ok () r.staged.state ∧
+    r.original.exportCell? name = some v.cell ∧ r.staged.exportCell? name = some v.cell ∧
+    (∀ s ∈ [r.original.state, r.staged.state], ∃ b o f env fields,
+      s.cellAt v.cell = some b ∧ b.value = some (.obj v.addr) ∧
+      s.objAt v.addr = some o ∧ o.proxy = none ∧
+      o.code = some (.closure f env fields) ∧ f.kind = .normal ∧ f.sourceSite = some v.key) ∧
+    expected? plan mode v.key = some v.text ∧
+    ∃ src dst, CallableSource.locations? plan.input plan.initial plan.final tree v.key.1 =
+      some (src, dst) ∧ CallableSource.raw? dst v.key.1 v.key.2 = some v.text := by
+  obtain ⟨left, b, hb, vb⟩ := Run.live v.original
+  obtain ⟨right, c, hc, vc⟩ := Run.live v.staged
+  refine ⟨r.physical.installed, r.normal.2, left, right, ?_, v.derived, v.physical⟩
+  intro s hs
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with rfl | rfl
+  · obtain ⟨o, f, env, fields, h⟩ := keyAt_closure v.before
+    exact ⟨b, o, f, env, fields, hb, vb, h⟩
+  · obtain ⟨o, f, env, fields, h⟩ := keyAt_closure v.after
+    exact ⟨c, o, f, env, fields, hc, vc, h⟩
+
+end EsmSplit.Approaches.Operations.SourcePresentation
+
+end

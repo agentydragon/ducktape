@@ -2751,6 +2751,26 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_source_presentation",
+    testonly = True,
+    srcs = ["Operations/SourcePresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_receiver",
+        "//devinfra/js/debundle/lean:estree_output_check",
+    ],
+)
+
+lean_proof_test(
+    name = "source_presentation_axioms_test",
+    modules = ["Operations.SourcePresentation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourcePresentation.View.installed",
+    ],
+    deps = [":operations_source_presentation"],
+)
+
+lean_library(
     name = "operations_input_slices",
     testonly = True,
     srcs = ["Operations/InputSlices.lean"],
