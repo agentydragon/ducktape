@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { certifyMove, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
@@ -131,7 +132,42 @@ test("a Worker type probe can observe an initializer advanced before it", () => 
   assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
-test("public-field installation must precede an observable record initializer", () => {
+test("a temporary inherited setter intercepts a callback despite absence before and after", () => {
+  const source = `
+    const alias = Object.getPrototypeOf(globalThis);
+    let captured;
+    Object.defineProperty(alias, "saveItem", { configurable: true, set(fn) { captured = fn; } });
+    globalThis.saveItem = () => 42;
+    delete alias.saveItem;
+    captured();
+  `;
+  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
+  assert.equal("saveItem" in context, false);
+  assert.equal(vm.runInContext(source, context), 42);
+  assert.equal("saveItem" in context, false);
+
+  const { entry, operation, out } = stageMove(source, [0], "prototype.mjs");
+  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  assert.equal(refused.guarantee, "all-outcomes");
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "unsupported host reference globalThis");
+
+  // A Window identity answers the binding lookup but cannot describe its prototype.
+  const window = strictRefusal([
+    "--host-promise",
+    "ecmascript",
+    "--host-promise",
+    "window-startup",
+    entry,
+    operation,
+    out,
+  ]);
+  assert.equal(window.guarantee, "all-outcomes");
+  assert.equal(window.reference.end, "stopped");
+  assert.equal(window.reference.reason, "the prototype of a primitive or a host value");
+});
+
+test("public-field installation must precede an observable record initializer", async (t) => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
   const entry = path.join(dir, "entry.mjs");
   const reordered = path.join(dir, "reordered.mjs");
@@ -169,13 +205,9 @@ test("public-field installation must precede an observable record initializer", 
   function split(name, units) {
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
-    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units }]));
     return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
-
-  const before = { output: "unset\n", error: "RangeError" };
-  assert.deepEqual(observeModule(entry, host), before);
-  assert.deepEqual(observeModule(reordered, host), { output: "KeyA\n", error: "RangeError" });
 
   // Moving the declarations together keeps the actual field installation
   // and the record initializer in source order.
@@ -186,10 +218,36 @@ test("public-field installation must precede an observable record initializer", 
     level: "all-outcomes",
     reason: "an object is written to a property of host value window",
   });
-  assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
+  const emitted = path.join(ordered.out, "entry.mjs");
 
-  const early = split("early", [0, 1, 2, 4]);
-  assert.match(strictRefusal(early.args).refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  await t.test("the original and ordered preview install a live callback in a fresh realm", () => {
+    // Use a new process for each entry so neither can reuse the other's callback.
+    const check = `
+      import assert from "node:assert/strict";
+      import { pathToFileURL } from "node:url";
+      assert.equal("readCodes" in globalThis, false);
+      await import(pathToFileURL(process.argv[1]));
+      const read = globalThis.readCodes;
+      const codes = read();
+      assert.equal(codes.A, "KeyA");
+      codes.A = "edited";
+      assert.equal(globalThis.readCodes(), codes);
+      assert.equal(read().A, "edited");
+    `;
+    for (const file of [entry, emitted]) {
+      execFileSync(process.execPath, ["--input-type=module", "-e", check, file]);
+    }
+  });
+
+  await t.test("the prototype trap sees the uninitialized record unless the move runs it early", () => {
+    const before = { output: "unset\n", error: "RangeError" };
+    assert.deepEqual(observeModule(entry, host), before);
+    assert.deepEqual(observeModule(emitted, host), before);
+    assert.deepEqual(observeModule(reordered, host), { output: "KeyA\n", error: "RangeError" });
+
+    const early = split("early", [0, 1, 2, 4]);
+    assert.match(strictRefusal(early.args).refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  });
 });
 
 test("clipboard probing can observe a later numeric initializer", () => {
