@@ -3217,11 +3217,13 @@ The options:
 - **Keep it per Session.** This is the current choice.
 - **Make it per (Session, attached Sandbox).** This only means something once attachments can change
   after creation.
+- **Initialize once per workspace.** [Workspace setup](session_environment_model.md#owner-unavailability)
+  may have to wait for compute with an Identity authorized to clone the repository.
 - **Drop it.** Removing it deletes the field from both `CreateSession`s, the Dispatcher record and
   every input. It also removes the Runtime setup job, four journal events, the sampler's setup path and
-  block, and the App's setup UI. Clones would move to Sandbox bootstrap, giving one checkout shared by
-  all Sessions, or to the agent's first turn. That loses isolated per-Session checkouts on shared
-  Sandboxes and the structured never-replayed failure.
+  block, and the App's setup UI. Consider dropping Environment initialization scripts too.
+  Instructions could ask each Session to clone into its own directory on the first turn.
+  Compare that with today's behavior of blocking work when setup fails.
 
 **Earlier operator lean, 2026-11-04:** the current Session `setup_script` may belong to the
 Environment instead. Compare Environment creation/bootstrap, an explicitly scoped attachment or

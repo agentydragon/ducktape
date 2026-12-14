@@ -705,9 +705,14 @@ For example, show which Session attempted setup, the exit status and relevant ou
 Users should be able to close or archive the failed Session and start a new one with
 corrected configuration. Do not offer an in-place retry of a failed setup script.
 
-**Setup and environment wake are explicit policy questions:** the operator suspects today's
-Session `setup_script` belongs to the Environment instead. Decide its owner, possible attachment or
-workspace scope, explicit authority, readiness/failure and no-replay behavior under
+**Setup remains open (2026-12-14).** Consider removing both Session setup and Environment
+initialization scripts. Instructions could tell the Session which repository to clone and
+how to prepare it. There is no current need for a script that runs on resume.
+
+If scripted workspace setup stays, prefer running it once when creating the workspace.
+The workspace may exist before any compute can act as an Identity authorized to clone
+a private repository. Could setup wait until the first mount with that authority?
+Compare the options for shared workspaces and delegated Sessions under
 [`SESSION_ENVIRONMENT_SETUP_DESIGN`](task_dag.md#session_environment_setup_design--choose-where-setup-belongs).
 A zero-Environment Session cannot run an Environment script; do not silently select a target or
 implicitly repeat setup on later attachments. Opening must not require wake for acknowledgement;
