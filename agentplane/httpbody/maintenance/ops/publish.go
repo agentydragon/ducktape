@@ -50,19 +50,19 @@ mv -f "$tmp" /control/health.json`
 
 func (p *publisher) sample(ctx context.Context) ([]byte, error) {
 	started := time.Now().UTC()
-	raw, err := p.kube(ctx, nil, "get", "--raw", mimir+url.QueryEscape(diskQuery()))
+	raw, err := p.kube(ctx, nil, "get", "--raw", mimir+url.QueryEscape(maintenance.DiskQuery()))
 	if err != nil {
 		return nil, fmt.Errorf("read Mimir: %w", err)
 	}
-	c, err := diskCapacity(raw, started, time.Now())
+	c, err := maintenance.DiskCapacity(raw, started, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	// Disks are scraped once a minute. Accept at most one interval of lag
 	// at the start of a round. The Job expires the entire round after 30s,
 	// bounding disk age at 90s even if the publisher disappears.
-	slog.InfoContext(ctx, "oldest disk scrape", "observed_at", c.observed)
-	if started.Sub(c.observed) > time.Minute {
+	slog.InfoContext(ctx, "oldest disk scrape", "observed_at", c.Observed)
+	if started.Sub(c.Observed) > time.Minute {
 		return []byte(`{"pause":true}`), nil
 	}
 	// Use a single connection to pin the server identity and read replication
@@ -72,8 +72,8 @@ func (p *publisher) sample(ctx context.Context) ([]byte, error) {
 		"env", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000",
 		"psql", "-XAtq", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
 		"-v", "observed_at="+started.Format(time.RFC3339Nano),
-		"-v", "free_bytes="+strconv.FormatInt(c.free, 10),
-		"-v", "archive_free_bytes="+strconv.FormatInt(c.archiveFree, 10))
+		"-v", "free_bytes="+strconv.FormatInt(c.Free, 10),
+		"-v", "archive_free_bytes="+strconv.FormatInt(c.ArchiveFree, 10))
 	if err != nil {
 		return nil, fmt.Errorf("read replication and archiving: %w", err)
 	}

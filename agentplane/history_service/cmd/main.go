@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -334,6 +335,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
 		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History settlement backfill stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+			slog.Error("HTTP body cleanup monitor stopped", "error", err)
 			os.Exit(1)
 		}
 		return

@@ -11,14 +11,18 @@ spec:
     metadata:
       labels:
         # Reuse the service's network policy, without its Service selector.
-        app.kubernetes.io/name: {{.Service}}
+{{- $owner := or .First .Main}}
+        app.kubernetes.io/name: {{$owner.Service}}
+{{- if .Main.Bulk}}
+        agentplane.allegedly.works/http-body-monitor: "true"
+{{- end}}
     spec:
       restartPolicy: Never
       # The network-policy label also selects the serving disruption budget.
       # Never count this Pod as an available replica.
       readinessGates:
         - conditionType: agentplane.allegedly.works/serving
-      serviceAccountName: {{.Service}}
+      serviceAccountName: {{$owner.Service}}
       automountServiceAccountToken: false
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -32,15 +36,11 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
-        - name: settings
-          configMap:
-            name: {{if .Sampler}}central-sampler-settings{{else}}history-service-config{{end}}
-{{- if .Apply}}
-        - name: control
-          emptyDir:
-            medium: Memory
-            sizeLimit: 1Mi
-{{- if .Sampler}}
+{{- if .First}}
+{{- template "settings" .First}}
+{{- end}}
+{{- template "settings" .Main}}
+{{- if and $owner.Sampler .Main.Apply}}
         - name: workload-tls
           secret:
             secretName: central-sampler-workload-tls
@@ -48,8 +48,19 @@ spec:
           configMap:
             name: agentplane-workload-ca-bundle
 {{- end}}
+{{- if .Main.Bulk}}
+        - name: health
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+{{- end}}
+{{- if or .Main.Apply .Main.Bulk}}
+        - name: control
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
       initContainers:
-        # Native sidecar. Only the external publisher writes the emptyDir.
+        # Manual pause switch. In bulk mode this container cannot write health.
         - name: control
           restartPolicy: Always
           image: busybox:1.38
@@ -69,9 +80,46 @@ spec:
             limits:
               cpu: 100m
               memory: 32Mi
+{{- if .Main.Bulk}}
+        - name: monitor
+          restartPolicy: Always
+          image: {{$owner.Image}}
+          args: ["monitor-http-body-prune"]
+          env:
+            - name: HTTP_BODY_MONITOR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-http-body-monitor
+                  key: uri
+          volumeMounts:
+            - name: health
+              mountPath: /health
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+{{- end}}
+{{- if .First}}
+{{- template "phase" .First}}
+{{- end}}
 {{- end}}
       containers:
-        - name: prune
+{{- template "phase" .Main}}
+{{- define "settings"}}
+        - name: {{.Name}}-settings
+          configMap:
+            name: {{if .Sampler}}central-sampler-settings{{else}}history-service-config{{end}}
+{{- end}}
+{{- define "phase"}}
+        - name: {{.Name}}
           image: {{.Image}}
           args:
             - prune-http-bodies
@@ -87,14 +135,17 @@ spec:
 {{- else}}
             - --lock-wait=250ms
 {{- end}}
-{{- if .Apply}}
-            - --apply
-            - --guard-file=/control/health.json
+            - {{if .Apply}}--apply{{else}}--dry-run{{end}}
+{{- if or .Apply .Bulk}}
             - --pause-file=/control/pause
             - --guard-check-interval=5s
             - --guard-max-age=30s
+{{- if .Bulk}}
+            - --guard-file=/health/health.json
+            - --min-archive-free-bytes={{.ArchiveFloor}}
 {{- else}}
-            - --dry-run
+            - --guard-file=/control/health.json
+{{- end}}
 {{- end}}
           env:
 {{- if .Sampler}}
@@ -115,14 +166,19 @@ spec:
                   key: uri
 {{- end}}
           volumeMounts:
-            - name: settings
+            - name: {{.Name}}-settings
               mountPath: /settings
               readOnly: true
-{{- if .Apply}}
+{{- if .Bulk}}
+            - name: health
+              mountPath: /health
+              readOnly: true
+{{- end}}
+{{- if or .Apply .Bulk}}
             - name: control
               mountPath: /control
               readOnly: true
-{{- if .Sampler}}
+{{- if and .Sampler .Apply}}
             - name: workload-tls
               mountPath: /run/agentplane/workload-tls
               readOnly: true
@@ -143,3 +199,4 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+{{- end}}

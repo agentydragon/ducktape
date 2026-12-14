@@ -15,15 +15,42 @@ const (
 	tag      = ":devel-20260101123456-abcdef0"
 )
 
-func TestRender(t *testing.T) {
-	type container struct {
-		Name, Image  string
-		Args         []string
-		VolumeMounts []struct {
-			Name     string
-			ReadOnly bool `yaml:"readOnly"`
-		} `yaml:"volumeMounts"`
+type container struct {
+	Name, Image   string
+	RestartPolicy string `yaml:"restartPolicy"`
+	Env           []struct {
+		Name      string
+		ValueFrom struct {
+			Secret struct{ Name, Key string } `yaml:"secretKeyRef"`
+		} `yaml:"valueFrom"`
 	}
+	Args         []string
+	VolumeMounts []struct {
+		Name     string
+		ReadOnly bool `yaml:"readOnly"`
+	} `yaml:"volumeMounts"`
+}
+
+type renderedJob struct {
+	Kind     string
+	Metadata struct{ Name, Namespace string }
+	Spec     struct {
+		Backoff  *int `yaml:"backoffLimit"`
+		Deadline int  `yaml:"activeDeadlineSeconds"`
+		Template struct {
+			Metadata struct{ Labels map[string]string }
+			Spec     struct {
+				Token      *bool  `yaml:"automountServiceAccountToken"`
+				Account    string `yaml:"serviceAccountName"`
+				Readiness  []any  `yaml:"readinessGates"`
+				Containers []container
+				Sidecars   []container `yaml:"initContainers"`
+			}
+		}
+	}
+}
+
+func TestRender(t *testing.T) {
 	for _, service := range []string{"central-sampler", "history-service"} {
 		for _, apply := range []bool{false, true} {
 			mode, scope := "--dry-run", "--session="+session
@@ -41,24 +68,7 @@ func TestRender(t *testing.T) {
 				if err := render(&out, args); err != nil {
 					t.Fatal(err)
 				}
-				var job struct {
-					Kind     string
-					Metadata struct{ Name, Namespace string }
-					Spec     struct {
-						Backoff  *int `yaml:"backoffLimit"`
-						Deadline int  `yaml:"activeDeadlineSeconds"`
-						Template struct {
-							Metadata struct{ Labels map[string]string }
-							Spec     struct {
-								Token      *bool  `yaml:"automountServiceAccountToken"`
-								Account    string `yaml:"serviceAccountName"`
-								Readiness  []any  `yaml:"readinessGates"`
-								Containers []container
-								Sidecars   []container `yaml:"initContainers"`
-							}
-						}
-					}
-				}
+				var job renderedJob
 				if err := yaml.Unmarshal(out.Bytes(), &job); err != nil {
 					t.Fatal(err)
 				}
@@ -138,6 +148,114 @@ func TestMonitorRejectsUnscopedCommands(t *testing.T) {
 	} {
 		if err := run(t.Context(), args); err == nil {
 			t.Errorf("accepted %q", args)
+		}
+	}
+}
+
+func TestRenderBulk(t *testing.T) {
+	const (
+		sampler = registry + "central-sampler" + tag
+		history = registry + "history-service" + tag
+	)
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		phases []string
+		apply  bool
+	}{
+		{"preview", []string{"--sampler-image=" + sampler, "--history-image=" + history}, []string{"sampler", "history"}, false},
+		{"both", []string{"--history-image=" + history, "--sampler-image=" + sampler}, []string{"sampler", "history"}, true},
+		{"sampler", []string{"--sampler-image=" + sampler}, []string{"sampler"}, true},
+		{"history", []string{"--history-image=" + history}, []string{"history"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deadline, rate, floor := 172800, "--bytes-per-second=1048576", "--min-archive-free-bytes=94489280512"
+			if tc.apply {
+				tc.args = append(tc.args, "--apply", "--deadline-seconds=1234", "--bytes-per-second=777", "--backup-reserve-gib=64")
+				deadline, rate, floor = 1234, "--bytes-per-second=777", "--min-archive-free-bytes=77309411328"
+			}
+			var out bytes.Buffer
+			if err := renderBulk(&out, tc.args); err != nil {
+				t.Fatal(err)
+			}
+			var j renderedJob
+			if err := yaml.Unmarshal(out.Bytes(), &j); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			spec, labels := j.Spec.Template.Spec, j.Spec.Template.Metadata.Labels
+			owner := "central-sampler"
+			if tc.phases[0] == "history" {
+				owner = "history-service"
+			}
+			if j.Metadata.Name != "http-body-prune" || j.Spec.Backoff == nil || *j.Spec.Backoff != 0 || j.Spec.Deadline != deadline ||
+				spec.Account != owner || spec.Token == nil || *spec.Token || len(spec.Readiness) != 1 ||
+				labels["app.kubernetes.io/name"] != owner || labels["agentplane.allegedly.works/http-body-monitor"] != "true" ||
+				len(spec.Containers) != 1 || len(spec.Sidecars) != len(tc.phases)+1 {
+				t.Fatalf("unsafe Job:\n%s", out.String())
+			}
+			control, monitor := spec.Sidecars[0], spec.Sidecars[1]
+			if control.Name != "control" || control.RestartPolicy != "Always" || len(control.Env) != 0 ||
+				len(control.VolumeMounts) != 1 || control.VolumeMounts[0].Name != "control" ||
+				monitor.Name != "monitor" || monitor.RestartPolicy != "Always" || monitor.Image != registry+owner+tag ||
+				!slices.Equal(monitor.Args, []string{"monitor-http-body-prune"}) ||
+				len(monitor.Env) != 1 || monitor.Env[0].Name != "HTTP_BODY_MONITOR_DATABASE_URL" ||
+				monitor.Env[0].ValueFrom.Secret.Name != "postgres-http-body-monitor" || monitor.Env[0].ValueFrom.Secret.Key != "uri" ||
+				len(monitor.VolumeMounts) != 1 || monitor.VolumeMounts[0].Name != "health" || monitor.VolumeMounts[0].ReadOnly {
+				t.Fatalf("unexpected sidecars %+v", spec.Sidecars)
+			}
+			work := append(spec.Sidecars[2:], spec.Containers[0])
+			for i, c := range work {
+				isSampler := tc.phases[i] == "sampler"
+				image, secret := history, "postgres-sandbox-service"
+				if isSampler {
+					image, secret = sampler, "postgres-central-sampler"
+				}
+				if c.Name != tc.phases[i] || c.RestartPolicy != "" || c.Image != image || len(c.Env) != 2 || c.Env[1].ValueFrom.Secret.Name != secret ||
+					c.Args[0] != "prune-http-bodies" || slices.Contains(c.Args, "--apply") != tc.apply || slices.Contains(c.Args, "--dry-run") == tc.apply {
+					t.Fatalf("unexpected phase %+v", c)
+				}
+				for _, want := range []string{"--all", rate, floor, "--guard-file=/health/health.json", "--guard-max-age=30s", "--pause-file=/control/pause"} {
+					if !slices.Contains(c.Args, want) {
+						t.Fatalf("%s missing %s", c.Name, want)
+					}
+				}
+				var mounts []string
+				for _, mount := range c.VolumeMounts {
+					if !mount.ReadOnly {
+						t.Fatalf("writable mount in %s", c.Name)
+					}
+					mounts = append(mounts, mount.Name)
+				}
+				want := []string{c.Name + "-settings", "health", "control"}
+				if isSampler && tc.apply {
+					want = append(want, "workload-tls", "workload-trust")
+				}
+				if !slices.Equal(mounts, want) {
+					t.Fatalf("%s mounts %v", c.Name, mounts)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderBulkInvalid(t *testing.T) {
+	valid := "--sampler-image=" + registry + "central-sampler" + tag
+	for _, args := range [][]string{
+		{},
+		{"--apply"},
+		{valid, "--history-image=latest"},
+		{valid, "--history-image="},
+		{"--sampler-image=", "--history-image=" + registry + "history-service" + tag},
+		{"--history-image=" + registry + "central-sampler" + tag},
+		{valid, "--backup-reserve-gib=0"},
+		{valid, "--backup-reserve-gib=8589934584"},
+		{valid, "--deadline-seconds=0"},
+		{valid, "--bytes-per-second=-1"},
+		{valid, "--session=" + session},
+	} {
+		var out bytes.Buffer
+		if renderBulk(&out, args) == nil || out.Len() != 0 {
+			t.Fatalf("rendered %q", args)
 		}
 	}
 }
