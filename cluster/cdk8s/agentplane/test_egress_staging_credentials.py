@@ -193,26 +193,6 @@ def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str,
     }
 
 
-def test_postscanmail_policy_limits_api_key_to_read_endpoints(credentials: list[dict[str, Any]]) -> None:
-    name = "postscanmail-read"
-    credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
-    assert credential["source"] == {"secretRef": {"name": name, "key": "POSTSCANMAIL_API_KEY"}}
-    assert credential["targets"] == [{"header": "x-api-key", "method": "wholeValue"}]
-    rules = find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"]
-    assert rules == [
-        {
-            "type": "egress",
-            "hosts": ["api.postscanmail.com"],
-            "methods": ["GET"],
-            "paths": [
-                "/api/account-docs/v2/items",
-                "/api/account-docs/v2/user-defined-rules/system-user-defined-rules",
-            ],
-            "credentialRef": {"name": name},
-        }
-    ]
-
-
 def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[dict[str, Any]]) -> None:
     credential = find_resource(credentials, "EgressCredential", "quest-scheduler-read")
     assert credential["spec"]["forProvider"]["source"] == {

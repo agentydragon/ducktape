@@ -217,10 +217,7 @@ def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: s
                 name,
                 "api.postscanmail.com",
                 method=PolicySetSpecForProviderRulesMethods.GET,
-                paths=[
-                    "/api/account-docs/v2/items",
-                    "/api/account-docs/v2/user-defined-rules/system-user-defined-rules",
-                ],
+                paths=["/api/account-docs/**"],
             )
         ],
     )

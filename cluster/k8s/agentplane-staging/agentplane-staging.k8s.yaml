@@ -19437,8 +19437,7 @@ spec:
         methods:
           - GET
         paths:
-          - /api/account-docs/v2/items
-          - /api/account-docs/v2/user-defined-rules/system-user-defined-rules
+          - /api/account-docs/**
         type: egress
   referencePolicies:
     credentials:
