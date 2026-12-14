@@ -272,7 +272,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		return result, nil
 	}
 
-	legacyAdmission, pendingBody, err := auditLocalDependencies(ctx, samplerTx, id, o.Destination, through)
+	legacyAdmission, pendingBody, err := auditLocalDependencies(ctx, samplerTx, id, through)
 	if err != nil {
 		return JournalAuditSession{}, err
 	}
@@ -519,7 +519,7 @@ func auditQuiescenceReasons(h auditHeader) []string {
 	return reasons
 }
 
-func auditLocalDependencies(ctx context.Context, tx *sql.Tx, id, destination string, through uint64) (sql.NullInt64, sql.NullInt64, error) {
+func auditLocalDependencies(ctx context.Context, tx *sql.Tx, id string, through uint64) (sql.NullInt64, sql.NullInt64, error) {
 	var legacy, pending sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT min(admission) FROM sampler_command
 		WHERE session_id=$1 AND admission<=$2 AND admission_origin_source_id IS NULL`, id, through).Scan(&legacy)
@@ -527,7 +527,7 @@ func auditLocalDependencies(ctx context.Context, tx *sql.Tx, id, destination str
 		return legacy, pending, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body
-		WHERE session_id=$1 AND destination=$2 AND sequence<=$3`, id, destination, through).Scan(&pending)
+		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pending)
 	return legacy, pending, err
 }
 
@@ -679,7 +679,7 @@ func decodeAuditLocalRecord(meta auditLocalMetadata, payload []byte) ([]*eventlo
 
 func auditInlineBodyCursor(entries []*eventlogpb.EventEntry) uint64 {
 	for _, entry := range entries {
-		if len(entry.GetEvent().GetBoundaryRecord().GetPayload()) > 0 {
+		if isLegacyInlineProviderHTTPBody(entry) {
 			return entry.GetCursor()
 		}
 	}

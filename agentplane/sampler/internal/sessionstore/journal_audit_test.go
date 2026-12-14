@@ -67,31 +67,40 @@ func TestAuditJournalHistoryMatchesPackedPrefixWithoutWrites(t *testing.T) {
 
 func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 	tests := []struct {
-		name           string
-		recentTail     uint64
-		maxEntries     int
-		maxBytes       int64
-		splitLocal     bool
-		historyCase    string
-		blocker        string
-		blockedAt      uint64
-		truncated      bool
-		matchedEntries int64
-		matchedThrough uint64
-		missing        int64
-		mismatched     int64
+		name             string
+		recentTail       uint64
+		maxEntries       int
+		maxBytes         int64
+		splitLocal       bool
+		inlineDiagnostic bool
+		pendingBodyAt    uint64
+		historyCase      string
+		blocker          string
+		blockedAt        uint64
+		truncated        bool
+		matchedEntries   int64
+		matchedThrough   uint64
+		missing          int64
+		mismatched       int64
+		historyRowsRead  int64
 	}{
 		{name: "entry cap does not split a physical block", recentTail: 1, maxEntries: 3, maxBytes: 1 << 20, blocker: "inspection_budget", blockedAt: 1, truncated: true},
 		{name: "byte cap stops before a physical block", recentTail: 1, maxEntries: 100, maxBytes: 1, blocker: "inspection_budget", blockedAt: 1, truncated: true},
 		{name: "recent tail crossing retains whole block", recentTail: 2, maxEntries: 100, maxBytes: 1 << 20, blocker: "recent_tail_block_boundary", blockedAt: 1},
-		{name: "missing History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "missing", blocker: "history_missing", blockedAt: 3, matchedEntries: 1, matchedThrough: 1, missing: 1},
-		{name: "mismatched History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "mismatched", blocker: "history_entry_mismatch", blockedAt: 4, matchedEntries: 1, matchedThrough: 1, mismatched: 1},
+		{name: "ordinary boundary payload remains eligible", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, blocker: "prefix_matched_unprotected", matchedEntries: 4, matchedThrough: 4, historyRowsRead: 2},
+		{name: "provider wire inline payload blocks", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, inlineDiagnostic: true, blocker: "inline_diagnostic_payload", blockedAt: 3},
+		{name: "pending HTTP body at old destination blocks", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, pendingBodyAt: 2, blocker: "pending_http_body", blockedAt: 2},
+		{name: "missing History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "missing", blocker: "history_missing", blockedAt: 3, matchedEntries: 1, matchedThrough: 1, missing: 1, historyRowsRead: 2},
+		{name: "mismatched History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "mismatched", blocker: "history_entry_mismatch", blockedAt: 4, matchedEntries: 1, matchedThrough: 1, mismatched: 1, historyRowsRead: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := newJournalAuditFixture(t)
 			if tt.splitLocal {
 				splitAuditLocalBlock(t, fixture)
+			}
+			if tt.inlineDiagnostic {
+				setAuditInlineProviderWire(t, fixture)
 			}
 			switch tt.historyCase {
 			case "missing":
@@ -107,7 +116,13 @@ func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 				changed.Origin.Sequence++
 				insertAuditHistoryBlock(t, fixture.historyDB, fixture.session.ID, fixture.entries[1], changed)
 			}
-			installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation")
+			if tt.pendingBodyAt != 0 {
+				if _, err := fixture.store.DB().ExecContext(t.Context(), `INSERT INTO sampler_http_body(session_id,sequence,destination,payload)
+					VALUES($1,$2,'old-history-target',$3)`, fixture.session.ID, tt.pendingBodyAt, []byte("pending body")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation", "sampler_http_body")
 			installJournalAuditWriteGuards(t, fixture.historyDB, "session_history", "session_event", "session_event_block")
 
 			result, err := fixture.store.AuditJournalHistory(t.Context(), fixture.historyDB, JournalAuditOptions{
@@ -123,7 +138,7 @@ func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 			got := result.Sessions[0]
 			if got.Blocker != tt.blocker || got.BlockedAt != tt.blockedAt || got.InspectionTruncated != tt.truncated ||
 				got.ExactMatchedEntries != tt.matchedEntries || got.ExactMatchedThrough != tt.matchedThrough ||
-				got.HistoryMissingEntries != tt.missing || got.HistoryMismatchedEntries != tt.mismatched {
+				got.HistoryMissingEntries != tt.missing || got.HistoryMismatchedEntries != tt.mismatched || got.HistoryRowsRead != tt.historyRowsRead {
 				t.Fatalf("unexpected bounded audit: %+v", got)
 			}
 			if got.ReclaimableEntries != 0 || got.ReclaimableRows != 0 || got.ReclaimableBlocks != 0 || got.ReclaimableEncodedBytes != 0 {
@@ -146,7 +161,9 @@ func newJournalAuditFixture(t *testing.T) journalAuditFixture {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	appendAuditEvents(t, store, session.ID,
-		&eventpb.Event{Observation: &eventpb.Event_ExecutionProgress{ExecutionProgress: &eventpb.ExecutionProgress{OperationId: "third", Kind: eventpb.ExecutionProgress_KIND_SESSION}}},
+		&eventpb.Event{Observation: &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{
+			Boundary: "tool", Direction: "result", MediaType: "application/octet-stream", Payload: []byte("ordinary tool evidence"),
+		}}},
 		&eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}},
 		&eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "tail", Text: "recent"}}},
 	)
@@ -158,6 +175,9 @@ func newJournalAuditFixture(t *testing.T) journalAuditFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	entries[0].GetEvent().Observation = &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{
+		Boundary: "tool", Direction: "result", MediaType: "application/octet-stream", Payload: []byte("ordinary initial tool evidence"),
+	}}
 	packedPayload := encodeAuditTestBlock(t, entries)
 	if _, err := store.DB().ExecContext(t.Context(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence<=4`, session.ID); err != nil {
 		t.Fatal(err)
@@ -174,6 +194,26 @@ func newJournalAuditFixture(t *testing.T) journalAuditFixture {
 	insertAuditHistoryBlock(t, historyDB, session.ID, entries[0], entries[2])
 	insertAuditHistoryBlock(t, historyDB, session.ID, entries[1], entries[3])
 	return journalAuditFixture{store: store, session: session, historyDB: historyDB, entries: entries, packedPayload: packedPayload}
+}
+
+func setAuditInlineProviderWire(t *testing.T, fixture journalAuditFixture) {
+	t.Helper()
+	changed := proto.CloneOf(fixture.entries[2])
+	boundary := changed.GetEvent().GetBoundaryRecord()
+	boundary.Boundary = "provider_wire"
+	boundary.Direction = "received"
+	boundary.Payload = []byte("inline provider response")
+	boundary.HttpBodySha256 = nil
+	fixture.entries[2] = changed
+	localBlock := encodeAuditTestBlock(t, fixture.entries[:4])
+	if _, err := fixture.store.DB().ExecContext(t.Context(), `UPDATE sampler_event_block SET payload=$2
+		WHERE session_id=$1 AND first_sequence=1`, fixture.session.ID, localBlock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.historyDB.ExecContext(t.Context(), `DELETE FROM session_event_block WHERE session_id=$1 AND first_cursor=1`, fixture.session.ID); err != nil {
+		t.Fatal(err)
+	}
+	insertAuditHistoryBlock(t, fixture.historyDB, fixture.session.ID, fixture.entries[0], changed)
 }
 
 func splitAuditLocalBlock(t *testing.T, fixture journalAuditFixture) {
