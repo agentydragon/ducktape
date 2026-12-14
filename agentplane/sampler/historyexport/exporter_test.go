@@ -3,6 +3,7 @@ package historyexport
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"k8s.io/client-go/util/workqueue"
 )
 
@@ -45,6 +49,32 @@ func (acknowledgementOutbox) CommitCheckpoint(context.Context, string, string, u
 
 func (acknowledgementOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
 	return nil, errors.New("unexpected pending-session read")
+}
+
+// Force the ordering where History rejects the caller before the first Send.
+type rejectedAnnouncementConn struct{ grpc.ClientConnInterface }
+
+func (rejectedAnnouncementConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return rejectedAnnouncementStream{}, nil
+}
+
+type rejectedAnnouncementStream struct{ grpc.ClientStream }
+
+func (rejectedAnnouncementStream) SendMsg(any) error { return io.EOF }
+func (rejectedAnnouncementStream) RecvMsg(any) error {
+	return status.Error(codes.PermissionDenied, "retired Identity")
+}
+
+func TestAnnouncementReadsRejectionAfterSendEOF(t *testing.T) {
+	journal := handoffProbeJournal{acknowledgementOutbox{cursor: 1}}
+	snapshot, err := journal.ExportSnapshot(t.Context(), "8757a27d-7c27-4375-9d16-6cfbf5459c8b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("announcement error = %v, want PermissionDenied", err)
+	}
 }
 
 func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
