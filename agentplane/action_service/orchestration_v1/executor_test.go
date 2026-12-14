@@ -59,11 +59,8 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		} `json:"actor"`
 		Request struct {
 			LaunchOrigin struct {
-				Caller struct {
-					Namespace string `json:"namespace"`
-					Name      string `json:"name"`
-				} `json:"caller"`
-				ActionGroup string `json:"action_group"`
+				CallerIdentity store.Identity `json:"caller_identity"`
+				ActionGroup    string         `json:"action_group"`
 			} `json:"launch_origin"`
 		} `json:"request"`
 	}
@@ -71,8 +68,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != peertls.ActionsURI ||
-		intent.Request.LaunchOrigin.Caller.Namespace != f.caller.Namespace ||
-		intent.Request.LaunchOrigin.Caller.Name != f.caller.Name || intent.Request.LaunchOrigin.ActionGroup != testGroup {
+		intent.Request.LaunchOrigin.CallerIdentity != f.caller.Identity || intent.Request.LaunchOrigin.ActionGroup != testGroup {
 		t.Errorf("launch attribution = %+v", intent)
 	}
 	if want := []string{"send_message", "submit_input"}; !slices.Equal(launched.LauncherGrants, want) {
@@ -97,7 +93,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject != (policyapi.Subject{Namespace: f.caller.Namespace, Name: f.caller.Name}) ||
+	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != f.caller.Identity.Name ||
 		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "test-worker.launcher" || binding.Spec.PolicySetRefs[0].UID == "" {
 		t.Errorf("the launcher grant binds %+v", binding.Spec)
 	}
@@ -192,8 +188,8 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	}
 
 	bindings, err := f.policy.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
-		Selector: &policypb.WatchPolicyBindingsRequest_Subject{
-			Subject: &identitypb.ServiceAccount{Namespace: f.caller.Namespace, Name: f.caller.Name},
+		Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{
+			IdentityUid: f.caller.Identity.UID,
 		},
 	})
 	if err != nil {
@@ -213,16 +209,24 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	}
 }
 
+func TestServiceAccountLauncherGrantRefusedBeforeLaunch(t *testing.T) {
+	f := newFixture(t)
+	caller := store.ServiceAccountCaller{Account: store.ServiceAccount{Namespace: f.namespace, Name: "legacy"}}
+	attempt := f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`)
+	if kind := attempt.Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED {
+		t.Fatalf("legacy launcher failure = %v", kind)
+	}
+	if _, found := f.lookupIdentity(t, "test-worker"); found || f.findSandbox(t, "test-worker") != nil {
+		t.Fatal("refused grant left launch resources")
+	}
+}
+
 func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.T) {
 	f := newFixture(t)
 	launcher := f.createIdentity(t, "test-launcher")
 	caller := store.IdentityCaller{Identity: store.Identity{Name: launcher.Name, UID: string(launcher.UID)}}
 	launch := func(caller store.Caller) executortest.Attempt {
-		outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
-			RequestID: uuid.New(), Action: store.ActionIdentity{Group: testGroup, Name: contract.ActionLaunchSandbox},
-			Arguments: json.RawMessage(`{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`), Caller: caller,
-		})
-		return executortest.Attempt{T: t, Outcome: outcome, Err: err}
+		return f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`)
 	}
 	first := executortest.Result[Launched](launch(caller))
 	if again := executortest.Result[Launched](launch(caller)); again.Sandbox != first.Sandbox {
@@ -363,7 +367,8 @@ func TestTheSameLaunchAdoptsItsSandboxAndAnotherIsRefused(t *testing.T) {
 		t.Errorf("the same launch answered %v, then %v", first.Sandbox, again.Sandbox)
 	}
 	f.policyBinding(t, "test-worker.launcher")
-	other := store.ServiceAccount{Namespace: f.namespace, Name: "test-other-caller"}
+	otherIdentity := f.createIdentity(t, "test-other-caller")
+	other := store.IdentityCaller{Identity: store.Identity{Name: otherIdentity.Name, UID: otherIdentity.UID}}
 	if kind := f.attempt(t, other, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy"`)).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Errorf("another caller's launch of the name failed %v, want sandbox_exists", kind)
 	}
