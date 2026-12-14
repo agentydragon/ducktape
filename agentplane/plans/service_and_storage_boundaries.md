@@ -275,6 +275,10 @@ Staging configures nine logical databases on one CloudNativePG cluster. The name
 database names. Sharing the cluster alone does not give two databases a common transaction.
 [Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
 
+Give little weight to backing up or restoring individual components independently when
+choosing database boundaries. Focus on recovering related records consistently. For
+example, after a restore, an open Session should still block deletion of its Identity.
+
 - [ ] **Policy Controller / PolicyService — `policy`.** _Decision recorded._ The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
 - [ ] **Actions — `actions`.** _Decision recorded._ Actions owns the accepted request and its outcome even after the submitting MCP Connection closes. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
