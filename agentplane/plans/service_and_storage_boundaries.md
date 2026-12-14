@@ -309,6 +309,17 @@ observation key, payload and matching subscription IDs. Dispatcher resolves the 
 checks the provider's authority and each subscription's current eligibility, and
 deduplicates delivery within each inbox.
 
+**Subscription acknowledgment.** A new subscription starts pending. The provider's
+first observation accepts or rejects it. Dispatcher records that decision and appends
+one inbox entry in the same transaction, before any updates for that subscription.
+Every acceptance gets an entry, even when the provider has no initial state to include.
+For example, a PR acknowledgment could summarize current checks and mergeability.
+A rejection explains why the provider cannot start watching.
+
+Use the subscription ID to deduplicate that first decision. Retrying after a lost reply
+must not append a second entry. A temporary provider outage leaves the request pending.
+If cancellation or expiry wins the race, a late acknowledgment cannot activate it.
+
 Suppose A and B watch comments on a PR and C watches only mergeability. GitHub's worker
 selects A and B for a comment. If B closes before delivery, Dispatcher can report delivery
 to A and cancellation for B. If Dispatcher's reply is lost, retrying the observation should
