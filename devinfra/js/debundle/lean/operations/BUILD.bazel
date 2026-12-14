@@ -2866,7 +2866,7 @@ lean_library(
     srcs = ["Operations/SourceEvidenceReplay.lean"],
     module_system = True,
     deps = [
-        ":operations_live_closure_source",
+        ":operations_recursive_source",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -2894,9 +2894,16 @@ test_runner(
 
 js_test(
     name = "source_evidence_replay_test",
-    data = [":source_evidence_replay_runner"],
+    data = [
+        "check_move.mjs",
+        ":source_evidence_replay_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "source_evidence_replay_test.mjs",
-    env = {"SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)"},
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)",
+    },
 )
 
 executable_test(

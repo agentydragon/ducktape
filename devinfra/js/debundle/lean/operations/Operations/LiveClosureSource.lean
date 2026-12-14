@@ -274,16 +274,16 @@ theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
 
 /-- The opt-in runner is paired: both programs get the same authenticated
 view and final presentation. The second must come from physical readback. -/
-def replay (n : Nat) : Except String (Res World.probe Unit × Res World.probe Unit) := do
+def replay (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) : Except String (Res World.probe Unit × Res World.probe Unit) := do
   let candidate ← GraphRealization.decode plan.input plan.final tree >>=
     (LinkedInput.installTemplates · plan.final.templates)
-  let start := run (dispatch view) plan.final.startupDisplay n
+  let start := run (invoke view) plan.final.startupDisplay n
   return (start plan.initial.installed, start candidate)
 
-theorem replay_installed (n : Nat) :
-    replay view n =
-      .ok (run (dispatch view) plan.final.startupDisplay n plan.initial.installed,
-           run (dispatch view) plan.final.startupDisplay n plan.final.layout.installed) := by
+theorem replay_installed (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) :
+    replay view n invoke =
+      .ok (run (invoke view) plan.final.startupDisplay n plan.initial.installed,
+           run (invoke view) plan.final.startupDisplay n plan.final.layout.installed) := by
   unfold replay
   rw [view.gate.physical.installed]
   rfl
