@@ -2243,6 +2243,7 @@ lean_library(
         ":corejs_caught_allocation",
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
+        ":corejs_indep_swap",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_reads",
         ":corejs_prefix_projection",

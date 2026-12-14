@@ -9,8 +9,8 @@ import { certify, refuseExchange } from "./exchange_checks.mjs";
 // Move `const moved = "marker"` ahead of one retained unit that completes
 // normally. `CoreJS.IndepSwap.Indep.swap` proves all-outcomes for such an
 // exchange when both units complete or exhaust their bound and neither reads
-// what the other writes. Shapes marked `todo` still earn only up-to-stop: the
-// checker does not yet supply `Indep` for that crossed unit.
+// what the other writes. A call is marked `todo`: completing it needs a proof
+// about the callee's body, so the exchange still earns only up-to-stop.
 
 function split(source, units) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossing-"));
@@ -24,10 +24,15 @@ function split(source, units) {
 
 const crossed = [
   ["a primitive initializer", "const retained = 1;", false],
-  ["an empty object literal", "const retained = {};", true],
-  ["an array literal", "const retained = [1, 2];", true],
-  ["an empty class", "class retained {}", true],
-  ["a regular expression literal", "const retained = /a/;", true],
+  ["an empty object literal", "const retained = {};", false],
+  ["an array literal", "const retained = [1, 2];", false],
+  ["an empty class", "class retained {}", false],
+  [
+    "a class with methods and a literal static field",
+    'class retained { static limit = 3; get size() { return 1; } run() { return "run"; } }',
+    false,
+  ],
+  ["a regular expression literal", "const retained = /a/;", false],
   ["a call to a local function", "function make() { return 1; } const retained = make();", true],
 ];
 
