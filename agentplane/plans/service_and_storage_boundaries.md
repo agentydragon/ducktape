@@ -1363,9 +1363,14 @@ Defer cleanup of individual Codex or Claude Code records on the Environment's pe
 volume. Those local copies may remain after Session deletion. A later cleanup must preserve
 other Sessions' data on the same volume.
 
-If an owner responsible for required cleanup is offline halfway through deletion, what
-can the operator rely on, and who finishes cleanup? Use that operation to judge whether
-grouping Session records would simplify their lifetime.
+Once deletion starts, the Session can become inaccessible immediately. Removing a large
+Session's History and sampler state can take time even when both services are healthy.
+Allow that cleanup to run asynchronously and resume after an outage. Operators may find
+it useful to see when deletion starts and when all required cleanup finishes. That status
+would exclude deferred cleanup on the harness volume.
+
+Which service tracks unfinished work and retries it after recovery? Use that question
+to judge whether grouping Session records would simplify their lifetime.
 [Dispatcher](../session_dispatcher/README.md) · [Notifications](../notification_service/README.md) · [Central sampler](../sampler/README.md)
 
 ### Where does an egress credential get its value?
