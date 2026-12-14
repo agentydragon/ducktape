@@ -91,12 +91,22 @@ Kubernetes already reports is sufficient. Revisit that assumption if a concrete 
 ## What the review can change
 
 Service count, which listeners and workers share a binary or deployment, and which records share
-a schema or database are design choices. So is the way operators declare configuration. Kubernetes
-custom resources were once assumed to be the authoritative store for Agentplane objects. Today
-PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
-Git-authored declarations through its API. PolicyService will also own workload credential
-registrations in its existing database. Templates live in the Environments database, and the durable
-Sandbox record will move to an Agentplane database. Its successor objects and database allocation remain open.
+a schema or database are design choices.
+
+### Who manages Agentplane resources?
+
+**Default for the review.** Store most Agentplane resources in a database Agentplane owns
+and manage them through the owning service's API. For exceptions, explain what requires a
+different authority. For example, Kubernetes owns a Pod while Agentplane owns the Sandbox
+record that requested it.
+
+Operators who want GitOps can use the [Crossplane provider](../../cluster/providers/agentplane/README.md)
+for supported resources. Git holds the desired configuration. Crossplane reconciles it as
+an ordinary API client, subject to the same authorization, validation and lifecycle rules
+as other callers. Direct API use requires neither Git nor Crossplane.
+
+Today PolicyService stores Identities, policy sets, bindings and workload registrations in
+PostgreSQL. Environments stores templates and Sandbox records in its database.
 [Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
 **When a record leaves Kubernetes.** Run the replacement in `agentplane-staging` and verify
@@ -128,11 +138,6 @@ Kubernetes belongs on the Crossplane side of this path. Agentplane must be able 
 and delete an Identity through the same API with Crossplane and Kubernetes absent.
 [Crossplane Identity reconciler](../../cluster/providers/agentplane/internal/identity/identity.go) ·
 [API-only catalog](../policy_controller/README.md#running-the-catalog-without-kubernetes)
-
-One staging dependency remains on deletion. While Kubernetes owns workload registrations,
-PolicyService checks them for references before deleting an Identity. Once PostgreSQL owns them,
-the database must enforce that check in the deletion transaction and the native lookup can go.
-[Identity deletion](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/policy_controller/internal/rpc/identities.go#L42) · [Registration handoff](https://github.com/agentydragon/ducktape/blob/d8e7d14345aebb9d713878cfbc852fc77c65ee91/agentplane/docs/workload_registration_cutover.md)
 
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
