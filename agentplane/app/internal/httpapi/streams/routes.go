@@ -307,7 +307,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 	}
 	defer cancel()
 	target := &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: request.PathValue("name"), Uid: uid}
-	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Environment: &environmentpb.EnvironmentSelector{Uid: uid}})
+	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
 		sandboxHTTPErrorToRaw(w, err)
 		return
