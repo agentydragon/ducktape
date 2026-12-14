@@ -411,6 +411,16 @@ js_test(
 )
 
 js_test(
+    name = "primitive_conversion_test",
+    data = [
+        "moved_result.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "primitive_conversion_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "known_throws_test",
     data = [
         "moved_result.mjs",
