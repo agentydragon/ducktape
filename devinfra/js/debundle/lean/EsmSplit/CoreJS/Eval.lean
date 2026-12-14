@@ -300,7 +300,7 @@ def fixedParameterBindings (names : List Name) (args : List Val) : List (Name ×
 Packing performs no iterator lookup and does not read the ambient Array binding. -/
 def parameterBindings (f : Func) (args : List Val) : M W (List (Name × Binding)) :=
   match f with
-  | .withRest _ _ _ fixed rest _ => do
+  | .withRest _ _ _ fixed rest _ _ => do
     let packed ← alloc (arrayObject (args.drop fixed.length))
     return fixedParameterBindings fixed args ++
         [(rest, { value := some (.obj packed), mutable := true })]
@@ -442,7 +442,7 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
   let statements :=
     if captured then .decl .let_ derivedReceiverName .undef :: statements else statements
   match body with
-  | .withRest name _ _ fixed rest _ => .withRest name .classCtor false fixed rest statements
+  | .withRest name _ _ fixed rest _ _ => .withRest name .classCtor false fixed rest statements
   | _ => .mk body.display .classCtor false body.params statements
 
 /-- Build the class after evaluating and checking its heritage. -/

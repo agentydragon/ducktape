@@ -121,11 +121,11 @@ private def droppedLiveWrite (candidate : Program) : Program :=
       if m.name != "callback.mjs" then m
       else { m with body := m.body.map fun (id, stmt) =>
         match stmt with
-        | .funDecl (.mk name kind self params body) =>
+        | .funDecl (.mk name kind self params body site) =>
           (id, .funDecl (.mk name kind self params (body.map fun inner =>
             match inner with
             | .expr (.assign (.var "live") _) => .expr .undef
-            | _ => inner)))
+            | _ => inner) site))
         | _ => (id, stmt) } }
 
 private def finiteReplySource : String :=
@@ -319,6 +319,16 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     let mutant := droppedLiveWrite output
     match runProgram (replyWorld throwReply) display 100 mutant with
     | .throw (.str "registration failed") dropped =>
+      -- Both runs must retain the first callable in original unit 2.
+      -- Only the write should change, not the evidence used by the checker.
+      let checkSite {w : World} (state : State w) : IO Unit := do
+        let some callback := state.world.handed[0]? | throw (IO.userError "missing retained callback")
+        let some (.closure f _ _) := (state.objAt callback).bind (·.code)
+          | throw (IO.userError "expected a retained closure")
+        unless callback == reached.address && f.sourceSite == some (2, 1) do
+          throw (IO.userError "the dropped-write control changed the retained callback or its source site")
+      checkSite final
+      checkSite dropped
       unless (dropped.world.state : List String) == ["register", "callback-threw"] &&
           dropped.cellAt live == some ⟨some (.bool false), true⟩ &&
           dropped.cellAt seen == some ⟨none, false⟩ do

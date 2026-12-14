@@ -641,6 +641,12 @@ private def conditionalSuper? (stmt : ESTree.Stmt) :
   let .if_ test consequent (some alternate) := stmt | none
   return (test, ← terminalSuper? consequent, ← terminalSuper? alternate)
 
+private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option (Nat × Nat) := do
+  guard (kind == .normal)
+  let site ← f.site
+  guard site.ranged
+  return (site.unit, site.part)
+
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. `newTarget` and `derived` say
 what `new.target` and `this` read in the function, as in `deferredBody?`. -/
@@ -1175,9 +1181,9 @@ private partial def linkedFunction (cx : Lowering) (kind : FuncKind) (name : Dis
   | .complete fn =>
     return fn
   | .objectBindings slots initializers body =>
-    return .mk name kind self slots (initializers ++ body)
+    return .mk name kind self slots (initializers ++ body) (ordinarySourceSite f kind)
   | .defaults slots arity initializers body =>
-    return .withDefaults name kind self slots arity (initializers ++ [.block body])
+    return .withDefaults name kind self slots arity (initializers ++ [.block body]) (ordinarySourceSite f kind)
 /-- `declaration`: `f` is a function declaration. `prepared`: its `new.target` reads its cell already, as in a
 derived constructor split around its superclass call. -/
 private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name : DisplayName) (self : Bool)
@@ -1369,9 +1375,10 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   -- Static keys and identifier targets have no parameter expressions. The reads
   -- run before the body, using the same mutable cells as any body var redeclarations.
   if let some restName := rest then
-    return .complete (.withRest name kind self slots.toList restName (initializers.toList ++ stmts))
+    return .complete (.withRest name kind self slots.toList restName (initializers.toList ++ stmts)
+      (ordinarySourceSite f kind))
   if initializers.isEmpty then
-    return .complete (.mk name kind self slots.toList stmts)
+    return .complete (.mk name kind self slots.toList stmts (ordinarySourceSite f kind))
   return .objectBindings slots.toList initializers.toList stmts
 /-- `cx` is the constructor's context with `beforeSuper` set. -/
 private partial def linkedBeforeSuper (cx : Lowering) (statements : List ESTree.Stmt) :
