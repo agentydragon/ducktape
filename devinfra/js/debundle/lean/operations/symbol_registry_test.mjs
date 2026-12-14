@@ -31,7 +31,7 @@ test("the fixture logs the prologue and shares one registered symbol", () => {
 
 // Each `Symbol.for("app.element")` moves ahead of the prologue, so the first registration
 // changes unit; the registry makes every unit see the same symbol either way. One is a
-// `var`, as in React's bundles, the other a `const`.
+// `var`, the other a `const`.
 for (const [name, moves] of [
   [
     "both registrations",
