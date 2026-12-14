@@ -24,8 +24,8 @@ def invoke {p : CallableReceiver.Plan} {tree : Readback} (view : LiveClosureSour
     Nat → Call World.probe := RecursiveSource.call (some view)
 
 /-- One finite diagnostic, conditional on the checked physical tree. This
-does not extend Preserves: arbitrary nested expressions, the full recursive frame,
-and the schedule proof for arbitrary worlds remain separate obligations. -/
+does not extend Preserves: arbitrary nested expressions and the
+schedule proof for arbitrary worlds remain separate obligations. -/
 structure Checked (p : CallableReceiver.Plan) (tree : Readback) (fuel : Nat) where
   view : LiveClosureSource.View p tree
   state : State World.probe
