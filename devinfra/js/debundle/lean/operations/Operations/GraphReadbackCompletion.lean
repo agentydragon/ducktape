@@ -168,6 +168,35 @@ theorem staged_eq {source installed : Program} {actual : Except String Program}
   rw [ThenRejection.staged_eq valid cells sourceRun installation readback]
   rfl
 
+/-- Invert success on the decoded and installed run itself. In particular
+neither a stopped first reaction nor a shorter FIFO prefix can supply the
+state from which the resolver and final public read are witnessed. -/
+theorem staged_success {actual : Except String Program} {templates : List LinkedInput.TemplateSite}
+    {display : Display} {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
+    {cells : ThenRejection.Cells} {bound : State w → BoundFunctions.State}
+    {target : RetainedDelivery.Target} {waiting : Job} {capture : State w → Addr → Bool}
+    {jobs : List Job} {o : Observation} {final : State w} {r : Result w}
+    (ok : (resume (complete fuel valid bound target waiting capture jobs o) <$>
+        ThenRejection.staged w valid cells display fuel actual templates) = .ok (.ok r final)) :
+    ∃ first before last,
+      ThenRejection.staged w valid cells display fuel actual templates = .ok (.ok first before) ∧
+      allocated valid target.promise o before = true ∧
+      RetainedDelivery.step fuel valid bound target waiting before =
+        .ok (r.trace.completion, r.trace.returned) r.trace.settled ∧
+      ReactionTrace.steps fuel valid capture jobs r.trace.settled = .ok r.trace.later last ∧
+      Finished fuel valid capture o r.trace.completion target.progress last final r.value r.live := by
+  cases prior : ThenRejection.staged w valid cells display fuel actual templates with
+  | error => rw [prior] at ok; cases ok
+  | ok result =>
+    rw [prior] at ok
+    cases result with
+    | ok first before =>
+      have ran : complete fuel valid bound target waiting capture jobs o before = .ok r final :=
+        Except.ok.inj ok
+      obtain ⟨registered, last, stepped, later, done⟩ := complete_success ran
+      exact ⟨first, before, last, rfl, registered, stepped, later, done⟩
+    | _ => cases ok
+
 end EsmSplit.Approaches.Operations.DeliveryCompletion
 
 end

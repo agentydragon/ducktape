@@ -367,16 +367,13 @@ private def checkStagedRejection
     match decoded : DeliveryCompletion.resume (run fuel) <$>
         ThenRejection.staged world valid cells display fuel actual templates with
     | .error why => throw (IO.userError s!"delivery installation failed: {why}")
-    | .ok result =>
-      have _sameStates : result = originalTrace := Except.ok.inj (decoded.symm.trans transported)
-      checkTrace "installed" result
-
-    match actualRun : run fuel afterThrow with
-    | .ok r reached =>
-      have _completed := DeliveryCompletion.complete_success actualRun
+    | .ok (.ok r reached) =>
+      have _sameStates : Res.ok r reached = originalTrace := Except.ok.inj (decoded.symm.trans transported)
+      have _completed := DeliveryCompletion.staged_success decoded
+      checkTrace "installed" (.ok r reached)
       unless (reached.objAt trailing).bind Obj.promise == some (.pending []) do
         throw (IO.userError "delivery consumed the independent job")
-    | _ => throw (IO.userError "missing bounded completion")
+    | .ok result => checkTrace "installed" result
 
     -- Substitute another real closure with the same live capture and digit update.
     let swapped := { afterThrow with world := { afterThrow.world with
@@ -389,11 +386,33 @@ private def checkStagedRejection
     let blocked ← refuseBody afterThrow callback
     expectUnsupportedControl "deferred function blocked: unsupported body" #[addedJob, listenerJob]
       (run fuel blocked)
-    -- The last handler can stop with an empty FIFO but a still-pending delivery.
     let .ok completed reached := originalTrace | throw (IO.userError "missing completed trace")
     let [_, (_, last)] := completed.trace.later | throw (IO.userError "missing listener state")
     let finishStep := fun budget obs => DeliveryCompletion.finish budget valid capture obs
       completed.trace.completion cells.progress
+    let residual := trailer.job .fulfill (.num 43)
+    let .ok (.obj other) _ := readCell extra.other reached | throw (IO.userError "missing decoy")
+    unless other != delivery &&
+        (reached.objAt other).bind Obj.promise == some (.fulfilled completed.value) do
+      throw (IO.userError "expected distinct promises with equal fulfillment")
+    -- Keep the job, resolver and value unchanged. Only the public name differs.
+    expectUnsupportedControl "wrong delivery settlement or identity" #[residual]
+      (finishStep fuel { observation with named := extra.other } last)
+    expectUnsupportedControl "unexpected delivery head" #[residual]
+      (finishStep fuel observation { last with jobs := #[residual] })
+    let some fulfilled := reached.objAt delivery | throw (IO.userError "missing delivery slot")
+    expectUnsupportedControl "the then reaction capability Promise is not pending" last.jobs
+      (finishStep fuel observation (replaceObject last delivery fulfilled))
+    -- Match the changed head too: the capability check must reject the resolver.
+    let badCap := { deliveryCap with resolve := waitingCap.resolve }
+    let bad := { observation with cap := badCap, listener := { reaction with capability := some badCap } }
+    let some changed := replaceJobHead last (bad.job completed.trace.completion)
+      | throw (IO.userError "missing delivery job")
+    expectUnsupportedControl "the then reaction capability has malformed resolving functions" changed.jobs
+      (finishStep fuel bad changed)
+    let .fuel := finishStep 0 observation last
+      | throw (IO.userError "listener fuel counted as delivery")
+    -- With no trailing job even an empty FIFO can leave delivery pending.
     let blockedLast ← refuseBody last finish
     let stopped := finishStep fuel observation { blockedLast with jobs := #[delivered] }
     expectUnsupportedControl "deferred function blocked: unsupported body" #[] stopped
