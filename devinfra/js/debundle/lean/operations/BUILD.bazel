@@ -3961,6 +3961,7 @@ test_runner(
     src = "Operations/ImplicitSourceTest.lean",
     module_system = True,
     deps = [
+        ":operations_argument_source",
         ":operations_implicit_source",
         ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:estree_emit",
@@ -3972,6 +3973,13 @@ js_test(
     name = "implicit_source_test",
     data = [":implicit_source_runner"],
     entry_point = "implicit_source_test.mjs",
+    env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
+)
+
+js_test(
+    name = "argument_source_test",
+    data = [":implicit_source_runner"],
+    entry_point = "argument_source_test.mjs",
     env = {"IMPLICIT_SOURCE_RUNNER": "$(rootpath :implicit_source_runner)"},
 )
 

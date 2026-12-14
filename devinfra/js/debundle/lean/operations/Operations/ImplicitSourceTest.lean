@@ -1,5 +1,6 @@
 module
 
+import Operations.ArgumentSource
 import Operations.ImplicitSource
 import Operations.SourceReplayWorld
 import EsmSplit.ESTreeEmit
@@ -17,11 +18,15 @@ private def observe {p tree} (view : LiveClosureSource.View p tree) (program : P
     (control : String) : IO String := do
   let .ok linked ready := link program (initialState world program.regions p.final.startupDisplay)
     | throw (IO.userError "link failed")
-  let (id, .decl .const _ (.binary op l r), env) :: prior := (unitsOf linked).reverse
-    | throw (IO.userError "expected binary initializer")
+  let (id, .decl .const _ expr, env) :: prior := (unitsOf linked).reverse
+    | throw (IO.userError "expected const initializer")
   let .ok () s := runUnits 100 prior.reverse ready | throw (IO.userError s!"{control}: setup stopped")
-  let run := fun source =>
-    inRegion id (ImplicitSource.binary (W := world) (p := p) (tree := tree) source 99 env op l r)
+  let run : Option (LiveClosureSource.View p tree) → M world Val ← match expr with
+    | .binary op l r => pure fun source => inRegion id (ImplicitSource.binary source 99 env op l r)
+    | .call f (first :: .binary op l r :: rest) =>
+      let site : ArgumentSource.Site := ⟨f, [first], op, l, r, rest⟩
+      pure fun source => inRegion id (site.run source env 100)
+    | _ => throw (IO.userError "expected a root or second argument binary expression")
   if control == "plain" then
     let .unknown (.world "host function %Function.prototype.toString% is called") _ := run none s
       | throw (IO.userError "expected stock source refusal")
