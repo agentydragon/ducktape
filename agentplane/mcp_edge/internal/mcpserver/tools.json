@@ -217,7 +217,7 @@
  {
   "name": "get_action_policy",
   "title": "Get Action Policy",
-  "description": "Read what bindings auto-decide for a target: your own (\"self\", the default), or a named\nServiceAccount. For \"self\", subject reports either the ServiceAccount or Identity that authenticated\nthis call. include_fields is a pure allowlist over subject (self-target only), synced, bindings, and\nauto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto inspect each rule's exact optional execution_profile_id selector and its other conditions. A rule\nwithout that selector matches only unprofiled submissions; a profiled request needs a rule with its\nexact profile ID to match. A request matching no auto-approval rule waits for an operator, and until\nsynced is true nothing auto-decides. A target the service does not watch reads as no bindings. This\nnever submits an Action and says nothing about past Decisions; read those with get_action_request.",
+  "description": "Read effective auto-approval rules for yourself (the default) or an exact Identity by name and UID. include_fields selects subject, synced, bindings and auto_approve_if, defaulting to subject/synced/bindings. Name auto_approve_if before request_action\nto inspect each rule's exact optional execution_profile_id selector and its other conditions. A rule\nwithout that selector matches only unprofiled submissions; a profiled request needs a rule with its\nexact profile ID to match. A request matching no auto-approval rule waits for an operator, and until\nsynced is true nothing auto-decides. A target the service does not watch reads as no bindings. This\nnever submits an Action and says nothing about past Decisions; read those with get_action_request.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -231,28 +231,28 @@
       {
        "additionalProperties": false,
        "properties": {
-        "service_account": {
+        "identity": {
          "additionalProperties": false,
-         "description": "One ServiceAccount, by namespace and name.\n\nNamespaced because a subject is not always in the namespace enforcing it: an agent this cluster\ndoes not host runs where it runs, and naming its namespace is how a binding reaches it.",
+         "description": "One Identity by name and exact incarnation UID.",
          "properties": {
-          "namespace": {
+          "name": {
            "minLength": 1,
            "type": "string"
           },
-          "name": {
-           "minLength": 1,
+          "uid": {
+           "format": "uuid",
            "type": "string"
           }
          },
          "required": [
-          "namespace",
-          "name"
+          "name",
+          "uid"
          ],
          "type": "object"
         }
        },
        "required": [
-        "service_account"
+        "identity"
        ],
        "type": "object"
       }
