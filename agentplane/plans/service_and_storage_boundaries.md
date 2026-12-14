@@ -1502,9 +1502,14 @@ period or transfer of ownership is agreed.
 ### Delete one Session by ID
 
 **Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,
-inbox and subscriptions. While History records the Session's context updates, including
-full tool calls and results, delete that History too. A future [authored conversation](../x/authored_conversation/README.md)
-survives deletion of any participating Session, including the last one.
+inbox, subscriptions and execution log. This includes context updates, model requests
+and responses, tool calls and results, and HTTP logs recorded for that Session.
+
+A future [authored conversation](../x/authored_conversation/README.md) survives deletion
+of any participating Session, including the last one. For example, Session A reads a
+client's message, calls a tool and posts a reply. After deleting A, an authorized Session B
+can read both messages and reply in the same Thread. The Thread must serve those messages
+without looking up A's model calls, tool results or even its Session record.
 
 Defer cleanup of individual Codex or Claude Code records on the Environment's persistent
 volume. Those local copies may remain after Session deletion. A later cleanup must preserve
