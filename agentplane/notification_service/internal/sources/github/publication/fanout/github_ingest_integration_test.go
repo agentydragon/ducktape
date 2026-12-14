@@ -866,3 +866,23 @@ func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
 		t.Fatalf("drained = %v, %v", ok, err)
 	}
 }
+
+func TestQueuedPRCommentMarkersUseCompactFacts(t *testing.T) {
+	g := newGitHubFixture(t)
+	for _, event := range []string{"issue_comment", "pull_request_review_comment"} {
+		delivery := g.delivery(event, withAction("created"), onPullRequest(7))
+		delivery.Fact = []byte(`{"comment":{"id":123,"body":"feedback","updated_at":"2026-10-27T01:05:00Z"}}`)
+		created, err := g.coordinator.Receive(t.Context(), delivery, true)
+		if err != nil || !created {
+			t.Fatalf("receipt: %v, %v", created, err)
+		}
+		postgres.Exec(t, g.db, `UPDATE github_delivery SET payload=NULL`)
+		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+			t.Fatalf("apply: %v, %v", applied, err)
+		}
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event WHERE payload IS NULL
+        AND comment_id=123 AND pull_request_number=7 AND repository_id=$1`, g.repository); got != 2 {
+		t.Fatalf("retained %d version markers, want one per category", got)
+	}
+}

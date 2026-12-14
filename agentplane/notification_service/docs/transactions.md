@@ -69,6 +69,15 @@ GitHub records individual deliveries and observations in `github_subscription_de
 `github_subscription_observation`. A later association can therefore make an older delivery
 eligible without replaying the rest of the page.
 
+For PR comments, webhook processing and REST completion claim the same retained version in
+`github_comment_event` under the GitHub lock. A webhook stores only a marker, leaving its compact
+fact and delivery identity in the receipt. A poll stores an immutable payload and publishes
+a subject wake in the same transaction. If it wins, a later matching receipt records the latest
+eligible subscription start time in `comment_covered_through`. This keeps the raw match decision
+stable across cleanup. Explicit action-only followers still see the webhook. Every follower
+uses its own creation boundary, including when it joins between a shared API read and commit.
+Only a complete, successful list read advances that category's refresh time.
+
 ## Atomicity, ordering and wakeups
 
 GitHub publication takes the shared GitHub lock before locking subscriptions in ID order.

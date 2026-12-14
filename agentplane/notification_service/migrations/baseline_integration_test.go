@@ -375,3 +375,26 @@ func TestSubjectRevisionsDuringRepositoryCutover(t *testing.T) {
 		t.Fatalf("direct branch retained %d commits after cutover, want two", got)
 	}
 }
+
+func TestCommentRepairMigrationPreservesSubscriptionsAndOpaqueFeedback(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 47)
+	_, old := seedSubscription(t, db, "active-before-roll")
+	migratetest.UpTo(t, db, schema, 48)
+	if err := migratetest.Through(t, schema, 47).Up(t.Context(), db); err != nil {
+		t.Fatal("previous binary startup:", err)
+	}
+	_, current := seedSubscription(t, db, "created-during-roll")
+	if got := postgres.Count(t, db, `SELECT count(*) FROM subscription WHERE id IN ($1,$2) AND github_comments_since IS NOT NULL`, old.ID, current.ID); got != 2 {
+		t.Fatalf("subscriptions with repair boundaries = %d, want 2", got)
+	}
+	postgres.Exec(t, db, `INSERT INTO github_repository (repository_id,full_name) VALUES (1,'owner/repo')`)
+	const payload = `{"body":"\u0000\ud800"}`
+	postgres.Exec(t, db, `INSERT INTO github_comment_event
+        (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload)
+        VALUES (1,2,1,7,'issue_comment',10,now(),'digest',$1::json)`, payload)
+	var stored string
+	if err := db.QueryRowContext(t.Context(), `SELECT payload::text FROM github_comment_event`).Scan(&stored); err != nil || stored != payload {
+		t.Fatalf("opaque comment payload = %q, error = %v", stored, err)
+	}
+}

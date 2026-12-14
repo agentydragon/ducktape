@@ -419,3 +419,51 @@ func TestAccessRequiresCurrentInstallationGeneration(t *testing.T) {
 	invalidate()
 	requireDeferred(t, g.state.CompleteAccess(t.Context(), *lease, nil))
 }
+
+func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	fence := g.validate(t, g.access())
+	key := CommentRefreshKey{
+		ReviewRefreshKey: ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject},
+		Event:            githubmodel.EventIssueComment,
+	}
+	if claim, err := g.state.Acquire(ctx, key); claim != nil || err != nil {
+		t.Fatalf("missing parent: %v, %v", claim, err)
+	}
+	parent, err := g.state.Acquire(ctx, subject)
+	if err != nil || parent == nil {
+		t.Fatalf("subject lease: %v, %v", parent, err)
+	}
+	pr := githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40), State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown}
+	if err := g.state.CompleteSubject(ctx, *parent, fence, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.state.Acquire(ctx, key)
+	if err != nil || first == nil {
+		t.Fatalf("comment lease: %v, %v", first, err)
+	}
+	requireDeferredAcquire(t, g, key)
+	key.Event = githubmodel.EventPullRequestReviewComment
+	other, err := g.state.Acquire(ctx, key)
+	if err != nil || other == nil {
+		t.Fatalf("independent inline lease: %v, %v", other, err)
+	}
+	at := time.Now().UTC()
+	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
+	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
+	_, err = g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	postgres.Exec(t, g.db, `UPDATE github_comment_refresh SET last_success_at = now() WHERE event='issue_comment'`)
+	g.invalidateInstallation(t)
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_refresh WHERE event='issue_comment'
+        AND last_success_at IS NOT NULL AND next_attempt <= now() AND claim IS NULL`); got != 1 {
+		t.Fatal("installation change must revoke the lease and schedule a read without losing the comment cursor")
+	}
+	_, err = g.state.CompleteComments(ctx, *other, fence, time.Time{}, comments)
+	requireDeferred(t, err)
+	if n := postgres.Count(t, g.db, `SELECT count(*) FROM github_comment_event`); n != 0 {
+		t.Fatalf("stale refreshes stored %d comments", n)
+	}
+}
