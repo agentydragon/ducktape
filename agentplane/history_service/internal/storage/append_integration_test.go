@@ -83,6 +83,57 @@ func TestAppendPacksNewFramesDirectlyAcrossSparseTail(t *testing.T) {
 	}
 }
 
+func TestAppendReplayAcrossPagesAndRemovedRange(t *testing.T) {
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
+	id := opened(t, store)
+	const last = eventblock.MaxEntries + 5
+	batch := repackTestEntries(last)
+	// The removed range straddles a replay page boundary. Keep it unpacked.
+	for _, event := range batch[eventblock.MaxEntries-1:] {
+		event.Event = nil
+	}
+	appendEntries(t, store, id, batch...)
+	removeEntries(t, store.db, id, eventblock.MaxEntries, eventblock.MaxEntries+1)
+	if got := appendEntries(t, store, id, batch...); got != last {
+		t.Fatalf("replay cursor %d, want %d", got, last)
+	}
+
+	if _, err := store.db.ExecContext(t.Context(), `DELETE FROM session_event WHERE session_id=$1 AND cursor=$2`, id, last-1); err != nil {
+		t.Fatal(err)
+	}
+	// An unaccounted gap conflicts and leaves any new events uncommitted.
+	replay := append([]*eventlogpb.EventEntry{entry(last + 1)}, batch...)
+	_, err := store.Append(t.Context(), id, replay)
+	assertError(t, err, ErrConflict)
+	page := readPage(t, store, id, last, 1)
+	if page.LastCursor != last {
+		t.Fatalf("cursor after rejected replay %d, want %d", page.LastCursor, last)
+	}
+}
+
+func TestAppendReplaySkipsUnrequestedCursors(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	appendEntries(t, store, id, entries(1, 4)...)
+	// A malformed payload makes a read of the skipped cursor observable.
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_event SET payload=$3 WHERE session_id=$1 AND cursor=$2`, id, 2, []byte{0x80}); err != nil {
+		t.Fatal(err)
+	}
+	if got := appendEntries(t, store, id, entry(3), entry(4), entry(1), entry(3), entry(5), entry(5)); got != 5 {
+		t.Fatalf("replay cursor %d, want 5", got)
+	}
+}
+
+func TestAppendReplayAcceptsOversizedSingleton(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	batch := []*eventlogpb.EventEntry{entry(1), nativeEntry(2, strings.Repeat("x", eventblock.MaxBytes)), entry(3)}
+	appendEntries(t, store, id, batch...)
+	if got := appendEntries(t, store, id, batch...); got != 3 {
+		t.Fatalf("replay cursor %d, want 3", got)
+	}
+}
+
 func TestAppendSettlesAcrossPendingPagesBeforeWriting(t *testing.T) {
 	store := NewStore(testDB(t), Options{SettleDeltas: true, EventPackers: repackTestPackers(t)})
 	id := opened(t, store)

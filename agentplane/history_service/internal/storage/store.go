@@ -478,8 +478,10 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			return err
 		}
 		opening := row.lastCursor
+		allowHTTPBodyEquivalence := s.isSamplerWriter(row.writer)
 		var appended []pendingEvent
-		for _, entry := range entries {
+		var replay []replayEvent
+		for i, entry := range entries {
 			cursor, sourceID := entry.GetCursor(), entry.GetOrigin().GetSourceId()
 			if cursor == 0 || sourceID == "" || entry.GetOrigin().GetSequence() != cursor {
 				return conflict("invalid journal origin at %d", cursor)
@@ -492,13 +494,20 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 				return err
 			}
 			if cursor <= opening {
-				if err := checkReplay(ctx, tx, sessionID, storedEntry, s.isSamplerWriter(row.writer)); err != nil {
+				if len(replay) == 0 {
+					replay, err = readReplayPage(ctx, tx, sessionID, entries[i:], opening)
+					if err != nil {
+						return err
+					}
+				}
+				if err := checkReplay(replay[0], storedEntry, allowHTTPBodyEquivalence); err != nil {
 					return err
 				}
+				replay = replay[1:]
 				continue
 			}
 			if cursor <= row.lastCursor {
-				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, s.isSamplerWriter(row.writer)); err != nil {
+				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, allowHTTPBodyEquivalence); err != nil {
 					return err
 				}
 				continue
@@ -539,24 +548,84 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 	return lastCursor, err
 }
 
-// checkReplay accepts an entry at or below the stored prefix when it equals what is stored, or when its
-// cursor was settled or removed and its exact payload is no longer stored to compare.
-func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
-	stored, err := ReadEntry(ctx, tx, sessionID, entry.GetCursor())
-	if errors.Is(err, sql.ErrNoRows) {
-		unstored, err := isUnstored(ctx, tx, sessionID, entry.GetCursor())
-		if err != nil {
-			return err
+type replayEvent struct {
+	entry    *eventlogpb.EventEntry
+	unstored bool
+}
+
+// readReplayPage covers a run of consecutive requested cursors in the committed
+// prefix. A jump or repeated cursor starts a new page, so replay never expands
+// a sparse request into a payload read for the intervening cursors.
+func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, requested []*eventlogpb.EventEntry, opening uint64) ([]replayEvent, error) {
+	first := requested[0].GetCursor()
+	last, sourceID := first, requested[0].GetOrigin().GetSourceId()
+	for _, entry := range requested[1:min(len(requested), eventblock.MaxEntries)] {
+		cursor, origin := entry.GetCursor(), entry.GetOrigin()
+		if cursor != last+1 || cursor > opening || origin.GetSourceId() != sourceID || origin.GetSequence() != cursor {
+			break
 		}
-		if unstored {
-			return nil
-		}
-		return conflict("conflicting entry at %d", entry.GetCursor())
+		last = cursor
 	}
+	references, err := eventReferences(ctx, tx, sessionID, first-1, last, nil, int(last-first+1), false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return compareReplay(stored, entry, allowHTTPBodyEquivalence)
+	// Limit retained payloads using the storage index. Even a small incoming
+	// mismatch can name a large stored event. Always allow the first entry.
+	var size int
+	for i, reference := range references {
+		if i > 0 && size+reference.size > eventblock.MaxBytes {
+			last = reference.cursor - 1
+			references = references[:i]
+			break
+		}
+		size += reference.size
+	}
+	retained, err := loadEntries(ctx, tx, sessionID, references)
+	if err != nil {
+		return nil, err
+	}
+	page := make([]replayEvent, last-first+1)
+	for _, entry := range retained {
+		page[entry.GetCursor()-first].entry = entry
+	}
+	var missing []int64
+	for i, event := range page {
+		if event.entry == nil {
+			missing = append(missing, int64(first)+int64(i))
+		}
+	}
+	if len(missing) == 0 {
+		return page, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT missing.cursor FROM unnest($2::bigint[]) AS missing(cursor)
+		WHERE EXISTS (
+			SELECT 1 FROM session_event_settled_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		) OR EXISTS (
+			SELECT 1 FROM session_event_removed_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		)`, sessionID, pq.Array(missing))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cursor uint64
+		if err := rows.Scan(&cursor); err != nil {
+			return nil, err
+		}
+		page[cursor-first].unstored = true
+	}
+	return page, rows.Err()
+}
+
+// checkReplay accepts equality or a cursor whose exact payload was settled or removed.
+func checkReplay(stored replayEvent, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+	if stored.unstored {
+		return nil
+	}
+	return compareReplay(stored.entry, entry, allowHTTPBodyEquivalence)
 }
 
 func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
@@ -564,17 +633,6 @@ func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalenc
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
 	return nil
-}
-
-// isUnstored reports whether a settlement or a cleanup deleted the entry at cursor.
-func isUnstored(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64) (bool, error) {
-	var unstored bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM session_event_settled_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		) OR EXISTS (
-			SELECT 1 FROM session_event_removed_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		)`, sessionID, cursor).Scan(&unstored)
-	return unstored, err
 }
 
 // ReopenSealed drops the seal of an earlier incarnation so incarnationUID can continue the journal.

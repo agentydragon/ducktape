@@ -189,7 +189,12 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		entry       *eventlogpb.EventEntry
 		indexedSize int
 	}
-	byCursor := map[uint64]loadedEntry{}
+	// Keep only requested entries across blocks. A block may straddle the
+	// page, with most of its decoded entries outside the requested slices.
+	byCursor := make(map[uint64]loadedEntry, len(references))
+	for _, reference := range references {
+		byCursor[reference.cursor] = loadedEntry{}
+	}
 	if len(cursors) > 0 {
 		rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
 		if err != nil {
@@ -247,7 +252,9 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 					rows.Close()
 					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
 				}
-				byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
+				if _, requested := byCursor[entry.GetCursor()]; requested {
+					byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
+				}
 			}
 		}
 		if err := rows.Err(); err != nil {
