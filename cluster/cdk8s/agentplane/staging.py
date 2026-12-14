@@ -1043,7 +1043,7 @@ def environment() -> Environment:
 ENV = environment()
 
 
-_ASSIGNABLE_POLICY_SETS = {
+_ASSIGNABLE_ROLE_SETS = {
     **agent_access_profiles.policy_set_grants(),
     TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
 }
@@ -1051,12 +1051,12 @@ _ASSIGNABLE_POLICY_SETS = {
 # Both the controller's own bind permissions and its delegation in other namespaces
 # cover the preset role sets and the standing Claude account's additional static roles.
 ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
-    *(grant for grants in _ASSIGNABLE_POLICY_SETS.values() for grant in grants),
+    *(grant for grants in _ASSIGNABLE_ROLE_SETS.values() for grant in grants),
     *agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
 )
 
 
-def chart(app: App, env: Environment = ENV, *, include_legacy_policy_sets: bool = True) -> Chart:
+def chart(app: App, env: Environment = ENV) -> Chart:
     chart = environment_chart(
         app,
         env,
@@ -1138,13 +1138,9 @@ def chart(app: App, env: Environment = ENV, *, include_legacy_policy_sets: bool 
         runner_zone=node_scheduling.HIL_OVH_ZONE,
         image_pull_secret_name=SANDBOX_SECRET_NAME,
     ).add_platform_resources()
-    # Compose staging's complete PolicySets from the shared grant definitions and its own egress
-    # rules before materializing them. The controller workload and its RBAC are separate constructs.
+    # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
     role_sets: dict[str, KubernetesRoleSet] = {}
-    for name, grants in sorted(_ASSIGNABLE_POLICY_SETS.items()):
-        # Sandboxes and standing callers act as Identities and reach the API server only as accounts,
-        # which the role sets grant. Mixed-mode PolicySets keep their Kubernetes rules for any
-        # remaining ServiceAccount-subject bindings; Identity bindings use pure-egress siblings.
+    for name, grants in sorted(_ASSIGNABLE_ROLE_SETS.items()):
         role_sets[name] = KubernetesRoleSet(
             chart,
             f"kubernetes-role-set-{name}",
@@ -1160,18 +1156,6 @@ def chart(app: App, env: Environment = ENV, *, include_legacy_policy_sets: bool 
             if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
             else None
         )
-        if include_legacy_policy_sets:
-            PolicySet(
-                chart,
-                f"policy-set-{name}",
-                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(
-                    for_provider=PolicySetSpecForProvider(
-                        rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
-                    ),
-                    reference_policies=reference_policies,
-                ),
-            )
         if name in ASSIGNABLE_EGRESS_RULES:
             policy_name = identity_egress_set_name(name)
             PolicySet(

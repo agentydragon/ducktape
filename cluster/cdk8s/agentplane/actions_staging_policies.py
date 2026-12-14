@@ -113,7 +113,7 @@ ASSIGNABLE_EGRESS_RULES = {
 
 
 def identity_egress_set_name(name: str) -> str:
-    """Keep names stable for existing Identity bindings when legacy PolicySets retire."""
+    """Keep names stable for existing Identity bindings."""
     return f"{name}-identity"
 
 
@@ -171,7 +171,7 @@ def caller_role_sets() -> list[str]:
 
 
 def _identity_caller_policies(policies: Sequence[str]) -> list[str]:
-    """Identity-compatible policies, replacing mixed Kubernetes sets with their pure-egress sibling."""
+    """Select the egress policies corresponding to the caller's role sets."""
     selected: list[str] = []
     for name in policies:
         if name not in access.POLICY_SETS:

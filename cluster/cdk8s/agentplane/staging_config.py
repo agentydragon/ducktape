@@ -77,11 +77,7 @@ def send_to(group: str) -> str:
 
 
 def _launch_sets(preset: str, *, namespace: str) -> list[str]:
-    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set.
-
-    In the mixed catalog, legacy bindings keep the original Kubernetes-bearing PolicySets while
-    new launches use their pure-egress `-identity` variants.
-    """
+    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
     sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
     return [
         *(identity_egress_set_name(name) for name in sets if name in ASSIGNABLE_EGRESS_RULES),
