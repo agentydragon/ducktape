@@ -105,6 +105,120 @@ theorem Follows.observe {route : Route} {xs : Trace}
     obtain ⟨_, _, next, ys, _, valid⟩ := ok
     exact ih (c := next.toCursor) valid
 
+/-- Expanded nodes always have children. A pending node names the
+request we must reach, without promising to handle any of its replies. -/
+structure Choice where
+  spec : Protocol
+  event : Reply → String
+  nonempty : spec.allowed ≠ []
+
+inductive Tree where
+  | pending (s : Protocol)
+  | last (choice : Choice)
+  | more (choice : Choice) (next : Val → Tree)
+
+def Tree.routes : Tree → List Route
+  | .pending s => [.pending s]
+  | .last c => c.spec.allowed.map fun r => .last c.spec r (c.event r)
+  | .more c next => c.spec.allowed.flatMap fun r => match r with
+    | .raised _ => [.last c.spec r (c.event r)]
+    | .returned v => (next v).routes.map fun tail => .more c.spec v (c.event r) tail
+
+def SameCall (a b : Frame) : Prop :=
+  a.here = b.here ∧ a.operation = b.operation ∧ a.receiver = b.receiver ∧ a.arguments = b.arguments
+
+/-- Compare through the first differing reply, including the call
+where replies diverge. Equal answers also require equal post-states. -/
+def Agree : Trace → Trace → Prop
+  | [], [] => True
+  | a :: xs, b :: ys => SameCall a b ∧ match a.answer, b.answer with
+    | some (r, s), some (t, u) => r = t → s = u ∧ Agree xs ys
+    | none, none => Agree xs ys
+    | _, _ => False
+  | _, _ => False
+
+def agree : (xs ys : Trace) → Except String (PLift (Agree xs ys))
+  | [], [] => .ok ⟨trivial⟩
+  | a :: xs, b :: ys => do
+    let some ⟨same⟩ := pointEq a.here b.here | throw "different checkpoints"
+    let .isTrue req := (inferInstance : Decidable
+      (a.operation = b.operation ∧ a.receiver = b.receiver ∧ a.arguments = b.arguments))
+      | throw "different requests"
+    let call : SameCall a b := ⟨same, req⟩
+    match ha : a.answer, hb : b.answer with
+    | some (r, s), some (t, u) =>
+      if h : r = t then
+        let some ⟨post⟩ := snapshotEq s u | throw "different reply states"
+        let ⟨tail⟩ ← agree xs ys
+        return ⟨by rw [Agree, ha, hb]; exact ⟨call, fun _ => ⟨post, tail⟩⟩⟩
+      else
+        return ⟨by rw [Agree, ha, hb]; exact ⟨call, fun eq => False.elim (h eq)⟩⟩
+    | none, none =>
+      let ⟨tail⟩ ← agree xs ys
+      return ⟨by rw [Agree, ha, hb]; exact ⟨call, tail⟩⟩
+    | _, _ => throw "different frontiers"
+  | _, _ => throw "different lengths"
+
+def Valid (p q : Program) (host : Host) (d : Display) (n : Nat) (route : Route) (xs : Trace) : Prop :=
+  ∃ c : Cursor p q (host.world route.replies) d n route.spec, Follows route c xs
+
+def runRoute (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count : Nat) (route : Route) :
+    Except String (Σ xs, PLift (Valid p q host d n route xs)) := do
+  let c ← root cut (host.world route.replies) d n count route.spec
+  let ⟨xs, ⟨ran⟩⟩ ← walk cut route c
+  return ⟨xs, ⟨c, ran⟩⟩
+
+def compareRest (x : Trace) : (rest : List Trace) → Except String (PLift (∀ y ∈ rest, Agree x y))
+  | [] => .ok ⟨by simp⟩
+  | y :: ys => do
+    let ⟨first⟩ ← agree x y
+    let ⟨tail⟩ ← compareRest x ys
+    return ⟨by
+      intro z mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact first
+      · exact tail z later⟩
+
+def Covered (p q : Program) (host : Host) (d : Display) (n : Nat) (routes : List Route) : Prop :=
+  ∃ traces : List Trace, traces.Pairwise Agree ∧
+    ∀ route ∈ routes, ∃ xs ∈ traces, Valid p q host d n route xs
+
+def collect (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count : Nat) :
+    (routes : List Route) → Except String (Σ traces : List Trace, PLift (traces.Pairwise Agree ∧
+      ∀ route ∈ routes, ∃ xs ∈ traces, Valid p q host d n route xs))
+  | [] => .ok ⟨[], ⟨by simp⟩⟩
+  | r :: rs => do
+    let ⟨x, ⟨ok⟩⟩ ← runRoute cut host d n count r
+    let ⟨xs, ⟨shared, all⟩⟩ ← collect cut host d n count rs
+    let ⟨same⟩ ← compareRest x xs
+    return ⟨x :: xs, ⟨List.pairwise_cons.mpr ⟨same, shared⟩, by
+      intro route mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact ⟨x, by simp, ok⟩
+      · obtain ⟨y, member, valid⟩ := all route later
+        exact ⟨y, List.mem_cons_of_mem _ member, valid⟩⟩⟩
+
+def check (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count : Nat)
+    (tree : Tree) (cases : List (List Reply)) :
+    Except String (PLift (Covered p q host d n tree.routes)) := do
+  unless cases.Perm (tree.routes.map Route.replies) do throw "incomplete tree"
+  let ⟨traces, ⟨all⟩⟩ ← collect cut host d n count tree.routes
+  return ⟨traces, all⟩
+
+theorem Covered.installed {state : GraphState} {actual : Except String Program} {routes : List Route}
+    (all : Covered state.installed state.layout.installed host state.startupDisplay n routes)
+    (files : state.Readback false actual) {output : Program}
+    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output) :
+    Covered state.installed output host state.startupDisplay n routes ∧
+    ∀ route ∈ routes, Correspond state.installed output (host.world route.replies)
+      state.startupDisplay n route.frontier := by
+  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  refine ⟨all, ?_⟩
+  intro route mem
+  obtain ⟨_, _, valid⟩ := all
+  obtain ⟨_, _, _, ran⟩ := valid route mem
+  exact ran.observe
+
 end EsmSplit.Approaches.Operations.TreePrefix
 
 end
