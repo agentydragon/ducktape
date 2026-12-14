@@ -1393,8 +1393,11 @@ sense as a natural home at least initially". The spike's scope is in
 other tools, inputs and outputs without a user-facing conversation object; the app can expose their
 relatively raw transcripts/logs. Do not make this component a prerequisite for running a Session.
 
-Recommendation for review: distinguish the authored conversation, harness continuation state and
-retained evidence of harness activity. Today's History conversation view is already a lossy
+**Decided, 2026-12-14:** The Thread owns authored messages. Closing a Session preserves its
+continuation state and execution log. [Deleting it](service_and_storage_boundaries.md#delete-one-session-by-id)
+removes both while leaving the Thread available to other participants.
+
+Today's History conversation view is already a lossy
 projection and cannot resume a rollout; central-sampler evidence and native app-server observations
 also arrive at different levels of detail. Consider adding authored conversations and participant
 relationships alongside existing projected threads, with reasoning, tool calls and raw harness

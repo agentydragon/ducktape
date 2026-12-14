@@ -173,10 +173,13 @@ to match is a detail for the build PR.
 
 ## Decisions and open questions
 
-**Close versus delete (decided 2026-12-14).** Closing preserves the Session ID and the
-conversation so the operator can reopen the same Session and continue where they left off.
-Losing a required Sandbox can independently prevent restart. A deleted Session cannot
-reopen. Which stored copies of its history deletion must erase is a separate decision.
+**Close versus delete (decided 2026-12-14).** Closing stops further sampling and preserves
+the Session's full context and execution log. Reopening lets the same Session continue
+its rollout. Losing a required Sandbox can independently prevent restart.
+
+[Deleting a Session](service_and_storage_boundaries.md#delete-one-session-by-id) removes
+that context and log and prevents reopening. Any Thread the Session participated in keeps
+its authored messages. Another participant can pick up the work from the Thread.
 
 ### 1. Is "cannot continue" derived or stored?
 
