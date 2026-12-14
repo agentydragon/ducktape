@@ -53,6 +53,9 @@ type config struct {
 
 // ingressConfig is the Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
 type ingressConfig struct {
+	CommitEntryLimit            int                `mapstructure:"commit_entry_limit"`
+	CommitByteLimit             int                `mapstructure:"commit_byte_limit"`
+	FrameQueueLimit             int                `mapstructure:"frame_queue_limit"`
 	EventBlockWrites            bool               `mapstructure:"event_block_writes"`
 	EventBlockProfile           eventblock.Profile `mapstructure:"event_block_profile"`
 	EventBlockTargetBytesByKind map[string]int     `mapstructure:"event_block_target_bytes_by_kind"`
@@ -195,6 +198,15 @@ func (c *config) validate() error {
 	}
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc listener: %w", err)
+	}
+	if c.Ingress.CommitEntryLimit < 1 || c.Ingress.CommitEntryLimit > 4096 {
+		return errors.New("ingress.commit_entry_limit must be between 1 and 4096")
+	}
+	if c.Ingress.CommitByteLimit < 1 || c.Ingress.CommitByteLimit > 4<<20 {
+		return errors.New("ingress.commit_byte_limit must be between 1 and 4194304")
+	}
+	if c.Ingress.FrameQueueLimit < 1 || c.Ingress.FrameQueueLimit > 4096 {
+		return errors.New("ingress.frame_queue_limit must be between 1 and 4096")
 	}
 	if len(c.Ingress.WriterNamespaces) == 0 {
 		return errors.New("ingress.writer_namespaces must list at least one namespace")

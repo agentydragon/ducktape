@@ -42,6 +42,9 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 		{CAFile: serving.CAFile},
 	}
 	c.ReaderServiceCallers = []string{peertls.AppURI}
+	c.Ingress.CommitEntryLimit = 128
+	c.Ingress.CommitByteLimit = 1 << 20
+	c.Ingress.FrameQueueLimit = 16
 	c.Ingress.WriterNamespaces = []string{"test-sandbox-namespace"}
 	c.FoldIntervalSeconds = 3600
 	return c

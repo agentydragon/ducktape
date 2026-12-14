@@ -263,6 +263,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		History:             ingressHistory,
+		CommitEntryLimit:    c.Ingress.CommitEntryLimit,
+		CommitByteLimit:     c.Ingress.CommitByteLimit,
+		FrameQueueLimit:     c.Ingress.FrameQueueLimit,
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 		SilenceLimit:        ingressSilenceLimit,
 	})

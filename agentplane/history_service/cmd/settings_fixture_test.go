@@ -23,4 +23,7 @@ const policyServiceFile = `policy_service:
 
 const requiredTail = `ingress:
   writer_namespaces: [test-agentplane]
+  commit_entry_limit: 512
+  commit_byte_limit: 2097152
+  frame_queue_limit: 8
 `
