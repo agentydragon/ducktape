@@ -734,10 +734,15 @@ the Sessions that use it. Explicit controls made the transitions easier to reaso
 Keeping compute running with no active Sessions may be convenient, but the operator does
 not require it. Whether an Environment needs to exist before its first use is also open.
 
+**A workspace is useful without allocated compute.** An operator pauses work for a few
+days and releases the Environment's CPU and RAM. On return, they should be able to resume
+the same hosted Session with both their workspace edits and the Codex or Claude Code
+harness state intact. Both must survive compute removal, even if stored separately.
+
 Compare explicit control with creating an Environment on the first request to host a
 Session and releasing compute when the last Session closes or all Sessions go idle.
-What would resume from storage on the next message? How would an operator tell why compute
-stayed up, stopped or restarted, especially if new work arrived during shutdown?
+How would an operator tell why compute stayed up, stopped or restarted, especially if new
+work arrived during shutdown?
 
 An [Action box](#could-an-action-box-be-an-execution-only-environment) could use the same
 provisioning path without ever hosting a Session. A build running there still needs compute
