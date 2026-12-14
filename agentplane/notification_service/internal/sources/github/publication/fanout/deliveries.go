@@ -229,7 +229,7 @@ type Recording struct {
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
 type recordingCheck struct {
 	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
-	// current says the fences and the subject refresh still hold, so the recording may be written.
+	// current says the access fence and the subject refresh still hold, so the recording may be written.
 	current, skip   bool
 	shadowCandidate sql.NullBool
 	generation      int64
@@ -272,7 +272,7 @@ func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim
 		return recordingCheck{}, err
 	}
 	if binding == recording.Fence.Key && binding.RepositoryID == recording.Subject.RepositoryID && subjectGeneration == recording.SubjectGeneration {
-		check.current, err = githubstate.FencesValidTx(ctx, tx, []githubstate.AccessFence{recording.Fence})
+		check.current, err = recording.Fence.ValidTx(ctx, tx)
 		// The original deadline still applies even if another worker renewed access.
 		check.current = check.current && recording.Fence.ValidUntil.After(now())
 	}

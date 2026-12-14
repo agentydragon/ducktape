@@ -3,6 +3,7 @@ module
 import Operations.GraphReadbackTrace
 import Operations.GraphRealization
 import Operations.GraphReadbackThenStep
+import Operations.GraphReadbackRejection
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -146,6 +147,65 @@ private def checkStagedThenStep
   | .fuel => throw (IO.userError "the traced then step exhausted fuel")
   | .violated promise => throw (IO.userError s!"the traced then step violated {promise}")
 
+private def checkRejectionResult {w : World} (side : String)
+    (expected : ThenRejection.Observation) (result : Res w ThenRejection.Observation) : IO Unit := do
+  match result with
+  | .ok observation state =>
+    unless observation == expected && state.jobs == expected.pending do
+      throw (IO.userError s!"{side}: wrong live writes, reason, derived promise or pending FIFO")
+    unless (state.objAt expected.promise).bind Obj.promise == some (.rejected expected.reason) do
+      throw (IO.userError s!"{side}: missing rejection on the exported promise")
+  | .throw _ _ => throw (IO.userError s!"{side}: a throw escaped the reaction")
+  | .unknown why _ => throw (IO.userError s!"{side}: unsupported reaction: {why}")
+  | .fuel => throw (IO.userError s!"{side}: reaction exhausted fuel")
+  | .violated premise => throw (IO.userError s!"{side}: violated {premise}")
+
+private def checkStagedRejection
+    {world : World} {source installed : Program} {actual : Except String Program}
+    {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
+    {module : String} {final : State world}
+    (valid : State world → Addr → PromiseCapability → Bool)
+    (cells : ThenRejection.Cells) (observed : Addr)
+    (sourceRun : runProgram world display fuel source = .ok () final)
+    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (progressReadback : StartupTraceReadback installed display fuel module "progress"
+      cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
+  let [.reaction .fulfill (some cap) (some (.obj _)) (.num 2), waiting] := final.jobs.toList
+    | throw (IO.userError "expected a fulfilled head with argument 2 and one waiting job")
+  let .reaction .fulfill .. := waiting
+    | throw (IO.userError "the independent waiting reaction was lost")
+  let .ok (.num 0) _ := readCell cells.written final
+    | throw (IO.userError "the handler ran during synchronous startup")
+  let .ok (.obj derived) _ := readCell cells.derived final
+    | throw (IO.userError "missing exported derived promise")
+  let .ok (.obj next) _ := readCell observed final
+    | throw (IO.userError "missing exported listener promise")
+  let some (.pending [listener]) := (final.objAt derived).bind Obj.promise
+    | throw (IO.userError "the derived promise should have one pending listener")
+  unless derived != next && cap.promise == .obj derived && listener.onRejected.isSome &&
+      (listener.capability.map (·.promise)) == some (.obj next) do
+    throw (IO.userError "the reaction chain does not match the exported promises")
+  let expected : ThenRejection.Observation := {
+    promise := derived, reason := .num 43, progress := .num 3, written := .num 43
+    pending := #[waiting, listener.job .reject (.num 43)] }
+  have equal := ThenRejection.staged_eq valid cells sourceRun installation progressReadback
+  let original := ThenRejection.run world valid cells display fuel source
+  checkRejectionResult "source" expected original
+  match decoded : ThenRejection.staged world valid cells display fuel actual templates with
+  | .error why => throw (IO.userError s!"could not install staged program: {why}")
+  | .ok result =>
+    have _samePostState : result = original := Except.ok.inj (decoded.symm.trans equal)
+    checkRejectionResult "installed" expected result
+
+  -- Point the checker at a different real promise. Do not change the job,
+  -- the resolving functions, the handler or the startup heap.
+  let wrong := { cells with derived := observed }
+  let .unknown (.model "the queued capability does not target the exported Promise") _ :=
+      ThenRejection.step fuel valid wrong final
+    | throw (IO.userError "wrong exported capability was not refused")
+  let .fuel := ThenRejection.step 0 valid cells final
+    | throw (IO.userError "handler fuel exhaustion became an observable rejection")
+
 private def printGraph (input : GraphInput) (state : GraphState)
     (check : StagedGraphReadback state → IO (Except String Unit)) : IO (GraphPublication state) := do
   let checked := state.checked
@@ -186,16 +246,23 @@ private def printGraph (input : GraphInput) (state : GraphState)
     let rightExists ← (outputDir / "right.mjs").pathExists
     return ⟨staged, result, outputExists, entryExists, rightExists⟩
 
-private def checkEnding (shouldThrow : Bool) : IO Unit := do
+private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit := do
   let promises := [HostPromise.ecmascript]
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let .ok ⟨admitted⟩ := HostPromise.admitObservations
       (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) promises
     | throw (IO.userError "could not establish the ECMAScript host promise")
+  let reaction := if rejectHandler then
+      "export let written = 0; export const derived = Promise.resolve(right).then(n => { " ++
+        "progress = progress + n; written = left + progress; throw written; }); " ++
+        "Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
+        "export const observed = derived.then(undefined, reason => { " ++
+        "progress = progress * 10 + 5; return reason; }); "
+    else "Promise.resolve().then(() => { progress = progress + 1; }); "
   let sourceText :=
     "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
       "function tag(strings) { return 7; } " ++
-      "Promise.resolve().then(() => { progress = progress + 1; }); export { progress }; " ++
+      reaction ++ "export { progress }; " ++
       "export const functionName = tag.name; export const answer = left + right; " ++
       "export const decoy = left + right; export const tagged = tag`x`;" ++
       (if shouldThrow then " throw answer;" else "")
@@ -283,8 +350,8 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                         | throw (IO.userError "the effectful prefix was not preserved")
                       let .ok (.str "renamedTag") _ := readCell nameAddr candidateFinal
                         | throw (IO.userError "the candidate did not use the final startup display")
-                      unless final.jobs.size == 1 && candidateFinal.jobs == final.jobs do
-                        throw (IO.userError "the synchronous readback did not preserve its one pending realm job")
+                      unless final.jobs.size == (if rejectHandler then 2 else 1) && candidateFinal.jobs == final.jobs do
+                        throw (IO.userError "the synchronous readback did not preserve its pending realm jobs")
                       let sourceNormal := traceProgram_normal source sourceTraceEq
                       let baseline := GraphState.applyKeepGoing_baseline run
                       let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
@@ -316,13 +383,34 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                           fun state promise cap => validCapability state.world.handed
                             state.world.state.toState.promises.resolvers promise cap
                         let sourceNormal := traceProgram_normal source sourceTraceEq
-                        checkStagedThenStep
-                          (source := graph.installed) (installed := next.layout.installed)
-                          (actual := staged.actual) (templates := next.templates)
-                          (display := next.startupDisplay) (fuel := fuel)
-                          (module := sourceModule.name) (progressAddr := progressAddr)
-                          (decoyAddr := decoyAddr) (final := final)
-                          validCapabilityFor sourceNormal installedProof progressReadback
+                        if rejectHandler then
+                          let publicCell (key : String) : IO Addr := do
+                            match found : sourceCells.lookup key with
+                            | none => throw (IO.userError s!"missing reaction export {key}")
+                            | some addr =>
+                              let ⟨_, _readback⟩ := GraphState.applyKeepGoing_startupReadback
+                                initialized run exactRun staged.decoded admitted source trace
+                                (original := sourceModule) sourceMember (cells := sourceCells) resolved
+                                (CoreJS.lookup_mem found)
+                              return addr
+                          let written ← publicCell "written"
+                          let derived ← publicCell "derived"
+                          let observed ← publicCell "observed"
+                          checkStagedRejection
+                            (source := graph.installed) (installed := next.layout.installed)
+                            (actual := staged.actual) (templates := next.templates)
+                            (display := next.startupDisplay) (fuel := fuel)
+                            (module := sourceModule.name) (final := final)
+                            validCapabilityFor ⟨progressAddr, written, derived⟩ observed
+                            sourceNormal installedProof progressReadback
+                        else
+                          checkStagedThenStep
+                            (source := graph.installed) (installed := next.layout.installed)
+                            (actual := staged.actual) (templates := next.templates)
+                            (display := next.startupDisplay) (fuel := fuel)
+                            (module := sourceModule.name) (progressAddr := progressAddr)
+                            (decoyAddr := decoyAddr) (final := final)
+                            validCapabilityFor sourceNormal installedProof progressReadback
                         let _strictReadback := next.readback (placementOnly := false)
                           staged.decoded installedProof (fun _ => startup)
                         pure (.ok ())
@@ -406,6 +494,7 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
 public def main : IO Unit := do
   checkEnding false
   checkEnding true
+  checkEnding false true
   let graph ← do
     let parsed ← IO.ofExcept (NativeJs.resolveSource "let progress = 0; progress = progress + 1;")
     let file ← IO.ofExcept (GraphModule.fromAST "fuel.mjs" parsed.program)

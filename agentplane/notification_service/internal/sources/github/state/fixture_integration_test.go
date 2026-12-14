@@ -88,7 +88,7 @@ func (g fixture) refreshSubject(t *testing.T, subject SubjectKey, base AccessFen
 		t.Fatal(err)
 	}
 	if lease != nil {
-		if err := g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{}); err != nil {
+		if err := g.state.CompleteSubject(t.Context(), *lease, base, SubjectObservation{}); err != nil {
 			t.Fatal(err)
 		}
 	}
