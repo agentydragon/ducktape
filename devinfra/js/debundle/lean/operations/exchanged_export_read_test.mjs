@@ -228,7 +228,7 @@ test("a throwing then handler rejects its derived promise behind an already queu
       written = left + progress;
       throw written;
     });
-    Promise.resolve().then(() => { progress = progress * 10 + 4; });
+    export const waiting = Promise.resolve().then(() => { progress = progress * 10 + 4; });
     export const observed = derived.then(undefined, reason => {
       progress = progress * 10 + 5;
       return reason;
@@ -258,7 +258,11 @@ test("a throwing then handler rejects its derived promise behind an already queu
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "right.mjs"]);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(pathToFileURL(file));
+    assert.notStrictEqual(api.derived, api.waiting);
+    assert.notStrictEqual(api.waiting, api.observed);
+    assert.notStrictEqual(api.observed, api.derived);
     await assert.rejects(api.derived, (reason) => reason === 43);
+    assert.equal(await api.waiting, undefined);
     assert.equal(api.written, 43);
     assert.equal(await api.observed, 43);
     // The throwing job writes 3, then the waiting job appends 4 before the rejection listener appends 5.

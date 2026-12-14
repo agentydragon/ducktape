@@ -255,7 +255,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false) : IO Unit 
   let reaction := if rejectHandler then
       "export let written = 0; export const derived = Promise.resolve(right).then(n => { " ++
         "progress = progress + n; written = left + progress; throw written; }); " ++
-        "Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
+        "export const waiting = Promise.resolve().then(() => { progress = progress * 10 + 4; }); " ++
         "export const observed = derived.then(undefined, reason => { " ++
         "progress = progress * 10 + 5; return reason; }); "
     else "Promise.resolve().then(() => { progress = progress + 1; }); "
