@@ -97,7 +97,7 @@ def decodeResolvedOwnership (j : Json) : Except PlacementError ResolvedOwnership
 
 /-- Check ownership against the actual entry and source-unit census. -/
 def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) :
-    Except PlacementError Spec := do
+    Except PlacementError ModuleAssignment := do
   unless placement.chunk == chunk do
     field "chunk_id" (invalid "resolved placement chunk ID differs")
   let owners := placement.owners

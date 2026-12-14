@@ -69,7 +69,7 @@ constructed program determines the realized CoreJS syntax and live-cell
 identity. In particular, equal values in two cells do not make a retargeted
 export acceptable. -/
 def checkRealizedOutput (files : ESTree.Files) (source : Program) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) (constructed : Program) :
+    (S : EsmSplit.ModuleAssignment) (candidate : EsmSplit.Plan) (constructed : Program) :
     Except String
       (PLift
         (decodeConstructedOutput files constructed = .ok constructed ∧
@@ -96,7 +96,7 @@ theorem checkConstructedOutput_sound {files : ESTree.Files} {constructed : Progr
   | error reason => simp [h, Except.isOk, Except.toBool] at accepted
 
 theorem checkRealizedOutput_sound {files : ESTree.Files} {source : Program} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {candidate : EsmSplit.Plan} {constructed : Program}
+    {S : EsmSplit.ModuleAssignment} {candidate : EsmSplit.Plan} {constructed : Program}
     (accepted : (checkRealizedOutput files source B S candidate constructed).isOk = true) :
     decodeConstructedOutput files constructed = .ok constructed ∧
       Places (PlanPlacement.assignments candidate) source constructed ∧

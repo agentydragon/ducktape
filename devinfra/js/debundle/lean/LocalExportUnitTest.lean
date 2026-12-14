@@ -14,7 +14,7 @@ private def bundle : Bundle :=
   [{ src := "", defs := ["data0"], effect := true },
     { src := "", defs := ["reader0"], eager := ["data0"], effect := true }, exportUnit.footprint ""]
 
-private def request : Spec :=
+private def request : ModuleAssignment :=
   { entry := "entry.mjs"
     modules := [("provider.mjs", [.stmt 0]), ("consumer.mjs", [.stmt 1]), ("entry.mjs", [.stmt 2])]
     order := ["provider.mjs", "consumer.mjs"]

@@ -20,7 +20,7 @@ def Correct (B : Bundle) (P : Plan) : Prop :=
       B.exec M s0 P.execOrder = B.exec M s0 (List.range B.length)
 
 /-- **Main theorem.** The decidable checks in `Valid` are enough for `Correct`. -/
-theorem split_correct {B : Bundle} {S : Spec} {P : Plan} (h : Valid B S P) : Correct B P := by
+theorem split_correct {B : Bundle} {S : ModuleAssignment} {P : Plan} (h : Valid B S P) : Correct B P := by
   obtain ⟨_, _, _, _, _, hyg, _, ⟨hnd, hlt, hall⟩, hord⟩ := h
   have hmem : ∀ x, x ∈ P.execOrder ↔ x < B.length := fun x =>
     ⟨hlt x, fun hx => hall x (List.mem_range.2 hx)⟩

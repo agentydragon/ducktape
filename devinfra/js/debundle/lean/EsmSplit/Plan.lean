@@ -8,7 +8,7 @@ public import EsmSplit.ModuleOrder
 /-!
 # The split program, and when it is valid
 
-A `Spec` says which statements go to which module. A `Plan` is the split program:
+A `ModuleAssignment` says which statements go to which module. A `Plan` is the split program:
 for each module, the statements it holds (ids into the bundle), its `import` declarations
 in source order, and its `export` list. These imports and exports are the glue between the modules.
 The bundle's own `export` statements are statements like any other, and keep their names
@@ -21,7 +21,7 @@ for *every* bundle, spec and plan.
 
 namespace EsmSplit
 
-/-! ## Spec: what the user writes -/
+/-! ## ModuleAssignment: what the user writes -/
 
 inductive UnitRef
   /-- the statement that declares this name -/
@@ -30,7 +30,7 @@ inductive UnitRef
   | stmt (i : Nat)
   deriving Repr
 
-structure Spec where
+structure ModuleAssignment where
   entry : ModName
   modules : List (ModName × List UnitRef)
   /-- Import priority. When given, the entry imports every other module in this order and
@@ -49,7 +49,7 @@ def UnitRef.claims (B : Bundle) (i : Nat) : UnitRef → Bool
   | .stmt k => k == i
 
 /-- Modules whose unit refs pick statement `i`. A faithful spec has exactly one. -/
-def Spec.claimants (S : Spec) (B : Bundle) (i : Nat) : List ModName :=
+def ModuleAssignment.claimants (S : ModuleAssignment) (B : Bundle) (i : Nat) : List ModName :=
   (S.modules.filter fun (_, sels) => sels.any (·.claims B i)).map (·.1)
 
 /-! ## Plan: the split program -/
@@ -155,7 +155,7 @@ def Plan.resolve (B : Bundle) (P : Plan) (m : Module) (u : Name) : Binding :=
 /-! ## The checks -/
 
 /-- The plan puts every statement where the spec says, in the modules the spec names. -/
-def Faithful (B : Bundle) (S : Spec) (P : Plan) : Prop :=
+def Faithful (B : Bundle) (S : ModuleAssignment) (P : Plan) : Prop :=
   P.entry = S.entry ∧
     P.mods.map (·.name) = S.modules.map (·.1) ∧
     (P.mods.map (·.name)).Nodup ∧
@@ -224,13 +224,13 @@ theorem inverted_conflict_rejected (B : Bundle) (P : Plan) (earlier later : Nat)
 
 /-- Placement, lexical scope and coverage with a caller-specified scheduling
 obligation. The ordinary planner uses its conservative conflict ordering. -/
-def ValidWithOrder (B : Bundle) (S : Spec) (P : Plan) (order : Prop) : Prop :=
+def ValidWithOrder (B : Bundle) (S : ModuleAssignment) (P : Plan) (order : Prop) : Prop :=
   UniqueDefs B ∧
     ReadsClosed B ∧
     Faithful B S P ∧
     Linkable B P ∧ ExportsUnique B P ∧ Hygienic B P ∧ AssignsHome B P ∧ Permutes B P ∧ order
 
-abbrev Valid (B : Bundle) (S : Spec) (P : Plan) : Prop :=
+abbrev Valid (B : Bundle) (S : ModuleAssignment) (P : Plan) : Prop :=
   ValidWithOrder B S P (OrderOk B P)
 
 end EsmSplit

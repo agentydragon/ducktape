@@ -403,7 +403,7 @@ private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
 modules. `priority` orders a module's imports; `retain` says whether a module
 keeps the earlier requests it no longer uses; `exact` is a target whose import
 list is checked exactly. -/
-private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
+private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
     (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
     Except String (List CoreJS.Module) := do
   -- The extra planner row keeps the public interface in the original module,
@@ -504,7 +504,7 @@ private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation)
   let current ← part.current
   let moved : Std.HashSet FileUnitOrdinal := requests.foldl (fun s r =>
     s.insertMany (r.units.map FileUnitOrdinal.ofNat)) {}
-  let spec : EsmSplit.Spec :=
+  let spec : EsmSplit.ModuleAssignment :=
     { entry := current.entry
       modules := (current.modules.map fun m =>
         (m.name, m.body.filterMap fun (id, _) =>

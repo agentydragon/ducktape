@@ -93,7 +93,7 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     hoisted := hoisted
     effect := !stmt.inert }
 
-def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
+def placement (program : Program) (operation : MoveOperation) : EsmSplit.ModuleAssignment :=
   { entry := program.entry
     modules := (program.modules.map fun m =>
       let remaining := m.body.filterMap fun (id, _) =>
