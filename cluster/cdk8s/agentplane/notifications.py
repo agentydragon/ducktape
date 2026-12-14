@@ -133,6 +133,7 @@ class Notifications(Construct):
             ),
             github=GitHubSettings(
                 app_id=github.app_id,
+                fork_negative_ttl_seconds=300,
                 pr_repair_interval_seconds=600,
                 pr_api_requests_per_hour=3600,
                 pr_api_request_burst=32,

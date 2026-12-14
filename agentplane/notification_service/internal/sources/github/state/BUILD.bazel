@@ -9,6 +9,7 @@ go_library(
         "branch.go",
         "commit.go",
         "completion.go",
+        "fork.go",
         "ingest.go",
         "lock_metrics.go",
         "mergeability.go",

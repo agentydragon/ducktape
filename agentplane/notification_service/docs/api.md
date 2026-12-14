@@ -241,8 +241,9 @@ copies or reissue unchanged facts merely to change their payload shape.
 Event and action filters are unordered sets. Reordering or repeating identical selectors does not
 change subscription identity; responses use canonical ordering.
 An installation-lookup 404 leaves a PR fork uncovered until a subsequent subject repair discovers
-coverage. Authentication errors, suspended installations and refresh backoff are exposed through
-shared access/subject observations in subscription introspection.
+coverage. PR repairs [share recent 404s](../README.md#pull-request-forks) across subscriptions.
+Authentication errors, suspended installations and refresh backoff are exposed through shared
+access/subject observations in subscription introspection.
 
 Transient/rate-limit failures retry with backoff. Access and subject observations expose `error`
 and absolute `retry_at` values; these are not runner-delivery deadlines. A cancelled subscription

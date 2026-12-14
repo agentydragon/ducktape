@@ -72,3 +72,62 @@ func TestOnlyTheGrantsOnRepositoriesHoldingARevisionOfTheSubjectAreRevisionGrant
 		t.Fatalf("RevisionGrants = %+v, %v, want none", grants, err)
 	}
 }
+
+func TestForkLookupLeaseAndInvalidationAreScopedToTheApp(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	acquire := func(app int64, ttl time.Duration) *ForkLookup {
+		t.Helper()
+		lookup, err := g.state.AcquireForkLookup(ctx, app, g.repository, ttl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lookup
+	}
+	first := acquire(g.app, testFreshness)
+	_, err := g.state.AcquireForkLookup(ctx, g.app, g.repository, testFreshness)
+	requireDeferred(t, err)
+	other := acquire(g.app+1, testFreshness)
+	if _, err := g.state.CompleteForkLookup(ctx, *other, false); err != nil {
+		t.Fatal(err)
+	}
+	g.invalidateInstallation(t)
+	replacement := acquire(g.app, testFreshness)
+	_, err = g.state.CompleteForkLookup(ctx, *first, false)
+	requireDeferred(t, err)
+	if _, err := g.state.CompleteForkLookup(ctx, *replacement, false); err != nil {
+		t.Fatal(err)
+	}
+	if acquire(g.app+1, testFreshness) != nil {
+		t.Fatal("installation change invalidated another App")
+	}
+	if acquire(g.app, 0) == nil {
+		t.Fatal("zero TTL reused a negative result")
+	}
+}
+
+func TestCoveredForkChecksStayIndependentAndLateMissesCannotRestoreTheCache(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	begin := func() ForkLookup {
+		t.Helper()
+		lookup, err := g.state.AcquireForkLookup(ctx, g.app, g.repository, testFreshness)
+		if err != nil || lookup == nil {
+			t.Fatalf("lookup = %+v, %v, want a live check", lookup, err)
+		}
+		return *lookup
+	}
+	if changed, err := g.state.CompleteForkLookup(ctx, begin(), true); err != nil || !changed {
+		t.Fatalf("initial coverage = %v, %v", changed, err)
+	}
+	first, second := begin(), begin()
+	if changed, err := g.state.CompleteForkLookup(ctx, second, true); err != nil || changed {
+		t.Fatalf("unchanged coverage = %v, %v", changed, err)
+	}
+	g.invalidateInstallation(t)
+	_, err := g.state.CompleteForkLookup(ctx, first, false)
+	requireDeferred(t, err)
+	if changed, err := g.state.CompleteForkLookup(ctx, begin(), false); err != nil || !changed {
+		t.Fatalf("loss of coverage = %v, %v", changed, err)
+	}
+}

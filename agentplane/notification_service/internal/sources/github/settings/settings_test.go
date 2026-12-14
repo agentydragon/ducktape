@@ -62,6 +62,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"no app":                         func(s *Settings) { s.AppID = 0 },
 		"no private key":                 func(s *Settings) { s.PrivateKey = "" },
 		"a short webhook secret":         func(s *Settings) { s.WebhookSecret = secret[:15] },
+		"negative fork TTL":              func(s *Settings) { s.ForkNegativeTTLSeconds = -1 },
+		"excessive fork TTL":             func(s *Settings) { s.ForkNegativeTTLSeconds = 3601 },
 		"too little freshness":           func(s *Settings) { s.FreshnessSeconds = 59 },
 		"too much freshness":             func(s *Settings) { s.FreshnessSeconds = 3601 },
 		"repair before cache expiry":     func(s *Settings) { s.PRRepairIntervalSeconds = new(599) },

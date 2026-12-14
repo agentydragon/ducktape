@@ -27,7 +27,7 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 		return p.refreshFailed(ctx, *lease, err)
 	}
 	if fork != nil {
-		if err := p.state.Grant(ctx, fork.access, fork.name); err != nil {
+		if err := p.refreshFork(readCtx, *fork); err != nil {
 			return p.refreshFailed(ctx, *lease, err)
 		}
 	}
@@ -46,8 +46,8 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 }
 
 // readSubject checks the subject through the base installation without writing
-// shared state. Only a refresh consumes the observation and optional fork grant.
-func (p *Provider) readSubject(ctx context.Context, name string, subject githubmodel.Subject, base githubstate.AccessKey) (githubstate.SubjectObservation, *forkGrant, error) {
+// shared state. The caller checks any fork under its own installation.
+func (p *Provider) readSubject(ctx context.Context, name string, subject githubmodel.Subject, base githubstate.AccessKey) (githubstate.SubjectObservation, *githubmodel.Repository, error) {
 	here := githubmodel.Repository{ID: base.RepositoryID, Name: name}
 	var observation githubstate.SubjectObservation
 	switch s := subject.(type) {
@@ -62,8 +62,7 @@ func (p *Provider) readSubject(ctx context.Context, name string, subject githubm
 		// identity, but require a separate grant for the fork's deliveries.
 		if fork := pr.HeadRepository; fork != nil && fork.ID != base.RepositoryID {
 			observation.Revisions = append(observation.Revisions, githubmodel.HeadRevision{Repository: *fork, SHA: pr.HeadSHA})
-			grant, err := p.forkAccess(ctx, *fork)
-			return observation, grant, err
+			return observation, fork, nil
 		}
 	case githubmodel.IssueSubject:
 		return observation, nil, p.client.CheckIssue(ctx, name, int(s.Number), base.InstallationID)

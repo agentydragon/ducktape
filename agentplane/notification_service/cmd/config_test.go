@@ -84,6 +84,7 @@ github:
   request_timeout_s: 5
   api_version: "2022-11-28"
   freshness_seconds: 600
+  fork_negative_ttl_seconds: 123
   pr_repair_interval_seconds: 1200
   pr_api_requests_per_hour: 2400
   pr_api_request_burst: 24
@@ -125,6 +126,9 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.SessionDispatcher.Target != "test-dispatcher.invalid:8080" || c.SessionDispatcher.TokenFile != "/test/tokens/dispatcher" ||
 		c.RequestTimeoutSeconds != 15 || c.GitHub.APIVersion != "2022-11-28" {
 		t.Errorf("settings were not read: %+v", c)
+	}
+	if c.GitHub.ForkNegativeTTLSeconds != 123 {
+		t.Errorf("fork negative TTL = %d, want 123 seconds", c.GitHub.ForkNegativeTTLSeconds)
 	}
 	if c.GitHub.PRRepairInterval() != 1200*time.Second || c.GitHub.PRAPIRequestsPerHour != 2400 || c.GitHub.PRAPIRequestBurst != 24 {
 		t.Errorf("settings for periodic PR repair = %v, %d/hour, burst %d", c.GitHub.PRRepairInterval(),

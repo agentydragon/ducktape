@@ -13711,6 +13711,7 @@ data:
       api_version: "2022-11-28"
       app_id: 5188971
       freshness_seconds: 600
+      fork_negative_ttl_seconds: 300
       pr_repair_interval_seconds: 600
       pr_api_requests_per_hour: 3600
       pr_api_request_burst: 32

@@ -15,24 +15,37 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 
+	forkLookupsMetric   = "agentplane_notifications_github_fork_lookups_total"
+	forkCacheHitsMetric = "agentplane_notifications_github_fork_cache_hits_total"
+
 	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
 	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
 	reconciliationDurationMetric   = "notification.github.subscription.reconciliation.duration"
 	reconciliationStartDelayMetric = "notification.github.subscription.reconciliation.start_delay"
 )
 
-// reconciliationMetrics records due GitHub subscription reads, not webhook arrivals or branch-head observations.
-// Its only metric attribute has a fixed outcome set; repository and subscription details stay out of dimensions.
+// Reconciliation and fork discovery use only bounded operation and outcome
+// attributes. Repository and subscription details stay out of dimensions.
 type reconciliationMetrics struct {
-	attempts   metric.Int64Counter
-	completed  metric.Int64Counter
-	duration   metric.Float64Histogram
-	startDelay metric.Float64Histogram
+	forkLookups   metric.Int64Counter
+	forkCacheHits metric.Int64Counter
+	attempts      metric.Int64Counter
+	completed     metric.Int64Counter
+	duration      metric.Float64Histogram
+	startDelay    metric.Float64Histogram
 }
 
 func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error) {
 	metrics := &reconciliationMetrics{}
 	var err error
+	if metrics.forkLookups, err = meter.Int64Counter(forkLookupsMetric,
+		metric.WithDescription("Live PR fork access lookups by operation and outcome.")); err != nil {
+		return nil, err
+	}
+	if metrics.forkCacheHits, err = meter.Int64Counter(forkCacheHitsMetric,
+		metric.WithDescription("PR repairs that reused a missing fork installation.")); err != nil {
+		return nil, err
+	}
 	if metrics.attempts, err = meter.Int64Counter(
 		reconciliationAttemptsMetric,
 		metric.WithDescription("Number of due GitHub subscription reconciliation attempts started."),
@@ -66,6 +79,10 @@ func newReconciliationMetrics(meter metric.Meter) (*reconciliationMetrics, error
 
 func newDefaultReconciliationMetrics() (*reconciliationMetrics, error) {
 	return newReconciliationMetrics(otel.Meter(reconciliationMeterName))
+}
+
+func (m *reconciliationMetrics) forkLookup(ctx context.Context, operation, outcome string) {
+	m.forkLookups.Add(ctx, 1, metric.WithAttributes(attribute.String("operation", operation), attribute.String("outcome", outcome)))
 }
 
 func (m *reconciliationMetrics) attempt(ctx context.Context, started time.Time, scheduledAt *time.Time) {

@@ -70,6 +70,7 @@ go_test(
     srcs = [
         "branch_reconciliation_integration_test.go",
         "commit_resources_provider_integration_test.go",
+        "fork_integration_test.go",
         "maintenance_integration_test.go",
         "pr_repair_integration_test.go",
         "pr_state_provider_integration_test.go",
@@ -95,7 +96,9 @@ go_test(
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",
+        "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )

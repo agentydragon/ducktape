@@ -34,6 +34,7 @@ type Provider struct {
 	state            *githubstate.State
 	appID            int64
 	metrics          *reconciliationMetrics
+	forkNegativeTTL  time.Duration
 	prRepairInterval time.Duration
 	prRequestSpacing time.Duration
 	prRequestBurst   int
@@ -47,6 +48,7 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
 		metrics:          metrics,
+		forkNegativeTTL:  time.Duration(settings.ForkNegativeTTLSeconds) * time.Second,
 		prRepairInterval: settings.PRRepairInterval(),
 		prRequestSpacing: time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
 		prRequestBurst:   settings.PRAPIRequestBurst,

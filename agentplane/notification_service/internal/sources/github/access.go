@@ -24,27 +24,57 @@ func (p *Provider) access(ctx context.Context, repository string) (githubstate.A
 	return githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: read.ID}, nil
 }
 
-type forkGrant struct {
-	access githubstate.AccessKey
-	name   string
-}
-
-// forkAccess is the App's access to the repository a pull request's head is in, or nil while the App is not
-// installed there: an installation on the base repository does not extend to a fork, so a fork the App cannot see
-// is left out, not an error. A suspended installation is an error.
-func (p *Provider) forkAccess(ctx context.Context, fork githubmodel.Repository) (*forkGrant, error) {
+// lookupFork always checks GitHub. Only an installation lookup 404 is optional.
+// A suspended installation, denied repository or changed identity still fails.
+func (p *Provider) lookupFork(ctx context.Context, fork githubmodel.Repository, operation string) (*githubstate.AccessKey, error) {
 	access, err := p.access(ctx, fork.Name)
 	var notInstalled *client.NotInstalledError
+	var deferred *githubstate.RefreshDeferredError
 	switch {
 	case errors.As(err, &notInstalled):
-		slog.WarnContext(ctx, "pull request fork is not covered", "fork", fork.Name)
+		p.metrics.forkLookup(ctx, operation, "uncovered")
 		return nil, nil
+	case errors.As(err, &deferred):
+		p.metrics.forkLookup(ctx, operation, "deferred")
+		return nil, err
 	case err != nil:
+		p.metrics.forkLookup(ctx, operation, "error")
 		return nil, err
 	case access.RepositoryID != fork.ID:
+		p.metrics.forkLookup(ctx, operation, "error")
 		return nil, &client.SourceChangedError{Reason: "GitHub fork repository identity changed"}
 	}
-	return &forkGrant{access: access, name: fork.Name}, nil
+	p.metrics.forkLookup(ctx, operation, "covered")
+	return &access, nil
+}
+
+// refreshFork shares negative discovery across PRs. Only a successful live
+// lookup can create a grant, which still requires its normal access refresh.
+func (p *Provider) refreshFork(ctx context.Context, fork githubmodel.Repository) error {
+	lookup, err := p.state.AcquireForkLookup(ctx, p.appID, fork.ID, p.forkNegativeTTL)
+	if err != nil {
+		return err
+	}
+	if lookup == nil {
+		p.metrics.forkCacheHits.Add(ctx, 1)
+		return nil
+	}
+	access, err := p.lookupFork(ctx, fork, "repair")
+	if err != nil {
+		return errors.Join(err, p.state.ReleaseForkLookup(ctx, *lookup))
+	}
+	changed, err := p.state.CompleteForkLookup(ctx, *lookup, access != nil)
+	if err != nil {
+		return err
+	}
+	if changed {
+		slog.InfoContext(ctx, "GitHub PR fork coverage changed", "app_id", p.appID, "repository_id", fork.ID,
+			"fork", fork.Name, "covered", access != nil)
+	}
+	if access == nil {
+		return nil
+	}
+	return p.state.Grant(ctx, *access, fork.Name)
 }
 
 // Authorize checks that the App can read the source, and returns the access it reads the source under: the
@@ -54,9 +84,15 @@ func (p *Provider) Authorize(ctx context.Context, source githubmodel.Source) (gi
 	if err != nil {
 		return githubstate.AccessKey{}, err
 	}
-	// Authorization checks the fork too, but never persists a grant or observation.
-	if _, _, err := p.readSubject(ctx, source.Repository, source.Subject, access); err != nil {
+	// Authorization always checks live access and never writes a grant or observation.
+	_, fork, err := p.readSubject(ctx, source.Repository, source.Subject, access)
+	if err != nil {
 		return githubstate.AccessKey{}, err
+	}
+	if fork != nil {
+		if _, err := p.lookupFork(ctx, *fork, "authorize"); err != nil {
+			return githubstate.AccessKey{}, err
+		}
 	}
 	return access, nil
 }

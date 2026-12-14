@@ -244,6 +244,28 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Pull request forks
+
+- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+      [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
+      Select just this repository in the bot account. Follow a PR from that fork and check
+      for `GitHub PR fork coverage changed` with `fork=agentydragon-agent/ducktape` and
+      `covered=true` on repair. Verify a check produced on the fork reaches the inbox.
+
+The upstream installation covers checks run upstream on a fork's head SHA. Checks run on
+the fork itself need a separate installation. Subscription authorization always checks live
+access. During PR repair, replicas share installation lookup 404s by App and numeric fork ID
+for `github.fork_negative_ttl_seconds` (300 in staging, 0 disables reuse). Installation and
+repository-selection webhooks invalidate that App's cached misses and in-flight lookups.
+A subsequent PR refresh checks again. A missed webhook delays discovery until a refresh
+after expiry. A cached result never grants access.
+
+The service logs the first observed coverage state and each change. Use
+`agentplane_notifications_github_fork_lookups_total` to compare `operation` (`authorize`, `repair`)
+and `outcome` (`covered`, `uncovered`, `deferred`, `error`). Each lookup can involve multiple
+HTTP requests. `agentplane_notifications_github_fork_cache_hits_total` counts repairs that
+skipped discovery because of a recent 404.
+
 ### Periodic pull request repair
 
 The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,

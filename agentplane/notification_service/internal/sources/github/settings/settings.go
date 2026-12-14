@@ -29,6 +29,8 @@ type Settings struct {
 	WebhookSecret string `mapstructure:"-"`
 	// FreshnessSeconds bounds the age of shared GitHub access validation and subject repair.
 	FreshnessSeconds int `mapstructure:"freshness_seconds"`
+	// ForkNegativeTTLSeconds controls reuse of an installation lookup 404 during PR repair.
+	ForkNegativeTTLSeconds int `mapstructure:"fork_negative_ttl_seconds"`
 	// An omitted interval inherits FreshnessSeconds for deployed settings files from before PR repair.
 	PRRepairIntervalSeconds *int `mapstructure:"pr_repair_interval_seconds"`
 	PRAPIRequestsPerHour    int  `mapstructure:"pr_api_requests_per_hour"`
@@ -89,6 +91,7 @@ func (s Settings) Validate() error {
 		name            string
 		value, low, max int
 	}{
+		{"fork_negative_ttl_seconds", s.ForkNegativeTTLSeconds, 0, 3600},
 		{"freshness_seconds", s.FreshnessSeconds, 60, 3600},
 		{"pr_repair_interval_seconds", s.prRepairSeconds(), s.FreshnessSeconds, 86400},
 		{"pr_api_requests_per_hour", s.PRAPIRequestsPerHour, 1, 5000},

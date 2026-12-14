@@ -164,6 +164,7 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
 def github_settings() -> dict[str, int | str]:
     return {
         "app_id": 42,
+        "fork_negative_ttl_seconds": 300,
         "pr_repair_interval_seconds": 600,
         "pr_api_requests_per_hour": 3600,
         "pr_api_request_burst": 32,

@@ -577,8 +577,9 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 		t.Fatalf("%d entries while the App is not installed on the fork, want none", len(entries))
 	}
 
-	// A fork that was not covered is found when the subject's refresh comes due.
+	// Even without an installation webhook the next repair discovers the fork after expiry.
 	h.fake.Restore("/repos/fork/repo/installation")
+	postgres.Exec(h.t, h.db, `UPDATE github_fork_coverage SET missing_checked_at = now() - interval '1 hour'`)
 	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(claim)

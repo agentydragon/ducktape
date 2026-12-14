@@ -102,6 +102,9 @@ class GitHubSettings(GitHubRetentionSettings):
         le=3600,
         description="Maximum age of shared GitHub access validation and subject repair, in seconds.",
     )
+    fork_negative_ttl_seconds: int = Field(
+        ge=0, le=3600, description="How long PR repairs reuse a missing fork installation. Zero disables reuse."
+    )
     pr_repair_interval_seconds: int = Field(
         ge=60, le=86400, description="Base interval between periodic PR repairs, before adding up to 20% jitter."
     )

@@ -328,6 +328,14 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // invalidateInstallation moves on the generation of an installation and of everything validated or refreshed
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
+	// A missing fork has no installation ID to match. Expire the App's negatives
+	// and fence pending probes, including when the webhook names no repositories.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE github_fork_coverage
+		SET generation = generation + 1, missing_checked_at = NULL, claim = NULL, claim_until = NULL
+		WHERE app_id = $1`, appID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 1)
 		ON CONFLICT (app_id, installation_id) DO UPDATE SET generation = github_installation.generation + 1`,
