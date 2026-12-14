@@ -14,6 +14,7 @@ returns implementation-defined source for builtins. Each pinned Node
 measurement is for one intrinsic. Never synthesize source from a name. -/
 inductive Receiver where
   | hasOwnProperty
+  | object
   | weakMap
   | map
   | set
@@ -23,6 +24,7 @@ inductive Receiver where
 
 def Receiver.identity : Receiver → String
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
+  | .object => IntrinsicName.object
   | .weakMap => CollectionKind.weakMap.identity
   | .map => CollectionKind.map.identity
   | .set => CollectionKind.set.identity
@@ -31,6 +33,7 @@ def Receiver.identity : Receiver → String
 
 def Receiver.source : Receiver → String
   | .hasOwnProperty => "function hasOwnProperty() { [native code] }"
+  | .object => "function Object() { [native code] }"
   | .weakMap => "function WeakMap() { [native code] }"
   | .map => "function Map() { [native code] }"
   | .set => "function Set() { [native code] }"

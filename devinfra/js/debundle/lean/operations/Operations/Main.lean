@@ -194,7 +194,7 @@ private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
 
 private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
   [("weakMapSource", .weakMap)] ++
-    (if isolated then (("defineProperty", .defineProperty) :: vmCallables).map
+    (if isolated then (("object", .object) :: ("defineProperty", .defineProperty) :: vmCallables).map
       fun (key, r) => (key ++ "Source", r) else [])
 
 private def optionalNodeTags (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=

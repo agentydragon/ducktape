@@ -351,6 +351,10 @@ tag and, with `ordinaryCallable: true`, the builtin fallback classification.
 The fallback still requires a live tag-free chain and the original inherited
 `call` method. Neither record supplies a direct symbol read.
 
+For the original `Object` constructor, `objectSource` records the separate
+zero-argument observation `function Object() { [native code] }` with receiver
+`%Object%`. It supplies no tag or symbol lookup.
+
 The isolated VM accepts `mapTag` and `mapSource` for `%Map%`, and `setTag`
 and `setSource` for `%Set%`. Measure each constructor from its own global
 data property in the same realm. A source record and a tag record can

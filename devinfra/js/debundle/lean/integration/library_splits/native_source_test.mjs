@@ -1796,3 +1796,44 @@ test("saved constructor aliases keep their source while live tags and methods ch
     assert.equal(move(changed, observations.deployment, 1, vmFlags).verdict.reference.reason, unsupportedTagCall);
   }
 });
+
+test("only the measured original Object constructor has its source, without tag evidence", async () => {
+  function observe(context, previous) {
+    const vm = observeNodeVm(context, previous?.vm);
+    const objectSource = measuredSource(vm.native, "%Object%", vm.native.object);
+    return { vm, deployment: { ...vm.deployment, objectSource } };
+  }
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    const saved = globalThis.Object;
+    if (saved !== Object) throw 1;
+    export const source = inspect.call(saved);
+    if (source !== "function Object() { [native code] }") throw 2;
+  `);
+  const { api, observations } = await entryGraph(file, { observe });
+  const profile = observations.deployment;
+  assert.equal(api.source, profile.objectSource.source);
+  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  assert.deepEqual(verdict.deployment, profile);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.notEqual(installed.observations.vm.native.object, observations.vm.native.object);
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.source, api.source);
+  assert.equal(move(file, observations.vm.deployment, 1, vmFlags).verdict.reference.reason, unsupported);
+  const other = observeCreate(createContext({})).deployment;
+  assert.equal(move(file, other, 1, vmFlags).verdict.reference.reason, unsupported);
+  const bad = { ...profile, objectSource: other.createSource };
+  assert.equal(move(file, bad, 1, vmFlags).verdict.reference, undefined);
+  assert.equal(move(file, { ...deployment, objectSource: profile.objectSource }, 1).verdict.reference, undefined);
+  for (const args of ["Object, 0", "function Object() {}", "Object.create"]) {
+    const call = input(`const inspect = Function.prototype.toString; inspect.call(${args});`);
+    assert.equal(move(call, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+  }
+  const presence = input("const ctor = Object; Symbol.toStringTag in ctor;");
+  assert.equal(
+    move(presence, profile, 1, vmFlags).verdict.reference.reason,
+    "a symbol property of host value %Object%"
+  );
+});
