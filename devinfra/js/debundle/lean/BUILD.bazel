@@ -1598,6 +1598,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_property_identity",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/PropertyIdentity.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_object_identity",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_property_identity_axioms_test",
+    modules = ["EsmSplit.CoreJS.PropertyIdentity"],
+    required_theorems = [
+        "CoreJS.PropertyIdentity.shadow",
+        "CoreJS.PropertyIdentity.arguments",
+        "CoreJS.PropertyIdentity.converted",
+    ],
+    deps = [":corejs_property_identity"],
+)
+
+lean_library(
     name = "corejs_object_identity",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ObjectIdentity.lean"],
