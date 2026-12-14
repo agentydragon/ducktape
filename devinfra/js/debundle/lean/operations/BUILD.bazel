@@ -2050,6 +2050,27 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_graph_readback_completion",
+    testonly = True,
+    srcs = ["Operations/GraphReadbackCompletion.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_readback_delivery",
+        "//devinfra/js/debundle/lean:corejs_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_graph_readback_completion_axioms_test",
+    modules = ["Operations.GraphReadbackCompletion"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DeliveryCompletion.complete_success",
+        "EsmSplit.Approaches.Operations.DeliveryCompletion.finish_success",
+    ],
+    deps = [":operations_graph_readback_completion"],
+)
+
+lean_library(
     name = "operations_graph_readback_continuation",
     testonly = True,
     srcs = ["Operations/GraphReadbackContinuation.lean"],
