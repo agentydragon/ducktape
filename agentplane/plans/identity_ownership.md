@@ -132,11 +132,55 @@ Session names it, many Sessions can name it, and no Session or Sandbox owns its 
 A hosted Session runs its harness inside the Sandbox. A central Session runs in the sampler and acts in
 attached Sandboxes through their execution service.
 
-**Invariant:** a Session is bound to, and operates, a Sandbox only if both have the same Identity bound
-(exact incarnation: name and UID). A Session never operates a Sandbox whose Identity differs.
+**Invariant:** a Session has at most one bound Identity at a time. It must never act as another
+Identity, whether through a host, an attached executor or a direct service call. An unbound
+Session cannot act. The proposed guard requires every running Environment hosting or attached
+to a Session to match its exact Identity UID. Apply it to every attachment, including when a
+stopped Environment restarts. A central Session with zero attachments still needs the same
+guarantee for direct calls.
 
-Sessions and Sandboxes each have a separate bind and unbind operation. A Sandbox's Identity can change;
-a Session's can change eventually (OPEN below).
+### Changing Identity together
+
+**Open: should either binding be mutable?** The operator leans yes for both (2026-12-14),
+but has managed without Session swaps. Treat this as a useful option, not a prerequisite.
+
+Sessions A and B start with the same Identity. Later B needs different grants while A keeps
+its original Identity. What must survive the split?
+
+- If selected context suffices, could B continue in a new Session and fresh Environment under
+  the new Identity, leaving both original bindings intact?
+- If B must keep its Session ID, could it change Identity and move to a different Environment?
+  If A and B share a running Environment, B cannot keep using it after the split.
+- If B already has a dedicated Environment, does keeping that Environment justify changing
+  its binding too? Compare with moving just the workspace.
+
+Moving an Environment and **all** its Sessions together is a separate use case: it preserves
+their shared authority and cannot by itself split A from B. If supported, consider a single
+operator action to move the group from Identity X to Y. The stopped-only rules below are an
+earlier proposal for comparison.
+
+Walk through a Sandbox hosting Claude Code and Codex, also attached to a central Session.
+Native commands use the [Environment's egress authority](../egress/SPEC.md#identity).
+The [central sampler](../sampler/SPEC.md#action-tools) submits code-mode Actions for the
+Session even without an executor. Track the submitting Identity separately from the
+execution profile an Action uses. Pausing the Sandbox alone does not pause those submissions.
+
+- **Pause and restart.** Pause the Environment, change its Identity, change the Sessions,
+  then restart. What keeps an automatic wake or concurrent attachment from exposing a
+  partial change? If the operation stops halfway, who can finish or undo it?
+- **Live change.** Could the bindings switch atomically while work continues? Identify the
+  last use of X and first use of Y on each path. A database commit alone does not switch
+  running processes, open streams, workload credentials or delegated requests.
+- **Other options.** Could detaching an executor or briefly blocking new work suffice?
+  Repeat with a central Session also attached to a second running Environment still acting
+  as X. Decide whether to detach, include that Environment in the change or refuse the move.
+
+For each option, distinguish **authority** from **retained information**. Proxy substitution
+keeps upstream credentials out of commands, but commands can save results. Stopping compute
+can end processes without clearing workspaces, harness state, sampler context or VM checkpoints.
+Which state may cross the change? A command started under X could submit a fresh placeholder
+request under Y without ever seeing a secret. Can new work still use X through an old stream?
+Keep past turns attributed to the Identity that ran them.
 
 ### Operations
 
@@ -217,7 +261,7 @@ still resolves the selected Sandbox's live execution Identity"). After a Sandbox
 the old UID and dispatch fails (`sandbox execution identity changed`). The target is `CreateSession`
 naming the Identity
 ([`SESSION_IDENTITY_CONTRACT`](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission)),
-not implemented. Resume after a lost incarnation is unchanged: an explicit rebind re-pins the reference.
+not implemented. Rebinding after a lost incarnation is also a proposal.
 
 ### OPEN
 
@@ -241,7 +285,7 @@ records "the exact Identity its Sandbox names now" for both placements, and disp
 later differ. A rebind patches only the Sandbox: `SetEnvironmentIdentity` sets or clears `spec.identity`
 on a stopped Sandbox ([`SetIdentity`](../environments/internal/service/management/access.go);
 [`identity.tsx`](../app/frontend/sandboxes/identity.tsx)). Sessions keep their pinned UID and fail
-dispatch afterwards; #15445 refuses the rebind while a retained Session names another incarnation.
+dispatch on a mismatch. [Retained Sessions do not block the Sandbox change](../environments/internal/service/SPEC.md#caller-and-object-authorization).
 Several attachments per Session are future work
 ([Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions)).
 

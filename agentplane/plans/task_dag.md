@@ -3060,16 +3060,13 @@ until it exists and is authorized again; a same-name replacement acts as the nam
 as the old incarnation. Operator-only access to a Session whose Identity is gone stays distinct from
 a live Identity whose Session has no Environment.
 
-**Rebind boundary to review:** #15445 serializes an `EnvironmentService` identity change with
-Dispatcher Session admission, but a direct Kubernetes `Sandbox.spec.identity` edit bypasses that
-guard. Delivery and wake reject a mismatch, which can strand an existing Session. The service
-rechecks the chosen Identity's UID before patching a name-only reference; deletion and same-name
-recreation after that read can make the patch name the replacement. Decide whether those outcomes
-are acceptable under the existing name-based and fail-closed contract or whether direct writers and
-replacement need a stronger coordination boundary. Recommendation: retain that contract until the
-tradeoff is reviewed, rather than silently choosing UID-bound Sandbox references. Cover bypass,
-replacement between the final read and patch, accepted work and recovery in
-`SESSION_IDENTITY_ENFORCEMENT`; do not assume a Kubernetes/PostgreSQL transaction.
+**Rebind boundary to review:** [Changing Identity together](identity_ownership.md#changing-identity-together)
+asks whether to support swaps at all. Compare splitting two Sessions that share an Identity
+with moving an entire Environment and its Sessions together. Today
+[`SetIdentity`](../environments/internal/service/management/access.go) writes the name and UID
+on a stopped Sandbox; retained Sessions keep their previous UID and can lose access.
+Cover concurrent attachment and wake, same-name replacement, accepted work and recovery after
+a partial change in `SESSION_IDENTITY_ENFORCEMENT`.
 
 **Exit:** reviewed examples for a central Session with zero Environments naming an existing
 Identity, two same-Identity Sessions sharing an Environment, a permission request for that Identity,

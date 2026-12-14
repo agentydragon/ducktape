@@ -748,6 +748,10 @@ Authorize the request using that Identity's current policy. For example, the run
 On rebind, refuse credentials from the previous binding; an old runtime must not acquire the
 new Identity's grants merely because the Environment UID stayed the same.
 
+Use [changing Identity together](identity_ownership.md#changing-identity-together) to test
+the boundary between Sessions and Environments. Which binding changes must commit together,
+and what must happen outside that transaction before work can use the new Identity?
+
 A replacement process qualifies as a successor when it proves possession of the private key
 for a valid SVID authorized by the Environment's current credential registration. Certificate
 renewal need not preserve the old certificate serial number. Two processes can both satisfy
