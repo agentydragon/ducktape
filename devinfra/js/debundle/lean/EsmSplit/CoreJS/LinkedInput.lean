@@ -221,6 +221,14 @@ private def numberDefaultSites (unit : Nat) (scripts : Std.HashSet (Nat × Nat))
     ESTree.DefaultExport × Numbering :=
   (ESTree.Map.defaultExport (sitesOf unit scripts (.moduleItem (.exportDefault d))) d).run {}
 
+/-- Recover the operations decoder's callable coordinates on the syntax
+it numbers, before lowering. Only the syntax is needed for source slices. -/
+def numberedSyntax (unit : Nat) : ESTree.ModuleItem → ESTree.Node
+  | .statement s => .stmt (numberSites unit {} s).1
+  | .exportNamed { declaration := some d, .. } => .stmt (numberSites unit {} (.declaration d)).1
+  | .exportDefault d => .moduleItem (.exportDefault (numberDefaultSites unit {} d).1)
+  | item => .ofModuleItem item
+
 private structure Parsed (nodeCount : Nat) where
   imports : List Import
   exports : List (Name × Name)
