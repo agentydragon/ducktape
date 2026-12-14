@@ -102,11 +102,13 @@ def Plan.paths (plan : Plan) : List Path :=
 
 /-- Only the host conversation varies. Its entire state is an event
 list. In particular there is no hidden mutable selector in a snapshot. -/
-structure Driver where
+structure Family (ι : Type) where
   resolve : HostRef → List String → Option (HostValue × List String)
-  talk : Path → Told → List String → CoreJS.Request × List String
+  talk : ι → Told → List String → CoreJS.Request × List String
 
-abbrev Driver.world (driver : Driver) (path : Path) : World where
+abbrev Driver := Family Path
+
+abbrev Family.world {ι : Type} (driver : Family ι) (path : ι) : World where
   σ := List String
   init := []
   step := fun _ _ _ s => (.unknown "unexpected primitive", s)
@@ -117,9 +119,9 @@ abbrev Driver.world (driver : Driver) (path : Path) : World where
 -- are compared; no reindexed state is used for execution.
 abbrev Snapshot := State World.probe × List String
 
-variable {driver : Driver} {path : Path}
+variable {ι : Type} {family : Family ι} {path : ι}
 
-def snapshot (s : State (driver.world path)) : Snapshot :=
+def snapshot (s : State (family.world path)) : Snapshot :=
   (⟨s.heap, s.cells, s.region, s.out, s.jobs, ⟨(), s.world.handed⟩, s.display⟩, s.world.state)
 
 def snapshotEq : SyntaxMatch.MatchEq Snapshot
@@ -134,7 +136,7 @@ structure Point where
   state : Snapshot
   suffix : List LinkedUnit
 
-def point (c : Cursor p q (driver.world path) d n spec) : Point :=
+def point (c : Cursor p q (family.world path) d n spec) : Point :=
   ⟨c.site.id, c.site.result, snapshot c.atCall, c.rest⟩
 
 def unitEq : SyntaxMatch.MatchEq LinkedUnit
@@ -183,7 +185,7 @@ def sharedEq : SyntaxMatch.MatchEq Shared
     let ⟨z⟩ ← SyntaxMatch.optionEq pointEq s t
     return ⟨x ▸ y ▸ z ▸ rfl⟩
 
-variable {plan : Plan}
+variable {driver : Driver} {plan : Plan}
 
 /-- A path is tied to both linked programs at each actual call. If
 dispatch raises at the root, the shared continuation is never run. -/

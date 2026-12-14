@@ -6,6 +6,7 @@ import Operations.ProtocolBranching
 import Operations.RetainedAlias
 import Operations.ReplyEffects
 import Operations.ReplyTree
+import Operations.TreePrefix
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
@@ -363,6 +364,106 @@ private def tree (drift : Bool) : IO Unit := do
       if (inspect bad).isOk then throw (IO.userError "approval hid the other reply")
     if (ReplyTree.check cut ok plan d 0 5 plan.paths).isOk then throw (IO.userError "exhaustion passed")
 
+namespace Deep
+
+open TreePrefix
+
+private def permit := Reply.returned (.str "permit")
+private def denied := Reply.raised (.str "denied")
+
+private def first : Choice :=
+  ⟨⟨"open", .undef, [.str "ticket"], [failure, token]⟩, fun _ => "open", by simp⟩
+
+private def second (v : Val) : Choice :=
+  ⟨⟨"verify", .undef, [v], [denied, permit]⟩, fun _ => "verify", by simp⟩
+
+private def third (v : Val) : Choice :=
+  ⟨⟨"confirm", .undef, [v], [accept, expired]⟩, fun r => if r == accept then "accepted" else "expired",
+    by simp⟩
+
+private def full : Tree := .more first fun v => .more (second v) fun w => .last (third w)
+private def frontier : Tree := .more first fun v => .more (second v) fun w => .pending (third w).spec
+private def approved := [token, permit, accept]
+private def cases := [[failure], [token, denied], approved, [token, permit, expired]]
+
+private def host (fault : Fault) : Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s => match msg, s with
+    | .host "open" (.prim .undef) [.prim (.str "ticket")] false, [] =>
+      if path == [failure] then (.throw (.prim (.str "offline")), ["open"])
+      else (.done (.prim (.str "token")), ["open"])
+    | .host "verify" (.prim .undef) [.prim (.str "token")] false, ["open"] =>
+      if path == [token, denied] then (.throw (.prim (.str "denied")), ["open", "verify"])
+      else (.done (.prim (.str "permit")), ["open", "verify"])
+    | .host "adjust" (.prim .undef) [.prim (.str "permit")] false, ["open", "verify"] =>
+      let drift := fault == .drift && path == [token, permit, expired]
+      (.done (.prim (.str "permit")), if drift then s ++ ["drift"] else s)
+    | .host "confirm" (.prim .undef) [.prim (.str "permit")] false, "open" :: "verify" :: _ =>
+      if path == approved then (.done (.prim (.str "accepted")), s ++ ["accepted"])
+      else if fault == .stop || path == [token, permit] then (.unknown "no final answer", s)
+      else (.throw (.prim (.str "expired")), s ++ [if fault == .event then "wrong" else "expired"])
+    | _, _ => (.unknown "unexpected interaction", s)
+
+def exercise (drift : Bool) : IO Unit := do
+  let write := if drift then "live = adjust(permit);" else "live = permit;"
+  let text := "export const ticket = 'ticket'; export const idle = 'idle'; " ++
+    "function receive(value) { return value; } export let live = idle; " ++
+    "const start = open; const validate = verify; const finish = confirm; " ++
+    "const token = start(ticket); live = token; const permit = validate(live); " ++
+    write ++ " const answer = finish(live); live = receive(answer);"
+  let ok := host .none
+  stage text (ok.world approved) fun state _ files => do
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
+    let d := state.startupDisplay
+    let inspect := fun h => TreePrefix.check cut h d 96 6 full cases
+    let ⟨covered⟩ ← IO.ofExcept (inspect ok)
+    let _both := covered.installed files files.installed
+    if drift then
+      let bad := host .drift
+      for route in full.routes do
+        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+      unless inspect bad matches .error "different checkpoints" do
+        throw (IO.userError "third request accepted inconsistent history")
+      return
+    let pending := [token, permit]
+    let ⟨suspended⟩ ← IO.ofExcept (TreePrefix.check cut ok d 96 6 frontier
+      [[failure], [token, denied], pending])
+    let _bothOpen := suspended.installed files files.installed
+    let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
+    let some live := cells.lookup "live" | throw (IO.userError "missing live export")
+    for p in [state.installed, state.layout.installed] do
+      unless runProgram (ok.world pending) d 100 p matches .unknown _ _ do
+        throw (IO.userError "expected a still-open confirmation")
+      for path in cases do
+        let expected := if path == [failure] then ("idle", ["open"])
+          else if path == [token, denied] then ("token", ["open", "verify"])
+          else if path == approved then ("accepted", ["open", "verify", "accepted"])
+          else ("permit", ["open", "verify", "expired"])
+        let w := ok.world path
+        let final ← match runProgram w d 100 p with
+          | .ok () s =>
+            unless path == approved do throw (IO.userError "unexpected return")
+            pure s
+          | .throw e s =>
+            unless path.getLast? == some (.raised e) do throw (IO.userError "wrong throw")
+            pure s
+          | _ => throw (IO.userError "unobserved path")
+        unless final.world.state == expected.2 && final.cellAt live == some ⟨some (.str expected.1), true⟩ do
+          throw (IO.userError "lost observable prefix or live cell")
+    unless TreePrefix.check cut ok d 96 6 full (cases.take 3) matches .error "incomplete tree" do
+      throw (IO.userError "dropped third choice passed")
+    for fault in [Fault.event, Fault.stop] do
+      let bad := host fault
+      for route in full.routes.take 3 do
+        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+      let expected := if fault == .event then "wrong dispatch effect" else "dispatch stopped"
+      let .error reason := inspect bad | throw (IO.userError "approval hid a bad late reply")
+      unless reason == expected do throw (IO.userError reason)
+    if (TreePrefix.check cut ok d 0 6 full cases).isOk then throw (IO.userError "exhaustion passed")
+
+end Deep
+
 public def main : IO Unit := do
   exercise false
   exercise true
@@ -370,3 +471,5 @@ public def main : IO Unit := do
   branching true
   tree false
   tree true
+  Deep.exercise false
+  Deep.exercise true

@@ -2949,6 +2949,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_tree_prefix",
+    testonly = True,
+    srcs = ["Operations/TreePrefix.lean"],
+    module_system = True,
+    deps = [":operations_reply_tree"],
+)
+
+lean_proof_test(
+    name = "tree_prefix_axioms_test",
+    modules = ["Operations.TreePrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.TreePrefix.Covered.installed",
+        "EsmSplit.Approaches.Operations.TreePrefix.Follows.observe",
+    ],
+    deps = [":operations_tree_prefix"],
+)
+
+lean_library(
     name = "operations_reply_tree",
     testonly = True,
     srcs = ["Operations/ReplyTree.lean"],
@@ -3036,6 +3054,7 @@ executable_test(
         ":operations_reply_effects",
         ":operations_reply_tree",
         ":operations_retained_alias",
+        ":operations_tree_prefix",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

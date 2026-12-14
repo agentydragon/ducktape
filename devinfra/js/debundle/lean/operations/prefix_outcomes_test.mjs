@@ -200,6 +200,22 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   assert.equal(await play(out, "no", { mutate: true }), false);
 });
 
+function splitConfirmation(entry) {
+  const root = temp();
+  const log = path.join(root, "ops.json");
+  const out = path.join(root, "out");
+  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
+  const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
+  writeFileSync(log, JSON.stringify([move, rename]));
+  const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.match(readFileSync(path.join(out, "callback.mjs"), "utf8"), /function deliver\(/);
+  return out;
+}
+
 test("a first return supplies the second request and both later replies keep the prefix", async () => {
   const input = temp();
   const entry = path.join(input, "entry.mjs");
@@ -238,18 +254,7 @@ test("a first return supplies the second request and both later replies keep the
       return "accepted";
     }`
   );
-  const root = temp();
-  const log = path.join(root, "ops.json");
-  const out = path.join(root, "out");
-  const move = { source: "entry.mjs", target: "callback.mjs", units: [2, 3] };
-  const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
-  writeFileSync(log, JSON.stringify([move, rename]));
-  const run = spawnSync(process.env.OPERATIONS, ["--lower-all", entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.match(readFileSync(path.join(out, "callback.mjs"), "utf8"), /function deliver\(/);
+  const out = splitConfirmation(entry);
 
   async function play(tree, mode, corrupt = false) {
     const dir = temp();
@@ -272,5 +277,74 @@ test("a first return supplies the second request and both later replies keep the
     // Same thrown value and live cell. Only the unrecorded effect changed.
     assert.deepEqual(await play(tree, "accepted", true), ["open", "accepted"]);
     assert.deepEqual(await play(tree, "expired", true), ["open", "wrong"]);
+  }
+});
+
+test("the third request sees both earlier writes and its throw skips the continuation", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { host, open, verify, confirm } from "./host.mjs";
+    export const ticket = "ticket";
+    export const idle = "idle";
+    function receive(value) { return value; }
+    export let live = idle;
+    host.read = () => live;
+    const start = open;
+    const validate = verify;
+    const finish = confirm;
+    const token = start(ticket);
+    live = token;
+    const permit = validate(live);
+    live = permit;
+    const answer = finish(live);
+    live = receive(answer);`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { mode: "accepted", events: [], corrupt: false };
+    export function open(ticket) {
+      host.events.push(["open", ticket, host.read()]);
+      if (host.mode === "offline") throw "offline";
+      return "token";
+    }
+    export function verify(token) {
+      host.events.push(["verify", token, host.read()]);
+      if (host.mode === "denied") throw "denied";
+      return "permit";
+    }
+    export function confirm(permit) {
+      host.events.push(["confirm", permit, host.read()]);
+      if (host.mode === "expired") {
+        host.events.push(host.corrupt ? "wrong" : "expired");
+        throw "expired";
+      }
+      host.events.push("accepted");
+      return "accepted";
+    }`
+  );
+  const out = splitConfirmation(entry);
+  const opened = [["open", "ticket", "idle"]];
+  const verified = [...opened, ["verify", "token", "token"]];
+  const confirmed = [...verified, ["confirm", "permit", "permit"]];
+  for (const tree of [input, out]) {
+    async function play(mode, live, corrupt = false) {
+      const dir = temp();
+      cpSync(tree, dir, { recursive: true });
+      const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
+      host.mode = mode;
+      host.corrupt = corrupt;
+      const start = import(pathToFileURL(path.join(dir, "entry.mjs")));
+      if (mode === "accepted") assert.equal((await start).live, live);
+      else await assert.rejects(start, (reason) => reason === mode);
+      assert.equal(host.read(), live);
+      return host.events;
+    }
+    assert.deepEqual(await play("offline", "idle"), opened);
+    assert.deepEqual(await play("denied", "token"), verified);
+    assert.deepEqual(await play("accepted", "accepted"), [...confirmed, "accepted"]);
+    assert.deepEqual(await play("expired", "permit"), [...confirmed, "expired"]);
+    assert.deepEqual(await play("expired", "permit", true), [...confirmed, "wrong"]);
   }
 });
