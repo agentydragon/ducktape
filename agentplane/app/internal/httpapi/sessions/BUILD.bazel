@@ -14,6 +14,7 @@ go_library(
         "//agentplane/app:app_service_go_proto",
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/settings",
+        "//agentplane/canonicaluuid",
         "//agentplane/environments/reference",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/observability",

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/google/uuid"
 )
@@ -49,7 +50,7 @@ func (r *Reader) sessionPredicate(alias string, firstArgument int) (string, []an
 func invalid(detail string) error { return fmt.Errorf("%w: %s", storage.ErrInvalidArgument, detail) }
 
 func parseSessionID(sessionID string) (uuid.UUID, error) {
-	parsed, err := uuid.Parse(sessionID)
+	parsed, err := canonicaluuid.Parse(sessionID)
 	if err != nil {
 		return uuid.Nil, invalid("session id")
 	}

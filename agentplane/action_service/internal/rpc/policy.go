@@ -8,8 +8,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policyview"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -48,8 +48,7 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 		if selectedUID != nil {
 			raw = *selectedUID
 		}
-		uid, err := uuid.Parse(raw)
-		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || err != nil || uid == uuid.Nil || uid.String() != raw {
+		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || !canonicaluuid.Valid(raw) {
 			return nil, invalidRequest("identity needs a canonical UUID and any supplied name must be valid")
 		}
 		if identity.GetName() == "" {

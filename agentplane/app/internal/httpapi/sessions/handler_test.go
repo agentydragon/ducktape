@@ -109,3 +109,16 @@ func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
 		t.Fatalf("central sampler placement lost the Sandbox incarnation: %v", defaults.GetPlacement())
 	}
 }
+
+func TestSessionIdentityUUID(t *testing.T) {
+	const v7 = "018f4e32-6632-7e7f-83dd-7f90ccf84f68"
+	for _, input := range []string{v7, "018F4E3266327E7F83DD7F90CCF84F68"} {
+		id, err := validateSessionIdentity("sandbox", input)
+		if err != nil || id.String() != v7 {
+			t.Fatalf("validateSessionIdentity(%q) = %v, %v", input, id, err)
+		}
+	}
+	if _, err := validateSessionIdentity("sandbox", "00000000-0000-0000-0000-000000000000"); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("zero Session ID: got %v, want InvalidArgument", err)
+	}
+}

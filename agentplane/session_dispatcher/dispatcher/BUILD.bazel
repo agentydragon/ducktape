@@ -33,6 +33,7 @@ go_library(
         "//agentplane/session_dispatcher:__subpackages__",
     ],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/environments/access",
         "//agentplane/environments/observedstate",
         "//agentplane/environments/reference",

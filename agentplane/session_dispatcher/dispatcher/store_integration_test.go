@@ -1052,6 +1052,7 @@ func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 	canonical := "abcdefab-cdef-4abc-8def-abcdefabcdef"
 	for _, sessionID := range []string{
 		"not-a-uuid",
+		"00000000-0000-0000-0000-000000000000",
 		strings.ToUpper(canonical),
 		strings.ReplaceAll(canonical, "-", ""),
 		"{" + canonical + "}",

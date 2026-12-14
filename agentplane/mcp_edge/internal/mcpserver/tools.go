@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -473,7 +473,7 @@ func (t *tools) namedReceipt(ctx context.Context, input namedRequest) (*pb.Actio
 }
 
 func parseRequestID(text string) (string, error) {
-	id, err := uuid.Parse(text)
+	id, err := canonicaluuid.Parse(text)
 	if err != nil {
 		return "", toolError(fmt.Sprintf("request_id %q is not a UUID: %v", text, err))
 	}

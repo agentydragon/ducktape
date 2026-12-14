@@ -13,6 +13,7 @@ import (
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -83,7 +84,7 @@ func validateSessionIdentity(name, id string) (uuid.UUID, error) {
 	if name != "" && !reference.IsValidSandboxName(name) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
-	parsed, err := uuid.Parse(id)
+	parsed, err := canonicaluuid.Parse(id)
 	if err != nil {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "session_id must be a UUID")
 	}

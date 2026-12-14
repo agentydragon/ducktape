@@ -13,13 +13,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/google/uuid"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -117,8 +117,7 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 	if c == nil || c.service == nil {
 		return nil, errors.New("Action Service client is required")
 	}
-	parsedID, err := uuid.Parse(sessionID)
-	if err != nil || parsedID.String() != sessionID {
+	if !canonicaluuid.Valid(sessionID) {
 		return nil, errors.New("Session ID must be a canonical UUID")
 	}
 	if identity == nil {
@@ -162,7 +161,7 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	if receipt.GetIdempotencyKey() != request.GetIdempotencyKey() {
 		return nil, errors.New("Action Service submitted a receipt for a different idempotency key")
 	}
-	if !canonicalUUID(receipt.GetId()) {
+	if !canonicaluuid.Valid(receipt.GetId()) {
 		return nil, errors.New("Action Service submitted a receipt with an invalid request ID")
 	}
 	return receipt, nil
@@ -190,7 +189,7 @@ func (s *Session) Recover(ctx context.Context, key string) (*action_servicepb.Ac
 		if request == nil || request.GetIdempotencyKey() != key {
 			return nil, errors.New("Action Service returned a receipt for a different idempotency key")
 		}
-		if !canonicalUUID(request.GetId()) {
+		if !canonicaluuid.Valid(request.GetId()) {
 			return nil, errors.New("Action Service returned a receipt with an invalid request ID")
 		}
 		return request, nil
@@ -202,7 +201,7 @@ func (s *Session) Recover(ctx context.Context, key string) (*action_servicepb.Ac
 // Await follows a request until the Action Service reports a terminal receipt. A dropped stream is
 // re-opened with capped backoff; the caller context is the only overall wait bound.
 func (s *Session) Await(ctx context.Context, requestID string) (*action_servicepb.ActionRequest, error) {
-	if !canonicalUUID(requestID) {
+	if !canonicaluuid.Valid(requestID) {
 		return nil, errors.New("Action request ID must be a canonical UUID")
 	}
 	callCtx, err := s.delegatedContext(ctx)
@@ -272,9 +271,4 @@ func retryableStreamError(ctx context.Context, err error) error {
 	default:
 		return err
 	}
-}
-
-func canonicalUUID(value string) bool {
-	parsed, err := uuid.Parse(value)
-	return err == nil && parsed.String() == value
 }

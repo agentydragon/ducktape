@@ -72,7 +72,7 @@ service SessionDispatcher {
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
   // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
-  // canonical lowercase UUID and is the idempotency key: a retry with the same placement, exact execution target, named
+  // canonical lowercase nonzero UUID and is the idempotency key: a retry with the same placement, exact execution target, named
   // Identity and request answers with the same Session;
   // conflicting requests under that ID fail `ALREADY_EXISTS`.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
@@ -417,7 +417,7 @@ message CancelDispatchResponse {
 }
 
 message CreateSessionRequest {
-  // Caller-minted canonical lowercase UUID; never deliberately reuse it after deletion.
+  // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
   string session_id = 1;
   reserved 2, 5;
   reserved "sandbox", "sandbox_uid";

@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -84,8 +85,8 @@ type threadPageToken struct {
 }
 
 func threadTargetID(value string) (uuid.UUID, error) {
-	id, err := uuid.Parse(value)
-	if err != nil || id.String() != value {
+	id, err := canonicaluuid.ParseCanonical(value)
+	if err != nil {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "thread_id must be a canonical UUID")
 	}
 	return id, nil

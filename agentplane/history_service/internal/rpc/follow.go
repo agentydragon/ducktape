@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -23,7 +24,7 @@ func (s *Service) FollowSession(request *historypb.FollowSessionRequest, stream 
 	if err != nil {
 		return failure(ctx, err)
 	}
-	sessionID, err := uuid.Parse(request.GetSessionId())
+	sessionID, err := canonicaluuid.Parse(request.GetSessionId())
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "invalid session ID")
 	}

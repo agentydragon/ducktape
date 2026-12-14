@@ -374,7 +374,7 @@ func TestSessionGatewayRefusesARecreatedIdentityBeforeWritingThreadMetadata(t *t
 }
 
 func TestSessionCanonicalizesAcceptedUUIDSpelling(t *testing.T) {
-	for _, id := range []string{"B351B316-FDC4-4F50-A642-758992AE3323", uuid.Nil.String()} {
+	for _, id := range []string{"B351B316-FDC4-4F50-A642-758992AE3323", "018F4E32-6632-7E7F-83DD-7F90CCF84F68"} {
 		peer := &sessionTestPeer{sandbox: sessionTestSandbox()}
 		handler, fixture := sessionTestGateway(t, peer)
 		response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", `{"session_id":"`+id+`","identity_name":"demo-identity","sandbox_uid":"uid","spec":{}}`)
@@ -399,5 +399,14 @@ func TestSessionRejectsIdentityOtherThanTheSandboxIdentityBeforeEffects(t *testi
 		if response.Code != http.StatusConflict || len(peer.calls) != 0 {
 			t.Fatalf("status %d effects %v: %s", response.Code, peer.calls, response.Body.String())
 		}
+	}
+}
+
+func TestSessionGatewayRejectsZeroBeforeEffects(t *testing.T) {
+	peer := &sessionTestPeer{sandbox: sessionTestSandbox()}
+	handler, fixture := sessionTestGateway(t, peer)
+	response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", `{"session_id":"00000000-0000-0000-0000-000000000000","identity_name":"demo-identity","sandbox_uid":"uid","spec":{}}`)
+	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
+		t.Fatalf("zero Session ID: HTTP %d, calls %v", response.Code, peer.calls)
 	}
 }

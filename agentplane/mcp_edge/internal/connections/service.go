@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -73,7 +74,7 @@ func (s *Service) operator(ctx context.Context) Operator {
 }
 
 func parseConnectionID(value string) (uuid.UUID, error) {
-	id, err := uuid.Parse(value)
+	id, err := canonicaluuid.Parse(value)
 	if err != nil {
 		return uuid.Nil, invalid("connection_id must be a UUID")
 	}

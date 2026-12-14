@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -155,8 +156,8 @@ func registrationSubjectColumns(subject workloadapi.Subject) (string, uuid.UUID,
 	if subject.Identity.UID == "" {
 		return "", uuid.Nil, errors.New("registration must pin an Identity UID")
 	}
-	pin, err := uuid.Parse(string(subject.Identity.UID))
-	if err != nil || pin.String() != string(subject.Identity.UID) {
+	pin, err := canonicaluuid.ParseCanonical(string(subject.Identity.UID))
+	if err != nil {
 		return "", uuid.Nil, errors.New("invalid workload registration subject UID")
 	}
 	return name, pin, nil
@@ -369,17 +370,11 @@ func checkRegistrationWrite(result sql.Result, err error) error {
 }
 
 func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloadapi.Subject) error {
-	if subject.Identity == nil || subject.Identity.Name == "" {
-		return errors.New("registration must name an Identity")
+	name, uid, err := registrationSubjectColumns(subject)
+	if err != nil {
+		return err
 	}
-	if subject.Identity.UID == "" {
-		return errors.New("registration must pin an Identity UID")
-	}
-	uid, err := uuid.Parse(string(subject.Identity.UID))
-	if err != nil || uid.String() != string(subject.Identity.UID) {
-		return errors.New("invalid workload registration subject UID")
-	}
-	row, err := lock(ctx, tx, subject.Identity.Name)
+	row, err := lock(ctx, tx, name)
 	if err != nil {
 		return err
 	}
