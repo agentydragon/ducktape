@@ -2538,6 +2538,32 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_callable_promotion",
+    testonly = True,
+    srcs = ["Operations/CallablePromotion.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_receiver",
+        ":operations_callable_source",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_proof_test(
+    name = "callable_promotion_axioms_test",
+    modules = ["Operations.CallablePromotion"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallablePromotion.Checked.exact",
+        "EsmSplit.Approaches.Operations.CallablePromotion.Checked.installed",
+        "EsmSplit.Approaches.Operations.CallablePromotion.ForView.required_exact",
+        "EsmSplit.Approaches.Operations.CallablePromotion.ForView.unique",
+    ],
+    deps = [":operations_callable_promotion"],
+)
+
 executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
