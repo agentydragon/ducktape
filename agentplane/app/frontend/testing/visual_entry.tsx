@@ -2928,7 +2928,11 @@ routes.unshift(
             GetActionPolicyResponseSchema,
             actionPolicy(
               query.has("identity.uid")
-                ? { uid: query.get("identity.uid") ?? "" }
+                ? {
+                    name:
+                      identities.find((item) => item.identity?.uid === query.get("identity.uid"))?.identity?.name ?? "",
+                    uid: query.get("identity.uid") ?? "",
+                  }
                 : { namespace: query.get("subject.namespace") ?? "", name: query.get("subject.name") ?? "" }
             )
           ),
