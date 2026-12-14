@@ -3083,6 +3083,25 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_link_origin",
+    testonly = True,
+    srcs = ["Operations/SourceLinkOrigin.lean"],
+    module_system = True,
+    deps = [":operations_source_allocation"],
+)
+
+lean_proof_test(
+    name = "source_link_origin_axioms_test",
+    modules = ["Operations.SourceLinkOrigin"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceLinkOrigin.Resolved.scope",
+        "EsmSplit.Approaches.Operations.SourceLinkOrigin.hoist?",
+        "EsmSplit.Approaches.Operations.SourceLinkOrigin.resolve?",
+    ],
+    deps = [":operations_source_link_origin"],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
