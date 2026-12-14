@@ -29,6 +29,10 @@ spec:
       # viper's `WEED_` env prefix with dot→underscore replacement
       # (seaweedfs/weed/util/config.go) maps env vars onto these TOML keys.
 
+      [filer.options]
+      metaLog.collection = "filer-meta"
+      metaLog.replication = "001"
+
       [postgres2]
       enabled = true
       createTable = """
