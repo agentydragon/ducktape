@@ -1,9 +1,18 @@
 # Central sampler metrics
 
 The sampler exports cumulative OTLP metrics every 10 seconds through Alloy.
-Use rates over several minutes for histograms and counters. Sum backlog counts
-across replicas and take the maximum age. Series identify service instances.
+Use rates over several minutes for histograms and counters. Sum in-memory
+provider queues across replicas and take the maximum age. Use the maximum for
+shared History export gauges. Series identify service instances.
 They carry no session, request, or model identifiers.
+
+Start with [Services](https://grafana.allegedly.works/d/agentplane-services) for
+deployment availability and resource use. Follow the header links to
+[Sampler](https://grafana.allegedly.works/d/agentplane) for provider latency and
+export backlog, [PostgreSQL](https://grafana.allegedly.works/d/agentplane-postgres)
+for cluster-wide WAL and archiving, or
+[GitHub notifications](https://grafana.allegedly.works/d/agentplane-notifications)
+for delivery and API budgets. The links preserve the time range.
 
 ## Provider streams
 

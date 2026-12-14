@@ -351,3 +351,33 @@ grafana_dashboard_visual_test(
     src = "test_agentplane_notifications_dashboard_visual.py",
     dashboard = ":agentplane-notifications.json",
 )
+
+grafana_dashboard(
+    name = "agentplane_services",
+    srcs = ["agentplane_services.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_services_dashboard_visual_test",
+    src = "test_agentplane_services_dashboard_visual.py",
+    dashboard = ":agentplane-services.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_postgres",
+    srcs = ["agentplane_postgres.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_postgres_dashboard_visual_test",
+    src = "test_agentplane_postgres_dashboard_visual.py",
+    dashboard = ":agentplane-postgres.json",
+)
