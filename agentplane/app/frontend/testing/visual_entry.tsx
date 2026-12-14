@@ -2892,9 +2892,8 @@ routes.unshift(
   ],
   [
     "DELETE",
-    /^\/upstream\/policy\/v1\/identities\/agentplane-visual\/([^/]+)$/,
-    (match, query) =>
-      deleteIdentity(decodeURIComponent(match[1]!), query.get("uid"), query.get("validateOnly") === "true"),
+    /^\/upstream\/policy\/v1\/identity-uids\/([^/]+)$/,
+    (match, query) => deleteIdentity(decodeURIComponent(match[1]!), query.get("validateOnly") === "true"),
   ],
   ["GET", /^\/upstream\/dispatcher\/v1\/sessions$/, () => Response.json({ sessions: [] })],
   [

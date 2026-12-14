@@ -14,12 +14,12 @@ function answer(response: Response): ReturnType<typeof vi.fn> {
 }
 
 it.each([
-  ["deletes", deleteIdentity, { case: "deleted" }, "?uid=uid-1"],
-  ["dry-runs", checkIdentityDelete, { case: "allowed" }, "?uid=uid-1&validateOnly=true"],
+  ["deletes", deleteIdentity, { case: "deleted" }, ""],
+  ["dry-runs", checkIdentityDelete, { case: "allowed" }, "?validateOnly=true"],
 ] as const)("%s the exact incarnation through the generated facade route", async (_, call, outcome, query) => {
   const fetch = answer(Response.json({}));
   expect(await call(identity)).toEqual(outcome);
-  expect(fetch).toHaveBeenCalledWith(`/upstream/policy/v1/identities/fake-policies/fake%20agent${query}`, {
+  expect(fetch).toHaveBeenCalledWith(`/upstream/policy/v1/identity-uids/uid-1${query}`, {
     method: "DELETE",
   });
 });
