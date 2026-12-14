@@ -90,12 +90,18 @@ private theorem project {env : Env} {x : Name} {a : String} {s : State w}
     have write (value : Val) : writeVar env x value t = .ok () (t.assign c value) := by
       simp only [writeVar, linked, M.bind_apply, getState, show t.cellAt c = _ from active]
       rfl
-    dsimp only [t] at read write
+    let value := Val.str (.text (a ++ b))
+    have append : evalExpr (n + 2) env (.assignOp (.var x) .add (.str (.text b))) t =
+        .ok value (t.assign c value) := by
+      simp only [evalExpr, evalTarget, pure_bind, getRef, putRef, M.bind_apply]
+      simp only [pure, read]
+      -- Addition of two primitive strings reduces directly to their concatenation.
+      change (writeVar env x value >>= fun _ => pure value) t = _
+      rw [M.bind_apply, write]
+      rfl
+    dsimp only [t] at append
     simp only [unitStep, appendUnit, projected, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
-      runUnit, inRegion_result, execStmt, evalExpr, evalTarget, pure_bind, getRef, putRef,
-      initVar, linked, M.bind_apply, read]
-    simp only [show (lift (binop .add (.str (.text a)) (.str (.text b)) w.hostObject) : M w Val) =
-      pure (.str (.text (a ++ b))) from rfl, pure, write]
+      runUnit, inRegion_result, execStmt, initVar, linked, M.bind_apply, append]
     rfl
 
 abbrev EqualRuns (ready : State World.probe) (us vs : List LinkedUnit) :=
