@@ -2565,6 +2565,17 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "callable_promotion_test",
+    src = "Operations/CallablePromotionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callable_promotion",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+executable_test(
     name = "operations_graph_realization_test",
     src = "Operations/GraphRealizationTest.lean",
     module_system = True,
