@@ -1,0 +1,158 @@
+module
+
+public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.IndepSwap
+public import EsmSplit.CoreJS.LinkWorld
+
+public section
+
+namespace CoreJS.ConstantCallSwap
+
+open LinkedBehavior IndepSwap
+
+variable {w : World}
+
+/-- The actual object, including the proxy check, determines dispatch.
+The body uses no parameters, implicit arguments, locals or captured values. -/
+theorem callResult {s : State w} {a : Addr} {o : Obj} {name : DisplayName} {site : Option (Nat × Nat)}
+    {self : Bool} {value : Float} {closed : Env}
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+    (n : Nat) :
+    callFn n (.obj a) .undef [] s = if n < 4 then .fuel else .ok (.num value) s := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
+      State.proxyOf, found, Option.bind_some, plain, M.bind_apply, pure, getNonProxyObj,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, code]
+    match n with
+    | 0 | 1 | 2 | _ + 3 => rfl
+
+private def put (s : State w) (a : Addr) (v : Val) : State w :=
+  { s.assign a v with region := 0 }
+
+private def Writes (P : State w → Prop) (n : Nat) (u : LinkedUnit) (dst : Addr) (v : Val) (cost : Nat) : Prop :=
+  ∀ s, P s → unitStep n u s = if n < cost then .fuel else .ok .normal (put s dst v)
+
+private theorem callWrites {id : Nat} {env : Env} {x f : Name} {dst src a : Addr}
+    {writable : Bool} {o : Obj} {name : DisplayName} {site : Option (Nat × Nat)}
+    {self : Bool} {value : Float} {closed : Env}
+    (linked : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
+    (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+    (n : Nat) :
+    Writes (fun s : State w => s.cellAt src = some ⟨some (.obj a), writable⟩ ∧ s.objAt a = some o)
+      n (id, .decl .const x (.call (.var f) []), env) dst (.num value) 6 := by
+  rintro s ⟨binding, obj⟩
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    let active : State w := { s with region := id + 1 }
+    have read : readVar env f active = .ok (.obj a) active := by
+      simp only [readVar, linked, M.bind_apply, getState, show active.cellAt src = _ from binding]
+      rfl
+    have called := callResult (s := active) obj plain code (n + 1)
+    dsimp only [active] at read called
+    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, inRegion, execStmt, evalExpr, directExprCall, evalArgs,
+      M.bind_apply, modifyState, read, pure_bind, called, initVar, target]
+    match n with
+    | 0 | 1 | 2 | _ + 3 => rfl
+
+variable {P : State w → Prop} {n : Nat} {u v : LinkedUnit} {a b : Addr}
+  {x y : Val} {k l : Nat}
+
+private theorem Writes.total (hu : Writes P n u a x k) : OkOrFuel P (unitStep n u) := by
+  intro s hs
+  rw [hu s hs]
+  split
+  · exact .inr rfl
+  · exact .inl ⟨_, _, rfl⟩
+
+private theorem Writes.keeps (hu : Writes P n u a x k)
+    (pres : ∀ s, P s → P (put s a x)) : Keeps P (unitStep n u) := by
+  intro s f t hs h
+  rw [hu s hs] at h
+  split at h <;> cases h
+  exact pres s hs
+
+private theorem Writes.commutes (hu : Writes P n u a x k) (hv : Writes P n v b y l)
+    (ne : a ≠ b) (first : ∀ s, P s → P (put s a x)) (second : ∀ s, P s → P (put s b y)) :
+    SwapOk P (unitStep n u) (unitStep n v) := by
+  intro s hs mid last f g left right
+  rw [hu s hs] at left
+  split at left <;> cases left
+  rw [hv _ (first s hs)] at right
+  split at right <;> cases right
+  refine ⟨put s b y, ?_, ?_⟩
+  · rw [hv s hs, ite_eq_right (by assumption)]
+  · rw [hu _ (second s hs), ite_eq_right (by assumption)]
+    have same := congrArg (fun t : State w => Res.ok Flow.normal { t with region := 0 })
+      (s.assign_comm b a y x ne.symm)
+    exact same
+
+
+private theorem markerWrites {id : Nat} {env : Env} {name : Name} {dst : Addr} {marker : JSString}
+    (target : env.vars.lookup name = some dst) (n : Nat) :
+    Writes P n (id, .decl .const name (.str marker), env) dst (.str marker) 2 := by
+  intro s _
+  match n with
+  | 0 | 1 => rfl
+  | _ + 2 =>
+    simp only [unitStep, LinkedUnit.env, runUnit, inRegion, execStmt, evalExpr, initVar, target, pure_bind]
+    rfl
+
+/-- The only reads are of the linked callee cell and its non-proxy closure.
+Neither result store can change either lookup, including on a second step. -/
+theorem independent {id j : Nat} {env other : Env} {name : DisplayName} {site : Option (Nat × Nat)}
+    {self writable : Bool} {value : Float} {closed : Env} {o : Obj} {fn src dst mark : Addr}
+    {f result label : Name} {marker : JSString}
+    (linked : env.vars.lookup f = some src) (target : env.vars.lookup result = some dst)
+    (binding : other.vars.lookup label = some mark)
+    (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+    (sep : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark) (n : Nat) :
+    Indep (fun s : State w => s.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ s.objAt fn = some o)
+      n (id, .decl .const result (.call (.var f) []), env) (j, .decl .const label (.str marker), other) := by
+  let held := fun s : State w => s.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ s.objAt fn = some o
+  have first := callWrites (w := w) (writable := writable) (a := fn) (id := id) linked target plain code n
+  have second := markerWrites (P := held) (id := j) (marker := marker) binding n
+  have keep (a : Addr) (v : Val) (hne : src ≠ a) (s : State w) (h : held s) : held (put s a v) :=
+    ⟨(s.cellAt_assign_other a v src hne).trans h.1, h.2⟩
+  have ca := keep dst (.num value) sep.1
+  have cb := keep mark (.str marker) sep.2.1
+  exact ⟨first.commutes second sep.2.2 ca cb, second.commutes first sep.2.2.symm cb ca,
+    first.total, second.total, first.keeps ca, second.keeps cb⟩
+
+
+/-- At the head of the executable schedule, linking supplies the actual callee.
+Do not reuse this snapshot past a prefix that could replace the binding. -/
+def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
+    Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
+      runUnits n (pre ++ [v, u]) (linkState w display ready)))
+  | [], (i, .decl .const result (.call (.var f) []), env),
+      (j, .decl .const label (.str marker), other) => do
+    let some src := env.vars.lookup f | none
+    let some dst := env.vars.lookup result | none
+    let some mark := other.vars.lookup label | none
+    if linked : env.vars.lookup f = some src ∧ env.vars.lookup result = some dst ∧
+        other.vars.lookup label = some mark ∧ src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
+      match binding : ready.cellAt src with
+      | some ⟨some (.obj a), writable⟩ =>
+        match obj : ready.objAt a with
+        | some o =>
+          match plain : o.proxy, code : o.code with
+          | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
+            return ⟨by
+              intro w display n
+              have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
+                (writable := writable)
+                (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
+              exact h.swap [] (linkState w display ready) ⟨binding, obj⟩⟩
+          | _, _ => none
+        | none => none
+      | _ => none
+    else none
+  | _, _, _ => none
+
+end CoreJS.ConstantCallSwap

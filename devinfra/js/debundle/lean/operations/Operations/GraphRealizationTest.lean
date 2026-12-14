@@ -147,7 +147,28 @@ private def callableSites (root : System.FilePath) : IO Unit := do
   if (check input initial final missing).isOk then
     throw (IO.userError "range-free fallback matched a lexical source site")
 
+/-- The call proof must work for a real lexical site as well as for a
+synthetic declaration built with the default site. -/
+private def constantCallSites : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "function make() { return 1; } const retained = make(); const moved = 'marker'; export { retained, moved };")
+  let state ← IO.ofExcept (GraphState.init [] entry input)
+  let some owner := state.installed.find entry | throw (IO.userError "missing entry")
+  let (id, .funDecl (.mk name kind self params body (some _))) :: rest := owner.body |
+    throw (IO.userError "expected a ranged function declaration")
+  let synthetic := { owner with body := (id, .funDecl (.mk name kind self params body)) :: rest }
+  for module in [owner, synthetic] do
+    let program := { state.installed with modules := state.installed.modules.map fun m =>
+      if m.name == entry then module else m }
+    let link ← IO.ofExcept (LinkedBehavior.checkLink program)
+    let [call, marker] := (unitsOf link.linked).filter fun u => !u.stmt.inert |
+      throw (IO.userError "expected the call and marker")
+    match ExactProjectedSwap.checkScheduleSteps link.ready [call, marker] [marker, call] with
+    | .ok (1, _) => pure ()
+    | _ => throw (IO.userError "expected one exact call exchange")
+
 private def test (root : System.FilePath) : IO Unit := do
+  constantCallSites
   let scalars := "const scale = 3; const offset = 5;"
   let array := "const values = [2, 4];"
   scalarPair root "array-first" (scalars ++ array) [2]

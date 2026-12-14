@@ -42,6 +42,7 @@ py_test(
 js_test(
     name = "all_outcomes_crossing_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
