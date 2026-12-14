@@ -1640,3 +1640,24 @@ test("matching endpoint source strings cannot validate a changed create identity
     /written to a property of host value %Object%/
   );
 });
+
+function constructorProbe(name) {
+  return input(`
+    const inspect = Function.prototype.toString;
+    const saved = Object(${name});
+    if (Symbol.toStringTag in saved) throw 1;
+    if (Object.prototype.toString.call(saved) !== "[object Function]") throw 2;
+    export const source = inspect.call(saved);
+    if (source !== "function ${name}() { [native code] }") throw 3;
+  `);
+}
+
+test("a measured WeakMap constructor cannot answer the Map tag or source probes", async () => {
+  const file = constructorProbe("Map");
+  const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
+  assert.equal(api.source, "function Map() { [native code] }");
+  const { deployment: profile } = observations;
+  assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, "a symbol property of host value %Map%");
+  const source = input("const inspect = Function.prototype.toString; inspect.call(Map);");
+  assert.equal(move(source, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+});
