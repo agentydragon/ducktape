@@ -3641,6 +3641,25 @@ js_library(
     visibility = ["//visibility:public"],
 )
 
+lean_library(
+    name = "operations_stack_frame_contract",
+    srcs = ["Operations/StackFrameContract.lean"],
+    module_system = True,
+)
+
+lean_proof_test(
+    name = "stack_frame_contract_axioms_test",
+    modules = ["Operations.StackFrameContract"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StackFrameContract.SamePartition.collect_eq",
+        "EsmSplit.Approaches.Operations.StackFrameContract.Preserves.registry_eq",
+        "EsmSplit.Approaches.Operations.StackFrameContract.Preserves.byFile_eq",
+        "EsmSplit.Approaches.Operations.StackFrameContract.Preserves.attachment_eq",
+        "EsmSplit.Approaches.Operations.StackFrameContract.Preserves.branch_eq",
+    ],
+    deps = [":operations_stack_frame_contract"],
+)
+
 js_test(
     name = "stack_frame_contract_test",
     data = [

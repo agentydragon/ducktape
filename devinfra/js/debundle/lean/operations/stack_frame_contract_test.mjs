@@ -53,18 +53,34 @@ const writes = [
   ["second", "second"],
   ["first", "updated"],
 ];
-function observe(stacks, registrationParser, sampleParser = registrationParser) {
-  const registry = new Map(writes.map(([site, id]) => [stacks[site], id]));
+function observe(stacks, presentation, events = writes, sampleFilename = presentation.filename) {
+  const { render, filename } = presentation;
+  const registry = new Map(events.map(([site, id]) => [render(stacks[site]), id]));
   const byFile = new Map();
-  for (const [stack, id] of registry) byFile.set(registrationParser(stack)[0].filename, id);
-  const attachment = byFile.get(sampleParser(stacks.sample)[0].filename);
+  for (const [stack, id] of registry) byFile.set(filename(stack), id);
+  const attachment = byFile.get(sampleFilename(render(stacks.sample)));
   return { ids: [...registry.values()], attachment, branch: attachment === "second" };
 }
 
 Error.stackTraceLimit = 1;
 const before = await capture(source);
 const after = await capture(out);
-const original = observe(before, parse);
+
+// Check both SamePartition premises over the entire finite Site type. A
+// count alone cannot tell which site's write replaced which other site's.
+const sites = Object.keys(before);
+function partitions({ render, filename }) {
+  function same(key) {
+    return sites.every((i) =>
+      sites.every((j) => (key(before[i]) === key(before[j])) === (key(after[i]) === key(after[j])))
+    );
+  }
+  return { stacks: same(render), files: same((stack) => filename(render(stack))) };
+}
+
+const raw = { render: (stack) => stack, filename: (stack) => parse(stack)[0].filename };
+const paired = { ...raw, filename: (stack) => mapped(stack)[0].filename };
+const original = observe(before, raw);
 assert.deepEqual(original, { ids: ["updated", "second"], attachment: "second", branch: true });
 
 const [frame] = parse(after.sample);
@@ -75,6 +91,47 @@ const originalLine = parse(before.sample)[0].lineno;
 const lineBranch = (stack) => parse(stack)[0].lineno === originalLine;
 assert.equal(lineBranch(before.sample), true);
 assert.equal(lineBranch(after.sample), false);
-assert.deepEqual(observe(after, parse), { ids: original.ids, attachment: "updated", branch: false });
-assert.deepEqual(observe(after, mapped, parse), { ids: original.ids, attachment: undefined, branch: false });
-assert.deepEqual(observe(after, mapped), original);
+assert.deepEqual(partitions(raw), { stacks: true, files: false });
+assert.deepEqual(observe(after, raw), { ids: original.ids, attachment: "updated", branch: false });
+assert.deepEqual(observe(after, paired, writes, raw.filename), {
+  ids: original.ids,
+  attachment: undefined,
+  branch: false,
+});
+
+// The same digest-bound parser serves both deployments and both reads.
+for (const site of sites) {
+  assert.deepEqual(mapped(before[site]), parse(before[site]));
+  assert.deepEqual(mapped(after[site]), parse(before[site]));
+}
+assert.deepEqual(partitions(paired), { stacks: true, files: true });
+assert.deepEqual(observe(before, paired), original);
+assert.deepEqual(observe(after, paired), original);
+
+// A coarse presentation: filename and six-line block. first and second
+// collide; sample has a separate key but registers the same filename.
+function coarse(parser) {
+  return {
+    render(stack) {
+      const [{ filename, lineno }] = parser(stack);
+      return JSON.stringify([filename, Math.floor((lineno - 1) / 6)]);
+    },
+    filename: (key) => JSON.parse(key)[0],
+  };
+}
+const events = [...writes, ["sample", "report"]];
+const blocks = coarse(mapped);
+const expected = { ids: ["updated", "report"], attachment: "report", branch: false };
+assert.deepEqual(partitions(blocks), { stacks: true, files: true });
+assert.deepEqual(observe(before, blocks, events), expected);
+assert.deepEqual(observe(after, blocks, events), expected);
+
+// A bijection of locations is insufficient: exchanging two original sites
+// changes the collision partner of first but leaves two keys and one file.
+const swapped = structuredClone(verdict.frameMap);
+const second = swapped.sites.find((site) => site.to.function === "second");
+const sample = swapped.sites.find((site) => site.to.function === "sample");
+[second.to, sample.to] = [sample.to, second.to];
+const wrong = coarse(reporterParser(parse, swapped, deployment));
+assert.deepEqual(partitions(wrong), { stacks: false, files: true });
+assert.deepEqual(observe(after, wrong, events), { ids: ["report", "second"], attachment: "second", branch: true });
