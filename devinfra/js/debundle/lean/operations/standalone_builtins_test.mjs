@@ -79,3 +79,26 @@ assert.ok(refusal.refusal.scheduleFailure.crossedUnits.some((unit) => unit.id ==
 const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [0], null);
 assert.equal(stopped.reference.end, "stopped");
 assert.match(stopped.reason, /globalThis/);
+
+// A lexical Object can supply its own method. Its name grants no intrinsic behavior.
+split(
+  `function apply(Object) { return Object.defineProperties(2); }
+   const answer = apply({ defineProperties(value) { return value + 1; } });
+   if (answer !== 3) throw "wrong method";
+   export const result = [answer];`,
+  [0],
+  [3]
+);
+
+// Enabling the heap constructor alone would miss this throw because the
+// inherited constructor still uses a host identity.
+const same = `const saved = Object;
+  if (({}).constructor === saved) throw "same constructor";
+  export const result = false;`;
+await assert.rejects(
+  import(`data:text/javascript,${encodeURIComponent(same)}`),
+  (error) => error === "same constructor"
+);
+const gated = split(same, [0], null);
+assert.equal(gated.reference.end, "stopped");
+assert.deepEqual(gated.reference.unansweredHostRef, { kind: "binding", name: "Object" });

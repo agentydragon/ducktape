@@ -94,8 +94,8 @@ def recognizesBinding (profile : HostProfile) (name : String) : Bool :=
   | _ => false
 
 /-- These names have installed, writable data properties in the spec heap.
-Keep Object on the existing ambient path: descriptor operations on the
-heap-backed constructor do not yet support reentrant conversion. -/
+Keep Object on the ambient path until Object.prototype.constructor
+and the global binding resolve to the same constructor identity. -/
 def ordinaryBuiltins : List String := ["Array", "String", "Math"]
 
 def writableGlobal (profile : HostProfile) (name : String) : Bool :=
