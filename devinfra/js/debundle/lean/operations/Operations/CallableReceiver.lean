@@ -95,13 +95,13 @@ theorem Run.live {r : Run p d n} {name cell addr}
           obtain ⟨rfl, rfl⟩ := h
           exact ⟨rfl, b, hb, hv⟩
 
-def keyAt? (s : State World.probe) (a : Addr) : Option (Nat × Nat) := do
+def keyAt? {W : World} (s : State W) (a : Addr) : Option (Nat × Nat) := do
   let o ← s.objAt a
   let none := o.proxy | none
   let some (.closure f ..) := o.code | none
   if f.kind = .normal then f.sourceSite else none
 
-theorem keyAt_closure {s a k} (found : keyAt? s a = some k) :
+theorem keyAt_closure {W : World} {s : State W} {a k} (found : keyAt? s a = some k) :
     ∃ o f env fields, s.objAt a = some o ∧ o.proxy = none ∧
       o.code = some (.closure f env fields) ∧ f.kind = .normal ∧ f.sourceSite = some k := by
   cases ho : s.objAt a with
