@@ -42,7 +42,6 @@ def realmSlotObject : RealmSlot → Obj
     else ctor
   | .errorFamilyCtor node (some k) =>
     nativeErrorConstructorFor (errorFamilyCtor node none) (errorFamilyProto node (some k)) k
-  | .integerViewGlobals => integerViewGlobalObject
   | .integerViewBase => integerViewBaseObject
   | .integerViewBaseConstructor => integerViewBaseConstructorObject
   | .integerViewPrototype kind => integerViewPrototypeObject kind

@@ -184,6 +184,7 @@ def Property.plain : Property → Bool
   | .data v .. => v.plain
   | .accessor g st .. => g.plain && st.plain
   | .named .. => true
+  | .unobserved => false
 
 def Desc.plain (d : Desc) : Bool :=
   d.value.all Val.plain && d.get.all Val.plain && d.set.all Val.plain
@@ -239,6 +240,7 @@ theorem applyDesc_ok {cur : Option Property}
       · exact DescOk.some (by simp [Property.configurable]) (by simp [Property.plain, getD_plain hv undef])
       · exact DescOk.some (by simp [Property.configurable])
           (by simp [Property.plain, getD_plain hg pl.1, getD_plain hs pl.2])
+    | unobserved => cases conf
     | named key w e c =>
       simp only [Property.configurable] at conf
       subst conf

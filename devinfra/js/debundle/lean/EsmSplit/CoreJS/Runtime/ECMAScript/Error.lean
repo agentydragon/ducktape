@@ -38,7 +38,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
         intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
-prototype supplied by the caller. Calling or constructing it remains opaque. -/
+prototype supplied by the caller. The startup world handles calls. -/
 def errorConstructorFor (functionPrototype prototype : Addr) : Obj :=
   { proto := some functionPrototype, code := some (.host Error.identity),
     props :=

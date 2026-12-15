@@ -1,41 +1,57 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.State
 
-public section
+@[expose] public section
 
-/-! Calling or constructing the intrinsic Error with a string creates a fresh
-error. Stack traces and other properties require separate observations. -/
+namespace CoreJS.Error
 
-open CoreJS
+/-- [Error](https://tc39.es/ecma262/#sec-error-message) and
+[NativeError](https://tc39.es/ecma262/#sec-nativeerror) use their own
+fixed prototype on plain calls and direct construction. An alternate
+newTarget may run a getter. Options and message coercion can also reenter. -/
+def start (kind : Option NativeErrorKind) (receiver : WVal) (args : List WVal)
+    (construct : Bool) : Request :=
+  let name := (kind.map NativeErrorKind.name).getD "Error"
+  let ctor := (kind.map NativeErrorKind.identity).getD Error.identity
+  let direct := match receiver with
+    | .host target => target == ctor
+    | _ => false
+  if construct && !direct then
+    .unknown s!"{name} construction requires the intrinsic {name} new target"
+  else match args with
+    | [] | [.prim .undef] => .newError kind none
+    | [.prim (.str text)] => .newError kind (some text)
+    | _ => .unknown s!"unsupported {name} message coercion or options"
 
-namespace CoreJS.HostErrors
+/-- Resolve the same live prototype that the selected constructor exposes.
+Without a snapshot only the default Error prototype is available. -/
+def prototype? : Option ErrorRealmSnapshot → Option NativeErrorKind → Option Addr
+  | none, none => some errorProto
+  | none, some _ => none
+  | some .chromium, none => some chromiumErrorProto
+  | some .chromium, some k => some (nativeErrorProto k)
+  | some .node, kind => some (errorFamilyProto true kind)
+  | some .standard, kind => some (errorFamilyProto false kind)
 
-private def instancePrefix := "Error instance "
+/-- CreateNonEnumerableDataPropertyOrThrow on a fresh object cannot call
+user code. Keep the original UTF-16 units. An omitted message is inherited.
+A stack observation requires host evidence even for an empty Error. -/
+def object (proto : Addr) (message : Option JSString) : Obj :=
+  { proto := some proto, props := ("stack", .unobserved) ::
+      message.toList.map fun text => ("message", .data (.str text) true false true) }
 
-private def index? (name : String) : Option Nat := do
-  let digits ← name.dropPrefix? instancePrefix
-  let index ← digits.toString.toNat?
-  guard (toString index == digits.toString)
-  return index
+def allocate (kind : Option NativeErrorKind) (message : Option JSString) : M W Addr :=
+  match prototype? W.errorRealm kind with
+  | none => unknown "native Error allocation requires an Error realm"
+  | some proto => alloc (object proto message)
 
-def identity? (name : String) : Option HostObjectIdentity := do
-  let _ ← index? name
-  return { identity := name }
+theorem prototype_region {snapshot kind proto} (found : prototype? snapshot kind = some proto) :
+    proto.region = 0 := by
+  cases snapshot with
+  | none => cases kind <;> cases found <;> rfl
+  | some realm => cases realm <;> cases kind <;> cases found <;> rfl
 
-def lookup (instances : Array ErrorInstance) (owner : String) : Option ErrorInstance := do
-  instances[(← index? owner)]?
-
-/-- Support only message forms that need no JavaScript coercion. Omitted and
-`undefined` messages leave lookup to the prototype; all other values and
-`options` remain unknown until their semantics are modeled. -/
-def create (instances : Array ErrorInstance) (args : List WVal) : Option (Request × Array ErrorInstance) := do
-  let message ← match args with
-    | [] | [.prim .undef] => some none
-    | [.prim (.str message)] => some (some message)
-    | _ => none
-  return (.done (.host s!"{instancePrefix}{instances.size}"), instances.push ⟨message⟩)
-
-end CoreJS.HostErrors
+end CoreJS.Error
 
 end

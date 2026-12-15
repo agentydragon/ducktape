@@ -600,6 +600,8 @@ theorem reachFrame_getForKeyOrder {r R cells A} (away : Away r R A) {a : Addr} (
   intro o safe
   split
   · exact reachFrame_unknown r R cells A _ _
+  split
+  · exact reachFrame_unknown r R cells A _ _
   · exact reachFrame_pure r R cells A o safe
 
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :

@@ -75,7 +75,7 @@ theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : S
     (checked : w.allowsWindowPresence key present = true) :
     present = true ∧ w.StableRead (.property "window" key) (.number bits) ∧
     w.StableRead (.binding key) (.number bits) ∧
-    ∀ s, w.observeBindingType key s = some (.ret (.str "number"), s) := by
+    ∀ s, w.observeBindingType key (·.typeof? w.hostTypeof) s = some (.ret (.str "number"), s) := by
   have prop := h.2.1 _ _ property
   have read := h.2.1 _ _ binding
   refine ⟨?_, prop, read, ?_⟩

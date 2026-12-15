@@ -88,13 +88,18 @@ inductive Property where
   presentation gives (`Display.render`). `SetFunctionName` makes one for a function or class named after the
   binding. The heap keeps the key, so only reading the value consults the presentation. -/
   | named (key : DisplayKey) (writable enumerable configurable : Bool)
+  /-- A host-dependent own key, currently Error.stack. Neither its presence
+  nor its descriptor is known. Stop before observing or changing either. -/
+  | unobserved
   deriving DecidableEq
 
 def Property.enumerable : Property → Bool
   | .data _ _ e _ | .accessor _ _ e _ | .named _ _ e _ => e
+  | .unobserved => false
 
 def Property.configurable : Property → Bool
   | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
+  | .unobserved => false
 
 /-- A presentation: the display name of each renamed module-scope binding. Every other binding displays its
 original spelling. A list, so that states stay comparable. -/
@@ -543,6 +548,10 @@ def Property.meets : IntegrityLevel → Property → Bool
   | .sealed, p => !p.configurable
   | .frozen, .data _ writable _ configurable | .frozen, .named _ writable _ configurable => !writable && !configurable
   | .frozen, .accessor _ _ _ configurable => !configurable
+  | .frozen, .unobserved => false
+
+def Obj.hasUnobserved (o : Obj) : Bool :=
+  o.props.any fun (_, p) => p matches .unobserved
 
 /-- TestIntegrityLevel (§7.3.16) for an object whose own properties are all in `props`. The elements of an
 integer view are not, so callers handle a nonempty view first. -/

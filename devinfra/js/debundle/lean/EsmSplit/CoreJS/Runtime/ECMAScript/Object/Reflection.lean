@@ -94,6 +94,7 @@ def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
   let fields := match p with
     | .data v writable .. => [("value", v), ("writable", .bool writable)]
     | .accessor getter setter .. => [("get", getter), ("set", setter)]
+    | .unobserved => [] -- readOwnProperty stops before conversion.
     | .named _ writable .. => [("value", shown), ("writable", .bool writable)]
   let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
   { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
@@ -111,11 +112,6 @@ def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Propert
   | some v => return some (.data (← lift v) false (k != .str "length") false)
   | none => return none
 
-def readHostOwnProperty (owner : String) (key : PropertyKey) : M W (Option Property) := do
-  match ← errorOwnString owner key with
-  | some message => pure (message.map fun text => .data (.str text) true false true)
-  | none => unknown s!"host value {owner} is inspected"
-
 /-- An own descriptor read consults no prototype and calls no getter. -/
 def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   match receiver with
@@ -126,7 +122,9 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .str s =>
     let k ← toKey key
     fromPropertyDescriptor (← readStringOwnProperty s k)
-  | .host name => fromPropertyDescriptor (← readHostOwnProperty name (← toKey key))
+  | .host name =>
+    let _ ← toKey key
+    unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ =>
     let _ ← toKey key
@@ -141,7 +139,7 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   | .obj a =>
     return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
-  | .host name => return .bool (← readHostOwnProperty name k).isSome
+  | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure (.bool false)
 

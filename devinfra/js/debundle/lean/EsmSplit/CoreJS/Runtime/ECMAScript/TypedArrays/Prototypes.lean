@@ -16,13 +16,6 @@ def IntegerViewKind.identity (kind : IntegerViewKind) : IntrinsicIdentity :=
 def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
   all.find? (·.identity.handle == handle)
 
-/-- The initial writable, non-enumerable, configurable global data properties
-point to the same realm constructors as the prototype links. The record is
-private to identifier resolution, so unrelated global properties are not modeled. -/
-def integerViewGlobalObject : Obj :=
-  { proto := none, props := IntegerViewKind.all.map fun kind =>
-      (.str kind.name, .data (.obj (integerViewConstructor kind)) true false true) }
-
 def integerViewBaseObject : Obj :=
   { proto := some objectProto,
     props := [constructorLink integerViewBaseConstructor] ++

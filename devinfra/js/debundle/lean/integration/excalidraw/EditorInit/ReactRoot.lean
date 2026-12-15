@@ -33,7 +33,7 @@ def expandos (replay : StartupReplay) : List Startup.Expando :=
 def containerObject (replay : StartupReplay) (s : Startup.State) : Bool :=
   (reactContainerKey replay).any fun key =>
     match s.expando? "root" key with
-    | some (.handle _) => !(s.callableExpandos.contains ("root", key))
+    | some (.handle _ callable) => !callable
     | _ => false
 
 end EditorInit.ReactRoot

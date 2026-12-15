@@ -24,7 +24,7 @@ def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise)
     ("expandos", Lean.toJson (deployment.startup.expandos.map fun e =>
       Lean.Json.mkObj [("owner", .str e.owner), ("key", .str e.key),
         ("value", match state.expando? e.owner e.key with
-          | some (.handle _) => .str (if state.callableExpandos.contains (e.owner, e.key) then "function" else "object")
+          | some (.handle _ callable) => .str (if callable then "function" else "object")
           | some (.prim v) => Lean.Json.mkObj [("primitive", .str (showVal v.val))]
           | _ => .null)])),
     ("queuedMicrotasks", Lean.toJson state.microtasks.size),

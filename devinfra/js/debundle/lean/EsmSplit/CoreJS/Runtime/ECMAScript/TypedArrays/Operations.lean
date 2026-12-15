@@ -242,8 +242,7 @@ def integerViewGetter (key : String) (receiver : Val) : M W Val := do
   if key == "[Symbol.toStringTag]" then
     return view.map (fun v => .str v.kind.name) |>.getD .undef
   let some view := view | throwErr .type "typed array getter requires a typed array"
-  worldAnswer (W.hostRef (.property view.backing key)) (fun value => pure value.val)
-    (.model s!"unsupported typed array metadata {key}")
+  worldAnswer (.metadata view.backing key) fun value => pure value.val
 
 end CoreJS
 

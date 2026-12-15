@@ -110,8 +110,7 @@ theorem Delivery.lookupHost {propagate : Bool} (h : Delivery r w inputs propagat
       .ok (.host h.handle) (r.atHost w d h.registered) := by
   have read : readHostRef (.binding r.host) (r.atHost w d w.init) =
       .ok (.host h.handle) (r.atHost w d h.registered) := by
-    simp only [readHostRef, worldAnswer, World.observeRef, Registration.atHost, withHostState, h.lookup]
-    rfl
+    exact readHostRef_direct (r.atHost w d w.init) h.lookup
   have off := h.external
   unfold modeledRealmAddr? at off
   split at off
@@ -136,12 +135,12 @@ theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs p
       else .ok .undef (withHostState first h.returned) := by
   have ask : talk (.host h.handle (.prim .undef) [.handle 0] false) (r.entered w d h.registered) =
       .ok (.call (.handle 0) (.prim .undef) inputs) (r.entered w d h.calling) := by
-    simp only [talk, Registration.entered, h.ask]
+    simp only [talk_apply, Registration.entered, h.ask]
     rfl
   have finish : talk (.threw (.error .reference (diagnostic late))) first =
       .ok (if propagate then .throw (.error .reference (diagnostic late)) else .done (.prim .undef))
         (withHostState first h.returned) := by
-    simp only [talk, held, h.onThrow]
+    simp only [talk_apply, held, h.onThrow]
     rfl
   have resume : converse (n + 5) hostCode [] (.threw (.error .reference (diagnostic late))) first =
       if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)

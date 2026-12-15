@@ -745,6 +745,7 @@ private theorem reachFrame_readMapEntryProperty {r R cells A} (away : Away r R A
       change ReachFrame G r R cells A (SafeVal A)
         (unknown "Map entry Get requires an effectful accessor call")
       exact reachFrame_unknown r R cells A _ _
+    | unobserved => exact reachFrame_unknown r R cells A _ _
     | named name writable enumerable configurable =>
       change ReachFrame G r R cells A (SafeVal A) (unknown "Map entry Get reaches a named binding")
       exact reachFrame_unknown r R cells A _ _
@@ -1076,10 +1077,12 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             | forward =>
               apply (reachFrame_getNonProxyObj away iteratorRoot).bind
               intro proto _
-              split <;>
-                first
-                | exact reachFrame_pure r R cells A args safeArgs
-                | exact reachFrame_unknown r R cells A _ _
+              split
+              · split <;>
+                  first
+                  | exact reachFrame_pure r R cells A args safeArgs
+                  | exact reachFrame_unknown r R cells A _ _
+              · exact reachFrame_unknown r R cells A _ _
           apply argvFrame.bind
           intro argv hargv
           apply active.bind

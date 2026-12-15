@@ -28,13 +28,14 @@ theorem readBinding_unresolvable (call : Call W) (env : Env) (name : Name)
 theorem readBinding_unanswered (call : Call W) (env : Env) (name : Name)
     (s : State W) (miss : W.hostRef (.binding name) s.world.state = none) :
     readBinding call env name none s = .unknown (.unansweredHostRef (.binding name)) s := by
-  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, miss]
+  have missing : W.observeRef (.binding name) s.world.state = none := by simp [World.observeRef, miss]
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef_missing s missing]
 
 theorem readBinding_undefined (call : Call W) (env : Env) (name : Name)
     (s : State W) (next : W.σ)
     (answer : W.hostRef (.binding name) s.world.state = some (.undef, next)) :
     readBinding call env name none s = .ok .undef { s with world := { s.world with state := next } } := by
-  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, answer]
+  simp only [readBinding, readObservedRef, M.bind_apply, readHostRef_direct s answer]
   cases h : W.errorRealm.isSome <;> rfl
 
 /-- A miss in all three records establishes absence. Only the direct read
@@ -83,7 +84,7 @@ theorem declined (env : Env) (name : Name) (s : State W) (why : String) (next : 
   constructor
   · exact readBinding_unanswered (callFn 2) env name s unanswered
   · change observeGlobalTypeof name s = _
-    simp [observeGlobalTypeof, World.observeBindingType, unanswered, decline, fromWorld]
+    simp [observeGlobalTypeof, worldAnswer, World.respond, World.observeBindingType, unanswered, decline, fromWorld]
 
 end CoreJS.GlobalResolution
 

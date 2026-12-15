@@ -11,7 +11,7 @@ theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.
     (plain : modeledRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
   have raw : (readHostRef ref : M w Val) = pure value.val := by
     funext s
-    simp only [readHostRef, worldAnswer, World.observeRef, h]
+    exact readHostRef_direct s (h s.world.state)
   have noFunction : (value.val == .host IntrinsicName.functionPrototypeToString) = false := by
     cases h : (value.val == .host IntrinsicName.functionPrototypeToString)
     · rfl

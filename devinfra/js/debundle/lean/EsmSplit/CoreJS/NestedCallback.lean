@@ -172,8 +172,7 @@ theorem nested {answer : Answer} (opaqueCall : worldFunction "recall" = none)
       Dialogue j (n + 11) (registerOuter j) s (answer.forward propagate) ∧
       (k = j ↔ a = b) := by
   have request : talk recallMsg s = .ok (ask k) s := by
-    unfold talk
-    rw [remembered]
+    rw [talk_apply, remembered]
     change Res.ok (ask k) (withHostState s (some k)) = _
     rw [← remembered]
     rfl

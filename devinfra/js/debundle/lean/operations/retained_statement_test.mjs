@@ -146,9 +146,9 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
   assert.equal(strict.referenceErrorRealm, "node");
   assert.ok(strict.hostPromises.some(({ id }) => id === "ecmascript"));
   assert.equal(strict.guarantee, "all-outcomes");
-  assert.equal(strict.reference.cause, "engine-error");
+  assert.equal(strict.reference.end, "threw");
   assert.equal(strict.reference.position, 1);
-  assert.equal(strict.reason, "reference startup stopped at schedule position 1: uncaught engine error: 2");
+  assert.equal(strict.reason, "reference startup threw at schedule position 1");
 
   // Only the existing placement preview emits a module for comparison in Node.
   const preview = JSON.parse(execFileSync(process.env.OPERATIONS, ["--placement-only", ...args, out]));

@@ -2,6 +2,8 @@ module
 
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.ModuleOrder
 public import Std.Data.HashMap.Lemmas
 
@@ -257,6 +259,9 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       | some p =>
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
+  | .newError kind message => do
+    let addr ← Error.allocate kind message
+    pure (.value (← toW (.obj addr)))
   | .newIntegerView name backing length target => do
     let some kind := IntegerViewKind.ofName? name
       | unknown "unknown typed array constructor"
@@ -269,7 +274,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
-  | .prim .integerViewGlobals _ => unknown "global object record requires identifier resolution"
+  | .prim .globalObject _ => unknown "global object record requires identifier resolution"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
   | .done _ | .throw _ | .unknown _ => unknown "model: an ending is not a request"
@@ -533,8 +538,9 @@ indices, length and the intrinsic array-values iterator. Only its iterator's nex
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
   match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
-  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
-    pure args
+  | some (.data (.obj address) ..) =>
+    if address == arrayIteratorNextAddr then pure args
+    else unknown "arguments spread uses a modified array iterator"
   | _ =>
     unknown "arguments spread uses a modified array iterator"
 
@@ -668,8 +674,8 @@ arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
   if snapshot.isSome &&
       ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
-       (name == NativeErrorKind.type.identity &&
-        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+       NativeErrorKind.all.any (fun k => name == k.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor k)))) then
     .host name
   else target
 

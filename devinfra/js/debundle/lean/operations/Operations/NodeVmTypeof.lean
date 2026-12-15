@@ -65,7 +65,7 @@ theorem nodeVm_typeof_prefix {ps : List HostPromise} {o : NodeObservations} {nam
       ((HostPromise.premisesFor ps).satisfied_specialize (nodeVmWorld ps o)).1
         name .undefined observed t.world.state
     change observeGlobalTypeof name t = _
-    simp only [observeGlobalTypeof, World.observeBindingType, unanswered, tag]
+    simp only [observeGlobalTypeof, worldAnswer, World.respond, World.observeBindingType, unanswered, tag]
     rfl
   induction units generalizing s with
   | nil => exact ⟨initial, probe s⟩

@@ -106,6 +106,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
+  | .newError kind message => .newError kind message
   | .newIntegerView name backing length target => .newIntegerView name backing length (v target)
   | .newFunction part name length constructor => .newFunction part name length constructor
   | .prim p args => .prim p (args.map v)

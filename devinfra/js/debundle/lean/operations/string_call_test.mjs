@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-function run(text, status) {
+function run(text, status, extraFlags = []) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "string-"));
   const entry = path.join(root, "entry.mjs");
   const log = path.join(root, "moves.json");
@@ -13,7 +13,7 @@ function run(text, status) {
   writeFileSync(entry, text);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "value.mjs", units: [0] }]));
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
-  const child = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+  const child = spawnSync(process.env.OPERATIONS, [...flags, ...extraFlags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
   const verdict = JSON.parse(child.stdout);
@@ -74,8 +74,7 @@ test("decline object coercion and fresh symbols whose descriptions are unavailab
 test("String of a moved binding reaches the original uncaught TypeError", async () => {
   const { verdict, entry } = run("const a = 2; throw new TypeError(String(a)); export { a };", 1);
   await assert.rejects(import(entry), { name: "TypeError", message: "2" });
-  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
-  assert.equal(verdict.reference.cause, "engine-error");
+  assert.equal(verdict.reference.end, "threw", JSON.stringify(verdict));
   assert.equal(verdict.reference.position, 1);
 });
 
@@ -91,8 +90,8 @@ test("constructing the intrinsic TypeError does not itself throw", async () => {
 });
 
 // Node checks the observations after each unsupported operation in its own realm.
-function stopped(body, reason) {
-  const { verdict, entry } = run("const a = 2; " + body, 1);
+function stopped(body, reason, extraFlags) {
+  const { verdict, entry } = run("const a = 2; " + body, 1, extraFlags);
   const native = spawnSync(process.execPath, [fileURLToPath(entry)], { encoding: "utf8" });
   assert.ifError(native.error);
   assert.equal(native.status, 0, native.stderr);
@@ -108,7 +107,7 @@ test("TypeError message conversion and options can run user code", () => {
     const error = new TypeError({ toString() { calls += 1; return String(a); } });
     if (calls !== 1 || error.message !== "2") throw 1;
   `,
-    /TypeError requires one string message/
+    /unsupported TypeError message coercion or options/
   );
   stopped(
     `
@@ -116,49 +115,116 @@ test("TypeError message conversion and options can run user code", () => {
     const error = new TypeError(String(a), { get cause() { calls += 1; return a; } });
     if (calls !== 1 || error.message !== "2" || error.cause !== 2) throw 1;
   `,
-    /TypeError requires one string message/
+    /unsupported TypeError message coercion or options/
   );
 });
 
-test("a lone surrogate cannot round-trip through the engine error text", () => {
-  stopped(
+test("a string message retains isolated UTF-16 code units", async () => {
+  await certified(
     String.raw`
     const error = new TypeError("\ud800");
-    if (error.message.length !== 1 || error.message.charCodeAt(0) !== 0xd800) throw a;
+    if (error.message !== "\ud800" || error.message.length !== 1) throw a;
+    export { a };
   `,
-    /TypeError requires a well-formed string/
+    { a: 2 }
   );
 });
 
-test("equal error payloads do not establish object identity", () => {
-  for (const [other, equal] of [
-    ["first", true],
-    ["new TypeError(String(a))", false],
-  ]) {
-    const setup = `const first = new TypeError(String(a)); const other = ${other};`;
-    stopped(`${setup} if ((first === other) !== ${equal}) throw 1;`, /two engine errors are compared/);
-    stopped(
-      `${setup} if (Object.is(first, other) !== ${equal}) throw 1;`,
-      /Object.is requires known JavaScript identities/
+for (const name of ["Error", "TypeError", "RangeError"]) {
+  test(`${name} preserves identity and prototype through catch and rethrow`, async () => {
+    await certified(
+      `
+      const first = new ${name}(String(a));
+      const twin = ${name}(String(a));
+      if (first === twin || Object.is(first, twin)) throw 1;
+      if (Object.getPrototypeOf(first) !== ${name}.prototype || !(first instanceof Error)) throw 2;
+      if (!(first instanceof ${name}) || first.name !== "${name}" || first.message !== "2") throw 3;
+      let result;
+      try {
+        try { throw first; }
+        catch (caught) { caught.message = "changed"; throw caught; }
+      } catch (again) {
+        if (again !== first || !Object.is(again, first) || twin.message !== "2") throw 4;
+        result = first.message;
+      }
+      if (result !== "changed") throw 5;
+      export { result };
+    `,
+      { result: "changed" }
     );
+  });
+}
+
+test("Node BigInt conversion failures allocate fresh TypeErrors and rethrow the same object", async () => {
+  await certified(
+    `
+    function fail(value) {
+      try { BigInt(value); } catch (error) { return error; }
+      throw "missing exception";
+    }
+    const first = fail(null);
+    const second = fail(null);
+    const missing = fail(undefined);
+    if (first === second || first.message !== "Cannot convert null to a BigInt") throw 1;
+    if (missing.message !== "Cannot convert undefined to a BigInt") throw 2;
+    if (!(first instanceof TypeError) || Object.getPrototypeOf(first) !== TypeError.prototype) throw 3;
+    let result;
+    try {
+      try { BigInt(); }
+      catch (error) {
+        if (error === missing || error.message !== missing.message) throw 4;
+        result = error;
+        error.message = String(a);
+        throw error;
+      }
+    } catch (again) {
+      if (again !== result || again.message !== "2") throw 5;
+    }
+    export const message = result.message;
+    `,
+    { message: "2" }
+  );
+});
+
+test("an unhandled Node BigInt conversion failure exposes its TypeError", async () => {
+  const { verdict, entry } = run("const a = 2; BigInt(null); export { a };", 1);
+  assert.equal(verdict.reference.end, "threw");
+  await assert.rejects(import(entry), { name: "TypeError", message: "Cannot convert null to a BigInt" });
+});
+
+test("a same-message substitute fails the catch identity check", async () => {
+  const { verdict, entry } = run(
+    `const a = 2;
+     const first = new TypeError(String(a));
+     try { throw new TypeError(String(a)); }
+     catch (caught) { if (caught !== first) throw "substituted"; }`,
+    1
+  );
+  assert.equal(verdict.reference.end, "threw");
+  await assert.rejects(import(entry), (value) => value === "substituted");
+});
+
+test("unobserved stack properties cannot be mistaken for absent properties", () => {
+  for (const expression of [
+    "error.stack",
+    '"stack" in error',
+    'Object.getOwnPropertyDescriptor(error, "stack")',
+    "Object.getOwnPropertyNames(error)",
+    "delete error.stack",
+    "error.stack = a",
+    "Object.seal(error)",
+    "Object.isFrozen(error)",
+    'Object.defineProperty(error, "stack", { value: a })',
+  ]) {
+    stopped(`const error = new TypeError(String(a)); ${expression};`, /unobserved own/);
   }
 });
 
-test("a property read stays unsupported even after catching the error", () => {
-  stopped(
-    `
-    const error = new TypeError(String(a));
-    if (error.message !== "2") throw 1;
-  `,
-    /a property of an engine error/
-  );
-  stopped(
-    `
-    try { throw new TypeError(String(a)); }
-    catch (error) { if (error.message !== "2") throw 1; }
-  `,
-    /a property of an engine error/
-  );
+test("native freeze reaches the unobserved stack descriptor", () => {
+  stopped("const error = new TypeError(String(a)); Object.freeze(error);", /freezing unobserved own properties/, [
+    "--host-promise",
+    "native-object-freeze",
+  ]);
 });
 
 test("a local TypeError uses the replacement constructor", async () => {
@@ -183,23 +249,22 @@ test("replacing the global TypeError stops before construction", () => {
   assert.equal(reference.position, 1);
 });
 
-test("inherited reads can see changes to TypeError.prototype", () => {
-  stopped(
+test("an instance reads the live TypeError prototype", async () => {
+  await certified(
     `
+    const error = new TypeError(String(a));
+    const original = TypeError.prototype.constructor;
+    const name = TypeError.prototype.name;
     function Replacement() {}
     TypeError.prototype.constructor = Replacement;
-    const error = new TypeError(String(a));
-    if (error.constructor !== Replacement) throw 1;
-  `,
-    /a property of an engine error/
-  );
-  stopped(
-    `
     TypeError.prototype.name = "changed";
-    const error = new TypeError(String(a));
-    if (error.name !== "changed") throw 1;
+    const live = error.constructor === Replacement && error.name === "changed";
+    TypeError.prototype.name = name;
+    TypeError.prototype.constructor = original;
+    if (!live) throw 1;
+    export { live };
   `,
-    /a property of an engine error/
+    { live: true }
   );
 });
 
@@ -210,6 +275,6 @@ test("an alternate TypeError new target needs its own prototype", () => {
     const error = new Alternate(String(a));
     if (Object.getPrototypeOf(error) !== Alternate.prototype || error.message !== "2") throw 1;
   `,
-    /TypeError requires its intrinsic new target/
+    /TypeError construction requires the intrinsic TypeError new target/
   );
 });

@@ -618,8 +618,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | isConcatSpreadable =>
     exact reachFrame_concatSpreadable away call hf root arrayRoot intrinsic _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
-  | integerViewGlobals =>
-    exact reachFrame_pure r R cells A (P := SafeVal A) (.obj CoreJS.integerViewGlobals)
+  | globalObject =>
+    exact reachFrame_pure r R cells A (P := SafeVal A) (.obj CoreJS.globalObject)
       (safeVal_obj.2 (intrinsic _))
   | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
@@ -845,6 +845,21 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | call f this args => exact perform_call call construct code hf f this args
   | construct f args => exact perform_construct call construct code hc f args
   | newObject p => exact perform_newObject r R cells call construct code p outside (fun _ => root)
+  | newError kind message =>
+    simp only [perform, Error.allocate]
+    split
+    · exact reachFrame_unknown r R cells A _ _
+    · rename_i proto found
+      have root : A (.obj proto) := by
+        obtain ⟨region, i⟩ := proto
+        have zero : region = 0 := Error.prototype_region found
+        subst region
+        exact intrinsic i
+      apply (reachFrame_alloc _ (by cases message <;> simp [Error.object, Obj.nodes,
+        Property.nodes, Val.nodes, root]) outside).bind
+      intro a ha
+      exact (reachFrame_toW r R cells A _ (safeVal_obj.2 ha)).bind fun _ _ =>
+        reachFrame_pure r R cells A _ trivial
   | newIntegerView name backing length target =>
     simp only [perform]
     split

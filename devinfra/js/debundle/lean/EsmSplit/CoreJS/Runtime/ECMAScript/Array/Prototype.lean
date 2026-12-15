@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -27,9 +28,13 @@ def arrayPrototype : Obj :=
         ([intrinsicLink "constructor" .array] ++ hostMembers "Array.prototype" arrayProtoMethods ++
           [hostIterator "Array.prototype.values"]) }
 
-def arrayIteratorPrototype : Obj :=
-  { proto := some iteratorProto,
-    props := hostMembers "ArrayIterator.prototype" ["next"] ++ [stringTag "Array Iterator"] }
+/-- The spec-owned Array Iterator next function, reached through the
+spec-materialized `%ArrayIteratorPrototype%` object. -/
+def arrayIteratorNextAddr : Addr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
+
+@[match_pattern] abbrev arrayIteratorNextValue : Val := .obj arrayIteratorNextAddr
+
+def arrayIteratorPrototype : Obj := SpecRealm.materialize "%ArrayIteratorPrototype%"
 
 end CoreJS
 
