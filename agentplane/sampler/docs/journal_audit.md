@@ -5,6 +5,9 @@ proposal. It compares Sampler's completed-export checkpoint with the configured 
 then verifies each candidate `EventEntry` against the retained History row or packed block.
 
 Run the command from a trusted operator shell with read-only database credentials for both services.
+Sampler needs to read `sampler_journal_protection` to find the local journal floor even if no
+entries have been reclaimed. The [staging diagnostic reader](../../../cluster/cdk8s/agentplane/reader_tables.py)
+does not include that table.
 The History database URL is supplied only through the environment; it is not accepted as a flag or
 written to logs. The Sampler URL comes from the existing Sampler settings file or
 `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` override.
@@ -25,7 +28,7 @@ the remainder.
 
 The audit opens independent repeatable-read, read-only transactions against both databases. It checks
 the Session's History source ID, central Sampler writer SPIFFE ID, execution Identity name and UID,
-executor namespace/name/UID, seal state, event cursors, and every protobuf field (including opaque
+executor Environment name and UID, seal state, event cursors, and every protobuf field (including opaque
 payload and unknown fields). A missing, settled, removed, corrupt, or mismatched History entry stops
 the verified prefix. It rounds down at physical Sampler blocks and stops at gaps, unsupported rows,
 pending HTTP-body rows, or inline diagnostic payloads. A Session with a

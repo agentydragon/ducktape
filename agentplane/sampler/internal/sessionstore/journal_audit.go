@@ -549,12 +549,14 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
 	var writerNamespace, writerName, writerUID, writerIdentityUID sql.NullString
-	var source, writer, ownerName, ownerUID, sandboxNS, sandboxName, sandboxUID sql.NullString
+	var source, writer, ownerName, ownerUID, environmentName, environmentUID sql.NullString
 	var cursor int64
 	var feedState []byte
 	err := tx.QueryRowContext(ctx, `SELECT source_id,last_cursor,feed_state,writer_service_uri,execution_identity_name,execution_identity_uid,
-		sandbox_namespace,sandbox_name,sandbox_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid FROM session_history WHERE id=$1::uuid`, h.id).
-		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &sandboxNS, &sandboxName, &sandboxUID, &writerNamespace, &writerName, &writerUID, &writerIdentityUID)
+		environment_name,environment_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid
+		FROM session_history WHERE id=$1::uuid`, h.id).
+		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &environmentName, &environmentUID,
+			&writerNamespace, &writerName, &writerUID, &writerIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auditHistoryMetadata{}, "history_session_missing", nil
 	}
@@ -573,8 +575,8 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	}
 	if !source.Valid || source.String != h.sourceID || !writerMatches ||
 		!ownerName.Valid || ownerName.String != identity.GetName() || !ownerUID.Valid || ownerUID.String != identity.GetUid() ||
-		!sandboxNS.Valid || sandboxNS.String != executor.GetNamespace() || !sandboxName.Valid || sandboxName.String != executor.GetName() ||
-		!sandboxUID.Valid || sandboxUID.String != executor.GetUid() {
+		!environmentName.Valid || environmentName.String != executor.GetName() ||
+		!environmentUID.Valid || environmentUID.String != executor.GetUid() {
 		return meta, "history_binding_mismatch", nil
 	}
 	if meta.cursor < through {

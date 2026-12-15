@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	postgresdb "github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -62,6 +63,32 @@ func TestAuditJournalHistoryMatchesPackedPrefixWithoutWrites(t *testing.T) {
 	}
 	if historyAfter := auditHistoryStorageCounts(t, fixture.historyDB, fixture.session.ID); historyAfter != historyBefore {
 		t.Fatalf("audit changed History storage: before=%v after=%v", historyBefore, historyAfter)
+	}
+}
+
+func TestAuditJournalRejectsDifferentHistoryBinding(t *testing.T) {
+	for _, tc := range []struct{ name, statement string }{
+		{"source", "UPDATE session_history SET source_id='other-source'"},
+		{"service", "UPDATE session_history SET writer_service_uri='spiffe://agentplane/other'"},
+		{"identity successor", "UPDATE session_history SET execution_identity_uid='other-uid'"},
+		{"environment name", "UPDATE session_history SET environment_name='other-name'"},
+		{"environment successor", "UPDATE session_history SET environment_uid='other-uid'"},
+		{"missing environment", "UPDATE session_history SET environment_name=NULL, environment_uid=NULL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJournalAuditFixture(t)
+			postgres.Exec(t, f.historyDB, tc.statement)
+			result, err := f.store.AuditJournalHistory(t.Context(), f.historyDB, JournalAuditOptions{
+				SessionID: f.session.ID, Destination: "history", RecentTail: 1,
+				MaxSessions: 1, MaxEntriesPerSession: 100, MaxEncodedBytesPerSession: 1 << 20,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := result.Sessions[0]; got.Blocker != "history_binding_mismatch" || got.ExactMatchedEntries != 0 || got.HistoryRowsRead != 0 {
+				t.Fatalf("audit accepted a different binding: %+v", got)
+			}
+		})
 	}
 }
 
@@ -245,6 +272,7 @@ func TestReadAuditHistoryEntriesRejectsDuplicateStorage(t *testing.T) {
 	frame := marshalAuditEntry(t, entry)
 	block := encodeAuditFrames(t, [][]byte{frame})
 	const sessionID = "00000000-0000-4000-8000-000000000001"
+	postgres.Exec(t, historyDB, `INSERT INTO session_history(id,last_cursor) VALUES($1,1)`, sessionID)
 	if _, err := historyDB.ExecContext(t.Context(), `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,1,$2,$3)`, sessionID, frame, eventKind(entry)); err != nil {
 		t.Fatal(err)
 	}
@@ -282,25 +310,11 @@ func appendAuditEvents(t *testing.T, store *Store, sessionID string, events ...*
 func newJournalAuditHistoryDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	postgres.Exec(t, db, `
-		CREATE TABLE session_history (
-			id uuid PRIMARY KEY, source_id text, last_cursor bigint NOT NULL, feed_state bytea,
-			writer_service_uri text, writer_namespace text, writer_name text, writer_uid text, writer_identity_uid text,
-			execution_identity_name text, execution_identity_uid text,
-			sandbox_namespace text, sandbox_name text, sandbox_uid text
-		);
-		CREATE TABLE session_event (
-			session_id uuid NOT NULL, cursor bigint NOT NULL, payload bytea NOT NULL, kind integer NOT NULL,
-			PRIMARY KEY(session_id,cursor)
-		);
-		CREATE TABLE session_event_block (
-			session_id uuid NOT NULL, first_cursor bigint NOT NULL, last_cursor bigint NOT NULL,
-			kind integer NOT NULL, cursors bigint[] NOT NULL, sizes integer[] NOT NULL, payload bytea NOT NULL,
-			PRIMARY KEY(session_id,first_cursor)
-		);
-		CREATE TABLE session_event_settled_range(session_id uuid NOT NULL, first_cursor bigint NOT NULL, last_cursor bigint NOT NULL);
-		CREATE TABLE session_event_removed_range(session_id uuid NOT NULL, first_cursor bigint NOT NULL, last_cursor bigint NOT NULL);
-	`)
+	// This private clone starts with Sampler's schema. History bootstraps an empty database.
+	postgres.Exec(t, db, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
+	if err := historytesting.SetupIntegrationDatabase(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 
@@ -312,9 +326,9 @@ func insertAuditHistorySession(t *testing.T, db *sql.DB, session *Session, curso
 	}
 	identity, executor := configuration.GetExecutionIdentity(), configuration.GetExecutor().GetTarget()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO session_history(id,source_id,last_cursor,writer_service_uri,
-		execution_identity_name,execution_identity_uid,sandbox_namespace,sandbox_name,sandbox_uid)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
-		identity.GetName(), identity.GetUid(), executor.GetNamespace(), executor.GetName(), executor.GetUid()); err != nil {
+		execution_identity_name,execution_identity_uid,environment_name,environment_uid)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, session.ID, session.SourceID, cursor, peertls.CentralSamplerURI,
+		identity.GetName(), identity.GetUid(), executor.GetName(), executor.GetUid()); err != nil {
 		t.Fatal(err)
 	}
 }

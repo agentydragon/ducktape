@@ -94,9 +94,13 @@ func TestPruneLegacyWriterRejectsIncompleteComparison(t *testing.T) {
 		local                    bool
 	}{
 		{"successor", "UPDATE session_history SET writer_uid='12345678-1234-4321-8000-123456789abd'", "history_binding_mismatch", false},
-		{"service", "UPDATE session_history SET writer_service_uri='spiffe://test/service'", "history_binding_mismatch", false},
-		{"identity", "UPDATE session_history SET writer_identity_uid='another'", "history_binding_mismatch", false},
-		{"executor", "UPDATE session_history SET sandbox_uid='another'", "history_binding_mismatch", false},
+		{"service", `UPDATE session_history SET writer_namespace=NULL, writer_name=NULL, writer_uid=NULL,
+			writer_service_uri='spiffe://agentplane/central-sampler'`, "history_binding_mismatch", false},
+		{"identity writer", `UPDATE session_history SET writer_namespace=NULL, writer_name=NULL, writer_uid=NULL,
+			writer_identity_name='another', writer_identity_uid='another-uid'`, "history_binding_mismatch", false},
+		{"execution identity successor", "UPDATE session_history SET execution_identity_uid='another'", "history_binding_mismatch", false},
+		{"environment successor", "UPDATE session_history SET environment_uid='another'", "history_binding_mismatch", false},
+		{"source", "UPDATE session_history SET source_id='another'", "history_binding_mismatch", false},
 		{"missing tail", "DELETE FROM session_event WHERE cursor=5", "history_missing", false},
 		{"unsettled setup", "UPDATE sampler_session SET setup_state=2", "setup_not_settled", true},
 		{"wrong destination", "UPDATE sampler_export_checkpoint SET destination='unrelated'", "export_checkpoint_missing", true},

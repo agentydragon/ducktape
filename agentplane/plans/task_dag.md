@@ -2683,7 +2683,7 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_AUDIT_BINDING[Repair the History binding check in Sampler]
+    SAMPLER_AUDIT_BINDING[Verify the Sampler audit rollout]
     SAMPLER_JOURNAL_AUDIT[Blocked: measure exact journal coverage and exclusions]
     SAMPLER_AUDIT_BINDING -->|exact comparison| SAMPLER_JOURNAL_AUDIT
     ARCHIVE_HEADROOM[Decision: restore sustained backup capacity]
@@ -2711,12 +2711,11 @@ preserve bounded reads and the browser's raw observation detail through the HTTP
 Automatic titles remain deferred under
 [`THREAD_TITLE_GENERATION`](task_freezer.md#thread_title_generation--revisit-automatic-thread-titles).
 
-### `SAMPLER_AUDIT_BINDING` — repair the History binding check
+### `SAMPLER_AUDIT_BINDING` — verify the Sampler audit rollout
 
-**Ready.** Sampler [queries columns History dropped](storage_representations.md#repair-the-sampler-audit-query).
-Fix the shared query and test both writer types against migrated History, including rejection
-of mismatched UIDs. Verify the deployed reader with a bounded read-only audit. Ordinary
-service handoff uses a separate RPC.
+**Rollout pending.** Verify the [Environment binding check](storage_representations.md#verify-the-sampler-audit-rollout)
+with a bounded read-only audit using the deployed Sampler image. Use the same verified
+image for the former writer preview. Ordinary service handoff uses a separate RPC.
 
 ### `ARCHIVE_HEADROOM` — choose how to sustain backups during cleanup
 
@@ -2764,7 +2763,7 @@ before issuing the first proof or deleting entries.
 27.49 million of 77.89 million opening cursor positions. One failed handoff blocks
 the subsequent History phase even when space recovers. Preserve the Job result
 and logs before replacing it. Recheck the [former writer inventory](storage_representations.md#complete-the-historical-http-body-migration).
-The guarded preview needs both archive headroom and the `SAMPLER_AUDIT_BINDING` fix.
+The guarded preview needs both archive headroom and the image verified by `SAMPLER_AUDIT_BINDING`.
 Compare the overlapping Session against its original writer, then verify its release
 before expiring History bodies. Finish both ordinary scans and review skipped ranges.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).

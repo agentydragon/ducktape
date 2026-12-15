@@ -142,23 +142,20 @@ holds or exact event content. HTTP body migration can change the encoded size. V
 the original entries and every recovery dependency before choosing a retention policy.
 No prefix has durable History protection or approval for deletion.
 
-#### Repair the Sampler audit query
+#### Verify the Sampler audit rollout
 
 **Staging, December 15 at 22:20 UTC.** A read-only `LIMIT 0` query against `session_history`
 accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` and
 `sandbox_uid` failed on the first column. [History migration 36](../history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
-dropped all three. [Sampler's binding query](../sampler/internal/sessionstore/journal_audit.go)
-still selects them for both `audit-journal` and the [former writer comparison](../sampler/internal/sessionstore/prune_legacy_writer.go).
-The ordinary [HTTP handoff RPC](../history_service/internal/ingress/http_body_maintenance.go)
-already uses History's current binding.
+dropped all three. Use a Sampler image whose [binding query](../sampler/internal/sessionstore/journal_audit.go)
+matches `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
+This affects `audit-journal` and the [former writer comparison](../sampler/internal/sessionstore/prune_legacy_writer.go).
+The ordinary [HTTP handoff RPC](../history_service/internal/ingress/http_body_maintenance.go) is independent.
 
-Match `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
-Keep the Session, source and execution Identity checks. Require the service URI for current
-writers and the pinned namespace, name and UID for a former ServiceAccount. Exercise both
-paths against a database created by History migrations. The [handwritten fixture](../sampler/internal/sessionstore/journal_audit_test.go)
-still creates the dropped columns. Verify that a changed source, writer, Identity or
-Environment fails closed, including same-name replacements. Repeat the bounded read-only
-audit with the fixed image. A successful comparison alone grants no permission to delete.
+Run a [bounded read-only audit](../sampler/docs/journal_audit.md) on one exported Session
+with the new image. Confirm it reads History entries under the expected binding. Stop on
+a mismatch. The former writer still requires its original ServiceAccount namespace, name
+and UID. A successful comparison alone grants no permission to delete.
 
 ### Avoid writing History events twice
 
@@ -239,7 +236,7 @@ the failed Session still existed in Sampler. Both stores recorded cursor 970.
 The current service URI could not confirm the old binding, leaving 134 fragments
 pending and zero replacements for that Session. Equal cursors do not prove receipt.
 Recheck the overlap. The [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
-needs a [fixed Sampler audit query](#repair-the-sampler-audit-query) even for preview.
+needs the [updated Sampler image](#verify-the-sampler-audit-rollout) even for preview.
 Wait for the current Job to end and the [archive guard](#restore-archive-headroom) to clear
 before starting another Job.
 
