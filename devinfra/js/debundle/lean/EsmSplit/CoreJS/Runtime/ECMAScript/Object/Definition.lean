@@ -10,27 +10,10 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- [NativeError instances](https://tc39.es/ecma262/#sec-properties-of-nativeerror-instances)
-inherit from the realm prototype. Neither the engine's message nor a stack
-trace is specified here. Stop on either observation, including own reads. -/
-def Error.descriptorFailure (proto : Addr) : Obj :=
-  let err := Error.object proto none
-  { err with props := ("message", .unobserved) :: err.props }
-
-/-- [Throw an exception](https://tc39.es/ecma262/#sec-throw-an-exception).
-Allocate once at the failing step, without looking up or calling the current
-TypeError binding. A world without a native prototype keeps its diagnostic. -/
-def rejectDescriptor {α : Type} (diagnostic : String) : M W α :=
-  match Error.prototype? W.errorRealm (some .type) with
-  | none => throwErr .type diagnostic
-  | some proto => do
-    let address ← alloc (Error.descriptorFailure proto)
-    throwVal (.obj address)
-
 def descriptorInput (v : Val) : M W Addr :=
   match v with
   | .obj .. | .error .. | .host .. => requireObj "property description" v
-  | _ => rejectDescriptor "property description is not an object"
+  | _ => Error.raiseTypeUnobserved "property description is not an object"
 
 /-- [ToPropertyDescriptor](https://tc39.es/ecma262/#sec-topropertydescriptor).
 For modeled descriptors, read each present field in order, including inherited
@@ -62,7 +45,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
       if isCallable (← getState) f then
         pure (some f)
       else
-        rejectDescriptor s!"{k}ter must be a function"
+        Error.raiseTypeUnobserved s!"{k}ter must be a function"
     | none =>
       pure none
   let enumerable ← flag "enumerable"
@@ -72,7 +55,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let get ← callable "get"
   let set ← callable "set"
   if (get.isSome || set.isSome) && (value.isSome || writable.isSome) then
-    rejectDescriptor "a property descriptor has both accessors and a value"
+    Error.raiseTypeUnobserved "a property descriptor has both accessors and a value"
   else
     pure { value, writable, get, set, enumerable, configurable }
 
@@ -81,7 +64,7 @@ def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   | .obj _ => ownKeys source
   | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure []
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
 
@@ -95,7 +78,7 @@ def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option
       pure (some (.data value false (key != .str "length") false))
     | none => pure none
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure none
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
 

@@ -627,14 +627,15 @@ theorem reachFrame_getFrom {r R cells A} (away : Away r R A) (call : Call W)
   exact reachFrame_getFromWithFuel away call framed proxyGetDispatchLimit ha base hb key
 
 theorem reachFrame_reflectedGetWith {r R cells A} (away : Away r R A) (call : Call W)
+    (errors : NativeErrorsFramed W G r R cells A)
     (framed : ∀ fn this args, SafeVal A fn → SafeVal A this → (∀ value ∈ args, SafeVal A value) →
       ReachFrame G r R cells A (SafeVal A) (call fn this args)) (args : List Val)
     (safe : ∀ value ∈ args, SafeVal A value) :
     ReachFrame G r R cells A (SafeVal A) (reflectedGetWith (fun run => run) call args) := by
   cases args with
   | nil =>
-    change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.get target must be an object")
-    exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.get target must be an object"
+    change ReachFrame G r R cells A (SafeVal A) (Error.raiseTypeUnobserved "Reflect.get target must be an object")
+    exact errors .type (.unobserved _)
   | cons target rest =>
     cases target with
     | obj a =>
@@ -661,8 +662,8 @@ theorem reachFrame_reflectedGetWith {r R cells A} (away : Away r R A) (call : Ca
       change ReachFrame G r R cells A (SafeVal A) (unknown "Reflect.get reaches an engine error")
       exact reachFrame_unknown r R cells A (SafeVal A) _
     | _ =>
-      change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.get target must be an object")
-      exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.get target must be an object"
+      change ReachFrame G r R cells A (SafeVal A) (Error.raiseTypeUnobserved "Reflect.get target must be an object")
+      exact errors .type (.unobserved _)
 
 private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -1503,6 +1504,7 @@ private theorem reachFrame_setFromWithResult {r R cells A} (away : Away r R A) (
     fun result _ => reachFrame_pure r R cells A result.toBool trivial
 
 theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Call W)
+    (errors : NativeErrorsFramed W G r R cells A)
     (framed :
       ∀ f base args, SafeVal A f → SafeVal A base → (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A) (call f base args))
@@ -1511,8 +1513,8 @@ theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Ca
       (reflectedSetWith (W := W) (m := M W) (fun run => run) call args) := by
   cases args with
   | nil =>
-    change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.set target must be an object")
-    exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.set target must be an object"
+    change ReachFrame G r R cells A (SafeVal A) (Error.raiseTypeUnobserved "Reflect.set target must be an object")
+    exact errors .type (.unobserved _)
   | cons target rest =>
     cases target with
     | obj a =>
@@ -1554,8 +1556,8 @@ theorem reachFrame_reflectedSetWith {r R cells A} (away : Away r R A) (call : Ca
       change ReachFrame G r R cells A (SafeVal A) (unknown "Reflect.set reaches an engine error")
       exact reachFrame_unknown r R cells A (SafeVal A) _
     | _ =>
-      change ReachFrame G r R cells A (SafeVal A) (throwErr .type "Reflect.set target must be an object")
-      exact reachFrame_throwErr r R cells A (SafeVal A) .type "Reflect.set target must be an object"
+      change ReachFrame G r R cells A (SafeVal A) (Error.raiseTypeUnobserved "Reflect.set target must be an object")
+      exact errors .type (.unobserved _)
 
 theorem reachFrame_setFromWith {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -1718,25 +1720,6 @@ private theorem reachFrame_descFlag {r R cells A} {m : M W (Option Val)}
       (reachFrame_lift (P := fun _ => True) (toBoolean x W.hostObject) (fun _ _ => trivial)).bind fun b _ =>
         reachFrame_pure r R cells A (some b) trivial
 
-/-- Failure allocates in the running region. The only outgoing edge of
-the new exception is to the realm's native prototype in region zero. -/
-theorem reachFrame_rejectDescriptor {r R cells A} {P : α → Prop}
-    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (why : String) :
-    ReachFrame G r R cells A P (rejectDescriptor why : M W α) := by
-  unfold rejectDescriptor
-  split
-  · exact reachFrame_typeError _
-  · rename_i proto found
-    have root : A (.obj proto) := by
-      obtain ⟨region, i⟩ := proto
-      have zero : region = 0 := Error.prototype_region found
-      subst region
-      exact intrinsic i
-    apply (reachFrame_alloc _ (by
-      simp [Error.descriptorFailure, Error.object, Obj.nodes, Property.nodes, root]) objects).bind
-    exact fun _ accessible => reachFrame_errorValue _ (safeVal_obj.2 accessible)
-
 private theorem reachFrame_descCallable {r R cells A} (away : Away r R A) {m : M W (Option Val)}
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
@@ -1754,7 +1737,7 @@ private theorem reachFrame_descCallable {r R cells A} (away : Away r R A) {m : M
           if isCallable (← getState) f then
             pure (some f)
           else
-            rejectDescriptor s!"{key}ter must be a function"
+            Error.raiseTypeUnobserved s!"{key}ter must be a function"
         | none =>
           pure none) := by
   apply frame.bind
@@ -1772,12 +1755,12 @@ private theorem reachFrame_descCallable {r R cells A} (away : Away r R A) {m : M
                     pure (isCallable (← getState) f) : M W Bool)) then
             pure (some f)
           else
-            rejectDescriptor s!"{key}ter must be a function") := by
+            Error.raiseTypeUnobserved s!"{key}ter must be a function") := by
       apply (reachFrame_isCallable away f hf).bind
       intro yes _
       split
       · exact reachFrame_pure r R cells A (some f) safe
-      · exact reachFrame_rejectDescriptor objects intrinsic _
+      · exact nativeErrorsFramed objects intrinsic .type (.unobserved _)
     cases f
     case undef => exact reachFrame_pure r R cells A (some Val.undef) safe
     case host | error => exact reachFrame_unknown r R cells A _ _
@@ -1794,7 +1777,7 @@ private theorem reachFrame_toDesc {r R cells A} (away : Away r R A) (call : Call
   unfold toDesc
   have input : ReachFrame G r R cells A (fun a => A (.obj a)) (descriptorInput v : M W Addr) := by
     cases v <;> first
-      | exact reachFrame_rejectDescriptor objects intrinsic _
+      | exact nativeErrorsFramed objects intrinsic .type (.unobserved _)
       | exact reachFrame_requireObj "property description" _ safe
   apply input.bind
   intro a ha
@@ -1812,20 +1795,22 @@ private theorem reachFrame_toDesc {r R cells A} (away : Away r R A) (call : Call
   apply (reachFrame_descCallable away objects intrinsic (field "set") "set").bind
   intro setter hs
   split
-  · exact reachFrame_rejectDescriptor objects intrinsic _
+  · exact nativeErrorsFramed objects intrinsic .type (.unobserved _)
   · exact reachFrame_pure r R cells A _ ⟨hv, hg, hs⟩
 
 private theorem reachFrame_definePropertiesKeys {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (source : Val) (safe : SafeVal A source) :
     ReachFrame G r R cells A (fun _ => True) (definePropertiesKeys source : M W (List PropertyKey)) := by
   cases source <;> simp only [definePropertiesKeys] <;>
     first
     | exact reachFrame_ownKeys away _ safe
-    | exact reachFrame_throwErr r R cells A _ _ _
+    | exact errors .type (.unobserved _)
     | exact reachFrame_unknown r R cells A _ _
     | exact reachFrame_pure r R cells A _ trivial
 
 private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (source : Val) (safe : SafeVal A source) (key : PropertyKey) :
     ReachFrame G r R cells A (fun result =>
       ∀ p, result = some p → ∀ node ∈ p.nodes, A node)
@@ -1850,8 +1835,8 @@ private theorem reachFrame_definePropertiesOwnProperty {r R cells A} (away : Awa
             cases hp
             simp only [Property.nodes, Val.nodes] at edge
             exact hv node edge)
-  | undef => exact reachFrame_throwErr r R cells A _ _ _
-  | null => exact reachFrame_throwErr r R cells A _ _ _
+  | undef => exact errors .type (.unobserved _)
+  | null => exact errors .type (.unobserved _)
   | bool b => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | bigint _ => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
   | num n => exact reachFrame_pure r R cells A none (by intro p hp; cases hp)
@@ -1874,7 +1859,7 @@ private theorem reachFrame_collectDefineProperties {r R cells A} (away : Away r 
   | nil => exact reachFrame_pure r R cells A [] (by simp)
   | cons key rest ih =>
     unfold collectDefineProperties
-    apply (reachFrame_definePropertiesOwnProperty away source safe key).bind
+    apply (reachFrame_definePropertiesOwnProperty away (nativeErrorsFramed objects intrinsic) source safe key).bind
     intro own ownSafe
     cases own with
     | none => exact ih
@@ -1925,7 +1910,7 @@ private theorem reachFrame_objectDefineProperties {r R cells A} (away : Away r R
   unfold objectDefineProperties
   apply (reachFrame_requireObj "Object.defineProperties target" _ (safe_arg safe 0)).bind
   intro target targetSafe
-  apply (reachFrame_definePropertiesKeys away (args.getD 1 .undef) (safe_arg safe 1)).bind
+  apply (reachFrame_definePropertiesKeys away (nativeErrorsFramed objects intrinsic) (args.getD 1 .undef) (safe_arg safe 1)).bind
   intro keys _
   apply (reachFrame_collectDefineProperties away call framed root arrayRoot objects intrinsic
     (args.getD 1 .undef) (safe_arg safe 1) keys).bind
@@ -2107,12 +2092,13 @@ private theorem reachFrame_readStringOwnProperty {r R cells A} (s : JSString) (k
 
 /-- A fresh descriptor exposes only edges already reachable from the receiver. -/
 theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
     (receiver key : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (getOwnPropertyDescriptor receiver key : M W Val) := by
   cases receiver <;> simp only [getOwnPropertyDescriptor] <;>
     first
-    | exact reachFrame_throwErr r R cells A _ _ _
+    | exact errors .type (.unobserved _)
     | exact reachFrame_unknown r R cells A _ _
     | apply (reachFrame_toKey r R cells A key).bind
   case obj addr =>
@@ -2129,6 +2115,7 @@ theorem reachFrame_getOwnPropertyDescriptor {r R cells A} (away : Away r R A)
   all_goals intro k _; exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
 
 theorem reachFrame_hasOwnProperty {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (receiver key : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (hasOwnProperty receiver key : M W Val) := by
   unfold hasOwnProperty
@@ -2140,17 +2127,18 @@ theorem reachFrame_hasOwnProperty {r R cells A} (away : Away r R A)
     intro found _
     exact reachFrame_pure r R cells A (Val.bool found.isSome) (by simp [SafeVal, Val.nodes])
   all_goals first
-    | exact reachFrame_throwErr r R cells A _ _ _
+    | exact errors .type (.unobserved _)
     | exact reachFrame_unknown r R cells A _ _
     | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
 theorem reachFrame_objectHasOwn {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (receiver key : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (objectHasOwn receiver key : M W Val) := by
   unfold objectHasOwn
   split
-  · exact reachFrame_throwErr r R cells A _ _ _
-  · exact reachFrame_hasOwnProperty away receiver key safe
+  · exact errors .type (.unobserved _)
+  · exact reachFrame_hasOwnProperty away errors receiver key safe
 
 private theorem reachFrame_ownDescriptorEntries {r R cells A}
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
@@ -2183,6 +2171,7 @@ private theorem reachFrame_ownDescriptorEntries {r R cells A}
 
 /-- The result and its descriptor objects contain only accessible heap edges. -/
 theorem reachFrame_getOwnPropertyDescriptors {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (getOwnPropertyDescriptors receiver : M W Val) := by
@@ -2192,7 +2181,7 @@ theorem reachFrame_getOwnPropertyDescriptors {r R cells A} (away : Away r R A)
     cases receiver <;> simp only [ownDescriptors] <;>
       try
         first
-        | exact reachFrame_throwErr r R cells A _ _ _
+        | exact errors .type (.unobserved _)
         | exact reachFrame_unknown r R cells A _ _
         | exact reachFrame_pure r R cells A [] (by simp)
     case obj a =>

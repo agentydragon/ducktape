@@ -76,20 +76,26 @@ theorem reachFrame_symbolFor (r R cells A) (key : Val) :
   (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
     reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
+theorem errorPrototype_accessible {A : HeapNode → Prop} {snapshot kind proto}
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (found : Error.prototype? snapshot kind = some proto) : A (.obj proto) := by
+  obtain ⟨region, i⟩ := proto
+  have zero : region = 0 := Error.prototype_region found
+  subst region
+  exact intrinsic i
+
 theorem nativeErrorsFramed {r R cells A}
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) : NativeErrorsFramed W G r R cells A := by
   intro α P kind message
   unfold Error.raiseNative
   split
-  · exact reachFrame_errorValue (.error kind.opaqueKind message) (fun _ h => by cases h)
+  · exact reachFrame_errorValue (.error kind.opaqueKind message.diagnostic) (fun _ h => by cases h)
   · rename_i proto found
-    have root : A (.obj proto) := by
-      obtain ⟨region, i⟩ := proto
-      have zero : region = 0 := Error.prototype_region found
-      subst region
-      exact intrinsic i
-    apply (reachFrame_alloc _ (by simp [Error.object, Obj.nodes, Property.nodes, Val.nodes, root]) outside).bind
+    have root := errorPrototype_accessible intrinsic found
+    apply (reachFrame_alloc _ (by
+      cases message <;> simp [Error.failureObject, Error.object, Obj.nodes, Property.nodes,
+        Val.nodes, root]) outside).bind
     exact fun _ accessible => reachFrame_errorValue _ (safeVal_obj.2 accessible)
 
 theorem reachFrame_symbolKeyFor (r R cells A)
@@ -432,11 +438,11 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     obtain ⟨key, _, eq⟩ := List.mem_filterMap.mp mem
     cases kind <;> cases key <;> simp [OwnKeyKind.value, PropertyKey.symbolValue?] at eq
     all_goals subst value; simp [SafeVal, Val.nodes]
-  case undef | null => exact reachFrame_typeError _
+  case undef | null => exact errors .type (.unobserved _)
   case host | error => exact reachFrame_unknown r R cells A _ _
   case str string =>
     cases kind
-    case all => exact reachFrame_typeError _
+    case all => exact errors .type (.unobserved _)
     case symbols => exact array [] (by simp)
     case names =>
       apply array
@@ -445,7 +451,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
       rcases member with ⟨_, _, rfl⟩ | rfl <;> simp [SafeVal, Val.nodes]
   all_goals
     cases kind
-    case all => exact reachFrame_typeError _
+    case all => exact errors .type (.unobserved _)
     all_goals exact array [] (by simp)
 
 private theorem reachFrame_weakSetHas {r R cells A} (away : Away r R A)
