@@ -40,6 +40,41 @@ Agentplane `Identity` ([Sessions, identities and environments](#sessions-identit
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
 Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cutover)).
 
+## Session placement rollout
+
+**Planned, not implemented.** An open Session should remain addressable by Session ID
+through the Dispatcher even when no Environment is attached or no harness is running.
+For native Sessions, the mutable part of placement is the execution host. The harness
+kind, HarnessStore Volume and native Session ID still identify the same conversation.
+For central Sessions, the sampler can receive input independently of executor readiness.
+
+1. **Separate placement from Session identity.** Move the Environment association out
+   of the immutable creation spec into an optional, versioned placement record in
+   Dispatcher PostgreSQL. Backfill existing Sessions with their exact Environment UIDs
+   and preserve current routing during migration.
+2. **Identify resumable native state.** Record the HarnessStore Volume UID and
+   harness-native Session ID. If the original store is unavailable, block resumption
+   instead of silently starting a new conversation.
+3. **Route at delivery time.** The Dispatcher resolves placement; the Environment
+   Service resolves the current Runtime incarnation. Expose harness readiness as
+   observed status, separate from command acceptance. Fence stale deliveries by
+   placement generation and Runtime incarnation.
+4. **Support detached Sessions.** Define authorization without a live Environment.
+   Detach automatically on Environment deletion, preserving history, notifications,
+   messages and queued work. Keep work that requires a host pending while detached.
+5. **Allow explicit attachment and reassignment.** Stop or fence the previous harness,
+   check authorization, Identity and storage compatibility, then resume on the chosen
+   Environment. Never adopt a same-name replacement implicitly.
+6. **Expose and verify the lifecycle.** Add management operations to the API, CLI,
+   frontend and Actions. Pass the staging test below before retiring fixed-placement
+   code. Defer automatic scheduling and provisioning.
+
+**Staging acceptance:** Start a native Session on A, have a conversation and create
+files. Delete A and send another message to the same Session ID while detached.
+Create B with the retained harness store and workspace, then explicitly attach the
+Session. Verify the original history and files, delivery of the queued message,
+and rejection of stale delivery from A.
+
 ## Session relationships
 
 A **Session** carries the ongoing sequence of model requests, responses, tool calls and
@@ -1050,10 +1085,15 @@ alone, so agent identity is not tied to the API server. A Session's principal is
 therefore an Identity, not a ServiceAccount. Identities that exist only for one
 Session remain wanted from the app; their provisioning is open.
 
+**2026-12-14 · Separate address, placement and readiness.** The
+[placement rollout](#session-placement-rollout) proposes explicit host reassignment
+while preserving native continuation identity. Earlier restrictions on moving native
+Sessions describe the baseline before this rollout. Automatic scheduling is deferred.
+
 **Still open:** directory availability and stale-route fencing; the boundary with
 harness owners; command-receipt, inbox and History cleanup/provenance; cross-store
-recovery and transition from existing non-UUID native IDs; whether Sessions move or
-expose native/store references; and authority for central Sessions without an
+recovery and transition from existing non-UUID native IDs; whether to expose
+native/store references; and authority for central Sessions without an
 Environment. Preserve exact UID fences and retained evidence.
 
 **Maintenance rule:** amend this log when discussion changes the model. Keep approved
