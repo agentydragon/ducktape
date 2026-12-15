@@ -86,7 +86,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
 
 _SPLIT_INPUTS = {
     "acorn": "acorn.min",
-    "lodash": "lodash",
+    "lodash": "lodash.min",
     "semver": "semver.min",
     "zod": "zod",
 }

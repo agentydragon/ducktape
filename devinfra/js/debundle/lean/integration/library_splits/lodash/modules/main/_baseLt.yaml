@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      function baseLt(value, other) { return value < other; }
+    bindings: [baseLt]

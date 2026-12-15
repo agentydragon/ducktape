@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
@@ -115,35 +116,77 @@ const out = path.join(process.env.TEST_TMPDIR, "split");
 const baseline = await smoke(library, input);
 assert.ok(baseline.ok, baseline.error);
 
-const preview = library === "lodash";
-const flags = { semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
-const run = spawnSync(
-  process.env.OPERATIONS,
-  [
-    ...(preview ? ["--placement-only"] : flags),
-    "--renames=on",
-    "--spec-config",
-    path.join(spec, "config.yaml"),
-    "--modules-root",
-    path.join(spec, "modules"),
-    "--chunk",
-    `main=${path.basename(input)}`,
-    input,
-    out,
-  ],
-  { encoding: "utf8" }
-);
-assert.ifError(run.error);
-assert.equal(run.status, 0, run.stdout + run.stderr);
-const verdict = JSON.parse(run.stdout);
-assert.equal(verdict.status, "accepted");
-assert.equal(verdict.mode, preview ? "placement-only" : "certified-startup");
-if (!preview) {
-  assert.equal(verdict.guarantee, "all-outcomes");
+const lodashAbsent = ["global", "self", "__core-js_shared__"];
+const lodashHost = [
+  "--host-promise",
+  "ecmascript",
+  "--host-promise",
+  "ecmascript-global",
+  "--reference-string-compilation",
+  ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
+];
+const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
+function split(options, output, status) {
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [
+      ...options,
+      "--renames=on",
+      "--spec-config",
+      path.join(spec, "config.yaml"),
+      "--modules-root",
+      path.join(spec, "modules"),
+      "--chunk",
+      `main=${path.basename(input)}`,
+      input,
+      output,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  const result = JSON.parse(run.stdout);
+  assert.equal(run.status, status, result.reason ?? run.stderr);
+  return result;
+}
+
+const verdict = split(flags, out, library === "lodash" ? 1 : 0);
+assert.equal(verdict.mode, "certified-startup");
+assert.equal(verdict.guarantee, "all-outcomes");
+let emitted = out;
+if (library === "lodash") {
+  // Builtin function source is implementation-defined. The reference world
+  // cannot supply it; even an exact movement proof must leave no output.
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.referenceAbsentGlobals, lodashAbsent);
+  assert.equal(verdict.referenceStringCompilation, true);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+
+  // Compare the unmodified entry in an independent realm with no injected values.
+  const { api } = await entryGraph(input, {
+    observe(context) {
+      const root = vm.runInContext("globalThis", context);
+      for (const key of lodashAbsent) assert.ok(!(key in root), key);
+      assert.equal(vm.runInContext('Function("return this")()', context), root);
+    },
+  });
+  assert.deepEqual(structuredClone(api.chunk([1, 2, 3], 2)), baseline.value.chunks);
+  assert.deepEqual(structuredClone(api.groupBy([1, 2, 3], (n) => n % 2)), baseline.value.groups);
+
+  // Separate placement smoke only. Never use these files as strict output.
+  emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
+  const preview = split(["--placement-only"], emitted, 0);
+  assert.equal(preview.status, "accepted");
+  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.certificateStartup, undefined);
+} else {
+  assert.equal(verdict.status, "accepted");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 
-const entry = path.join(out, path.basename(input));
+const entry = path.join(emitted, path.basename(input));
 const observe = library === "zod" ? observeZodRealm : undefined;
 const graph = await entryGraph(entry, { observe });
 assert.ok(graph.modules.size > 1, "entry did not load a split");
