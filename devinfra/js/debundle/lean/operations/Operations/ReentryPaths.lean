@@ -114,11 +114,6 @@ structure Delivery (c : Cursor p q (h.world path) d n k.registration) (arg : Boo
     extends Handoff c where
   tick : Step k obj n k.message handed .null ["register"] arg
 
-theorem Delivery.retained (e : Delivery c arg) {reply : Except Val Val} {t : State (h.world path)}
-    (rest : RetainedReply k.slot n (report arg) e.tick.next reply t) :
-    RetainedReply k.slot (n + 1) k.message e.handed reply t :=
-  e.tick.retained rest
-
 def deliver (c : Cursor p q (h.world path) d n k.registration) (arg : Bool) :
     Except String (Delivery c arg) := do
   let sent ← handoff c
@@ -133,41 +128,44 @@ def outcome (close : Bool) : Except Val Val :=
 
 def history (close : Bool) := ["register", if close then "closed" else "handled"]
 
-theorem snapshot_injective {x y : State (h.world path)} (eq : snapshot x = snapshot y) : x = y := by
-  rcases x with ⟨_, _, _, _, _, errorsX, ⟨_, _⟩, _⟩
-  rcases y with ⟨_, _, _, _, _, errorsY, ⟨_, _⟩, _⟩
-  simp only [snapshot, Prod.mk.injEq, State.mk.injEq] at eq
-  grind
+/-- The handoff already fixes the production call's argument and state.
+Consume the checked dialogue directly, including a retained callback throw. -/
+theorem Handoff.dispatch (sent : Handoff c) :
+    callFn (n + 2) (.host "register") .undef [.obj k.callback] c.atCall =
+      converse (n + 1) hostCode [] k.message sent.handed := by
+  rw [ExternalCall.eval_object sent.fallback (n + 1), M.bind_apply, sent.sent]
+  rfl
+
+theorem Handoff.handles (sent : Handoff c) {close : Bool} {t : State (h.world path)}
+    (ran : RetainedReply k.slot (n + 1) k.message sent.handed (outcome close) t) :
+    Handles c.toRequest (decision close) t := by
+  change callFn (n + 2) (.host "register") .undef [.obj k.callback] c.atCall = _
+  rw [sent.dispatch]
+  cases close <;> exact ran.converse
+
+/-- Only completed decisions can resume a caller or propagate a throw.
+An unanswered report is handled separately by the open-prefix client. -/
+def terminal (k : Contract) (n : Nat) (msg : Told) (s : State (h.world path)) (close : Bool) :
+    Except String (Σ t, PLift (RetainedReply k.slot (n + 1) msg s (outcome close) t)) :=
+  match close, answer : talk msg s with
+  | false, .ok (.done (.prim (.bool true))) t => .ok ⟨t, ⟨.done answer rfl⟩⟩
+  | true, .ok (.throw (.prim (.str "closed"))) t => .ok ⟨t, ⟨.threw answer rfl⟩⟩
+  | _, .ok (.done _) _ => .error "unexpected return"
+  | _, .ok (.throw _) _ => .error "unexpected throw"
+  | _, .ok (.unknown _) _ => .error "unanswered report"
+  | _, _ => .error "unexpected conversation end"
 
 def Decided (e : Delivery c arg) (close : Bool) (after : State (h.world path)) : Prop :=
   RetainedReply k.slot (n + 1) k.message e.handed (outcome close) after ∧
   Handles c.toRequest (decision close) after ∧
   AtBoundary k e.obj after (.bool arg) (history close)
 
-/-- The retained conversation and the ordinary outer dispatch must
-produce the same state, including the callback's write on failure. -/
 def decideHost {c : Cursor p q (h.world path) d (n + 1) k.registration} (e : Delivery c arg) (close : Bool) :
     Except String (Σ after, PLift (Decided e close after)) := do
-  let ⟨after, ⟨handled⟩⟩ ← dispatch c.toRequest (decision close)
+  let ⟨after, ⟨last⟩⟩ ← terminal k n (report arg) e.tick.next close
   let ⟨valid⟩ ← boundary k e.obj after (.bool arg) (history close)
-  match answer : talk (report arg) e.tick.next with
-  | .ok (.done (.prim (.bool true))) t =>
-    let .isTrue yes := (inferInstance : Decidable (close = false)) | throw "expected host throw"
-    let some ⟨eq⟩ := snapshotEq (snapshot t) (snapshot after) | throw "different dispatch state"
-    have same := snapshot_injective eq
-    return ⟨after, ⟨by
-      rw [yes]
-      rw [same] at answer
-      exact e.retained (.done answer rfl), handled, valid⟩⟩
-  | .ok (.throw (.prim (.str "closed"))) t =>
-    let .isTrue no := (inferInstance : Decidable (close = true)) | throw "unexpected host throw"
-    let some ⟨eq⟩ := snapshotEq (snapshot t) (snapshot after) | throw "different dispatch state"
-    have same := snapshot_injective eq
-    return ⟨after, ⟨by
-      rw [no]
-      rw [same] at answer
-      exact e.retained (.threw answer rfl), handled, valid⟩⟩
-  | _ => throw "missing host decision"
+  have ran := e.tick.retained last
+  return ⟨after, ⟨ran, e.toHandoff.handles ran, valid⟩⟩
 
 /-- The selector belongs to the driver, never to the mutable host state. -/
 def pathFor (arg : Bool) (close : Bool) (answer : Option Reply) :=
@@ -184,22 +182,30 @@ def Contract.route (k : Contract) : Option Reply → TreePrefix.Route
   | none => .pending k.confirm
   | some r => .last k.confirm r (if r == accept then "accepted" else "expired")
 
+/-- A reached request and its associated state. Registration compares
+the handoff. Confirmation compares the preceding registration result. -/
+abbrev Checkpoint := Point × Snapshot
+
+def checkpointEq : SyntaxMatch.MatchEq Checkpoint
+  | (c, s), (u, t) => do
+    let ⟨a⟩ ← pointEq c u
+    let ⟨b⟩ ← snapshotEq s t
+    return ⟨a ▸ b ▸ rfl⟩
+
 structure Prefix where
-  start : Point
-  handed : Snapshot
+  start : Checkpoint
   entered : Snapshot
   reported : Snapshot
 
 def Delivery.key (e : Delivery c arg) : Prefix :=
-  ⟨point c, snapshot e.handed, snapshot e.tick.entered, snapshot e.tick.next⟩
+  ⟨(point c, snapshot e.handed), snapshot e.tick.entered, snapshot e.tick.next⟩
 
 def prefixEq : SyntaxMatch.MatchEq Prefix
-  | ⟨a, b, u, v⟩, ⟨i, j, x, y⟩ => do
-    let ⟨same⟩ ← pointEq a i
-    let ⟨sent⟩ ← snapshotEq b j
+  | ⟨a, u, v⟩, ⟨b, x, y⟩ => do
+    let ⟨same⟩ ← checkpointEq a b
     let ⟨entered⟩ ← snapshotEq u x
     let ⟨ran⟩ ← snapshotEq v y
-    return ⟨same ▸ sent ▸ entered ▸ ran ▸ rfl⟩
+    return ⟨same ▸ entered ▸ ran ▸ rfl⟩
 
 def Halt (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
     (k : Contract) (arg : Bool) (key : Prefix) : Prop :=
@@ -207,16 +213,37 @@ def Halt (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
   ∃ (c : Cursor p q w d n k.registration) (e : Delivery c arg) (after : State w),
     e.key = key ∧ Decided e true after
 
+/-- The successful registration fixes the state used to reach confirmation.
+The reply may be left open, in which case only the reached request is checked. -/
+def Confirmation (c : Cursor p q (h.world path) d n k.registration) (o : Obj)
+    (after : State (h.world path)) (v : Val) (log : List String) (answer : Option Reply) (shared : Checkpoint) : Prop :=
+  ∃ (next : Child c (.bool true) after (k.route answer).spec) (xs : TreePrefix.Trace),
+    AtBoundary k o next.atCall v log ∧ hostFallback next.atCall "confirm" k.callback ∧
+    shared = (point next.toCursor, snapshot after) ∧ TreePrefix.Follows (k.route answer) next.toCursor xs
+
+def confirm (cut : ExchangeCut.Checked p q) (c : Cursor p q (h.world path) d n k.registration) (o : Obj)
+    {after : State (h.world path)} (returned : Handles c.toRequest (.returned (.bool true)) after)
+    (v : Val) (log : List String) (answer : Option Reply) :
+    Except String (Σ shared, PLift (Confirmation c o after v log answer shared)) := do
+  let next ← child cut c returned (k.route answer).spec
+  let ⟨valid⟩ ← boundary k o next.atCall v log
+  let .isTrue fallback := (inferInstance : Decidable (hostFallback next.atCall "confirm" k.callback = true))
+    | throw "not a host confirmation"
+  let ⟨xs, ⟨ran⟩⟩ ← TreePrefix.walk cut (k.route answer) next.toCursor
+  return ⟨(point next.toCursor, snapshot after), ⟨next, xs, valid, fallback, rfl, ran⟩⟩
+
+theorem Confirmation.observe {o : Obj} {after : State (h.world path)} {v log answer shared}
+    (ok : Confirmation c o after v log answer shared) :
+    TreePrefix.Correspond p q (h.world path) d n (k.route answer).frontier := by
+  obtain ⟨_, _, _, _, _, ran⟩ := ok
+  exact ran.observe
+
 def Continued (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
-    (k : Contract) (arg : Bool) (key : Prefix) (answer : Option Reply) (shared : Shared) : Prop :=
+    (k : Contract) (arg : Bool) (key : Prefix) (answer : Option Reply) (shared : Checkpoint) : Prop :=
   let w := h.world (pathFor arg false answer)
   ∃ (c : Cursor p q w d n k.registration) (e : Delivery c arg) (after : State w),
     e.key = key ∧ Decided e false after ∧
-    ∃ (next : Child c (.bool true) after (k.route answer).spec) (xs : TreePrefix.Trace),
-      AtBoundary k e.obj next.atCall (.bool arg) (history false) ∧
-      hostFallback next.atCall "confirm" k.callback ∧
-      shared = ⟨point c, snapshot after, some (point next.toCursor)⟩ ∧
-      TreePrefix.Follows (k.route answer) next.toCursor xs
+    Confirmation c e.obj after (.bool arg) (history false) answer shared
 
 def halt (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
     (n count : Nat) (k : Contract) (arg : Bool) :
@@ -233,26 +260,12 @@ def resume (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
   let e ← deliver c arg
   let some ⟨same⟩ := prefixEq e.key key | throw "different callback prefix"
   let ⟨after, ⟨ok⟩⟩ ← decideHost e false
-  have returned : Handles c.toRequest (.returned (.bool true)) after := ok.2.1
-  let next ← child cut c returned (k.route answer).spec
-  let ⟨valid⟩ ← boundary k e.obj next.atCall (.bool arg) (history false)
-  let .isTrue fallback := (inferInstance : Decidable (hostFallback next.atCall "confirm" k.callback = true))
-    | throw "not a host confirmation"
-  let ⟨xs, ⟨ran⟩⟩ ← TreePrefix.walk cut (k.route answer) next.toCursor
-  return ⟨⟨point c, snapshot after, some (point next.toCursor)⟩,
-    ⟨c, e, after, same, ok, next, xs, valid, fallback, rfl, ran⟩⟩
-
-abbrev Start := Point × Snapshot
-
-def starts : SyntaxMatch.MatchEq Start
-  | (c, s), (u, t) => do
-    let ⟨a⟩ ← pointEq c u
-    let ⟨b⟩ ← snapshotEq s t
-    return ⟨a ▸ b ▸ rfl⟩
+  let ⟨shared, ⟨ran⟩⟩ ← confirm cut c e.obj ok.2.1 (.bool arg) (history false) answer
+  return ⟨shared, ⟨c, e, after, same, ok, ran⟩⟩
 
 def Branch (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
-    (k : Contract) (arg : Bool) (start : Start) : Prop :=
-  ∃ key : Prefix, (key.start, key.handed) = start ∧ Halt p q h d n k arg key ∧
+    (k : Contract) (arg : Bool) (start : Checkpoint) : Prop :=
+  ∃ key : Prefix, key.start = start ∧ Halt p q h d n k arg key ∧
     ∃ shared, ∀ a ∈ answers, Continued p q h d n k arg key a shared
 
 def Covered (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat) (k : Contract) : Prop :=
@@ -261,11 +274,11 @@ def Covered (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat) (k : C
 def check (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
     (n count : Nat) (k : Contract) :
     Except String (PLift (Covered p q h d (n + 1) k)) := do
-  let ⟨start, ⟨all⟩⟩ ← uniform starts (Branch p q h d (n + 1) k) (fun arg => do
+  let ⟨start, ⟨all⟩⟩ ← uniform checkpointEq (Branch p q h d (n + 1) k) (fun arg => do
     let ⟨key, ⟨closed⟩⟩ ← halt cut h d n count k arg
-    let ⟨shared, ⟨rest⟩⟩ ← uniform sharedEq (Continued p q h d (n + 1) k arg key)
+    let ⟨shared, ⟨rest⟩⟩ ← uniform checkpointEq (Continued p q h d (n + 1) k arg key)
       (resume cut h d n count k arg key) answers
-    return ⟨(key.start, key.handed), ⟨key, rfl, closed, shared, rest⟩⟩) [false, true]
+    return ⟨key.start, ⟨key, rfl, closed, shared, rest⟩⟩) [false, true]
   return ⟨start, fun arg => all arg (by cases arg <;> simp)⟩
 
 /-- A second mutable export with the same current value is insufficient. -/
@@ -326,7 +339,7 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program}
     unfold RetainedAlias.observe
     rw [run]
   · intro a allowed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, valid⟩ := rest a allowed
+    obtain ⟨_, _, _, _, _, valid⟩ := rest a allowed
     exact valid.observe
 
 end EsmSplit.Approaches.Operations.ReentryPaths
