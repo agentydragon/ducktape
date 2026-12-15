@@ -17,6 +17,18 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## Basalt GPU modes on Wyrm2
+
+[Peer versus pool on Qwen4 NVFP4](runs/2026-12-15_basalt_peer/README.md)
+(`local~`). Across two starts, pool delivered 1,853–1,892 tok/s vs
+1,328–1,491 with peer across eight short streams. Solo rankings reversed
+between starts. On three fresh prompts near 1M, peer reached the first
+delta in a median 27.17 s vs 44.14 s with pool. The
+[host cache sweep](runs/2026-12-15_basalt_peer/README.md#does-a-larger-host-cache-help-pool)
+found little latency benefit above 2 GiB per engine. On the
+[longer sequence](runs/2026-12-15_basalt_peer/README.md#repeated-prompts-and-concurrency),
+even the 2 GiB pool reached its 52 GiB cgroup limit without an OOM.
+
 ## Qwen4 serving on two RTX 5090s
 
 [Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
