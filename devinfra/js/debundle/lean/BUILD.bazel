@@ -460,10 +460,46 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_machine_job",
+    srcs = ["EsmSplit/CoreJS/MachineJob.lean"],
+    module_system = True,
+    deps = [":corejs_machine"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_job_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineJob"],
+    required_theorems = [
+        "CoreJS.Machine.runJob_reaction",
+        "CoreJS.Machine.stepJob_none_iff",
+        "CoreJS.Machine.stepJob_some_iff",
+        "CoreJS.Machine.stepJob_calls",
+        "CoreJS.Machine.stepJob_noCapability",
+        "CoreJS.Machine.CheckedJob.queues",
+        "CoreJS.Machine.drainJobs_cons",
+        "CoreJS.Machine.drainJobs_of_stepJob",
+    ],
+    deps = [":corejs_machine_job"],
+)
+
+executable_test(
+    name = "corejs_machine_job_test",
+    src = "EsmSplit/CoreJS/MachineJobTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_machine_job",
+        ":corejs_runtime_ecmascript_startup",
+    ],
+)
+
+lean_library(
     name = "corejs_suspending_fuel",
     srcs = ["EsmSplit/CoreJS/SuspendingFuel.lean"],
     module_system = True,
-    deps = [":corejs_machine_fuel"],
+    deps = [
+        ":corejs_machine_fuel",
+        ":corejs_machine_job",
+    ],
 )
 
 lean_proof_test(
@@ -472,7 +508,9 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Machine.Suspending.mono",
         "CoreJS.Machine.Suspending.runUnits_le",
+        "CoreJS.Machine.Suspending.executeJob_le",
         "CoreJS.Machine.Suspending.runJob_le",
+        "CoreJS.Machine.Suspending.stepJob_le",
         "CoreJS.Machine.Suspending.drainJobs_le",
         "CoreJS.Machine.Suspending.drainJobs_empty",
         "CoreJS.Machine.Suspending.normal_empty",

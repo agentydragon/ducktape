@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.MachineFuel
+public import EsmSplit.CoreJS.MachineJob
 
 @[expose] public section
 
@@ -57,19 +58,32 @@ theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
     simp only [runUnits, inRegion, execStmt]
     repeat' first | exact ih | exact (mono n m le).run _ | mono_step
 
-theorem runJob_le (le : n ≤ m) (job : Job) :
-    (runJob n job : M W Unit) ⊑ runJob m job := by
+theorem executeJob_le (le : n ≤ m) (job : Job) :
+    (executeJob n job : M W (ReactionResult W)) ⊑ executeJob m job := by
   have sim := mono (W := W) n m le
   cases job with
   | resolveThenable => exact M.le_refl _
   | reaction kind capability handler argument =>
-    unfold runJob
+    unfold executeJob
     refine M.le_bind (attempt_le ?_) ?_
     · cases handler <;> cases kind <;> first | exact sim.call _ _ _ | exact M.le_refl _
     · intro result
+      refine M.le_bind (M.le_refl getState) fun _ => ?_
       cases capability <;> cases result <;> first
         | exact M.le_refl _
-        | exact M.le_bind (sim.call _ _ _) (fun _ => M.le_refl _)
+        | exact M.le_bind (M.le_map _ (sim.call _ _ _)) fun _ => M.le_refl _
+
+theorem runJob_le (le : n ≤ m) (job : Job) :
+    (runJob n job : M W Unit) ⊑ runJob m job :=
+  M.le_discard (executeJob_le le job)
+
+theorem stepJob_le (le : n ≤ m) :
+    (stepJob n : M W (Option (Job × ReactionResult W))) ⊑ stepJob m := by
+  intro s
+  unfold stepJob
+  split
+  · exact .inr rfl
+  · exact M.le_map _ (executeJob_le le _) _
 
 /-- The job count and the step limit per activation can grow independently.
 New jobs scheduled by a resumption are included in the recursive drain. -/
@@ -84,17 +98,17 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
       simp only [drainJobs]
       split
       · rename_i empty
-        simp [Array.isEmpty_iff.mp empty, Res.le]
+        simp [M.bind_apply, stepJob, Array.isEmpty_iff.mp empty, Res.le, pure]
       · exact .inl rfl
   | succ i ih =>
     cases j with
     | zero => omega
     | succ j =>
-      intro s
-      simp only [drainJobs]
-      split
-      · exact .inr rfl
-      · exact M.le_bind (runJob_le le _) (fun _ => ih (Nat.le_of_succ_le_succ budget)) _
+      rw [drainJobs, drainJobs]
+      refine M.le_bind (stepJob_le le) ?_
+      rintro (_ | _)
+      · exact M.le_refl _
+      · exact ih (Nat.le_of_succ_le_succ budget)
 
 /-- Finishing the drain consumes even jobs enqueued by earlier jobs. This
 says nothing about pending promises with no runnable reaction. -/
@@ -109,15 +123,17 @@ theorem drainJobs_empty {budget : Nat} {s t : State W}
       exact Array.isEmpty_iff.mp empty
     · contradiction
   | succ budget ih =>
-    simp only [drainJobs] at done
-    split at done
-    · rename_i empty
-      cases done
-      exact Array.toList_inj.mp empty
-    · simp only [M.bind_apply] at done
-      split at done
-      · exact ih done
-      all_goals contradiction
+    rw [drainJobs, M.bind_apply] at done
+    cases step : stepJob n s with
+    | ok result mid =>
+      rw [step] at done
+      cases result with
+      | some => exact ih done
+      | none =>
+        obtain ⟨empty, rfl⟩ := stepJob_none_iff.mp step
+        cases done
+        exact empty
+    | _ => simp [step] at done
 
 /-- A normal result reported by the production machine has no queued jobs. -/
 theorem normal_empty {p : Program} {d : Display} {t : State W}
