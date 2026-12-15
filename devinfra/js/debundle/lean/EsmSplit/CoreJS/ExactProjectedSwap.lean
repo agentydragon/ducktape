@@ -719,7 +719,7 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
 
 /-- Insertion into the requested order. Each inversion contributes exactly
 one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
-private def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
+def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
   | [] => if remaining.isEmpty then some [] else none
   | id :: ids => do
     let width ← remaining.findIdx? (· == id)

@@ -2,6 +2,7 @@ module
 
 public import Operations.GraphTrace
 public import Operations.OrderedGlobalRead
+public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
@@ -102,12 +103,20 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
     | error => rfl
     | ok a => exact OrderedGlobalRead.finish h .const (n+2) a
 
+/-- A primitive literal puts its value directly on the declaration frame. -/
+theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
+    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
+    (Machine.execStmt true (n+8) env (.decl kind x e) : M w Flow) =
+      (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported : Stmt → Bool
-  | .decl .const _ (.call (.var _) []) | .decl _ _ (.num _) => true
-  | stmt => OrderedGlobalRead.live stmt
+  | .decl .const _ (.call (.var _) []) => true
+  | .decl kind x e => e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e)
+  | _ => false
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
@@ -121,11 +130,12 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   split at ok
   · exact direct_same (agree.vars _ (by simp [Stmt.free, Expr.free]))
       (agree.vars _ (by simp [Stmt.free, Expr.free])) n
-  · rename_i kind x a
-    unfold Machine.execStmt
-    apply M.bind_congr _ (fun _ => rfl)
-    exact OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free])) kind (n+6) (.num a)
-  · exact OrderedGlobalRead.live_same agree ok n
+  · rename_i kind x e _
+    rcases Bool.or_eq_true_iff.mp ok with lit | live
+    · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit
+      rw [literal hit, literal hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
+    · exact OrderedGlobalRead.live_same agree live n
+  · contradiction
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :

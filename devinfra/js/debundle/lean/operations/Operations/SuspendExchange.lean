@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineExchange
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import Operations.GraphRealization
@@ -15,6 +16,26 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink OrderedMachine
 
 variable {p q : Program} {w : World} {d : Display}
 
+abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
+  ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
+    Machine.runUnits true (n+8) vs (linkState w d ready)
+
+/-- First try an exchange on the suspending machine itself. Only the
+fallback needs a suspension-free prefix on each side. -/
+def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :
+    Except String (PLift (EqualPrefix ready n us vs)) := do
+  if let some ⟨direct⟩ := MachineExchange.check? us vs then
+    return ⟨fun w d => congrFun (direct w n) (linkState w d ready)⟩
+  let some ⟨left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
+  let some ⟨right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
+  let ⟨same⟩ ← (ExactProjectedSwap.checkSchedule ready us vs).mapError (·.reason)
+  return ⟨by
+    intro w d
+    have l := left w d []
+    have r := right w d []
+    rw [List.append_nil] at l r
+    rw [l, r, M.bind_apply, M.bind_apply, same w d 6]⟩
+
 /-- A checked nonempty exchange on the actual linked prefix. The rest
 must agree on captures and meet the machine's scope restriction. -/
 structure Checked (p q : Program) (n : Nat) where
@@ -24,9 +45,7 @@ structure Checked (p q : Program) (n : Nat) where
   count : Nat
   changed : ((active pair.before).take count).map LinkedUnit.id ≠
     ((active pair.after).take count).map LinkedUnit.id
-  left : SharedPrefix.Cut pair.before.ready n ((active pair.before).take count)
-  right : SharedPrefix.Cut pair.before.ready n ((active pair.after).take count)
-  exchanged : ExactProjectedSwap.EqualRuns pair.before.ready
+  exchanged : EqualPrefix pair.before.ready n
     ((active pair.before).take count) ((active pair.after).take count)
   tail : SameUnits ((active pair.before).drop count) ((active pair.after).drop count)
   scopes : compatible ((active pair.before).drop count) ((active pair.after).drop count) = true
@@ -41,17 +60,12 @@ def check (p q : Program) (count n : Nat) : Except String (Checked p q n) := do
   if same : (us.take count).map LinkedUnit.id = (vs.take count).map LinkedUnit.id then
     throw "unchanged prefix"
   else
-    let some ⟨left⟩ := SharedPrefix.check? pair.before.ready n (us.take count)
-      | throw "unsupported source prefix"
-    let some ⟨right⟩ := SharedPrefix.check? pair.before.ready n (vs.take count)
-      | throw "unsupported target prefix"
-    let ⟨runs⟩ ← (ExactProjectedSwap.checkSchedule pair.before.ready
-      (us.take count) (vs.take count)).mapError (·.reason)
+    let ⟨runs⟩ ← checkPrefix pair.before.ready n (us.take count) (vs.take count)
     let some ⟨tail⟩ := sameUnits? (us.drop count) (vs.drop count)
       | throw "changed suffix"
     let .isTrue scopes := (inferInstance : Decidable (compatible (us.drop count) (vs.drop count) = true))
       | throw "unsupported suffix scope"
-    return ⟨pair, ready, root, count, same, left, right, runs, tail, scopes⟩
+    return ⟨pair, ready, root, count, same, runs, tail, scopes⟩
 
 def startup (l : CheckedLink p w d) (fuel : Nat) :=
   Machine.runUnits true fuel (unitsOf l.linked) l.ready
@@ -65,8 +79,8 @@ theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Displ
   change Machine.runUnits true (n+8) (active c.pair.before) _ =
     Machine.runUnits true (n+8) (active c.pair.after) _
   rw [← List.take_append_drop c.count (active c.pair.before),
-    ← List.take_append_drop c.count (active c.pair.after), c.left w d, c.right w d,
-    run_same c.tail c.scopes n, M.bind_apply, M.bind_apply, c.exchanged w d 6]
+    ← List.take_append_drop c.count (active c.pair.after), MachineExchange.append, MachineExchange.append,
+    run_same c.tail c.scopes n, M.bind_apply, M.bind_apply, c.exchanged w d]
 
 /-- The saved activation must be the unique pending reaction and target
 the returned promise. The flag distinguishes normal resume from unwinding. -/

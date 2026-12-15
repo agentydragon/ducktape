@@ -65,7 +65,7 @@ theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay
   ⟨src.admitted, src.normal, by rw [← s.sameFinal]; exact s.target.normal⟩
 
 /-- The final display and promises are fixed by the accepted log. For
-exchanged layouts, count selects the suspension-free prefix to check on both links. -/
+exchanged layouts, count bounds the reordered prefix on both links. -/
 def stage {entry input} {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
