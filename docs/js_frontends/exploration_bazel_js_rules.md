@@ -18,8 +18,8 @@ configuration rather than copying a standalone upstream setup.
   [AGENTS.md](../../AGENTS.md#javascript--typescript) workflow. Do not run `pnpm install`.
 - BUILD dependencies name exact `//:node_modules/<package>` targets. Runtime plugin
   discovery may additionally require hoisting in `MODULE.bazel`.
-- Bundlers consume the emitted JavaScript; see the
-  [Props bundle](../../props/frontend/BUILD.bazel) for esbuild integration.
+- Bundlers consume the emitted JavaScript. Browser SPAs bundle through
+  [`spa_bundle`](../../devinfra/js/spa_bundle.bzl) (native `esbuild()`).
 
 ## Compilation and specs
 

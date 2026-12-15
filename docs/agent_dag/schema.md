@@ -1,6 +1,6 @@
 # Canonical Agent DAG Schema (Backend‑Agnostic)
 
-This file defines the logical, storage‑agnostic schema for representing an agent’s state and history in a graph. It captures types, events, nodes/edges, and invariants derived from the current adgn repo (approval policy runtime, runtime/exec, MCP, OpenAI Responses API). Any backend (Git+JSONL, property graph, IPLD, SQL/Dolt, TerminusDB) should project to/from these shapes without loss.
+This file defines the logical, storage‑agnostic schema for representing an agent’s state and history in a graph. It captures types, events, nodes/edges, and invariants derived from the former `adgn` package (approval policy runtime, runtime/exec, MCP, OpenAI Responses API). Any backend (Git+JSONL, property graph, IPLD, SQL/Dolt, TerminusDB) should project to/from these shapes without loss.
 
 ## Conventions
 
