@@ -1,1 +1,1 @@
-acorn.mjs
+acorn.min.mjs

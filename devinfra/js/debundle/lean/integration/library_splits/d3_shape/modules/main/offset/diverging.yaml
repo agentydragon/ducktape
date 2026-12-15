@@ -2,6 +2,6 @@ source_matches:
   - match: |
       function stackOffsetDiverging(series, order) {
         if (EXPR) for (var DECLARATORS; EXPR; EXPR) for (EXPR; EXPR; EXPR)
-          EXPR > 0 ? EXPR : delta < 0 ? EXPR : EXPR;
+          EXPR ? EXPR : delta < 0 ? EXPR : EXPR;
       }
     bindings: [stackOffsetDiverging]

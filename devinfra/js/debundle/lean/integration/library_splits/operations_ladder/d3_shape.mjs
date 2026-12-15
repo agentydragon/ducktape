@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { build, version } from "esbuild";
-import { entryGraph } from "../entry_graph.mjs";
 import { replay } from "./replay.mjs";
 
 const upstreamEntry = "d3-shape/src/index.js";
@@ -85,6 +84,6 @@ export async function replayD3Shape(output) {
     source,
     "973c1fd1f377a635db39df5da0900c4a19c1ba7718a96a61cdee78074fac6702",
     consume,
-    { flags: ["--host-promise", "ecmascript"], spec, load: entryGraph }
+    spec
   );
 }
