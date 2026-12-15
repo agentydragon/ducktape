@@ -65,7 +65,8 @@ wyrm2 is the only desktop host missing `ducktape.githubSsh`. All others
 `ducktape.githubSsh.sopsFile` wired. Steps:
 
 1. `ssh-keygen -t ed25519 -f /tmp/wyrm2-github` on wyrm2 (or here)
-2. Upload the public key to GitHub → Settings → SSH keys
+2. Commit the public key as `ssh_keys/wyrm2-github.pub` and register it with a
+   `github_user_ssh_key` in `tf/github/main.tf` (plus its `BUILD.bazel` data entry)
 3. `sops -e -i ssh_keys/wyrm2-github.sops.key` (binary encrypt the private key)
 4. Add `ducktape.githubSsh.sopsFile = ../../../ssh_keys/wyrm2-github.sops.key;` to `nix/home/hosts/wyrm2.nix`
 
