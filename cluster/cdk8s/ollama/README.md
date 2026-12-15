@@ -4,11 +4,30 @@
 
 TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68-bit and can switch to the
 self-calibrated 3.18-bit or abliterated 2.50-bit checkpoint by request. All three use the two 5090s, a configured
-262,144-token context, and one generation slot. TabbyAPI switches checkpoints
-by reloading weights from NVMe. Its model-loading lock does not cover the whole
-interval between preparing a request and starting its generation, so concurrent
-requests for different checkpoints can race with a switch. Matching prompt
-prefixes can be restored from the NVMe cache after the switch.
+262,144-token context, and one generation slot. The [GPU router](gpu_router.py) serializes
+requests through the last byte of each response, including streamed tool calls.
+Switching checkpoints reloads weights from NVMe. Tabby can restore matching
+prompt prefixes from its disk cache.
+
+### Qwen4 on llama.cpp
+
+Send a Chat Completions request with model `qwen4` through the private
+`qwen4.ollama.svc:5000` Service. Only pods with the Qwen4 runtime match
+its selector. The first request unloads Tabby's weights and starts the pinned
+llama.cpp CUDA server in the same container. It uses the Q5 GGUF, the CPU
+for the per-layer token embedding table, Q8 KV, and one slot spanning
+1,048,576 tokens including generation. It defaults to high reasoning and the
+[Qwen4 thinking sampler](https://huggingface.co/Qwen/Qwen4-35B-A3B#best-practices).
+The first subsequent Tabby inference request stops llama.cpp, waits for it
+to exit and lets Tabby load the requested checkpoint. Allow time for a cold
+load when alternating between servers. Both share the pod's two 5090s.
+
+Tabby continues to serve its own `/v1/models`, `/v1/status`, cancellation and
+`/metrics` endpoints while llama.cpp runs. The Tabby status reports an unloaded
+model during that time. A failed Qwen4 start returns an error to the caller.
+Inspect both servers with `kubectl -n ollama logs deploy/tabbyapi -c tabbyapi`.
+
+### Flash-Next runtime
 
 Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v3)
 as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
@@ -55,8 +74,7 @@ Each machine has its own `atlas-inference-<machine>` virtual key permitting only
 TabbyAPI routes. Flux and that machine read its SOPS Secret; OpenCode reads the decrypted
 file at runtime.
 For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
-The routes share a generation slot, and switching checkpoints reloads weights and can
-disrupt concurrent requests.
+The routes share a generation slot. A queued request waits for the active response to finish.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
 on the wyrm2 NVMe read-only. The ConfigMap overlays a chat template that supports
@@ -80,6 +98,12 @@ registry, and completed setup Job support that rollback.
 ### TabbyAPI checkpoint staging
 
 Checkpoint files live under `/games/llm-models/` on `wyrm2`.
+
+The `stage-qwen4-3260a77d` Job retrieves only the two
+[pinned UD-Q5_K_XL shards](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q5_K_XL)
+under `qwen4-ud-q5-k-xl/` (40.2 GiB). It checks both SHA-256 digests before
+publishing the directory and checks existing files on rerun. Flux waits for
+checkpoint staging before rolling the pod.
 
 | Directory                     | Use                                                   | Source                                                                                                                                                           |
 | ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
