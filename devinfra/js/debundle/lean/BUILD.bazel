@@ -946,6 +946,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_fresh_object",
+    srcs = ["EsmSplit/CoreJS/FreshObject.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_dense_array_spread",
+        ":corejs_link_world",
+        ":corejs_writable_global",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_fresh_object_axioms_test",
+    modules = ["EsmSplit.CoreJS.FreshObject"],
+    required_theorems = [
+        "CoreJS.FreshObject.afterReplacement",
+        "CoreJS.FreshObject.inherited",
+        "CoreJS.FreshObject.initial",
+        "CoreJS.FreshObject.other",
+    ],
+    deps = [":corejs_fresh_object"],
+)
+
+lean_library(
     name = "corejs_window_guard",
     srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
     module_system = True,
