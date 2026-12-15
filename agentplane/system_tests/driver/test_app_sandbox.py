@@ -48,7 +48,7 @@ def _environment(
     )
     if pod_uid is not None:
         view.kubernetes_diagnostics.pod.CopyFrom(
-            environment_service_pb2.SandboxPod(name=f"virt-launcher-{name}", namespace=namespace, uid=pod_uid)
+            environment_service_pb2.EnvironmentPod(name=f"virt-launcher-{name}", namespace=namespace, uid=pod_uid)
         )
     return view
 
@@ -61,7 +61,7 @@ async def _inventory(
 
 
 def _bind_runner_kind(view: environment_service_pb2.EnvironmentDescriptor, kind: RunnerCredentialKind) -> None:
-    view.kubernetes_diagnostics.sandbox_status.update({"runnerCredential": {"kind": str(kind)}})
+    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": str(kind)}})
 
 
 def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
@@ -557,7 +557,7 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "malformed-ready")
     view = _environment(created.name, created.uid, ready=True)
-    view.kubernetes_diagnostics.sandbox_status.update({"runnerCredential": {"kind": 42}})
+    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": 42}})
     monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
     monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
 

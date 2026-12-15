@@ -157,7 +157,7 @@ func resumeResponse(
 	wake *environmentlifecyclepb.WakeAssessment,
 ) *environmentpb.ResumeEnvironmentResponse {
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target: target, Outcome: outcome, WakeGeneration: proto.Int64(generation), Eligibility: eligibility, Wake: wake,
+		Target: target, EnvironmentUid: target.GetUid(), Outcome: outcome, WakeGeneration: proto.Int64(generation), Eligibility: eligibility, Wake: wake,
 	}
 }
 

@@ -67,7 +67,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if args.IdleSuspendAfterSeconds != nil {
 		request.IdleSuspendAfter = durationpb.New(time.Duration(*args.IdleSuspendAfterSeconds) * time.Second)
 	}
-	target, err := e.environment.CreateEnvironment(ctx, request)
+	response, err := e.environment.CreateEnvironment(ctx, request)
 	if err != nil {
 		failure := launchError(err)
 		var refused *serviceexec.Refusal
@@ -78,6 +78,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		}
 		return Launched{}, failure
 	}
+	target := &identitypb.EnvironmentTarget{Namespace: response.GetNamespace(), Name: response.GetName(), Uid: response.GetUid()}
 	if target.GetNamespace() != e.binding.Namespace || target.GetName() != args.Name || target.GetUid() == "" {
 		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
 	}
@@ -102,7 +103,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 // adopting launch that meets one ends with its outcome unknown, and a retry after the suspend completes it.
 func deleting(environment *environmentpb.EnvironmentDescriptor) bool {
 	switch environment.GetObservedState().GetPhase() {
-	case environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING, environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN:
+	case environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING, environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN:
 		return true
 	}
 	return false

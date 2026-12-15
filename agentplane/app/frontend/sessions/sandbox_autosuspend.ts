@@ -1,7 +1,7 @@
 import { durationMs, timestampDate } from "@bufbuild/protobuf/wkt";
 
 import type { AutosuspendBlocker } from "../../../proto/environment_lifecycle_pb";
-import { SandboxPhase, type EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import { EnvironmentPhase, type EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 
 import { sandboxReady, sandboxStarting, sandboxSuspended } from "../sandboxes/sandbox_status";
 
@@ -48,7 +48,7 @@ export function autosuspendHint(
   if (!sandbox) return null;
   if (!fresh) return { text: "Autosuspend timing unavailable", deadline: null };
 
-  if (sandbox.observedState?.phase === SandboxPhase.SUSPENDING) {
+  if (sandbox.observedState?.phase === EnvironmentPhase.SUSPENDING) {
     return {
       text: `Sandbox ${sandbox.observedState?.suspendedBy === "Idle" ? "suspending (idle)" : "suspending"}`,
       deadline: null,
@@ -72,7 +72,7 @@ export function autosuspendHint(
   }
 
   const timestamp = sandbox.observedState?.idleSuspendAt;
-  if (sandbox.observedState?.phase === SandboxPhase.RUNNING) {
+  if (sandbox.observedState?.phase === EnvironmentPhase.RUNNING) {
     const blockers = sandbox.observedState?.autosuspendBlockers ?? [];
     const first = blockers[0];
     if (first) {
@@ -86,7 +86,7 @@ export function autosuspendHint(
   }
 
   if (sandboxStarting(sandbox)) return { text: "Autosuspend waiting: Sandbox starting", deadline: null };
-  if (sandbox.observedState?.phase !== SandboxPhase.RUNNING || !sandboxReady(sandbox)) {
+  if (sandbox.observedState?.phase !== EnvironmentPhase.RUNNING || !sandboxReady(sandbox)) {
     return { text: "Autosuspend timing unavailable", deadline: null };
   }
   if (timestamp === undefined) {

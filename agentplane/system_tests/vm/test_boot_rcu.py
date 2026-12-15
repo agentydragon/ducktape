@@ -24,7 +24,7 @@ def _readiness_view(*, pod_namespace: str = "scope") -> environment_service_pb2.
     return environment_service_pb2.EnvironmentDescriptor(
         target=identity_pb2.EnvironmentTarget(namespace="scope", name="sandbox", uid="sandbox-uid"),
         kubernetes_diagnostics=environment_service_pb2.KubernetesDiagnostics(
-            pod=environment_service_pb2.SandboxPod(
+            pod=environment_service_pb2.EnvironmentPod(
                 name="virt-launcher-sandbox", namespace=pod_namespace, uid="launcher-pod-uid"
             )
         ),

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {
   EnvironmentDescriptorSchema,
-  SandboxPhase,
+  EnvironmentPhase,
   OperatingMode,
   ReadinessState,
 } from "../../../environments/v1/environment_service_pb";
@@ -164,7 +164,7 @@ vi.mock("./live", async (importOriginal) => ({
 }));
 const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
-const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
+const readyStatus = readySandbox.kubernetesDiagnostics!.recordStatus;
 
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
@@ -195,9 +195,9 @@ afterEach(async () => {
   live.snapshot.threads = [];
   live.snapshot.thread_snapshot_uid = null;
   readySandbox.observedState!.operatingMode = OperatingMode.RUNNING;
-  readySandbox.observedState!.phase = SandboxPhase.RUNNING;
+  readySandbox.observedState!.phase = EnvironmentPhase.RUNNING;
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
-  readySandbox.kubernetesDiagnostics!.sandboxStatus = readyStatus;
+  readySandbox.kubernetesDiagnostics!.recordStatus = readyStatus;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
@@ -643,7 +643,7 @@ function kubernetesItem(title: string): HTMLButtonElement {
 }
 
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
-  readySandbox.kubernetesDiagnostics!.sandboxStatus = {
+  readySandbox.kubernetesDiagnostics!.recordStatus = {
     conditions: [{ type: "Ready", status: "False", reason: "TestNotReady" }],
   };
   readySandbox.observedState!.readiness!.state = ReadinessState.NOT_READY;
@@ -730,7 +730,7 @@ it("refreshes the runner snapshot and replaces old process and Session details",
 
 it("reports suspended Runtime diagnostics without a read or wake request", async () => {
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  readySandbox.observedState!.phase = SandboxPhase.SUSPENDED;
+  readySandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
   readySandbox.kubernetesDiagnostics!.pod = undefined;
   await render(async () => Response.json([]));
   await act(async () => tab("Status").click());
@@ -762,7 +762,7 @@ it("reports backend Runtime diagnostics failures as unavailable", async () => {
 });
 
 it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads them", async () => {
-  readySandbox.observedState!.phase = SandboxPhase.CREATING;
+  readySandbox.observedState!.phase = EnvironmentPhase.CREATING;
   let reads = 0;
   let finishReread: (() => void) | undefined;
   await render(
@@ -783,7 +783,7 @@ it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads
   if (!bootLine) throw new Error("Missing boot ID line");
 
   const running = clone(EnvironmentDescriptorSchema, readySandbox);
-  running.observedState!.phase = SandboxPhase.RUNNING;
+  running.observedState!.phase = EnvironmentPhase.RUNNING;
   inventory.snapshot = [running];
   await rerender();
   await vi.waitFor(() => expect(finishReread).toBeDefined());
@@ -806,7 +806,7 @@ it("reads the identity record once per incarnation, not on every status update",
   expect(recordReads()).toBe(1);
 
   const updated = clone(EnvironmentDescriptorSchema, readySandbox);
-  updated.kubernetesDiagnostics!.sandboxStatus = {
+  updated.kubernetesDiagnostics!.recordStatus = {
     conditions: [{ type: "Ready", status: "True", reason: "StatusUpdateTest" }],
   };
   inventory.snapshot = [updated];
@@ -998,7 +998,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   await act(async () => activeMenuButton.click());
 
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  readySandbox.observedState!.phase = SandboxPhase.SUSPENDED;
+  readySandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
   readySandbox.kubernetesDiagnostics!.pod = undefined;
   live.snapshot.threads = [
     threadView({
@@ -1444,7 +1444,7 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
   await act(async () => menuButton.click());
 
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  readySandbox.observedState!.phase = SandboxPhase.SUSPENDED;
+  readySandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
   readySandbox.kubernetesDiagnostics!.pod = undefined;
   await rerender();
   await act(async () => menuButton.click());

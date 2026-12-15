@@ -12,7 +12,7 @@ import { AutosuspendBlockerSchema } from "../../../proto/environment_lifecycle_p
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   ReadinessSchema,
   ReadinessState,
   EnvironmentDescriptorSchema,
@@ -750,7 +750,7 @@ it("explains bootstrap work before the Sandbox becomes ready", async () => {
         readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
         autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "Bootstrap", sessionId: undefined })],
       },
-      kubernetesDiagnostics: { sandboxStatus: { conditions: [{ type: "Ready", status: "False" }] } },
+      kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False" }] } },
     }),
   ];
   const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
@@ -1129,10 +1129,10 @@ it("shows why a refused resume of a suspended Sandbox failed", async () => {
 // the controller has started the incarnation.
 const waking: EnvironmentDescriptor = changedSandbox(autosuspendSandbox(null), {
   observedState: {
-    phase: SandboxPhase.CREATING,
+    phase: EnvironmentPhase.CREATING,
     readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
   },
-  kubernetesDiagnostics: { pod: undefined, sandboxStatus: {} },
+  kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
 });
 
 it.each([
@@ -1161,7 +1161,7 @@ it.each([null, "2026-01-01T12:12:00Z"])(
       changedSandbox(starting, {
         observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }) },
         kubernetesDiagnostics: {
-          sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "AwaitingEnvironmentRuntime" }] },
+          recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "AwaitingEnvironmentRuntime" }] },
         },
       }),
     ];
@@ -1177,7 +1177,7 @@ it("does not call a failed Pod a Sandbox that is starting", async () => {
     changedSandbox(running, {
       observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }) },
       kubernetesDiagnostics: {
-        sandboxStatus: {},
+        recordStatus: {},
         pod: running.kubernetesDiagnostics?.pod && {
           ...running.kubernetesDiagnostics.pod,
           status: { phase: "Failed" },

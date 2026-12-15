@@ -39,7 +39,7 @@ function Environment({ value }: { value: z.infer<typeof environment> }): ReactNo
           {readiness.detail && ` · ${readiness.detail}`}
         </Text>
       ) : (
-        state?.phase && <Text size="sm">{sentence(state.phase.replace(/^SANDBOX_PHASE_/, ""))}</Text>
+        state?.phase && <Text size="sm">{sentence(state.phase.replace(/^ENVIRONMENT_PHASE_/, ""))}</Text>
       )}
     </Stack>
   );

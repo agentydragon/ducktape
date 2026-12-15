@@ -30,7 +30,7 @@ from agentplane.system_tests.driver.environment_transport import (
     ENVIRONMENT_SERVICE,
     EnvironmentServiceClient,
     is_ready,
-    sandbox_status,
+    record_status,
 )
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
@@ -319,7 +319,7 @@ async def deployed_session_command_cannot_cross_deletion(
             timeout=15,
         )
         assert admitted.admission.event.command_admitted.command.command_id == positive
-        incarnation = sandbox_status(await environment.get_environment(sandbox))["incarnation"]
+        incarnation = record_status(await environment.get_environment(sandbox))["incarnation"]
 
         async def capture_runtime() -> None:
             async with asyncio.timeout(30):
@@ -410,11 +410,11 @@ async def deployed_session_command_cannot_cross_deletion(
                     sandbox,
                     lambda view: (
                         view.observed_state.HasField("deletion_requested_at")
-                        and sandbox_status(view).get("quiescedIncarnation") == incarnation["uid"]
+                        and record_status(view).get("quiescedIncarnation") == incarnation["uid"]
                     ),
                     timeout_s=90,
                 )
-                quiesced_status = sandbox_status(quiesced)
+                quiesced_status = record_status(quiesced)
                 (artifact / "quiesced-sandbox-status.json").write_text(json.dumps(quiesced_status, indent=2) + "\n")
                 pod = json.loads(await cluster.kubectl("get", "pod", incarnation["name"], "-o", "json"))
                 assert pod["metadata"]["uid"] == incarnation["uid"]

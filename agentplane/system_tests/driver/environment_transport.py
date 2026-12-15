@@ -39,9 +39,9 @@ def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
     )
 
 
-def sandbox_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
+def record_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
     """The controller's full status record, for facts the descriptor does not type."""
-    return MessageToDict(view.kubernetes_diagnostics.sandbox_status)
+    return MessageToDict(view.kubernetes_diagnostics.record_status)
 
 
 class EnvironmentServiceClient:
@@ -64,7 +64,8 @@ class EnvironmentServiceClient:
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest
     ) -> identity_pb2.EnvironmentTarget:
-        target = await self.unary(self.stub.CreateEnvironment, request)
+        created = await self.unary(self.stub.CreateEnvironment, request)
+        target = identity_pb2.EnvironmentTarget(namespace=created.namespace, name=created.name, uid=created.uid)
         self._require_target(target)
         return target
 

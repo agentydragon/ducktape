@@ -1,6 +1,6 @@
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   ReadinessSchema,
@@ -50,13 +50,13 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       observedState: {
         createdAt: timestampFromDate(new Date(ago(3 * HOUR))),
         operatingMode: OperatingMode.RUNNING,
-        phase: SandboxPhase.RUNNING,
+        phase: EnvironmentPhase.RUNNING,
       },
       identityName: "sandbox-policy-identity",
       identityUid: "identity-sandbox-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
-        sandboxStatus: {
+        recordStatus: {
           conditions: [{ type: "Ready", status: "True", reason: "PodReady", lastTransitionTime: ago(HOUR) }],
         },
         pod: {
@@ -101,12 +101,12 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       },
       createdAt: timestampFromDate(new Date(ago(2 * 60_000))),
       operatingMode: OperatingMode.RUNNING,
-      phase: SandboxPhase.RUNNING,
+      phase: EnvironmentPhase.RUNNING,
     },
     executionAccount: { account: { namespace: "agentplane-visual", name: "pending-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
-      sandboxStatus: {
+      recordStatus: {
         conditions: [
           {
             type: "Ready",
@@ -185,7 +185,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     observedState: {
       createdAt: timestampFromDate(new Date(ago(48 * HOUR))),
       operatingMode: OperatingMode.SUSPENDED,
-      phase: SandboxPhase.SUSPENDED,
+      phase: EnvironmentPhase.SUSPENDED,
       stopStage: "Stopped",
     },
     identityName: "referenced-identity",
@@ -193,7 +193,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     executionAccount: { account: { namespace: "agentplane-visual", name: "suspended-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
-      sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "Suspended" }] },
+      recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Suspended" }] },
     },
   }),
 ];
@@ -211,11 +211,11 @@ export function addSuspendedSandboxes(): void {
         createdAt: timestampFromDate(new Date(ago(30 * HOUR))),
         operatingMode: OperatingMode.SUSPENDED,
         suspendedBy: "Idle",
-        phase: SandboxPhase.SUSPENDED,
+        phase: EnvironmentPhase.SUSPENDED,
       },
       executionAccount: { account: { namespace: "agentplane-visual", name: "idle-suspended-sandbox" } },
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 1800n } },
-      kubernetesDiagnostics: { sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
+      kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
     }),
     visualSandbox({
       target: {
@@ -227,11 +227,11 @@ export function addSuspendedSandboxes(): void {
         createdAt: timestampFromDate(new Date(ago(26 * HOUR))),
         operatingMode: OperatingMode.SUSPENDED,
         suspendedBy: "Requested",
-        phase: SandboxPhase.SUSPENDED,
+        phase: EnvironmentPhase.SUSPENDED,
       },
       executionAccount: { account: { namespace: "agentplane-visual", name: "requested-suspended-sandbox" } },
       configuration: { wakeOnSend: false, idleSuspendAfter: { seconds: 7200n } },
-      kubernetesDiagnostics: { sandboxStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
+      kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
     })
   );
 }
@@ -247,11 +247,11 @@ export function addProvisioningSandbox(): void {
       observedState: {
         createdAt: timestampFromDate(new Date(ago(30_000))),
         operatingMode: OperatingMode.RUNNING,
-        phase: SandboxPhase.CREATING,
+        phase: EnvironmentPhase.CREATING,
       },
       executionAccount: { account: { namespace: "agentplane-visual", name: "test-provisioning" } },
       configuration: { wakeOnSend: false },
-      kubernetesDiagnostics: { sandboxStatus: {} },
+      kubernetesDiagnostics: { recordStatus: {} },
     })
   );
 }
