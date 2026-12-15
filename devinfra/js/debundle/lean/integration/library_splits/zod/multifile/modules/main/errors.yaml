@@ -1,0 +1,19 @@
+members:
+  - name: node
+    selector:
+      binding: { name: node, kind: function_declaration }
+  - name: flattenError
+    selector:
+      binding: { name: flattenError, kind: function_declaration }
+  - name: formatError
+    selector:
+      binding: { name: formatError, kind: function_declaration }
+  - name: treeifyError
+    selector:
+      binding: { name: treeifyError, kind: function_declaration }
+  - name: toDotPath
+    selector:
+      binding: { name: toDotPath, kind: function_declaration }
+  - name: prettifyError
+    selector:
+      binding: { name: prettifyError, kind: function_declaration }

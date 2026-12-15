@@ -260,6 +260,28 @@ js_test(
 )
 
 js_test(
+    name = "zod_multifile_layout_test",
+    size = "medium",
+    args = ["$(rootpath :real_bundles/zod.mjs)"],
+    data = [
+        "entry_graph.mjs",
+        "zod/MULTIFILE_LAYOUT.md",
+        "zod/js-files.txt",
+        "zod/multifile/config.yaml",
+        "zod/multifile/modules/main/errors.yaml",
+        "zod/multifile/modules/main/format.yaml",
+        "zod/multifile/modules/main/iso_time.yaml",
+        ":real_bundles/zod.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "zod_multifile_layout_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "zod_object_spread_test",
     data = [
         "object_spread.mjs",
