@@ -17,6 +17,22 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## December Agentplane sampling and Qwen4
+
+On a 155,727-token prefix selected for prior reasoning failure, stock
+2.68 bpw Flash-Next produced sustained word salad on 3/4 unrestricted
+draws and 0/4 draws with top-k 20 and top-p 0.95 (`local~`). I also
+saw the failure with MTP disabled and no cached input. Two shorter
+prefixes did not trigger the same multilingual text detector.
+[Replay, controls and sample counts](runs/2026-12-14_qwen_sampling/README.md).
+
+On the same cards, Qwen4-35B-A3B UD-Q5_K_XL with llama.cpp retrieved
+three marked values in order at both **422,103 and 1,004,870 uncached
+input tokens**. Prefill took 62.8 and 204.5 s respectively (`local~`).
+Its chat template rejected medium reasoning effort. Two high-effort
+continuations of the Agentplane prefix decoded at 170 tok/s.
+[Qwen4 setup, tool and retrieval checks](runs/2026-12-14_qwen_sampling/README.md#separate-qwen4-35b-a3b-trial).
+
 ## December cluster TabbyAPI quant comparison
 
 At 261K input tokens with zero cached tokens, 3.18 bpw generated 512 tokens
