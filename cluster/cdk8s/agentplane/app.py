@@ -133,13 +133,13 @@ class App(Construct):
             self,
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            # The App reads Sandboxes and templates through EnvironmentService. Its only Kubernetes call is the
-            # operator's console stream, which attaches to the Sandbox VM's serial console.
+            # The console checks the VMI UID and Sandbox label on both sides of the name-based attach.
             rules=[
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
-                )
+                ),
+                RolePolicyRule(resources=[custom_resource("kubevirt.io", "virtualmachineinstances")], verbs=["get"]),
             ],
         )
         RoleBinding(

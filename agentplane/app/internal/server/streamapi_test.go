@@ -31,7 +31,7 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 	ids := uuid.NewString()
 	for _, path := range []string{
 		"/upstream/notifications/v1/sessions/" + ids + "/subscriptions:watch",
-		"/sandboxes/demo/console/stream",
+		"/environment-uids/demo/console/stream",
 		"/upstream/dispatcher/v1/items",
 		"/upstream/actions/v1/items",
 		"/upstream/connections/v1/items",

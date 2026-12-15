@@ -7901,6 +7901,12 @@ rules:
       - virtualmachineinstances/console
     verbs:
       - get
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

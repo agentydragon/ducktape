@@ -2672,7 +2672,7 @@ routes.unshift(
   ],
   [
     "GET",
-    /^\/sandboxes\/[^/]+\/console\/stream$/,
+    /^\/environment-uids\/[^/]+\/console\/stream$/,
     (_match, _query, signal) => eventStream("output", btoa("guest console output\r\n"), signal),
   ]
 );

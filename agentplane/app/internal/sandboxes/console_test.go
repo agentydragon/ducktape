@@ -4,18 +4,39 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"k8s.io/client-go/rest"
 	kvcorev1 "kubevirt.io/client-go/kubevirt/typed/core/v1"
 )
 
+func target() *identitypb.EnvironmentTarget {
+	return &identitypb.EnvironmentTarget{Namespace: "sandbox-ns", Name: "sandbox-vmi", Uid: "sandbox-uid"}
+}
+
 func consoleConnector(t *testing.T, handler http.HandlerFunc) *ConsoleConnector {
+	return withInstance(t, handler, func(int32) (string, string) { return "instance", target().Uid })
+}
+
+func withInstance(t *testing.T, attach http.HandlerFunc, metadata func(int32) (string, string)) *ConsoleConnector {
+	var reads atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/console") {
+			attach(w, r)
+			return
+		}
+		uid, owner := metadata(reads.Add(1))
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"apiVersion":"kubevirt.io/v1","kind":"VirtualMachineInstance","metadata":{"name":"sandbox-vmi","namespace":"sandbox-ns","uid":%q,"labels":{"agentplane.allegedly.works/sandbox-uid":%q}}}`, uid, owner)
+	})
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
@@ -52,7 +73,7 @@ func TestConsoleConnectorReadsBinaryFramesAndCancelsIdleAttach(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	stream, err := connector.Open(ctx, "sandbox-ns", "sandbox-vmi")
+	stream, err := connector.Open(ctx, target())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +108,7 @@ func TestConsoleConnectorReportsKubeVirtRefusalAsUnavailable(t *testing.T) {
 	connector := consoleConnector(t, func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "console in use", http.StatusConflict)
 	})
-	_, err := connector.Open(t.Context(), "sandbox-ns", "sandbox-vmi")
+	_, err := connector.Open(t.Context(), target())
 	var unavailable *ConsoleUnavailableError
 	if !errors.As(err, &unavailable) || unavailable.Status != 409 ||
 		unavailable.Error() != "sandbox sandbox-vmi has no attachable VM console: Kubernetes answered 409" {
@@ -102,7 +123,41 @@ func TestConsoleConnectorHonorsCanceledContextBeforeAttach(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := connector.Open(ctx, "sandbox-ns", "sandbox-vmi"); !errors.Is(err, context.Canceled) {
+	if _, err := connector.Open(ctx, target()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled console attach = %v", err)
+	}
+}
+
+func TestConsoleRefusesReplacementBeforeAttach(t *testing.T) {
+	c := withInstance(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("attached to replacement")
+		w.WriteHeader(http.StatusForbidden)
+	}, func(int32) (string, string) { return "instance", "replacement" })
+	if stream, err := c.Open(t.Context(), target()); err == nil || stream != nil {
+		t.Fatal("returned a replacement console")
+	}
+}
+
+func TestConsoleDiscardsStreamWhenInstanceChangesDuringAttach(t *testing.T) {
+	closed := make(chan struct{})
+	c := withInstance(t, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := kvcorev1.NewUpgrader().Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ws.Close()
+		_, _, _ = ws.ReadMessage()
+		close(closed)
+	}, func(i int32) (string, string) { return fmt.Sprint(i), target().Uid })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if stream, err := c.Open(ctx, target()); err == nil || stream != nil {
+		t.Fatal("returned an unverified stream")
+	}
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("unverified console remained attached")
 	}
 }
