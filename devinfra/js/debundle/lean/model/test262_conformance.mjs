@@ -41,23 +41,68 @@ function comparisonError(file, category, detail, cause) {
   return error;
 }
 
-export function harnessError(file, phase, cause) {
+function harnessError(file, phase, cause) {
   return comparisonError(file, "harness error", `${phase} failed: ${describeError(cause)}`, cause);
 }
 
+// These scripts have one entry and no recording. Run.lean reports pending jobs
+// only for normal, throw and unknown. A successful run must drain the queue.
+function validReply(result) {
+  const strings = (xs) => Array.isArray(xs) && xs.every((x) => typeof x === "string");
+  const nat = (n) => Number.isSafeInteger(n) && n >= 0;
+  if (
+    !result ||
+    typeof result.detail !== "string" ||
+    typeof result.world !== "string" ||
+    !strings(result.out) ||
+    !Array.isArray(result.order) ||
+    !nat(result.region) ||
+    !nat(result.handed) ||
+    result.left !== 0 ||
+    result.hostLeft !== 0
+  ) {
+    return false;
+  }
+  if (result.end === "malformed") return result.order.length === 0 && result.pendingJobs === null;
+  if (result.order.length !== 1 || result.order[0] !== "main") return false;
+  switch (result.end) {
+    case "normal":
+      return result.pendingJobs === 0 && result.detail === "";
+    case "throw":
+    case "unknown":
+      return nat(result.pendingJobs);
+    case "fuel":
+    case "violated":
+      return result.pendingJobs === null;
+    default:
+      return false;
+  }
+}
+
 function coreJSFailure(file, result) {
-  if (result.end === "unknown") {
-    return comparisonError(file, "unsupported", `CoreJS stopped: ${result.detail}`);
+  if (!validReply(result)) {
+    return comparisonError(file, "harness error", `invalid CoreJS reply: ${JSON.stringify(result)}`);
   }
   if (result.world !== "") {
     return comparisonError(file, "unsupported", `CoreJS made an unrecorded host call: ${result.world}`);
   }
-  if (result.end !== "normal") {
-    return comparisonError(
-      file,
-      "genuine mismatch",
-      `Node controls passed, but CoreJS ended ${result.end}: ${result.detail}`
-    );
+  switch (result.end) {
+    case "normal":
+      return;
+    case "fuel":
+      return comparisonError(file, "execution budget", "CoreJS exhausted its fuel");
+    case "violated":
+      return comparisonError(file, "violated premise", result.detail);
+    case "malformed":
+      return comparisonError(file, "unsupported", `CoreJS rejected the AST: ${result.detail}`);
+    case "unknown":
+      return comparisonError(file, "unsupported", `CoreJS stopped: ${result.detail}`);
+    case "throw":
+      return comparisonError(
+        file,
+        "genuine mismatch",
+        `Node controls passed, but CoreJS ended throw: ${result.detail}`
+      );
   }
 }
 
@@ -81,11 +126,16 @@ export function runJsonTool(file, phase, executable, args, { parser = false } = 
     }
     throw harnessError(file, phase, error);
   }
+  let output;
   try {
-    return JSON.parse(stdout);
+    output = JSON.parse(stdout);
   } catch (error) {
     throw harnessError(file, `${phase} output was not JSON`, error);
   }
+  if (parser && (output?.type !== "Program" || !Array.isArray(output.body))) {
+    throw comparisonError(file, "harness error", `${phase} did not return an ESTree Program`);
+  }
+  return output;
 }
 
 export function inventory(suite, results) {
@@ -101,7 +151,9 @@ export function inventory(suite, results) {
   if (results !== undefined) {
     for (const row of rows) row.observed = null;
     for (const line of readFileSync(results, "utf8").split("\n").filter(Boolean)) {
-      const { id, suite: owner, ...observed } = JSON.parse(line);
+      const record = JSON.parse(line);
+      assert(record && typeof record === "object" && !Array.isArray(record), "invalid Test262 record");
+      const { id, suite: owner, ...observed } = record;
       const row = byId.get(id);
       assert(row && row.suite === owner, `unexpected Test262 result: ${owner}/${id}`);
       assert(row.observed === null, `duplicate Test262 result: ${id}`);
@@ -110,11 +162,14 @@ export function inventory(suite, results) {
         assert.equal(observed.outcome, outcome, `inconsistent Test262 outcome: ${id}`);
       } else {
         // Parser refusals and broken controls can fail before CoreJS replies.
-        assert(
-          observed.error && ["unsupported", "harness error"].includes(observed.outcome),
-          `missing CoreJS reply: ${id}`
-        );
+        assert(["unsupported", "harness error"].includes(observed.outcome), `missing CoreJS reply: ${id}`);
       }
+      assert(
+        observed.outcome === "pass"
+          ? observed.error === undefined
+          : typeof observed.error === "string" && observed.error.length > 0,
+        `invalid Test262 diagnostic: ${id}`
+      );
       row.observed = observed;
     }
   }
@@ -152,7 +207,10 @@ function runCase(file, tmpdir) {
       vm.runInNewContext(`${directive}\n${harness}\n${source}`, {}, { filename: file });
     } catch (error) {
       const mode = directive === "" ? "sloppy" : "strict";
-      throw harnessError(file, `Node ${mode} reference control`, error);
+      // The next script runs in a fresh realm with independent controls.
+      const failure = harnessError(file, `Node ${mode} reference control`, error);
+      failure.caseLocal = true;
+      throw failure;
     }
   }
   const input = path.join(tmpdir, `test262-${path.basename(file)}`);
@@ -180,6 +238,7 @@ export function runTest262Conformance(suite, files) {
     throw comparisonError("<test harness>", "harness error", "TEST_TMPDIR is missing");
   }
   const report = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "test262.jsonl");
+  const failures = [];
   for (const [index, file] of files.entries()) {
     const row = { suite, id: ids[index] };
     try {
@@ -189,9 +248,14 @@ export function runTest262Conformance(suite, files) {
     } catch (error) {
       row.outcome = error.category ?? "harness error";
       row.error = error.message;
-      throw error;
+      if (row.outcome === "harness error" && !error.caseLocal) throw error;
+      failures.push(error);
     } finally {
       appendFileSync(report, JSON.stringify(row) + "\n");
     }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, `${failures.length} Test262 cases failed in ${suite}`);
   }
 }
