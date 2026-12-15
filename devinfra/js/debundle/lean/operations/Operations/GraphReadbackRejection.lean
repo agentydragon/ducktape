@@ -33,29 +33,25 @@ Keep that state so we can distinguish jobs enqueued by the handler from
 those triggered by reject. A throw from reject itself is outside the catch. -/
 def rejectThrow (fuel : Nat) (capability : PromiseCapability) (handler : Addr)
     (arg : Val) : M w (Val × State w) := do
-  let .error reason ← attempt (callFn fuel (.obj handler) .undef [arg])
-    | unknown "expected a throw from the then handler"
-  let thrown ← getState
-  let .undef ← callFn fuel capability.reject .undef [reason]
-    | unknown "unsupported then reject result"
+  let job := Job.reaction .fulfill (some capability) (some (.obj handler)) arg
+  let (completion, thrown) ← observeReaction fuel job "unsupported then reject result"
+  let .error reason := completion | unknown "expected a throw from the then handler"
   pure (reason, thrown)
 
 theorem rejectThrow_success {fuel : Nat} {capability : PromiseCapability}
     {handler : Addr} {arg reason : Val} {before thrown after : State w}
     (ok : rejectThrow fuel capability handler arg before = .ok (reason, thrown) after) :
-    callFn fuel (.obj handler) .undef [arg] before = .throw reason thrown ∧
-      callFn fuel capability.reject .undef [reason] thrown = .ok .undef after := by
-  unfold rejectThrow at ok
-  cases invoked : callFn fuel (.obj handler) .undef [arg] before with
-  | throw value mid =>
-    simp only [M.bind_apply, attempt, invoked, getState] at ok
-    cases rejected : callFn fuel capability.reject .undef [value] mid with
-    | ok result settled =>
-      cases result <;> simp [rejected, pure, unknown] at ok
-      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := ok
-      exact ⟨rfl, rejected⟩
-    | _ => simp [rejected] at ok
-  | _ => simp [M.bind_apply, attempt, invoked, unknown] at ok
+    ∃ later, before.jobs.toList = .reaction .fulfill (some capability) (some (.obj handler)) arg :: later ∧
+      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+        .throw reason thrown ∧
+      Machine.call true fuel capability.reject .undef [reason] thrown = .ok .undef after := by
+  cases ran : observeReaction fuel (.reaction .fulfill (some capability) (some (.obj handler)) arg) "unsupported then reject result" before with
+  | ok pair settled =>
+    obtain ⟨completion, mid⟩ := pair
+    cases completion <;> simp [rejectThrow, M.bind_apply, ran, pure, unknown] at ok
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := ok
+    exact observeReaction_calls ran
+  | _ => simp [rejectThrow, M.bind_apply, ran] at ok
 
 /-- One fulfilled reaction, bounded to a handler that throws. Neither
 the old tail nor any jobs triggered by rejection are executed here. -/
@@ -63,7 +59,7 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (cells : Cells) : M w (Observation × State w) := do
   let .obj derived ← readCell cells.derived
     | unknown "expected an exported derived Promise"
-  let (promise, capability, handler, arg) ← takeThenHead valid fun state handler =>
+  let (promise, capability, handler, arg) ← checkThenHead valid fun state handler =>
     match (state.objAt handler).bind Obj.code with
     | some (.closure _ captured _) =>
       captured.vars.lookup "progress" == some cells.progress &&

@@ -11,31 +11,27 @@ open CoreJS
 
 variable {w : World}
 
-/-- A normally returning fulfillment or rejection handler resolves its
-own capability. Only accept an immediate fulfillment with that exact
-value. Throws, unsupported resolution and fuel stops propagate. -/
-def resolveReturn (fuel : Nat) (cap : PromiseCapability) (handler : Addr) (arg : Val) : M w Val := do
-  let value ← callFn fuel (.obj handler) .undef [arg]
-  let .undef ← callFn fuel cap.resolve .undef [value]
-    | unknown "unsupported then resolve result"
+/-- Accept only a normal handler return with an undefined resolver result. -/
+def resolveReturn (fuel : Nat) (kind : ReactionType) (cap : PromiseCapability)
+    (handler : Addr) (arg : Val) : M w Val := do
+  let job := Job.reaction kind (some cap) (some (.obj handler)) arg
+  let (completion, _) ← observeReaction fuel job "unsupported then resolve result"
+  let .ok value := completion | unknown "expected a normal reaction return"
   pure value
 
-theorem resolveReturn_success {fuel : Nat} {cap : PromiseCapability}
+theorem resolveReturn_success {fuel : Nat} {kind : ReactionType} {cap : PromiseCapability}
     {handler : Addr} {arg value : Val} {before after : State w}
-    (ok : resolveReturn fuel cap handler arg before = .ok value after) :
-    ∃ returned, callFn fuel (.obj handler) .undef [arg] before = .ok value returned ∧
-      callFn fuel cap.resolve .undef [value] returned = .ok .undef after := by
+    (ok : resolveReturn fuel kind cap handler arg before = .ok value after) :
+    ∃ later returned, before.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
+      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+        .ok value returned ∧
+      Machine.call true fuel cap.resolve .undef [value] returned = .ok .undef after := by
   unfold resolveReturn at ok
-  cases invoked : callFn fuel (.obj handler) .undef [arg] before with
-  | ok result returned =>
-    simp only [M.bind_apply, invoked] at ok
-    cases resolved : callFn fuel cap.resolve .undef [result] returned with
-    | ok v settled =>
-      cases v <;> simp [resolved, pure, unknown] at ok
-      obtain ⟨rfl, rfl⟩ := ok
-      exact ⟨returned, rfl, resolved⟩
-    | _ => simp [resolved] at ok
-  | _ => simp [M.bind_apply, invoked] at ok
+  obtain ⟨⟨completion, returned⟩, settled, ran, done⟩ := bind_ok ok
+  cases completion <;> simp [pure, unknown] at done
+  obtain ⟨rfl, rfl⟩ := done
+  obtain ⟨later, fifo, calls⟩ := observeReaction_calls ran
+  exact ⟨later, returned, fifo, calls⟩
 
 /-- The expected record is only a check. The actual FIFO supplies
 the handler, argument and capability to the two calls. -/
@@ -43,28 +39,30 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (capture : State w → Addr → Bool) (expected : Job) : M w Val := do
   unless (← getState).jobs[0]? == some expected do unknown "unexpected FIFO head"
   let .reaction kind .. := expected | unknown "expected an ordinary reaction"
-  let (promise, cap, handler, arg) ← takeReactionHead kind valid capture
-  let value ← resolveReturn fuel cap handler arg
+  let (promise, cap, handler, arg) ← checkReactionHead kind valid capture
+  let value ← resolveReturn fuel kind cap handler arg
   unless (← getNonProxyObj promise).promise == some (.fulfilled value) do
     unknown "the reaction did not fulfill its own capability with the returned value"
   pure value
 
-/-- The resolver is the one returned by the checked dequeue. Its call
+/-- The resolver belongs to the checked FIFO head. Its call
 starts in the handler's actual return state and produces the recorded state. -/
 theorem step_resolver {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
     {capture : State w → Addr → Bool} {kind : ReactionType} {capability : Option PromiseCapability}
     {callback : Option Val} {argument value : Val} {before after : State w}
     (ok : step fuel valid capture (.reaction kind capability callback argument) before = .ok value after) :
-    ∃ promise cap handler arg ready returned,
-      takeReactionHead kind valid capture before = .ok (promise, cap, handler, arg) ready ∧
-      callFn fuel (.obj handler) .undef [arg] ready = .ok value returned ∧
-      callFn fuel cap.resolve .undef [value] returned = .ok .undef after := by
+    ∃ promise cap handler arg later returned,
+      checkReactionHead kind valid capture before = .ok (promise, cap, handler, arg) before ∧
+      before.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
+      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+        .ok value returned ∧
+      Machine.call true fuel cap.resolve .undef [value] returned = .ok .undef after := by
   by_cases head : before.jobs[0]? = some (.reaction kind capability callback argument)
-  · cases taken : takeReactionHead kind valid capture before with
+  · cases taken : checkReactionHead kind valid capture before with
     | ok record ready =>
       obtain ⟨promise, cap, handler, arg⟩ := record
       simp [step, M.bind_apply, getState, head, taken, pure] at ok
-      cases resolved : resolveReturn fuel cap handler arg ready with
+      cases resolved : resolveReturn fuel kind cap handler arg ready with
       | ok result settled =>
         cases read : getNonProxyObj promise settled with
         | ok obj last =>
@@ -72,8 +70,9 @@ theorem step_resolver {fuel : Nat} {valid : State w → Addr → PromiseCapabili
           by_cases slot : obj.promise = some (.fulfilled result)
           · simp [resolved, read, slot] at ok
             obtain ⟨rfl, rfl⟩ := ok
-            obtain ⟨returned, invoked, finished⟩ := resolveReturn_success resolved
-            exact ⟨promise, cap, handler, arg, ready, returned, rfl, invoked, finished⟩
+            obtain rfl := checkReactionHead_same taken
+            obtain ⟨later, returned, fifo, invoked, finished⟩ := resolveReturn_success resolved
+            exact ⟨promise, cap, handler, arg, later, returned, rfl, fifo, invoked, finished⟩
           · simp [resolved, read, slot] at ok
             cases ok
         | _ => simp [resolved, read] at ok
