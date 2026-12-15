@@ -41,8 +41,8 @@ private def graph (arg : String) : IO GraphState := do
   let source := "const grant = 7; let live = 0; const deny = 2;" ++
     "function receive(next) { live = next; return live; }" ++
     "async function observe() { await 0; report(live); }" ++
-    "const registered = register(receive); const watch = observe();" ++
-    "const permitted = decide(" ++ arg ++ "); if (!permitted) receive(deny);" ++
+    "const registered = register(receive); const staged = receive(deny); const watch = observe();" ++
+    "const permitted = decide(" ++ arg ++ "); const seen = receive(live); if (!permitted) receive(deny);" ++
     "export { registered, watch, live as current, receive as send };"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
@@ -64,7 +64,12 @@ private def exercise (answer : Answer) (p : Program) (d : Display) (expected : F
     | throw (IO.userError "missing callback")
   unless a.cut.callee == .host "register" && a.cut.argument == .obj fn && a.cut.result == reg &&
       a.cut.atCall.jobs.isEmpty do throw (IO.userError "wrong first cut")
-  let b ← IO.ofExcept (a.next 1)
+  if (a.next 0).isOk then throw (IO.userError "global cut accepted lexical call")
+  let staged ← IO.ofExcept (a.next 0 .lexical)
+  let _ ← IO.ofExcept (staged.cut.expect (.obj fn) (.num 2))
+  if (staged.next 0 .lexical).isOk then throw (IO.userError "accepted intervening nullary call")
+  if (staged.next 1 .lexical).isOk then throw (IO.userError "lexical cut accepted global call")
+  let b ← IO.ofExcept (staged.next 1)
   unless b.cut.callee == .host "decide" && b.cut.argument == .num expected &&
       b.cut.atCall.world.handed[0]? == some fn && b.cut.atCall.jobs.size == 1 &&
       (b.cut.atCall.cellAt reg).bind Binding.value == some (.bool true) do
@@ -79,20 +84,30 @@ private def exercise (answer : Answer) (p : Program) (d : Display) (expected : F
     let .reported v := t.world.state | throw (IO.userError "missing report")
     unless v == finalValue && t.jobs.isEmpty do throw (IO.userError "wrong report")
   match answer, b.cut.resume b.cut.production with
-  | .decline, .unknown _ _ => pure ()
+  | .decline, .unknown _ t =>
+    if (b.next 0 .lexical).isOk || t.jobs != b.cut.atCall.jobs then
+      throw (IO.userError "declined decision advanced the cursor or ran a job")
   | .refuse, .throw (.str "refused") t =>
+    if (b.next 0 .lexical).isOk then throw (IO.userError "cursor advanced after throw")
     unless t.jobs == b.cut.atCall.jobs && (t.cellAt live).bind Binding.value == some (.num expected) &&
         (t.cellAt b.cut.result).bind Binding.value == none do
       throw (IO.userError "throw lost pending work or ran the suffix")
     let .ok () drained := Machine.drainJobs 256 256 t | throw (IO.userError "checkpoint failed")
     checkReport drained
   | .grant, .ok () t | .deny, .ok () t =>
+    let seen ← IO.ofExcept (b.next 0 .lexical)
+    let _ ← IO.ofExcept (seen.cut.expect (.obj fn) (.num expected))
+    if expected != 2 && (seen.cut.expect (.obj fn) (.num 2)).isOk then
+      throw (IO.userError "accepted stale lexical argument from before reentry")
+    if (seen.cut.expect (.host "decide") (.num expected)).isOk then
+      throw (IO.userError "accepted stale callee")
+    have _mixed := seen.reached.program
     unless t.jobs == b.cut.atCall.jobs && (t.cellAt live).bind Binding.value == some (.num finalValue) do
       throw (IO.userError "wrong pre-drain state")
     let .ok () drained := Machine.drainJobs 256 256 t | throw (IO.userError "drain failed")
     checkReport drained
   | _, _ => throw (IO.userError "unexpected decision completion")
-  if (a.next 0).isOk then throw (IO.userError "accepted intervening nullary call")
+
 
 public def main : IO Unit := do
   let base ← graph "grant"
