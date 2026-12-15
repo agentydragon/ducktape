@@ -1,0 +1,54 @@
+module
+
+public import EsmSplit.CoreJS.CallbackHandle
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+public section
+
+namespace CoreJS.Error
+
+open LinkedBehavior
+
+variable {W : World}
+
+/-- Allocation returns a canonical handle to a fresh heap object. Even an
+earlier handoff of an Error with the same prototype and message keeps its
+own slot and object. No premise on the contents of the old table is needed. -/
+theorem perform_newError (call : Call W) (construct : Val → List Val → M W Val)
+    (code : Nat) (cells : List (Option Addr)) (s : State W) {objs kind proto}
+    (row : s.heap[s.region]? = some objs) (found : prototype? W.errorRealm kind = some proto)
+    (message : Option JSString) :
+    ∃ a k t, perform call construct code cells (.newError kind message) s = .ok (.value (.handle k)) t ∧
+      s.objAt a = none ∧ CallbackHandle.Holds t k a (object proto message) ∧
+      fromW (.handle k) t = .ok (.obj a) t ∧
+      ∀ j b o, CallbackHandle.Holds s j b o → CallbackHandle.Holds t j b o ∧ b ≠ a ∧ j ≠ k := by
+  have allocates : ∃ a u, alloc (object proto message) s = .ok a u := by simp [alloc, row]
+  obtain ⟨a, u, step⟩ := allocates
+  obtain ⟨fresh, ext⟩ := alloc_ok step
+  obtain ⟨k, t, hand, held⟩ := CallbackHandle.handoff (alloc_objAt step)
+  refine ⟨a, k, t, ?_, fresh, held, held.resolve, ?_⟩
+  · simp only [perform, allocate, found, M.bind_apply, step]
+    change (toW (.obj a) >>= fun value => pure (Told.value value)) u = _
+    rw [M.bind_apply, hand]
+    rfl
+  · intro j b o old
+    have prior : CallbackHandle.Holds u j b o :=
+      ⟨by rw [ext.world]; exact old.1, ext.objs b o old.2⟩
+    have different : b ≠ a := by
+      rintro rfl
+      rw [old.2] at fresh
+      contradiction
+    have kept := prior.after_handoff hand
+    exact ⟨kept, different, kept.distinct held different⟩
+
+/-- Throwing the resolved identity exposes the live record in the existing
+throw observation, including changes made by a catch before rethrow. -/
+theorem thrown_view {s : State W} {a : Addr} {o : Obj} (atObj : s.objAt a = some o) :
+    (Val.obj a).engineError = false ∧ View s (.obj a) (.obj a) = some (.inl o) := by
+  have exposed : Exposed s (.obj a) (.obj a) := .thrown (by simp [Val.nodes])
+  exact ⟨rfl, by simp [View, exposed, content, atObj]⟩
+
+end CoreJS.Error
+
+end

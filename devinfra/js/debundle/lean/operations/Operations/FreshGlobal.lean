@@ -86,7 +86,6 @@ def world (base : World) (keys : List String) : World where
   step := fun f t args s => let (v, next) := base.step f t args s.1; (v, next, s.2)
   talk := fun msg s => let (v, next) := base.talk msg s.1; (v, next, s.2)
   integerElement := fun a n s => base.integerElement a n s.1
-  errorInstance := fun owner s => base.errorInstance owner s.1
   globalTypeof := fun name s =>
     if name == "globalThis" then some (.ret (.str "object"), s)
     else if owns keys "globalThis" name then

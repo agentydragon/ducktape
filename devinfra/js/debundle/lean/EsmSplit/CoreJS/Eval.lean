@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.ModuleOrder
 public import Std.Data.HashMap.Lemmas
 
@@ -257,6 +258,9 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       | some p =>
         some <$> requireObj "object prototype" (← fromW p)
     pure (.value (← toW (.obj (← alloc { proto := parent, props := [] }))))
+  | .newError kind message => do
+    let addr ← Error.allocate kind message
+    pure (.value (← toW (.obj addr)))
   | .newIntegerView name backing length target => do
     let some kind := IntegerViewKind.ofName? name
       | unknown "unknown typed array constructor"
@@ -668,8 +672,8 @@ arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
   if snapshot.isSome &&
       ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
-       (name == NativeErrorKind.type.identity &&
-        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+       NativeErrorKind.all.any (fun k => name == k.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor k)))) then
     .host name
   else target
 

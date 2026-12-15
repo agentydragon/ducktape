@@ -57,6 +57,7 @@ inductive Frame where
   | regexTest (pending : RegExpTest.Pending)
   | apply (pending : ApplyArrayLike.Pending)
   | forward
+  | raiseError
   | proxyType (target handler : WVal)
   | objectAssign (pending : ObjectAssign.Pending)
   | objectNewTargetPrototype
@@ -66,7 +67,6 @@ structure State where
   /-- Ordered calls observed during synchronous startup. -/
   calls : Array String := #[]
   memory : TypedArrays.Memory := { littleEndian := true }
-  errors : Array ErrorInstance := #[]
   imports : Array JSString := #[]
   boundFunctions : BoundFunctions.State := {}
   promises : PromiseSetup.State := {}
@@ -194,34 +194,19 @@ def hostObject (name : String) : Option HostObjectIdentity :=
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
       name.startsWith "callable proxy " || name.startsWith "object proxy " then
     some { identity := name }
-  else HostErrors.identity? name
+  else none
 
 def hostTypeof (name : String) : Option String :=
   if callable name || BoundFunctions.isIdentity name || name.startsWith "callable proxy " ||
       name == "%BigInt%" || name == "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
-  else if name == Symbol.prototypeHandle || FinalizationRegistry.isIdentity name || name.startsWith "object proxy " ||
-      (HostErrors.identity? name).isSome then some "object"
+  else if name == Symbol.prototypeHandle || FinalizationRegistry.isIdentity name || name.startsWith "object proxy " then some "object"
   else none
 
 open HostDispatch (continueWith)
 
-private def intrinsicErrorTarget : WVal → Bool
-  | .host name => name == Error.identity
-  | _ => false
-
-private def startError (s : State) (target : WVal) (args : List WVal) (construct : Bool) : Next :=
-  -- A plain call ignores its receiver. On construction it is newTarget:
-  -- only %Error% has the fixed prototype used by HostErrors.create.
-  if construct && !intrinsicErrorTarget target then
-    ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩
-  else
-    match HostErrors.create s.errors args with
-    | some (next, errors) => ⟨next, {s with errors}, none⟩
-    | none => ⟨.unknown "unsupported Error message coercion or options", s, none⟩
-
 /-- BigInt() on primitive arguments. Object conversion would need a
 ToPrimitive call and can run user code. -/
-private def bigIntCall (arg : WVal) : Request :=
+private def bigIntCall (config : Config) (arg : WVal) : Request :=
   match arg with
   | .prim (.bigint i) => .done (.prim (.bigint i))
   | .prim (.bool b) => .done (.prim (.bigint (if b then 1 else 0)))
@@ -233,24 +218,26 @@ private def bigIntCall (arg : WVal) : Request :=
     match BigInt.ofString? text with
     | some i => .done (.prim (.bigint i))
     | none => .throw (.error .syntax "invalid BigInt string")
-  | .prim .undef | .prim .null | .wellKnownSymbol _ =>
-    .throw (.error .type "cannot convert to BigInt")
+  | .prim .undef | .prim .null =>
+    -- Only the Node reference realm supplies these engine-specific messages.
+    match config.errorRealm with
+    | some .node =>
+      let text := match arg with
+        | .prim .null => "Cannot convert null to a BigInt"
+        | _ => "Cannot convert undefined to a BigInt"
+      .newError (some .type) (some text)
+    | _ => .throw (.error .type "cannot convert to BigInt")
+  | .wellKnownSymbol _ => .throw (.error .type "cannot convert to BigInt")
   | _ => .unknown "BigInt requires primitive conversion"
 
-def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
+def startNative (config : Config) (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
-  if fn == Error.identity then return startError s receiver args construct
-  -- Return an engine error value, not a throw. A subclass can supply a
-  -- different prototype, and options or non-string messages can run code.
-  if fn == NativeErrorKind.type.identity && construct then
-    let .host target := receiver | return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
-    unless target == fn do return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
-    let [.prim (.str message)] := args | return ⟨.unknown "TypeError requires one string message", s, none⟩
-    let some text := message.toString? | return ⟨.unknown "TypeError requires a well-formed string", s, none⟩
-    return ⟨.done (.error .type text), s, none⟩
+  if fn == Error.identity then return request s (Error.start none receiver args construct)
+  if let some kind := NativeErrorKind.all.find? (·.identity == fn) then
+    return request s (Error.start (some kind) receiver args construct)
   if fn == "%BigInt%" then
     if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
-    return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
+    return request s (bigIntCall config (args.headD (.prim .undef))) .raiseError
   if let some next := PromiseSetup.start fn receiver args construct s.promises then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
@@ -306,51 +293,51 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
 
-/-- Only a subsequent JavaScript throw raises this exact value. -/
-theorem typeError_message (platform : String → Bool) (s : State) (text : String) :
-    startNative platform (.host NativeErrorKind.type.identity (.host NativeErrorKind.type.identity)
-        [.prim (.str (.text text))] true) s = some ⟨.done (.error .type text), s, none⟩ := by
+/-- A direct constructor asks the evaluator for a fresh ordinary object.
+The forwarding frame returns its handle without raising it. -/
+theorem typeError_message (config : Config) (platform : String → Bool) (s : State) (text : JSString) :
+    startNative config platform (.host NativeErrorKind.type.identity (.host NativeErrorKind.type.identity)
+        [.prim (.str text)] true) s = some ⟨.newError (some .type) (some text), s, some .forward⟩ := by
   rfl
 
 /-- Exact conversion through native dispatch, without a frame or host effects. -/
-theorem bigint_from_string (platform : String → Bool) (s : State) (receiver : WVal)
+theorem bigint_from_string (config : Config) (platform : String → Bool) (s : State) (receiver : WVal)
     (text : JSString) (rest : List WVal) (n : Int) (parsed : BigInt.ofString? text = some n) :
-    startNative platform (.host "%BigInt%" receiver (.prim (.str text) :: rest) false) s =
+    startNative config platform (.host "%BigInt%" receiver (.prim (.str text) :: rest) false) s =
       some ⟨.done (.prim (.bigint n)), s, none⟩ := by
-  change some (⟨bigIntCall (.prim (.str text)), s, none⟩ : Next) = _
-  simp [bigIntCall, parsed]
+  change some (request s (bigIntCall config (.prim (.str text))) .raiseError) = _
+  rw [show bigIntCall config (.prim (.str text)) = .done (.prim (.bigint n)) by simp [bigIntCall, parsed]]
+  rfl
 
-theorem bigint_not_constructor (platform : String → Bool) (s : State) (target : WVal) (args : List WVal) :
-    startNative platform (.host "%BigInt%" target args true) s =
+theorem bigint_not_constructor (config : Config) (platform : String → Bool) (s : State) (target : WVal) (args : List WVal) :
+    startNative config platform (.host "%BigInt%" target args true) s =
       some ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩ := by
   rfl
 
-theorem bigint_object_refused (platform : String → Bool) (s : State) (receiver : WVal)
+theorem bigint_object_refused (config : Config) (platform : String → Bool) (s : State) (receiver : WVal)
     (key : Nat) (rest : List WVal) :
-    startNative platform (.host "%BigInt%" receiver (.handle key :: rest) false) s =
+    startNative config platform (.host "%BigInt%" receiver (.handle key :: rest) false) s =
       some ⟨.unknown "BigInt requires primitive conversion", s, none⟩ := by
   rfl
 
 /-- An alternate new target can supply a different prototype or throw during
 lookup. Refusal leaves the native state intact and installs no continuation. -/
-theorem error_alternate_target (platform : String → Bool) (s : State) (args : List WVal)
+theorem error_alternate_target (config : Config) (platform : String → Bool) (s : State) (args : List WVal)
     (target : WVal) (other : target ≠ .host Error.identity) :
-    startNative platform (.host Error.identity target args true) s =
+    startNative config platform (.host Error.identity target args true) s =
       some ⟨.unknown "Error construction requires the intrinsic Error new target", s, none⟩ := by
-  have h : intrinsicErrorTarget target = false := by
-    cases target <;> simp_all [intrinsicErrorTarget]
-  change some (startError s target args true) = _
-  simp [startError, h]
+  change some (request s (Error.start none target args true)) = _
+  cases target <;> simp_all [Error.start] <;> rfl
 
 /-- A plain call uses the intrinsic prototype even with an arbitrary receiver. -/
-theorem error_call_receiver (platform : String → Bool) (s : State) (args : List WVal) (receiver : WVal) :
-    startNative platform (.host Error.identity receiver args false) s =
-      startNative platform (.host Error.identity (.host Error.identity) args true) s := by
+theorem error_call_receiver (config : Config) (platform : String → Bool) (s : State) (args : List WVal) (receiver : WVal) :
+    startNative config platform (.host Error.identity receiver args false) s =
+      startNative config platform (.host Error.identity (.host Error.identity) args true) s := by
   rfl
 
-def start (services : Services Input) (platformCallable : String → Bool) (msg : Told)
+def start (config : Config) (services : Services Input) (platformCallable : String → Bool) (msg : Told)
     (s : State) (input : Input) : Option (HostDispatch.Next (State × Input) Frame) :=
-  let startOther := fun (_ : Unit) => (startNative platformCallable msg s).map (·.map (·, input) id)
+  let startOther := fun (_ : Unit) => (startNative config platformCallable msg s).map (·.map (·, input) id)
   match msg with
   | .host name receiver args construct =>
     match call? name, receiver, args, construct with
@@ -401,14 +388,24 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
   | .proxyType target handler, .value (.prim (.str ty)) =>
     let tag := if ty == "function" then "callable proxy" else "object proxy"
     ⟨.done (.host s!"{tag} {s.proxies.size}"), {s with proxies := s.proxies.push (target, handler)}, none⟩
+  | .raiseError, .value (.handle k) => ⟨.throw (.handle k), s, none⟩
   | .forward, _ | _, .threw _ => ⟨forwarded, s, none⟩
   | _, _ => ⟨.unknown "unexpected host response", s, none⟩
+
+/-- Failed conversion requests the realm's TypeError. The continuation
+raises exactly the handle supplied by the allocator, without a second copy. -/
+theorem bigint_null_throws (platform : String → Bool) (s : State) (receiver : WVal)
+    (rest : List WVal) (k : Nat) :
+    startNative { errorRealm := some .node } platform (.host "%BigInt%" receiver (.prim .null :: rest) false) s =
+      some ⟨.newError (some .type) (some "Cannot convert null to a BigInt"), s, some .raiseError⟩ ∧
+    resume .raiseError (.value (.handle k)) s = ⟨.throw (.handle k), s, none⟩ := by
+  exact ⟨rfl, rfl⟩
 
 structure RealmState extends State where
   pending : List Frame := []
   functions : Array DynamicFunction.Body := #[]
 
-def bareStart (allowCompilation : Bool) (msg : Told) (s : RealmState) :
+def bareStart (config : Config) (allowCompilation : Bool) (msg : Told) (s : RealmState) :
     Option (HostDispatch.Next RealmState Frame) := do
   if allowCompilation then
     if let some (answer, functions) := DynamicFunction.start "globalThis" msg s.functions then
@@ -416,14 +413,14 @@ def bareStart (allowCompilation : Bool) (msg : Told) (s : RealmState) :
   -- The generic native dispatcher must never retry an unpermitted or
   -- unrecognized Function constructor request.
   guard (!(msg matches .host IntrinsicName.function ..))
-  let next ← start Services.empty (fun _ => false) msg s.toState ()
+  let next ← start config Services.empty (fun _ => false) msg s.toState ()
   return next.map (fun (js, _) => {s with toState := js}) id
 
 /-- Aliasing or rebinding the callee cannot enable string compilation.
 Once dispatch resolves to %Function%, neither a call nor construction gets
 an answer from the bare world without permission, even during reentry. -/
-theorem function_disabled (receiver : WVal) (args : List WVal) (construct : Bool) (s : RealmState) :
-    bareStart false (.host IntrinsicName.function receiver args construct) s = none := by
+theorem function_disabled (config : Config) (receiver : WVal) (args : List WVal) (construct : Bool) (s : RealmState) :
+    bareStart config false (.host IntrinsicName.function receiver args construct) s = none := by
   cases construct <;> rfl
 
 /-- The bare ECMAScript host model; Web adds its own start/resume handlers to
@@ -432,7 +429,6 @@ the same driver. Neither model supplies the ambient binding premises. -/
   σ := RealmState
   init := {}
   errorRealm := config.errorRealm
-  errorInstance := fun owner s => HostErrors.lookup s.errors owner
   hostRef := fun ref s => (hostRef config ref s.toState).map fun (v, js) => (v, {s with toState := js})
   hostSet := fun owner key value s => (hostSet owner key value s.toState).map fun (v, js) => (v, {s with toState := js})
   hostGetValue := fun owner key s => (hostGetValue owner key s.toState).map fun (v, js) => (v, {s with toState := js})
@@ -447,7 +443,7 @@ the same driver. Neither model supplies the ambient binding premises. -/
     let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})
   talk := HostDispatch.talk
-    (bareStart allowCompilation)
+    (bareStart config allowCompilation)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
 

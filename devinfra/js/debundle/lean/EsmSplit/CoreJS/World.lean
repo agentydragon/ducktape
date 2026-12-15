@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ObjectModel
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error
 
 @[expose] public section
 
@@ -70,6 +70,9 @@ inductive Request where
   | construct (f : WVal) (args : List WVal)
   /-- A new object whose prototype is `proto`, or `Object.prototype`. -/
   | newObject (proto : Option WVal)
+  /-- Allocate an Error or NativeError in the current realm. Only the allocator
+  chooses its prototype and address. The reply is an ordinary handed handle. -/
+  | newError (kind : Option NativeErrorKind) (message : Option JSString)
   /-- A view with the fixed prototype of the observed native constructor. -/
   | newIntegerView (kind backing : String) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
@@ -137,10 +140,6 @@ structure HostObjectIdentity where
   this observation. -/
   builtinFunctionTag : Bool := false
 
-/-- An allocated ordinary Error. Only an explicit string creates an own message. -/
-structure ErrorInstance where
-  message : Option JSString
-
 /-- A supported initial snapshot for the host Error and DOMException constructors. -/
 inductive ErrorRealmSnapshot where
   | chromium
@@ -182,9 +181,6 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
-  /-- Inspect an allocated Error without invoking JavaScript. Unknown handles
-  do not supply evidence about own properties. -/
-  errorInstance : String → σ → Option ErrorInstance := fun _ _ => none
   /-- Snapshot a previously allocated view's in-bounds integer element.
   This reads private bytes, without invoking JavaScript. Missing storage
   or a mismatch with the heap view must return no answer. -/

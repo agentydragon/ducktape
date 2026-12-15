@@ -57,10 +57,6 @@ private def derived (base : Expr) : Expr := .derived (.fixed "Derived") false ba
 private def runExpr (world : World) (expr : Expr) : Res world Val :=
   evalExpr 50 ⟨[], .undef, none⟩ expr { initialState world 1 [] with region := 1 }
 
-private def hostIdentityName : Val → String
-  | .host name => name
-  | _ => "non-host error"
-
 private def heritage (expr : Expr) : M realm Bool := do
   let eval := evalExpr 50 ⟨[], .undef, none⟩
   let call := callFn 50
@@ -229,7 +225,7 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let sameAsCall ← lift (strictEq original called errorInstanceWorld.hostObject)
   let distinctFromCall := !sameAsCall
   unless distinctFromCall do
-    unknown s!"new Error and Error call reused {hostIdentityName original} / {hostIdentityName called}"
+    unknown "new Error and Error call reused an address"
   let escapedMessage ← getProp call escaped (.str "message")
   let calledMessage ← getProp call called (.str "message")
   let otherMessage ← getProp call samePayload (.str "message")
@@ -252,15 +248,15 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
 
 private def checkConstructionBoundaries : IO Unit := do
   let state := initialState errorInstanceWorld 1 []
-  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") state |
-    throw (IO.userError "unallocated Error handle supplied an own property answer")
-  let .ok error next := evalExpr 100 ⟨[], .undef, none⟩ (.new (binding "Error") []) state |
-    throw (IO.userError "Error allocation failed")
-  let .unknown .. := getOwnPropertyDescriptor error (.str "stack") next |
+  let .ok (.obj a) next := evalExpr 100 ⟨[], .undef, none⟩ (.new (binding "Error") []) state |
+    throw (IO.userError "Error allocation did not yield a heap address")
+  unless (next.objAt a).any (·.proto == some chromiumErrorProto) &&
+      (state.objAt a).isNone do
+    throw (IO.userError "Error allocation did not extend the heap with the live prototype")
+  let .unknown .. := getOwnPropertyDescriptor (.obj a) (.str "stack") next |
     throw (IO.userError "unmodeled stack descriptor was decided")
-  match strictEq (.host "Error instance 0") (.host "Error instance 1") errorInstanceWorld.hostObject with
-  | .ok false => pure ()
-  | _ => throw (IO.userError "fresh Error host identities compared equal")
+  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") next |
+    throw (IO.userError "a string forged an Error handle")
   for expr in [
       .new (binding "Error") [.num 1],
       .call (binding "Error") [.num 1],

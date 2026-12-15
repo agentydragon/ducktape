@@ -260,7 +260,6 @@ continuation stack, so calls can cross the boundary in either direction. -/
   σ := RealmState Input
   init := {input := services.initial}
   errorRealm := config.errorRealm
-  errorInstance := fun owner s => HostErrors.lookup s.errors owner
   hostRef := fun r s =>
     ((ECMAScriptStartup.hostRef config.toConfig r s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowRef config r s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
@@ -287,7 +286,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
   talk := HostDispatch.talk
     (fun msg s =>
       ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
-      ((ECMAScriptStartup.start services callable msg s.toWindow.toState s.input).map fun next =>
+      ((ECMAScriptStartup.start config.toConfig services callable msg s.toWindow.toState s.input).map fun next =>
         next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
         (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)
     (fun frame msg s =>

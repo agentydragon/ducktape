@@ -1770,10 +1770,10 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
 - `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
   loop's turns and the call depth, so an endless loop or recursion stops here in
   about 0.1 s.
-- `engine-error`: an error the engine raised (a `TypeError` from calling a
-  non-function, say) went uncaught. CoreJS's message for it is model text, not
-  the engine's operand-specific one, so no certificate equates two such throws.
-  `end: threw` is left for values the program throws.
+- `engine-error` indicates an uncaught diagnostic with model-specific text,
+  such as calling a non-function. No certificate equates two such diagnostics.
+  An uncaught [allocated error object](../model/README.md#error-identities)
+  gives `end: threw`, including the supported Node `BigInt` failures.
 
 When a host reference goes unanswered, `cause` stays `reference-world` and
 `reference.unansweredHostRef` identifies the request: a `binding` with a

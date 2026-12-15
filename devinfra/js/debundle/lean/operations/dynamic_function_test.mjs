@@ -191,9 +191,8 @@ test("the accepted spelling selects the Function body but cannot grant compilati
         assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
       } else {
         assert.equal(verdict.certificateStartup, undefined);
-        assert.equal(verdict.reference.end, "stopped");
-        if (permitted) assert.equal(verdict.reference.cause, "engine-error");
-        else assert.equal(verdict.reference.reason, unsupported);
+        assert.equal(verdict.reference.end, permitted ? "threw" : "stopped");
+        if (!permitted) assert.equal(verdict.reference.reason, unsupported);
       }
     }
   }

@@ -3412,7 +3412,7 @@ lean_library(
     name = "corejs_world",
     srcs = ["EsmSplit/CoreJS/World.lean"],
     module_system = True,
-    deps = [":corejs_object_model"],
+    deps = [":corejs_runtime_ecmascript_error"],
 )
 
 lean_library(
@@ -3784,7 +3784,28 @@ lean_library(
     name = "corejs_runtime_ecmascript_error_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Error/Calls.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [":corejs_state"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_error_identity",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Error/Identity.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_callback_handle",
+        ":corejs_class_origin",
+        ":corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_error_identity_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Error.Identity"],
+    required_theorems = [
+        "CoreJS.Error.perform_newError",
+        "CoreJS.Error.thrown_view",
+    ],
+    deps = [":corejs_runtime_ecmascript_error_identity"],
 )
 
 lean_library(
@@ -3939,6 +3960,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ECMAScriptStartup.bigint_from_string",
         "CoreJS.ECMAScriptStartup.bigint_not_constructor",
+        "CoreJS.ECMAScriptStartup.bigint_null_throws",
         "CoreJS.ECMAScriptStartup.bigint_object_refused",
     ],
     deps = [":corejs_runtime_ecmascript_startup"],
@@ -4082,6 +4104,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_iterator",
+        ":corejs_runtime_ecmascript_error_calls",
         ":module_order",
     ],
 )
