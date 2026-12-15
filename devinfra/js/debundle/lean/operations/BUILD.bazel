@@ -3808,6 +3808,46 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_callback_queue",
+    testonly = True,
+    srcs = ["Operations/CallbackQueue.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callback_simulation",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_job_simulation",
+    ],
+)
+
+lean_proof_test(
+    name = "callback_queue_axioms_test",
+    modules = ["Operations.CallbackQueue"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackQueue.Writes.ran",
+        "EsmSplit.Approaches.Operations.CallbackQueue.drain",
+        "EsmSplit.Approaches.Operations.CallbackQueue.machine",
+        "EsmSplit.Approaches.Operations.CallbackQueue.branches",
+        "EsmSplit.Approaches.Operations.CallbackQueue.Ending.run",
+        "EsmSplit.Approaches.Operations.CallbackQueue.check",
+        "EsmSplit.Approaches.Operations.CallbackQueue.Checked.installed",
+    ],
+    deps = [":operations_callback_queue"],
+)
+
+executable_test(
+    name = "callback_queue_test",
+    src = "Operations/CallbackQueueTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callback_queue",
+        ":operations_graph_realization",
+        ":operations_registration_cut",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_reentry_confirm",
     testonly = True,
     srcs = ["Operations/ReentryConfirm.lean"],
