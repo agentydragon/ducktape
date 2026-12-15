@@ -499,6 +499,63 @@ lean_proof_test(
     deps = [":corejs_machine_job"],
 )
 
+lean_library(
+    name = "corejs_job_prefix",
+    srcs = ["EsmSplit/CoreJS/JobPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_job_observation",
+        ":corejs_machine_job",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_job_prefix_axioms_test",
+    modules = ["EsmSplit.CoreJS.JobPrefix"],
+    required_theorems = [
+        "CoreJS.Machine.runJobPrefix_sound",
+        "CoreJS.Machine.runJobPrefix_pending",
+        "CoreJS.Machine.stepJob_callback",
+        "CoreJS.Machine.stepJob_thenable",
+    ],
+    deps = [":corejs_job_prefix"],
+)
+
+lean_library(
+    name = "corejs_job_simulation",
+    srcs = ["EsmSplit/CoreJS/JobSimulation.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_interaction",
+        ":corejs_job_prefix",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_job_simulation_axioms_test",
+    modules = ["EsmSplit.CoreJS.JobSimulation"],
+    required_theorems = [
+        "CoreJS.Machine.JobSimulation.advance",
+        "CoreJS.Machine.JobSimulation.transfer",
+        "CoreJS.Machine.JobSimulation.exhausted",
+        "CoreJS.Machine.JobSimulation.cons",
+        "CoreJS.Machine.JobSimulation.of_success",
+        "CoreJS.Machine.JobSimulation.swapped",
+        "CoreJS.Machine.JobSimulation.different_capture",
+    ],
+    deps = [":corejs_job_simulation"],
+)
+
+executable_test(
+    name = "corejs_job_prefix_test",
+    src = "EsmSplit/CoreJS/JobPrefixTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_job_prefix",
+        ":corejs_runtime_web_startup",
+    ],
+)
+
 executable_test(
     name = "corejs_machine_job_test",
     src = "EsmSplit/CoreJS/MachineJobTest.lean",

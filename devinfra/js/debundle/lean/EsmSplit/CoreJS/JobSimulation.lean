@@ -1,0 +1,191 @@
+module
+
+public import EsmSplit.CoreJS.Interaction
+public import EsmSplit.CoreJS.JobPrefix
+
+@[expose] public section
+
+namespace CoreJS.Machine.JobSimulation
+
+open Interaction
+
+/-- Keep the dequeued job rooted until its resolver finishes. -/
+def inputs : Job → List Val
+  | .reaction _ cap handler arg =>
+    arg :: handler.toList ++ cap.toList.flatMap fun c => [c.promise, c.resolve, c.reject]
+  | .microtask callback => [callback]
+  | .resolveThenable p receiver method => [.obj p, receiver, method]
+
+def output : Except Val Val → Val
+  | .ok v | .error v => v
+
+inductive Event where
+  | dispatch (job : Job)
+  | returned (completion : Except Val Val)
+  | settled (answer : Option Val)
+
+def contract (roots : List Val) : Contract Event Unit Unit where
+  admits := fun _ _ => True
+  resultRoots := fun _ => []
+  publicRoots := roots
+
+inductive Cursor (W : World) where
+  | ready (jobs : List Job) (s : State W)
+  | invoke (job : Job) (rest : List Job) (s : State W)
+  | settle (job : Job) (rest : List Job) (result : ReactionResult W) (s : State W)
+
+variable {W : World}
+
+/-- Acknowledgements expose machine boundaries, not opportunities to
+replace the head or supply a result. A prefix ends before any further drain. -/
+def next (fuel : Nat) : Cursor W → Step W (Cursor W) Event Unit Unit
+  | .ready [] s => .finish (.ok () s)
+  | .ready (job :: rest) s =>
+    .ask (.dispatch job) (inputs job) s fun _ => some (.invoke job rest s)
+  | .invoke job rest s =>
+    match stepExpectedJob fuel job s with
+    | .ok r t => .ask (.returned r.completion) (output r.completion :: inputs job)
+        r.returned fun _ => some (.settle job rest r t)
+    | .throw v t => .finish (.throw v t)
+    | .unknown why t => .finish (.unknown why t)
+    | .violated name => .finish (.violated name)
+    | .fuel => .finish .fuel
+  | .settle job rest r t =>
+    .ask (.settled r.resolverResult) (r.resolverResult.toList ++ output r.completion :: inputs job)
+      t fun _ => some (.ready rest t)
+
+variable {fuel : Nat} {roots : List Val} {job : Job} {rest : List Job}
+  {s t a b : State W} {r : ReactionResult W}
+
+abbrev Matches (roots : List Val) (fuel : Nat) (x y : Cursor W) :=
+  Equivalent (contract roots) (next fuel) (next fuel) x y
+
+private theorem boundary {x y x' y' : Cursor W} {e f : Event} {vs ws : List Val}
+    (h : Matches roots fuel x y)
+    (l : next fuel x = .ask e vs s (fun _ => some x'))
+    (right : next fuel y = .ask f ws t (fun _ => some y')) :
+    e = f ∧ Visible (vs ++ roots) s t ∧ Matches roots fuel x' y' := by
+  have base := h 0
+  rw [At, l, right] at base
+  cases base with
+  | ask seen _ _ =>
+    refine ⟨rfl, seen, fun n => ?_⟩
+    have more := h (n + 1)
+    rw [At, l, right] at more
+    cases more with
+    | ask _ _ resume =>
+      obtain ⟨_, _, hx, hy, child⟩ := resume () trivial
+      cases hx
+      cases hy
+      exact child
+
+/-- Eliminate three deterministic acknowledgements. Both checkpoints and
+both completion values are constrained, even when settlement appends jobs. -/
+theorem advance (h : Matches roots fuel (.ready (job :: rest) s) (.ready (job :: rest) t))
+    (left : stepExpectedJob fuel job s = .ok r a) :
+    ∃ mid b, stepExpectedJob fuel job t = .ok ⟨r.completion, mid, r.resolverResult⟩ b ∧
+      Visible (inputs job ++ roots) s t ∧
+      Visible ((output r.completion :: inputs job) ++ roots) r.returned mid ∧
+      Visible ((r.resolverResult.toList ++ output r.completion :: inputs job) ++ roots) a b ∧
+      Matches roots fuel (.ready rest a) (.ready rest b) := by
+  obtain ⟨_, initial, invoke⟩ := boundary h (by rw [next]) (by rw [next])
+  have l := next.eq_3 (W := W) fuel job rest s
+  rw [left] at l
+  have layer := invoke 0
+  rw [At, l, next] at layer
+  cases right : stepExpectedJob fuel job t <;> rw [right] at layer
+  case ok result b =>
+    obtain ⟨eq, returned, settle⟩ := boundary invoke l (by rw [next, right])
+    obtain ⟨answer, post, tail⟩ := boundary settle (by rw [next]) (by rw [next])
+    have same := Event.returned.inj eq
+    have settled := Event.settled.inj answer
+    exact ⟨result.returned, b, by rw [same, settled], initial, returned, post, tail⟩
+  all_goals cases layer
+
+/-- Transfer any successful prefix to the other machine. In particular,
+the two post-states agree on pending work, captures and reported errors. -/
+theorem transfer {jobs : List Job}
+    (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
+    (left : runJobPrefix fuel jobs s = .ok () a) :
+    ∃ b, runJobPrefix fuel jobs t = .ok () b ∧ Visible roots a b := by
+  induction jobs generalizing s t with
+  | nil =>
+    cases left
+    have layer := h 0
+    rw [At, next, next] at layer
+    cases layer with
+    | ok seen => exact ⟨t, rfl, seen⟩
+  | cons job rest ih =>
+    rw [runJobPrefix] at left
+    obtain ⟨r, mid, checked, more⟩ := Res.bindM_ok left
+    obtain ⟨_, _, right, _, _, _, tail⟩ := advance h checked
+    obtain ⟨b, ran, visible⟩ := ih tail more
+    exact ⟨b, by simp only [runJobPrefix, right, Res.bindM]; exact ran, visible⟩
+
+theorem exhausted {jobs : List Job}
+    (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
+    (left : runJobPrefix fuel jobs s = .ok () a) (pending : a.jobs ≠ #[]) :
+    drainJobs fuel jobs.length s = .fuel ∧ drainJobs fuel jobs.length t = .fuel := by
+  obtain ⟨b, right, seen⟩ := transfer h left
+  exact ⟨(runJobPrefix_pending left pending).1,
+    (runJobPrefix_pending right (seen.jobs ▸ pending)).1⟩
+
+/-- Assemble a matching prefix from two concrete machine steps and a
+matching continuation. The states themselves need not be equal. -/
+theorem cons {mid : State W}
+    (left : stepExpectedJob fuel job s = .ok r a)
+    (right : stepExpectedJob fuel job t = .ok ⟨r.completion, mid, r.resolverResult⟩ b)
+    (start : Visible (inputs job ++ roots) s t)
+    (returned : Visible ((output r.completion :: inputs job) ++ roots) r.returned mid)
+    (post : Visible ((r.resolverResult.toList ++ output r.completion :: inputs job) ++ roots) a b)
+    (tail : Matches roots fuel (.ready rest a) (.ready rest b)) :
+    Matches roots fuel (.ready (job :: rest) s) (.ready (job :: rest) t) := by
+  apply Equivalent.of_layer
+  simp only [next]
+  refine .ask start ⟨(), trivial⟩ fun _ _ => ⟨_, _, rfl, rfl, ?_⟩
+  apply Equivalent.of_layer
+  simp only [next, left, right]
+  refine .ask returned ⟨(), trivial⟩ fun _ _ => ⟨_, _, rfl, rfl, ?_⟩
+  apply Equivalent.of_layer
+  simp only [next]
+  exact .ask post ⟨(), trivial⟩ fun _ _ => ⟨_, _, rfl, rfl, tail⟩
+
+/-- Agreement at a successful graph checkpoint can seed all three phases
+without requiring that every state be productive at arbitrary fuel. -/
+theorem of_success {jobs : List Job} (roots : List Val)
+    (ok : runJobPrefix fuel jobs s = .ok () a) :
+    Matches roots fuel (.ready jobs s) (.ready jobs s) := by
+  induction jobs generalizing s with
+  | nil =>
+    apply Equivalent.of_layer
+    rw [next]
+    exact .ok (.refl _ _)
+  | cons job rest ih =>
+    rw [runJobPrefix] at ok
+    obtain ⟨_, _, checked, more⟩ := Res.bindM_ok ok
+    exact cons checked checked (.refl _ _) (.refl _ _) (.refl _ _) (ih more)
+
+theorem swapped {other : Job} {later : List Job} (different : job ≠ other)
+    (left : s.jobs.toList = job :: other :: later) (right : t.jobs.toList = other :: job :: later) :
+    ¬ Matches roots fuel (.ready (job :: rest) s) (.ready (job :: rest) t) := by
+  intro h
+  obtain ⟨_, seen, _⟩ := boundary h (by rw [next]) (by rw [next])
+  rw [seen.jobs, right] at left
+  exact different (List.cons.inj left.symm).1
+
+open LinkedBehavior LinkedBehavior.JobObservation in
+/-- Identical job records cannot hide a changed cell captured by queued work. -/
+theorem different_capture {cell : Addr}
+    (ls : Retained s (.cell cell)) (lt : Retained t (.cell cell))
+    (different : s.cellAt cell ≠ t.cellAt cell) :
+    ¬ Matches roots fuel (.ready (job :: rest) s) (.ready (job :: rest) t) := by
+  intro h
+  obtain ⟨_, seen, _⟩ := boundary h (by rw [next]) (by rw [next])
+  have eq := congrFun seen.retained (.cell cell)
+  simp only [retainedView, ls, lt, ↓reduceIte, content] at eq
+  cases l : s.cellAt cell <;> cases r : t.cellAt cell <;>
+    simp [l, r] at eq different <;> contradiction
+
+end CoreJS.Machine.JobSimulation
+
+end
