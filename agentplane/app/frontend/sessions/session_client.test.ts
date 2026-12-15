@@ -23,6 +23,7 @@ it.each([undefined, null, "", "setup"])(
       Response.json(
         {
           sessionId: id,
+          placementGeneration: "9007199254740993",
           status: { materialization: "SESSION_MATERIALIZATION_WAITING" },
           placement: {
             environmentHosted: {
@@ -71,6 +72,7 @@ it.each([undefined, null, "", "setup"])(
       ...(setup === undefined ? {} : { setup_script: setup }),
     });
     expect(session.sessionId).toBe(id);
+    expect(session.placementGeneration).toBe(9007199254740993n);
     expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_WAITING);
   }
 );

@@ -503,8 +503,10 @@ message Session {
   google.protobuf.Timestamp updated_at = 8;
   reserved 11, 13, 14;
   reserved "harness", "initial_executor", "environment_hosted", "central_sampler_v1";
-  // Read-only projection of the placement stored in SessionSpec, without exposing instructions.
+  // Current placement under Dispatcher authority, without exposing instructions.
   agentplane.proto.SessionPlacement placement = 12;
+  // Positive for a versioned attachment. Zero means an older server omitted it.
+  int64 placement_generation = 17;
   reserved 15;
   reserved "execution_identity";
   // The exact Identity incarnation this Session executes as.

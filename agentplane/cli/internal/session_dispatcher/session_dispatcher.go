@@ -395,6 +395,9 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		target.GetName(),
 		"Kubernetes Sandbox UID "+target.GetUid(),
 	)
+	if generation := session.GetPlacementGeneration(); generation > 0 {
+		line += invocation.Fields("placement generation", fmt.Sprint(generation))
+	}
 	if session.GetStatus().Reason != nil {
 		line += invocation.Fields("reason", fmt.Sprintf("%q", session.GetStatus().GetReason()))
 	}
