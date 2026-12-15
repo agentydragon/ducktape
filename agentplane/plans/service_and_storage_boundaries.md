@@ -47,7 +47,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 - How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
-- Which records let each harness resume, and who keeps the raw events after export? [History and sampler storage](#who-retains-raw-events-for-each-harness)
+- Which service and database keep each harness's Journal, continuation state and provider diagnostics? When can a Langfuse link replace a local copy? [Harness log ownership](#who-retains-raw-events-for-each-harness)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
@@ -1521,9 +1521,13 @@ deployment cost and privileges.
 
 ### Who retains raw events for each harness?
 
-**Open for review.** A Session can be readable after its harness can no longer resume it.
-Decide separately what must survive to run the next turn, inspect an old exchange and rebuild a
-Thread view. [Supported harnesses](../proto/session.proto) · [Runtime recovery](../env/runtime/SPEC.md#durable-state-and-recovery) · [Sampler evidence and continuation](../sampler/SPEC.md#evidence-and-continuation)
+**Open for review.** Aim for one log policy across Claude Code and Codex in Environments
+and the central sampler. For each kind of record, name the owning service and backing store,
+who can read it, how long each copy survives and who deletes it. Explain any differences by
+what the harness exposes or needs for recovery. Keep the [authored Thread](../docs/adr_journal_and_thread.md)
+independent of the Session's execution log.
+
+[Supported harnesses](../proto/session.proto) · [Runtime recovery](../env/runtime/SPEC.md#durable-state-and-recovery) · [Sampler evidence and continuation](../sampler/SPEC.md#evidence-and-continuation)
 
 | Harness         | What resumes it today                                                                                                              | What reaches History                                                                                                                                                   |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1535,23 +1539,37 @@ Today [History](../history_service/README.md) stores received events, settlement
 projections in `sandbox_service`. Native Sessions do not need a sampler database. A projection
 can show a tool's output while omitting bytes needed to replay the exchange or continue the model.
 
-Consider **logical buckets by harness and purpose**. Keep a common Session cursor, authorization
-and read API. Allow Claude frames, Codex frames and sampler provider/tool evidence to use different
-encodings and lifetimes. Keep resumable state and rebuildable views separate from that evidence.
-These buckets could share a database. Within each store, prefer one lossless copy of each
-required body with references from distinct observations.
+**What belongs in the Journal?** Runtime sees the native harness protocol. The sampler also
+sees the provider calls it makes internally. Decide which of those details belong in the
+sampler's Journal and which are short-lived debugging data. History could expose a common
+Session cursor and authorized read API over native records, with a renderer per harness.
+Logical buckets by harness and purpose could share a database. Within each store, prefer
+one lossless copy of each required body with references from distinct observations.
 
-**Proposed production policy for the central sampler.** Keep the native items and request
-settings needed to check and continue a thread, including opaque reasoning or compaction items.
-Keep effect outcomes and the source links needed for recovery and the Thread view. The Session
-must resume and remain readable even if no HTTP diagnostics survive.
+**What must survive diagnostic expiry?** Each harness must still accept the next input and
+recover interrupted work. For the sampler this includes native context, opaque reasoning or
+compaction items, request settings, effect outcomes and recovery links. A Session's Journal
+can remain readable after the harness can no longer resume it.
 
-For raw HTTP bodies, [review two independent retention settings](storage_representations.md#make-raw-http-capture-optional)
-across all sampler APIs. The sampler can keep its copy or release it once History confirms
-handoff. History can discard the body at ingestion, retain it for a duration or keep it
-indefinitely. For example, after handoff only History might hold the raw response and the
-sampler would still have everything needed to run the next turn. Keep diagnostic bytes
-separate from the journal so expiry leaves cursors and source links intact.
+**Where can an operator inspect one provider attempt?** Compare keeping a request–response
+pair for a limited time at the producer, attaching it to History, or linking to an existing
+trace. Keep retries distinguishable. Today History can correlate sampler events by Session
+and `correlation_id`. Reconstructing the request also needs the sampler's frozen references.
+The sampler can [release captured response bytes after History handoff](../sampler/README.md#provider-http-diagnostics).
+History can discard them, expire them or keep them indefinitely. Expiry can leave the same
+content in [parsed stream events and terminal results](storage_representations.md#remove-redundant-response-capture)
+in both journals and in `sampler_intent.result_json`.
+
+The [app's Langfuse searches](../app/frontend/observability/langfuse_search.ts) filter by
+Session ID for central sampling and by Sandbox Identity for hosted harnesses. Neither selects
+one attempt. Evaluate linking a Journal entry to the matching [LiteLLM model-call
+trace](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md) without copying the prompt or
+response again. A trace may show what the model returned while omitting the last bytes the
+harness received before a stream broke. Test that case, concurrent Sessions sharing an
+Identity, retries, rejections before a model call and routes that bypass LiteLLM. Check access,
+expiry and Session deletion in Langfuse independently. Decide what local capture those gaps
+justify. Missing or expired diagnostics should leave Journal cursors and source links intact
+and never block execution.
 
 **The broader journal ownership question remains open.** Releasing HTTP bodies does not
 authorize deleting whole event blocks, parsed observations or native harness frames.
