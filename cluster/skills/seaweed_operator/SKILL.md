@@ -5,10 +5,12 @@ description: Safely inspect, change, migrate, or clean up SeaweedFS operator Buc
 
 # SeaweedFS operator operations
 
-These rules are verified against the deployed SeaweedFS operator chart `0.1.42`
-(`appVersion: 1.0.39`, source tag `seaweedfs-operator-0.1.42`). Re-check the
-upstream controllers when the chart changes:
-<https://github.com/seaweedfs/seaweedfs-operator/tree/seaweedfs-operator-0.1.42>.
+These rules were verified against SeaweedFS operator chart `0.1.42`
+(`appVersion: 1.0.39`, source tag `seaweedfs-operator-0.1.42`). The deployed
+chart is pinned in `cluster/cdk8s/seaweedfs/operator_release.py` and has since
+moved on; before relying on a rule, re-check the upstream controllers at the
+deployed tag (`https://github.com/seaweedfs/seaweedfs-operator/tree/seaweedfs-operator-<version>`)
+and update the verified version here.
 
 Generated manifests build these objects through `cluster/cdk8s/seaweedfs/s3.py`,
 which fixes the invariants below (names, `Retain` on credentials, grants).
