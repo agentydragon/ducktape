@@ -74,8 +74,6 @@ def gitops_chart(app: App) -> Chart:
                 "haku-state-gitlab-webhook",
             ),
         ),
-        ("demo-secrets", "gitlab-demo", (), ("gitlab-registry",)),
-        ("runner-secrets", "gitlab-ci", (), ("gitlab-runner",)),
     ):
         opentofu.secret_access(chart, access_id, identity=identity, namespace=namespace, read=reads, write=writes)
     opentofu.gitops_workspace(

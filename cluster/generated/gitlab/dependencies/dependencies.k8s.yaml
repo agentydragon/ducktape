@@ -7,27 +7,6 @@ metadata:
   name: gitlab
 spec: {}
 ---
-apiVersion: v1
-kind: Namespace
-metadata:
-  labels:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
-    pod-security.kubernetes.io/enforce: baseline
-  name: gitlab-ci
-spec: {}
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  annotations:
-    goldilocks.fairwinds.com/vpa-min-replicas: "1"
-    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
-  labels:
-    goldilocks.fairwinds.com/vpa-update-mode: auto
-    pod-security.kubernetes.io/enforce: baseline
-  name: gitlab-demo
-spec: {}
----
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:

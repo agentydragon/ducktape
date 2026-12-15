@@ -23,16 +23,9 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import api_resource, namespaces, pod_policy
 from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.gitlab.app import (
-    BOOTSTRAP_CONFIG_MAP,
-    BOOTSTRAP_TOKEN,
-    DEMO_NAMESPACE,
-    NAMESPACE,
-    ROOT_PASSWORD,
-    RUNNER_NAMESPACE,
-)
+from cluster.cdk8s.gitlab.app import BOOTSTRAP_CONFIG_MAP, BOOTSTRAP_TOKEN, NAMESPACE, ROOT_PASSWORD
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.namespaces import Vpa, VpaProfile
+from cluster.cdk8s.namespaces import Vpa
 
 NAME = BOOTSTRAP_CONFIG_MAP
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/bootstrap"
@@ -40,17 +33,8 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/bootstrap"
 
 def namespace_chart(app: App) -> Chart:
     chart = Chart(app, "gitlab-namespace", disable_resource_name_hashes=True)
-    for name in (NAMESPACE, RUNNER_NAMESPACE):
-        namespaces.namespace(
-            chart, name, name=name, vpa=Vpa.RECOMMEND, labels={"pod-security.kubernetes.io/enforce": "baseline"}
-        )
     namespaces.namespace(
-        chart,
-        DEMO_NAMESPACE,
-        name=DEMO_NAMESPACE,
-        # Let VPA update the disposable single-replica demo without waiting for another rollout.
-        vpa=VpaProfile(Vpa.AUTO, min_replicas=1),
-        labels={"pod-security.kubernetes.io/enforce": "baseline"},
+        chart, NAMESPACE, name=NAMESPACE, vpa=Vpa.RECOMMEND, labels={"pod-security.kubernetes.io/enforce": "baseline"}
     )
     for secret_key in (ROOT_PASSWORD, BOOTSTRAP_TOKEN):
         mint_bearer_secret(chart, secret_key.secret.name, target=secret_key)
