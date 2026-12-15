@@ -121,16 +121,19 @@ async def smoke(playwright_driver: Playwright, origin: str, targets: dict[str, P
         await page.goto(origin)
         assert await page.evaluate("location.origin") == origin
         await expect(page.locator(".App-toolbar")).to_be_visible()
-        rectangle = page.get_by_test_id("toolbar-rectangle")
-        await page.locator("label", has=rectangle).click()
         canvas = page.locator("canvas.excalidraw__canvas.interactive")
         box = await canvas.bounding_box()
         assert box is not None
-        await canvas.hover(position={"x": 400, "y": 300})
-        await page.mouse.down()
-        await page.mouse.move(box["x"] + 600, box["y"] + 450, steps=5)
-        await page.mouse.up()
-        await expect(page.get_by_test_id("button-undo")).to_be_enabled()
+        undo = page.get_by_test_id("button-undo")
+        for tool in ("rectangle", "ellipse"):
+            await page.locator("label", has=page.get_by_test_id(f"toolbar-{tool}")).click()
+            await canvas.hover(position={"x": 400, "y": 300})
+            await page.mouse.down()
+            await page.mouse.move(box["x"] + 600, box["y"] + 450, steps=5)
+            await page.mouse.up()
+            await expect(undo).to_be_enabled()
+            await undo.click()
+            await expect(undo).to_be_disabled()
 
         await page.wait_for_load_state("networkidle")
         assert errors == []
