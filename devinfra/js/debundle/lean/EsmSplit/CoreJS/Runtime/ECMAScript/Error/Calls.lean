@@ -46,6 +46,16 @@ def allocate (kind : Option NativeErrorKind) (message : Option JSString) : M W A
   | none => unknown "native Error allocation requires an Error realm"
   | some proto => alloc (object proto message)
 
+/-- Built-in TypeErrors use the active realm's intrinsic prototype, never a
+mutable global binding. Worlds without native prototypes retain their opaque
+engine errors. In a selected realm allocation failure propagates as a stop. -/
+def raiseType {α : Type} (message : String) : M W α :=
+  match prototype? W.errorRealm (some .type) with
+  | none => throwErr .type message
+  | some proto => do
+    let address ← alloc (object proto (some (.text message)))
+    throwVal (.obj address)
+
 theorem prototype_region {snapshot kind proto} (found : prototype? snapshot kind = some proto) :
     proto.region = 0 := by
   cases snapshot with

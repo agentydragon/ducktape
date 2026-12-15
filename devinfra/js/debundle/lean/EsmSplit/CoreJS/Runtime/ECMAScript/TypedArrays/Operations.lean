@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 public import EsmSplit.CoreJS.Runtime.Operators
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
@@ -241,7 +242,7 @@ def integerViewGetter (key : String) (receiver : Val) : M W Val := do
   let view ← integerViewBrand receiver
   if key == "[Symbol.toStringTag]" then
     return view.map (fun v => .str v.kind.name) |>.getD .undef
-  let some view := view | throwErr .type "typed array getter requires a typed array"
+  let some view := view | Error.raiseType "typed array getter requires a typed array"
   worldAnswer (.metadata view.backing key) fun value => pure value.val
 
 end CoreJS

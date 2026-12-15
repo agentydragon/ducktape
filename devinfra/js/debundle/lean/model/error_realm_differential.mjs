@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 
 function dataIs(object, key, value, writable, enumerable, configurable) {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
@@ -103,6 +104,45 @@ assert.throws(
 );
 assert.equal(Reflect.apply(Error, throwing, []).message, "");
 assert.equal(Reflect.construct(Error, [], Error).message, "");
+// Message text is engine-specific. Compare its descriptor and prototype,
+// and check that rethrow preserves the object while a second failure does not.
+function badCall() {
+  const missing = undefined;
+  let saved;
+  try {
+    try {
+      missing();
+    } catch (caught) {
+      saved = caught;
+      throw caught;
+    }
+  } catch (escaped) {
+    assert.equal(escaped, saved);
+    return escaped;
+  }
+  assert.fail("missing call returned");
+}
+const first = badCall();
+assert.notEqual(first, badCall());
+assert.equal(Object.getPrototypeOf(first), TypeError.prototype);
+assert.equal(typeof first.message, "string");
+assert.ok(dataIs(first, "message", first.message, true, false, true));
+const foreign = runInNewContext(`
+  try { undefined(); }
+  catch (error) { ({ error, proto: TypeError.prototype }); }
+`);
+assert.equal(Object.getPrototypeOf(foreign.error), foreign.proto);
+assert.notEqual(foreign.proto, TypeError.prototype);
+for (const fail of [
+  () => Symbol.keyFor(1),
+  () => WeakSet.prototype.add.call(null, 1),
+  () => Map.prototype.get.call(null, 1),
+  () => Set.prototype.has.call(null, 1),
+  () => Reflect.isExtensible(null),
+]) {
+  assert.throws(fail, TypeError);
+}
+
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,

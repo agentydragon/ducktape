@@ -3712,7 +3712,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_symbol",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Symbol.lean"],
     module_system = True,
-    deps = [":corejs_runtime_coercion"],
+    deps = [
+        ":corejs_runtime_coercion",
+        ":corejs_runtime_ecmascript_error_calls",
+    ],
 )
 
 lean_library(
@@ -3768,6 +3771,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Integrity.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_error_calls",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_state",
     ],
@@ -3843,7 +3847,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_collections_operations",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/Operations.lean"],
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_array_snapshot"],
+    deps = [
+        ":corejs_runtime_ecmascript_array_snapshot",
+        ":corejs_runtime_ecmascript_error_calls",
+    ],
 )
 
 lean_library(
@@ -3993,6 +4000,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Error.Identity"],
     required_theorems = [
         "CoreJS.Error.perform_newError",
+        "CoreJS.Error.raiseType_fresh",
         "CoreJS.Error.thrown_view",
     ],
     deps = [":corejs_runtime_ecmascript_error_identity"],
@@ -4038,6 +4046,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Operations.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_error_calls",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
         ":corejs_runtime_operators",

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.State
 
@@ -106,7 +107,7 @@ def integrityCall (call : IntegrityCall) (arg : Val) : M W Val := do
   | .host _ | .error .. => unknown "an integrity operation requires the opaque object's internal methods"
   | _ =>
     match call with
-    | .preventExtensions true | .isExtensible true => throwErr .type "Reflect target must be an object"
+    | .preventExtensions true | .isExtensible true => Error.raiseType "Reflect target must be an object"
     | .preventExtensions false | .seal => pure arg
     | .isExtensible false => pure (.bool false)
     | .test _ => pure (.bool true)

@@ -86,10 +86,10 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
   | .obj a => do
     match (← sync (getNonProxyObj a)).code with
     | some .derived | some (.derivedFields ..) | some (.derivedBody ..) =>
-      sync (throwErr .type "class constructor cannot be invoked without 'new'")
+      sync (Error.raiseType "class constructor cannot be invoked without 'new'")
     | some (.closure f closed _) =>
       if f.kind == .classCtor then
-        sync (throwErr .type "class constructor cannot be invoked without 'new'")
+        sync (Error.raiseType "class constructor cannot be invoked without 'new'")
       else
         match f.opaqueBody with
         | some (_, _, _, .refused reason) =>
@@ -111,9 +111,9 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
     | some (.awaitResume ..) | some (.awaitContinuation ..) =>
       sync (unknown "resuming an async function runs only as a job")
     | none =>
-      sync (throwErr .type "not a function")
+      sync (Error.raiseType "not a function")
   | .host name => hostInvoke sync opaqueBody name this args
-  | _ => sync (throwErr .type "not a function")
+  | _ => sync (Error.raiseType "not a function")
 
 /-- The ordinary evaluator keeps the existing refusal for deferred closures. -/
 abbrev dispatchCall {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.Coercion
 
 @[expose] public section
@@ -37,7 +38,7 @@ def symbolKeyFor : Val → M W Val
   | .symbol (.wellKnown _) | .symbol (.fresh _) => pure .undef
   | .host name => unknown s!"host value {name} is inspected"
   | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .obj _ | .error .. =>
-    throwErr .type "Symbol.keyFor needs a symbol"
+    Error.raiseType "Symbol.keyFor needs a symbol"
 
 end CoreJS
 
