@@ -64,6 +64,50 @@ function observeZodRealm(context, previous) {
   return { bindings, error, errorProto, methods };
 }
 
+function validateTimes(api) {
+  const schema = api.z.object({
+    name: api.z.string().min(2),
+    occurredAt: api.z.iso.datetime({ offset: true, precision: 0 }),
+    startedAt: api.z.iso.time({ precision: 0 }),
+  });
+  const good = {
+    name: "Ada",
+    occurredAt: "2030-02-28T21:30:00+02:00",
+    startedAt: "21:30:00",
+  };
+  const bad = { name: "A", occurredAt: "2030-02-30T21:30:00+02:00", startedAt: "21:30" };
+  const parsed = schema.parse(good);
+  const safe = schema.safeParse(bad);
+  assert.equal(safe.success, false);
+  const issueSummary = (error) =>
+    error.issues.map(({ code, path: issuePath, message }) => ({
+      code,
+      path: [...issuePath],
+      message,
+    }));
+  let thrown;
+  try {
+    schema.parse(bad);
+  } catch (error) {
+    thrown = { name: error.name, message: error.message, issues: issueSummary(error) };
+  }
+  assert.ok(thrown, "parse of invalid data must throw");
+  const error = safe.error;
+  return {
+    parsed,
+    safe: { success: safe.success, issues: issueSummary(error) },
+    thrown,
+    formatted: {
+      flatten: api.z.flattenError(error),
+      format: api.z.formatError(error),
+      tree: api.z.treeifyError(error),
+      pretty: api.z.prettifyError(error),
+      methodFlatten: error.flatten(),
+      methodFormat: error.format(),
+    },
+  };
+}
+
 const input = path.resolve(process.argv[2]);
 const library = path.basename(input, ".mjs");
 const spec = path.join(import.meta.dirname, library);
@@ -115,6 +159,13 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const validation = structuredClone(validateTimes(original.api));
+  assert.deepEqual(
+    validation.safe.issues.map((issue) => issue.path),
+    [["name"], ["occurredAt"], ["startedAt"]]
+  );
+  assert.deepEqual(structuredClone(validateTimes(graph.api)), validation);
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
