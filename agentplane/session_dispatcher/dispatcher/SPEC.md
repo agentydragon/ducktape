@@ -141,14 +141,12 @@ the same cursor sequence.
 Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
 the Notification Service's sources retry their appends. Reads stay available.
 
-- The committed Session is Dispatcher's live Session reservation and placement authority. Its
-  immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
-  single source of backend and placement. The
-  `environment_hosted` variant contains one exact environment and the native Claude/Codex harness
-  selection. The `central_sampler_v1` variant contains one exact `executor_environment`. Dispatcher
-  validates and routes from the stored spec; `Session.placement` projects that same message under
-  retained-owner policy without exposing the full spec or instructions. Native harness store identity and harness-native ID
-  are not represented by this cutover and remain future work.
+- Dispatcher retains `SessionSpec.placement` as the initial target and backend for idempotent
+  creation. The `session_placement` row records the current Environment name, UID and generation.
+  Existing and new Sessions start at generation one, including retained deleted hosts. Until
+  reassignment is supported, readers require the placement to match the exact creation target.
+  `Session.placement` and `Session.placement_generation` expose this snapshot without instructions.
+  Older servers omit the generation. Runtime restarts do not change the placement generation.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.

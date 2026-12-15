@@ -17,7 +17,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		return nil, fmt.Errorf("unknown Session materialization %d", row.State)
 	}
 	result := &dispatcherpb.Session{
-		SessionId: row.SessionID,
+		SessionId: row.SessionID, PlacementGeneration: row.PlacementGeneration,
 		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment},
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 	}
