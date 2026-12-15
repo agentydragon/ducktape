@@ -17,6 +17,15 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## Basalt GPU modes on Wyrm2
+
+[Peer versus pool on Qwen4 NVFP4](runs/2026-12-15_basalt_peer/README.md)
+(`local~`). Pool delivered 452 vs 340 tok/s on one short request (median
+of three) and 1,892 vs 1,328 tok/s across eight concurrent streams.
+Peer reached the first delta sooner on a fresh 1,004,870-token prompt
+(27.58 vs 44.14 s). Both retrieved all three values. The host expert
+cache budgets differed.
+
 ## Qwen4 serving on two RTX 5090s
 
 [Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
