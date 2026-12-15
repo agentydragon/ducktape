@@ -10,6 +10,9 @@ import "agentplane/proto/identity.proto";
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // Dispatcher-only barrier. Success retires this placement for new admissions.
+  // Already admitted work must still be drained before a handoff.
+  rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
@@ -29,6 +32,13 @@ message DeliveryGuard {
   int64 placement_generation = 2;
   string environment_uid = 3;
 }
+
+message FenceSessionRequest {
+  string session_id = 1;
+  DeliveryGuard guard = 2;
+}
+
+message FenceSessionResponse {}
 
 message CreateSessionRequest {
   string session_id = 1;

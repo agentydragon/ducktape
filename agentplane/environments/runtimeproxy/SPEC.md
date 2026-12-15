@@ -49,7 +49,7 @@ Admission uses exact service SVIDs with no TokenReview resolver or proxy bearer 
 Bearer metadata is refused even alongside an admitted service certificate. Workload Identity
 SVIDs and delegation grant no proxy admission.
 
-- `environment_service.runtime_proxy.session_callers` grants HarnessHost `CreateSession`, `SubmitInput`, `ChangeModel`,
+- `environment_service.runtime_proxy.session_callers` grants HarnessHost `CreateSession`, `FenceSession`, `SubmitInput`, `ChangeModel`,
   `ChangeReasoningEffort`, `InterruptTurn`, `ListSessions` and `WatchSessions`,
   to exact Sessions service actors. Dispatcher workers present their Sessions certificate across replicas; they replace
   outgoing metadata and never forward a caller's credentials. There is no startup TokenReview or own-Pod authentication

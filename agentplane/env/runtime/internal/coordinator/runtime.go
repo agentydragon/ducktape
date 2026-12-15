@@ -142,21 +142,24 @@ type Runtime struct {
 	store                  *retained.Store
 	codexAppServer         *codexappserver.Host
 	createMu               sync.Mutex
-	idleSince              *timestamppb.Timestamp
-	startupComplete        bool
-	harnessSupervisor      *supervision.Supervisor
-	executionSupervisor    *supervision.Supervisor
-	commandSupervisor      *supervision.Supervisor
-	harnessProcesses       *supervision.Host
-	sessionWorkers         sync.WaitGroup
-	sessionScripts         *scripts.Runner
-	sessionWorkerDone      chan struct{}
-	sessionWorkerErr       error
-	ingress                *ingressWorker
-	closeOnce              sync.Once
-	closeDone              chan struct{}
-	closeErr               error
-	security               *environmentruntimetransport.OpenedSecurity
+	// Taken only after waiting for Session load. A fence also holds createMu
+	// so neither a reservation nor command admission can cross the barrier.
+	deliveryMu          sync.RWMutex
+	idleSince           *timestamppb.Timestamp
+	startupComplete     bool
+	harnessSupervisor   *supervision.Supervisor
+	executionSupervisor *supervision.Supervisor
+	commandSupervisor   *supervision.Supervisor
+	harnessProcesses    *supervision.Host
+	sessionWorkers      sync.WaitGroup
+	sessionScripts      *scripts.Runner
+	sessionWorkerDone   chan struct{}
+	sessionWorkerErr    error
+	ingress             *ingressWorker
+	closeOnce           sync.Once
+	closeDone           chan struct{}
+	closeErr            error
+	security            *environmentruntimetransport.OpenedSecurity
 }
 
 func New(config Config) (*Runtime, error) {
