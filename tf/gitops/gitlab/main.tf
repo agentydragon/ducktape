@@ -37,7 +37,8 @@ resource "gitlab_user" "agentydragon" {
   is_admin          = false
   can_create_group  = false
   skip_confirmation = true
-  projects_limit    = 0
+  # A zero projects limit disables project creation in the personal namespace.
+  projects_limit    = 100
 }
 
 resource "gitlab_user_identity" "agentydragon" {
