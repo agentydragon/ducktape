@@ -36,38 +36,25 @@ theorem retained_resolves {bound : BoundFunctions.State} {target : Target} {s : 
   simp only [retained, Bool.and_eq_true, beq_iff_eq] at ok
   exact ⟨ok.1.1, by simp [fromW, ok.1.2]⟩
 
-def resolve (fuel : Nat) (cap : PromiseCapability) : Except Val Val → M w Val
-  | .ok value => callFn fuel cap.resolve .undef [value]
-  | .error reason => callFn fuel cap.reject .undef [reason]
-
-/-- Catch only the language throw of the waiting handler. Keep the state
-after the nested bound call and before settling the waiting promise. -/
+/-- Keep the state after the nested bound call and before the machine
+settles the waiting promise, for both normal and abrupt completions. -/
 def settle (fuel : Nat) (cap : PromiseCapability) (handler : Addr) (arg : Val) :
-    M w (Except Val Val × State w) := do
-  let completion ← attempt (callFn fuel (.obj handler) .undef [arg])
-  let mid ← getState
-  let .undef ← resolve fuel cap completion | unknown "unsupported delivery resolver result"
-  pure (completion, mid)
+    M w (Except Val Val × State w) :=
+  observeReaction fuel (.reaction .fulfill (some cap) (some (.obj handler)) arg)
+    "unsupported delivery resolver result"
 
 theorem settle_success {fuel : Nat} {cap : PromiseCapability} {handler : Addr} {arg : Val}
     {completion : Except Val Val} {before mid after : State w}
     (ok : settle fuel cap handler arg before = .ok (completion, mid) after) :
-    callFn fuel (.obj handler) .undef [arg] before =
-      (match completion with | .ok v => .ok v mid | .error v => .throw v mid) ∧
-    resolve fuel cap completion mid = .ok .undef after := by
-  unfold settle at ok
-  cases invoked : attempt (callFn fuel (.obj handler) .undef [arg]) before with
-  | ok result state =>
-    simp only [M.bind_apply, invoked, getState] at ok
-    cases resolved : resolve fuel cap result state with
-    | ok v settled =>
-      cases v <;> simp [resolved, pure, unknown] at ok
-      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := ok
-      refine ⟨?_, resolved⟩
-      cases ran : callFn fuel (.obj handler) .undef [arg] before <;>
-        simp [attempt, ran] at invoked <;> obtain ⟨rfl, rfl⟩ := invoked <;> rfl
-    | _ => simp [resolved] at ok
-  | _ => simp [M.bind_apply, invoked] at ok
+    ∃ later, before.jobs.toList = .reaction .fulfill (some cap) (some (.obj handler)) arg :: later ∧
+      match completion with
+      | .ok v =>
+        Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok v mid ∧
+        Machine.call true fuel cap.resolve .undef [v] mid = .ok .undef after
+      | .error e =>
+        Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .throw e mid ∧
+        Machine.call true fuel cap.reject .undef [e] mid = .ok .undef after :=
+  by cases completion <;> exact observeReaction_calls ok
 
 /-- Check the startup handle before dequeuing. The evaluator itself runs
 the waiting closure, including the ECMAScript bound-function dispatch. -/
@@ -77,7 +64,7 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
   let before ← getState
   unless before.jobs[0]? == some expected do unknown "unexpected FIFO head"
   unless retained (bound before) target before do unknown "unexpected retained callback"
-  let (promise, cap, handler, arg) ← takeThenHead valid fun s h =>
+  let (promise, cap, handler, arg) ← checkThenHead valid fun s h =>
     match (s.objAt h).bind Obj.code with
     | some (.closure _ env _) => env.vars.lookup "deliver" == some target.deliver
     | _ => false

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.MachineJob
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 public import Operations.GraphReadbackTrace
 public import Operations.UnitTrace
@@ -42,28 +42,99 @@ def validThenHandler (expectedHandler progressCell : Addr)
 
 /-- Validate the actual head before removing it. Both normal and abrupt
 handler completions use the same capability and closure checks. -/
-def takeReactionHead {w : World} (expected : ReactionType)
+def inspectReactionHead {w : World} (expected : ReactionType)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
-    (validHandlerFor : State w → Addr → Bool) : M w (Addr × PromiseCapability × Addr × Val) := do
-  let before ← getState
-  let .reaction kind (some capability) (some (.obj handler)) argument :: later :=
+    (validHandlerFor : State w → Addr → Bool) (before : State w) :
+    Except String (Addr × PromiseCapability × Addr × Val) := do
+  let .reaction kind (some capability) (some (.obj handler)) argument :: _ :=
       before.jobs.toList
-    | unknown "the FIFO head is not an ordinary then reaction"
-  unless kind == expected do unknown "unexpected reaction type at the FIFO head"
+    | throw "the FIFO head is not an ordinary then reaction"
+  unless kind == expected do throw "unexpected reaction type at the FIFO head"
   let .obj promise := capability.promise
-    | unknown "the then reaction capability does not contain a modeled Promise"
-  let promiseObject ← getNonProxyObj promise
+    | throw "the then reaction capability does not contain a modeled Promise"
+  let some promiseObject := before.objAt promise | throw "model: no object at the address"
+  if promiseObject.proxy.isSome then throw "unsupported Proxy internal method"
   let some (.pending _) := promiseObject.promise
-    | unknown "the then reaction capability Promise is not pending"
+    | throw "the then reaction capability Promise is not pending"
   unless validCapabilityFor before promise capability do
-    unknown "the then reaction capability has malformed resolving functions"
+    throw "the then reaction capability has malformed resolving functions"
   unless validHandlerFor before handler do
-    unknown "the then reaction handler does not retain the traced public-cell capture"
+    throw "the then reaction handler does not retain the traced public-cell capture"
 
-  modifyState fun state => { state with jobs := later.toArray }
   pure (promise, capability, handler, argument)
 
-abbrev takeThenHead {w : World} := @takeReactionHead w .fulfill
+def checkReactionHead {w : World} (kind : ReactionType)
+    (valid : State w → Addr → PromiseCapability → Bool) (capture : State w → Addr → Bool) :
+    M w (Addr × PromiseCapability × Addr × Val) := fun before =>
+  match inspectReactionHead kind valid capture before with
+  | .error msg => .unknown (.model msg) before
+  | .ok record => .ok record before
+
+abbrev checkThenHead {w : World} := @checkReactionHead w .fulfill
+
+/-- Preflight cannot dequeue or change the state passed to the machine. -/
+theorem checkReactionHead_same {w : World} {kind : ReactionType}
+    {valid : State w → Addr → PromiseCapability → Bool} {capture : State w → Addr → Bool}
+    {s t : State w} {record} (ok : checkReactionHead kind valid capture s = .ok record t) :
+    t = s := by
+  unfold checkReactionHead at ok
+  split at ok <;> cases ok
+  rfl
+
+/-- Record both queue boundaries from one production step. Unlike the optional
+checker we propagate the exact stop, including the queue after a blocked call. -/
+def observeReaction {w : World} (fuel : Nat) (expected : Job) (unsupported : String) :
+    M w (Except Val Val × State w) := fun s =>
+  match Machine.stepJob fuel s with
+  | .ok none t => .unknown (.model "missing reaction") t
+  | .ok (some (job, r)) t =>
+    if job = expected ∧ s.jobs.toList.tail <+: r.returned.jobs.toList ∧
+        r.returned.jobs.toList <+: t.jobs.toList then
+      if r.resolverResult = some .undef then .ok (r.completion, r.returned) t
+      else .unknown (.model unsupported) t
+    else .unknown (.model "unexpected reaction or reordered queue") t
+  | .throw v t => .throw v t
+  | .unknown why t => .unknown why t
+  | .fuel => .fuel
+  | .violated p => .violated p
+
+theorem observeReaction_success {w : World} {fuel : Nat} {job : Job} {msg : String}
+    {s mid t : State w} {completion : Except Val Val}
+    (ok : observeReaction fuel job msg s = .ok (completion, mid) t) :
+    ∃ checked : Machine.CheckedJob fuel s job,
+      checked.result = ⟨completion, mid, some .undef⟩ ∧ checked.after = t := by
+  unfold observeReaction at ok
+  split at ok <;> try contradiction
+  rename_i actual r after ran
+  split at ok <;> try contradiction
+  rename_i matched
+  split at ok <;> try contradiction
+  rename_i answer
+  obtain ⟨rfl, queues⟩ := matched
+  cases ok
+  exact ⟨⟨r, t, ran, queues.1, queues.2⟩, by cases r; simp_all, rfl⟩
+
+/-- The machine ran the recorded handler on the old tail and settled that
+same capability from the actual handler state. -/
+theorem observeReaction_calls {w : World} {fuel : Nat} {kind : ReactionType}
+    {cap : PromiseCapability} {handler : Addr} {arg : Val} {msg : String}
+    {s mid t : State w} {completion : Except Val Val}
+    (ok : observeReaction fuel (.reaction kind (some cap) (some (.obj handler)) arg) msg s =
+      .ok (completion, mid) t) :
+    ∃ later, s.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
+      match completion with
+      | .ok v =>
+        Machine.call true fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .ok v mid ∧
+        Machine.call true fuel cap.resolve .undef [v] mid = .ok .undef t
+      | .error e =>
+        Machine.call true fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .throw e mid ∧
+        Machine.call true fuel cap.reject .undef [e] mid = .ok .undef t := by
+  obtain ⟨checked, result, rfl⟩ := observeReaction_success ok
+  have ran := checked.ran
+  rw [result] at ran
+  obtain ⟨later, answer, fifo, same, calls⟩ := Machine.stepJob_calls ran
+  cases same
+  cases completion <;> exact ⟨later, fifo, calls⟩
 
 /-- Run only one ordinary fulfilled `.then` job whose handler returns
 `undefined`. The queue head is removed before the handler runs, and the
@@ -75,13 +146,13 @@ step, not a host checkpoint or queue-draining claim. -/
 def runThenFulfillmentHead {w : World} (fuel : Nat)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool) : M w (Addr × Val) := do
-  let (promise, capability, handler, argument) ← takeThenHead validCapabilityFor validHandlerFor
-  let result ← callFn fuel (.obj handler) .undef [argument]
+  let (promise, capability, handler, argument) ← checkThenHead validCapabilityFor validHandlerFor
+  let job := Job.reaction .fulfill (some capability) (some (.obj handler)) argument
+  let (completion, _) ← observeReaction fuel job
+    "the then capability resolve function returned an unsupported result"
+  let .ok result := completion | unknown "expected a normal then handler return"
   let .undef := result
     | unknown "the then handler result is not the supported undefined primitive"
-  let resolved ← callFn fuel capability.resolve .undef [result]
-  unless resolved == .undef do
-    unknown "the then capability resolve function returned an unsupported result"
   let settled ← getNonProxyObj promise
   unless settled.promise == some (.fulfilled .undef) do
     unknown "the then capability did not fulfill its own Promise with undefined"

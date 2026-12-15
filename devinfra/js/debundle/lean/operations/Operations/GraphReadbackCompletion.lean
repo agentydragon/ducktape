@@ -38,21 +38,21 @@ theorem requireState_ok {test : State w → Bool} {msg : String} {before after :
   unfold requireState at ok
   split at ok <;> simp_all
 
-/-- Resolve only after a normal listener return. Check pending again there:
-the listener itself must not have settled the promise ahead of its resolver. -/
+/-- Require a normal listener return. Inspect the production step's intermediate
+state so a listener that settled its promise ahead of the resolver cannot pass. -/
 def finish (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (capture : State w → Addr → Bool) (o : Observation) (completion : Except Val Val)
     (progress : Addr) : M w (Val × Val) := do
   requireState (fun s => s.jobs[0]? == some (o.job completion)) "unexpected delivery head"
   let kind := match completion with | .ok _ => ReactionType.fulfill | .error _ => .reject
-  let (promise, cap, handler, arg) ← takeReactionHead kind valid capture
+  let (promise, cap, handler, arg) ← checkReactionHead kind valid capture
   requireState (fun _ => promise == o.promise && cap == o.cap) "different delivery capability"
-  let value ← callFn fuel (.obj handler) .undef [arg]
-  requireState (fun s => (s.objAt promise).bind Obj.promise == some (.pending []) &&
-    valid s promise cap) "delivery already resolved or wrong resolver"
-  let resolved ← callFn fuel cap.resolve .undef [value]
-  requireState (fun s => resolved == .undef &&
-    (s.objAt promise).bind Obj.promise == some (.fulfilled value) &&
+  let job := Job.reaction kind (some cap) (some (.obj handler)) arg
+  let (outcome, mid) ← observeReaction fuel job "unsupported delivery resolver result"
+  let .ok value := outcome | unknown "expected a normal delivery return"
+  requireState (fun _ => (mid.objAt promise).bind Obj.promise == some (.pending []) &&
+    valid mid promise cap) "delivery already resolved or wrong resolver"
+  requireState (fun s => (s.objAt promise).bind Obj.promise == some (.fulfilled value) &&
     (s.cellAt o.named).bind Binding.value == some (.obj promise)) "wrong delivery settlement or identity"
   let live ← readCell progress
   pure (value, live)
@@ -61,13 +61,14 @@ def Finished (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bo
     (capture : State w → Addr → Bool) (o : Observation) (completion : Except Val Val)
     (progress : Addr) (before final : State w) (value live : Val) : Prop :=
   before.jobs[0]? = some (o.job completion) ∧
-  (∃ handler arg ready mid,
-    takeReactionHead (match completion with | .ok _ => .fulfill | .error _ => .reject)
-      valid capture before = .ok (o.promise, o.cap, handler, arg) ready ∧
-    callFn fuel (.obj handler) .undef [arg] ready = .ok value mid ∧
+  (∃ handler arg later mid,
+    checkReactionHead (match completion with | .ok _ => .fulfill | .error _ => .reject)
+      valid capture before = .ok (o.promise, o.cap, handler, arg) before ∧
+    before.jobs.toList = o.job completion :: later ∧
+    Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok value mid ∧
     (mid.objAt o.promise).bind Obj.promise = some (.pending []) ∧
     valid mid o.promise o.cap = true ∧
-    callFn fuel o.cap.resolve .undef [value] mid = .ok .undef final) ∧
+    Machine.call true fuel o.cap.resolve .undef [value] mid = .ok .undef final) ∧
   (final.objAt o.promise).bind Obj.promise = some (.fulfilled value) ∧
   (final.cellAt o.named).bind Binding.value = some (.obj o.promise) ∧
   readCell progress final = .ok live final
@@ -90,24 +91,30 @@ theorem finish_success {fuel : Nat} {valid : State w → Addr → PromiseCapabil
   obtain ⟨_, _, checked, h0⟩ := bind_ok ok
   obtain ⟨head, rfl⟩ := requireState_ok checked
   obtain ⟨⟨promise, cap, handler, arg⟩, ready, taken, h1⟩ := bind_ok h0
+  obtain rfl := checkReactionHead_same taken
   obtain ⟨_, _, checked, h2⟩ := bind_ok h1
   obtain ⟨same, rfl⟩ := requireState_ok checked
   simp only [Bool.and_eq_true, beq_iff_eq] at same
   obtain ⟨rfl, rfl⟩ := same
-  obtain ⟨v, mid, called, h3⟩ := bind_ok h2
-  obtain ⟨_, _, checked, h4⟩ := bind_ok h3
-  obtain ⟨pending, rfl⟩ := requireState_ok checked
-  obtain ⟨result, reached, resolved, h5⟩ := bind_ok h4
-  obtain ⟨_, _, checked, h6⟩ := bind_ok h5
-  obtain ⟨settled, rfl⟩ := requireState_ok checked
-  obtain ⟨v', stop, read, done⟩ := bind_ok h6
-  obtain rfl := read_same read
-  simp only [Bool.and_eq_true, beq_iff_eq] at pending settled head
-  simp [pure] at done
-  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := done
-  rw [settled.1.1] at resolved
-  exact ⟨head, ⟨handler, arg, _, _, taken, called, pending.1, pending.2, resolved⟩,
-    settled.1.2, settled.2, read⟩
+  obtain ⟨⟨outcome, mid⟩, reached, ran, h3⟩ := bind_ok h2
+  cases outcome with
+  | error => cases h3
+  | ok v =>
+    obtain ⟨later, fifo, called, resolved⟩ := observeReaction_calls ran
+    obtain ⟨_, _, checked, h4⟩ := bind_ok h3
+    obtain ⟨pending, rfl⟩ := requireState_ok checked
+    obtain ⟨_, _, checked, h5⟩ := bind_ok h4
+    obtain ⟨settled, rfl⟩ := requireState_ok checked
+    obtain ⟨v', stop, read, done⟩ := bind_ok h5
+    obtain rfl := read_same read
+    simp only [Bool.and_eq_true, beq_iff_eq] at pending settled head
+    simp [pure] at done
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := done
+    have sameHead := head
+    rw [← Array.getElem?_toList, fifo, List.getElem?_cons_zero] at sameHead
+    rw [Option.some.inj sameHead] at fifo
+    exact ⟨head, ⟨handler, arg, later, mid, taken, fifo, called, pending.1, pending.2, resolved⟩,
+      settled.1, settled.2, read⟩
 
 structure Result (w : World) where
   trace : RetainedDelivery.Trace w

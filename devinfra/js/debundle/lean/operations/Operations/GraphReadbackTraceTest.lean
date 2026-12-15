@@ -119,6 +119,11 @@ private def checkStagedThenStep
       let .ok (.num 42) _ := readCell decoyAddr afterStep
         | throw (IO.userError "the post-step wrong-cell control no longer reads the decoy value")
 
+      -- An absent capability may be valid for await, but cannot settle this then.
+      let missing := Job.reaction .fulfill none (some (.obj handler)) argument
+      expectUnsupportedControl "the FIFO head is not an ordinary then reaction" #[missing]
+        (runThenFulfillmentHead fuel validCapabilityFor validHandlerFor { final with jobs := #[missing] })
+
       let malformedCapability := { capability with resolve := capability.reject }
       let malformedJob := .reaction .fulfill (some malformedCapability) (some (.obj handler)) argument
       let some malformedState := replaceJobHead final malformedJob
@@ -396,6 +401,13 @@ private def checkStagedRejection
     unless other != delivery &&
         (reached.objAt other).bind Obj.promise == some (.fulfilled completed.value) do
       throw (IO.userError "expected distinct promises with equal fulfillment")
+    -- Accept both endpoints but reject the intermediate handler state: progress
+    -- has advanced there while the delivery promise is still pending.
+    let endpointsOnly := fun (s : State world) p c =>
+      valid s p c && ((s.cellAt cells.progress).bind Binding.value == some (.num 3456) ||
+        (s.objAt delivery).bind Obj.promise == some (.fulfilled completed.value))
+    expectUnsupportedControl "delivery already resolved or wrong resolver" #[residual]
+      (DeliveryCompletion.finish fuel endpointsOnly capture observation completed.trace.completion cells.progress last)
     -- Keep the job, resolver and value unchanged. Only the public name differs.
     expectUnsupportedControl "wrong delivery settlement or identity" #[residual]
       (finishStep fuel { observation with named := extra.other } last)
