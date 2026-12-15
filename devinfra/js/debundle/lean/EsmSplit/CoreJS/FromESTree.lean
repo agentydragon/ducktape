@@ -113,11 +113,11 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
       throw s!"unlinked imported name {x}"
     return .var x
   | some .global =>
-    -- The standalone profile resolves the modeled typed-array bindings from
+    -- The standalone profile resolves selected writable bindings from
     -- the realm's ordinary global object. Keep the property read at the point
     -- of use so a saved value and a later global lookup can differ.
-    if let some kind := profile.writableIntegerView? x then
-      return .get (.prim .globalObject []) (.str kind.name)
+    if profile.writableGlobal x then
+      return .get (.prim .globalObject []) (.str x)
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then

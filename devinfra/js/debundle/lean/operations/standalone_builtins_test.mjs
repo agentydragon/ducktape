@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const deployment = { version: 1, profile: "standalone-ecmascript" };
+
+function split(source, units, expected) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "builtins-"));
+  const input = path.join(root, "entry.mjs");
+  const out = path.join(root, "out");
+  const config = path.join(root, "deployment.json");
+  const log = path.join(root, "move.json");
+  writeFileSync(input, source);
+  writeFileSync(config, JSON.stringify(deployment));
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "tools.mjs", units }]));
+  const result = spawnSync(process.env.OPERATIONS, ["--deployment", config, input, log, out], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, expected ? 0 : 1, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  if (!expected) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+    return verdict;
+  }
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.deployment, deployment);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.ok(existsSync(path.join(out, "tools.mjs")));
+  for (const file of [input, path.join(out, "entry.mjs")]) {
+    const consumer = "const api = await import(process.argv[1]); console.log(JSON.stringify(api.result));";
+    const actual = execFileSync(process.execPath, ["--input-type=module", "-e", consumer, pathToFileURL(file).href]);
+    assert.deepEqual(JSON.parse(actual), expected);
+  }
+}
+
+split(
+  `const names = Object.keys({ north: 1, east: 2 });
+   const width = Math.max(names[0].length, names[1].length);
+   const label = String.fromCharCode(65 + width);
+   if (!Array.isArray(names) || width !== 5 || label !== "F") throw "wrong shape";
+   export const result = [names, width, label];`,
+  [0, 1, 2],
+  [["north", "east"], 5, "F"]
+);
+
+// A lexical parameter must neither read nor replace the ambient binding.
+split(
+  `const pi = Math.PI;
+   function local(Math) { Math = Math + 1; return Math; }
+   const shadow = local(41);
+   if (shadow !== 42 || pi !== 3.141592653589793 || Math.PI !== pi) throw "shadow";
+   export const result = [pi, shadow];`,
+  [0],
+  [Math.PI, 42]
+);
+
+// Reading the replacement before the assignment would change both the
+// constructor identity and the result. Restore it before consumer code runs.
+const replaced = `const saved = Array;
+  function fake() { return false; }
+  Array = { isArray: fake };
+  const fresh = Array;
+  const original = saved.isArray([]);
+  const changed = fresh.isArray([]);
+  Array = saved;
+  if (saved !== Array || saved === fresh || !original || changed || typeof Array !== "function") throw "stale";
+  export const result = [original, changed];`;
+split(replaced, [0], [true, false]);
+const refusal = split(replaced, [0, 3], null);
+assert.ok(refusal.refusal.scheduleFailure.crossedUnits.some((unit) => unit.id === 2));
+
+// Reaching an unsupported host binding still prevents publication.
+const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [0], null);
+assert.equal(stopped.reference.end, "stopped");
+assert.match(stopped.reason, /globalThis/);
