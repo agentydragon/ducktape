@@ -134,8 +134,8 @@ def outcome (close : Bool) : Except Val Val :=
 def history (close : Bool) := ["register", if close then "closed" else "handled"]
 
 theorem snapshot_injective {x y : State (h.world path)} (eq : snapshot x = snapshot y) : x = y := by
-  rcases x with ⟨_, _, _, _, _, ⟨_, _⟩, _⟩
-  rcases y with ⟨_, _, _, _, _, ⟨_, _⟩, _⟩
+  rcases x with ⟨_, _, _, _, _, errorsX, ⟨_, _⟩, _⟩
+  rcases y with ⟨_, _, _, _, _, errorsY, ⟨_, _⟩, _⟩
   simp only [snapshot, Prod.mk.injEq, State.mk.injEq] at eq
   grind
 
