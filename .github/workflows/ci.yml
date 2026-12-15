@@ -1,10 +1,8 @@
 # Main CI pipeline — dependency chain for Bazel builds, releases, and image pushes.
 #
-# Container images (rbe-container-image, freecad-test) are built by container-images.yml
-# independently. CI uses the pinned image from image_pins.json.
-#
-# Independent workflows (pre-commit, ansible-lint, nix-attic-push,
-# container-images) have their own triggers and run separately.
+# Bazel CI uses the RBE image pinned in devinfra/image_pins.json. Other workflows
+# (pre-commit, nix-wheel-check, the Dockerfile and Nix image builds, …) have their
+# own triggers and run separately.
 name: CI
 
 on:
