@@ -3819,6 +3819,42 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_interactive_call",
+    testonly = True,
+    srcs = ["Operations/InteractiveCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_interaction_laws",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "interactive_call_axioms_test",
+    modules = ["Operations.InteractiveCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InteractiveCall.Certificate.equivalent",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Certificate.installed",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Certificate.realize",
+    ],
+    deps = [":operations_interactive_call"],
+)
+
+executable_test(
+    name = "interactive_call_test",
+    src = "Operations/InteractiveCallTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_interactive_call",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_protocol_branching",
     testonly = True,
     srcs = ["Operations/ProtocolBranching.lean"],
