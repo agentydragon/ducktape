@@ -1,0 +1,109 @@
+"""The pinned Borg CLI: list archives, import a tar stream as an archive, read archive contents."""
+
+from __future__ import annotations
+
+import subprocess
+import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import IO
+
+from pydantic import BaseModel
+from python.runfiles import Runfiles
+
+# ~4 KiB average chunks. Agent loops re-send the whole conversation on every call, so the
+# archived events repeat each other at message granularity: on a sample of raw Langfuse
+# events this deduplicated ~50x, against ~3x at Borg's default ~2 MiB chunks.
+CHUNKER_PARAMS = "buzhash,10,16,12,4095"
+COMPRESSION = "zstd,10"
+
+
+def find_pinned_borg_binary() -> str:
+    """The pinned Borg in Bazel runfiles. The calling target must list `//third_party/borg` in `data`."""
+    return str(Runfiles.CreateOrRaise().root() / "ducktape/third_party/borg/borg_bin")
+
+
+class BorgError(RuntimeError):
+    def __init__(self, arguments: tuple[str, ...], returncode: int, stderr: bytes):
+        self.arguments = arguments
+        self.returncode = returncode
+        self.stderr = stderr.decode("utf-8", errors="replace").strip()
+        super().__init__(f"borg {arguments[0]} failed with exit code {returncode}: {self.stderr}")
+
+
+class _Archive(BaseModel):
+    name: str
+
+
+class _ArchiveList(BaseModel):
+    archives: list[_Archive]
+
+
+class _Item(BaseModel):
+    type: str
+    path: str
+    size: int
+
+
+class BorgRepository:
+    def __init__(self, *, binary: str, location: Path) -> None:
+        self._binary = binary
+        self._location = location
+
+    def _archive(self, name: str) -> str:
+        return f"{self._location}::{name}"
+
+    def _run(self, *arguments: str) -> bytes:
+        result = subprocess.run([self._binary, *arguments], capture_output=True, check=False)
+        if result.returncode != 0:
+            raise BorgError(arguments, result.returncode, result.stderr)
+        return result.stdout
+
+    def archive_names(self) -> set[str]:
+        listing = _ArchiveList.model_validate_json(self._run("list", "--json", str(self._location)))
+        return {archive.name for archive in listing.archives}
+
+    def file_sizes(self, archive: str) -> dict[str, int]:
+        """Size of every regular file in `archive`, by path."""
+        items = (
+            _Item.model_validate_json(line)
+            for line in self._run("list", "--json-lines", self._archive(archive)).splitlines()
+        )
+        return {item.path: item.size for item in items if item.type == "-"}
+
+    def read(self, archive: str, path: str) -> bytes:
+        return self._run("extract", "--stdout", self._archive(archive), path)
+
+    @contextmanager
+    def import_tar(self, archive: str) -> Generator[IO[bytes]]:
+        """A stream that becomes `archive` once the block exits cleanly.
+
+        An exception in the block kills Borg before its input ends, so a partial tar stream is
+        never committed as an archive.
+        """
+        arguments = (
+            "import-tar",
+            "--chunker-params",
+            CHUNKER_PARAMS,
+            "--compression",
+            COMPRESSION,
+            self._archive(archive),
+            "-",
+        )
+        # Borg's stderr goes to a file: a pipe could fill while we block writing its stdin.
+        with (
+            tempfile.TemporaryFile() as stderr,
+            subprocess.Popen([self._binary, *arguments], stdin=subprocess.PIPE, stderr=stderr) as process,
+        ):
+            if process.stdin is None:
+                raise RuntimeError("Popen(stdin=PIPE) returned no stdin")
+            try:
+                yield process.stdin
+            except BaseException:
+                process.kill()
+                raise
+            process.stdin.close()
+            if (returncode := process.wait()) != 0:
+                stderr.seek(0)
+                raise BorgError(arguments, returncode, stderr.read())

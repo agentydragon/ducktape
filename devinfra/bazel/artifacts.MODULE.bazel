@@ -83,6 +83,14 @@ http_file(
     urls = ["https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2"],
 )
 
+# Borg's standalone CLI for the LLM raw-event archiver (//llm_archive) and its tests.
+http_file(
+    name = "borg_linux_x86_64",
+    executable = True,
+    sha256 = "c8457f70660064d0f45b38283ab4cc65b342970012013201d3aec713a75898fb",
+    urls = ["https://github.com/borgbackup/borg/releases/download/1.4.5/borg-linux-glibc231-x86_64"],
+)
+
 # Test-only local Kubernetes control-plane binaries used by Agentplane's envtest fixture.
 # Pin the archive so tests do not download assets at runtime.
 http_archive(
