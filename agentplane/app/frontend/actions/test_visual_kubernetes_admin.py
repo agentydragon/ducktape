@@ -120,6 +120,7 @@ class TestActionPresentations(ActionPresentationCases):
             },
             "CrashLoopBackOff",
             mcp_text=POD_TABLE,
+            compact_card_expands=False,
         ),
         ActionExample(
             "kubernetes_admin",
