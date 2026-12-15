@@ -1556,11 +1556,41 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_decision_world",
+    testonly = False,
+    srcs = ["Operations/DecisionWorld.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_proof_test(
+    name = "operations_decision_world_axioms_test",
+    modules = ["Operations.DecisionWorld"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DecisionWorld.answered_inv",
+        "EsmSplit.Approaches.Operations.DecisionWorld.answers_iff",
+        "EsmSplit.Approaches.Operations.DecisionWorld.callback_of_report",
+        "EsmSplit.Approaches.Operations.DecisionWorld.classify",
+        "EsmSplit.Approaches.Operations.DecisionWorld.decide_step",
+        "EsmSplit.Approaches.Operations.DecisionWorld.decision_iff",
+        "EsmSplit.Approaches.Operations.DecisionWorld.invalid_absorbing",
+        "EsmSplit.Approaches.Operations.DecisionWorld.malformed",
+        "EsmSplit.Approaches.Operations.DecisionWorld.register_step",
+        "EsmSplit.Approaches.Operations.DecisionWorld.report_iff",
+        "EsmSplit.Approaches.Operations.DecisionWorld.report_step",
+        "EsmSplit.Approaches.Operations.DecisionWorld.reported_inv",
+        "EsmSplit.Approaches.Operations.DecisionWorld.return_step",
+    ],
+    deps = [":operations_decision_world"],
+)
+
 test_runner(
     name = "d1_denial_runner",
     src = "Operations/D1DenialTest.lean",
     module_system = True,
     deps = [
+        ":operations_decision_world",
         ":operations_graph",
         ":operations_reference",
         "//devinfra/js/debundle/lean/native_js:input",

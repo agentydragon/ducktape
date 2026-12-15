@@ -1,5 +1,6 @@
 module
 
+public import Operations.DecisionWorld
 public import Operations.Reference
 import Operations.Graph
 import NativeJs.Input
@@ -14,40 +15,11 @@ namespace D1Denial
 retained writer returns. We compare projections of separately linked programs,
 so neither heap addresses nor renamed function names are compared across runs. -/
 
-inductive Reply where
-  | grant | deny | refuse
-  deriving Repr, DecidableEq
+open DecisionWorld
 
-inductive Phase where
-  | initial
-  | registered (slot : Nat)
-  | calling (slot : Nat)
-  | answered (slot : Nat)
-  | reported (slot : Nat) (value : Float)
+def spec : Spec := ⟨"register", "decide", "report", 7, "refused"⟩
 
-def Reply.answer : Reply → Request
-  | .grant => .done (.prim (.bool true))
-  | .deny => .done (.prim (.bool false))
-  | .refuse => .throw (.prim (.str "refused"))
-
-abbrev protocol (r : Reply) : World where
-  σ := Phase
-  init := .initial
-  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
-  hostRef := fun
-    | .binding "register", s => some (.identity "register", s)
-    | .binding "decide", s => some (.identity "decide", s)
-    | .binding "report", s => some (.identity "report", s)
-    | _, _ => none
-  talk := fun
-    | .host "register" (.prim .undef) [.handle k] false, .initial =>
-      (.done (.prim .undef), .registered k)
-    | .host "decide" (.prim .undef) [.prim (.num 7)] false, .registered k =>
-      (.call (.handle k) (.prim .undef) [.prim (.num 7)], .calling k)
-    | .value (.prim (.num 7)), .calling k => (r.answer, .answered k)
-    | .host "report" (.prim .undef) [.prim (.num n)] false, .answered k =>
-      (.done (.prim .undef), .reported k n)
-    | _, s => (.unknown "unexpected interaction", s)
+abbrev protocol := world spec
 
 def pending {r} (s : State (protocol r)) : Bool :=
   match s.jobs.toList with
@@ -73,7 +45,7 @@ def readback (p : Program) {r} (s t : State (protocol r)) : Option Float := do
 
 def checkpoint {w} (r : Reply) : Res w Unit → Option (State w)
   | .ok () s => if r = .refuse then none else some s
-  | .throw v s => if r = .refuse ∧ v = .str "refused" then some s else none
+  | .throw v s => if r = .refuse ∧ v = .str spec.refusal then some s else none
   | _ => none
 
 def observe (p : Program) (fuel : Nat) (r : Reply) : Option Float := do
@@ -82,7 +54,7 @@ def observe (p : Program) (fuel : Nat) (r : Reply) : Option Float := do
   readback p s t
 
 def ending {w} (r : Reply) (s t : State w) : Res w Unit :=
-  if r = .refuse then .throw (.str "refused") s else .ok () t
+  if r = .refuse then .throw (.str spec.refusal) s else .ok () t
 
 /-- On a synchronous exception the production machine returns the undrained
 state. Only the explicit host checkpoint below runs the pending observer then. -/
@@ -146,6 +118,7 @@ end D1Denial
 end
 
 open CoreJS EsmSplit.Approaches.Operations D1Denial
+open EsmSplit.Approaches.Operations.DecisionWorld
 
 private def loadFiles (root : System.FilePath) (names : List String) : IO Program := do
   let mut input : GraphInput := {}
@@ -155,6 +128,44 @@ private def loadFiles (root : System.FilePath) (names : List String) : IO Progra
     input ← IO.ofExcept (input.push file)
   return (← IO.ofExcept (GraphState.init [] "entry.mjs" input)).installed
 
+-- Stop at the first suspended activation in the real linked order. The
+-- full-program check below independently executes the decision initializer.
+private def registered (p : Program) (fuel : Nat) : IO (State (protocol .grant)) := do
+  let .ok linked ready := link p (initialState (protocol .grant) p.regions [])
+    | throw (IO.userError "could not link callback client")
+  let mut state := ready
+  for u in unitsOf linked do
+    let .ok () t := Machine.runUnits true fuel [u] state
+      | throw (IO.userError "stopped before queuing the observer")
+    if pending t then return t
+    state := t
+  throw (IO.userError "no suspended observer")
+
+private def exerciseDecision (p : Program) (n : Nat) : IO Unit := do
+  let a ← registered p n
+  match saved : a.world.state with
+  | .registered k =>
+    let call := Machine.converse true (n + 2) hostCode [] (W := protocol .grant)
+    let .unknown _ _ := call (decision spec) { a with world := { a.world with handed := #[] } }
+      | throw (IO.userError "decision used an unhanded slot")
+    let .unknown _ early := call (report spec 7) a
+      | throw (IO.userError "report skipped the callback")
+    unless early.world.state == .invalid do throw (IO.userError "premature report remained usable")
+    let .unknown _ _ := call (decision spec) early
+      | throw (IO.userError "malformed message followed by a valid answer")
+    let during := atPhase a (.calling k)
+    for msg in [Told.value (.prim (.num 2)), .threw (.prim (.num 7)), report spec 7] do
+      let .unknown _ _ := call msg during | throw (IO.userError "accepted an invalid callback return")
+    match run : call (decision spec) a with
+    | .ok (.bool true) b =>
+      if done : b.world.state = .answered k then
+        let _callback := (decision_iff (s := spec) (r := .grant) n (by decide) saved done).mp run
+        let .ok () final := Machine.drainJobs n n b | throw (IO.userError "observer did not complete")
+        unless final.world.state == .reported k 7 do throw (IO.userError "wrong grant observation")
+      else throw (IO.userError "grant did not answer the registered slot")
+    | _ => throw (IO.userError "missing grant")
+  | _ => throw (IO.userError "no registered callback")
+
 public def main (args : List String) : IO Unit := do
   let [original, emitted, mutant] := args | throw (IO.userError "expected three module roots")
   let names := ["entry.mjs", "main/values.mjs", "main/cell.mjs"]
@@ -162,6 +173,8 @@ public def main (args : List String) : IO Unit := do
   let q ← loadFiles emitted names
   let bad ← loadFiles mutant names
   let fuel := 256
+  exerciseDecision p fuel
+  exerciseDecision q fuel
   let .error .grant := check p p 0 | throw (IO.userError "accepted matching fuel exhaustion")
   let _ ← IO.ofExcept ((check p q fuel).mapError fun r => s!"split failed on {repr r}")
   for r in [Reply.grant, .refuse] do
