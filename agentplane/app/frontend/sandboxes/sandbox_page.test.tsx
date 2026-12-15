@@ -12,7 +12,9 @@ import {
   GetFrontendConfigResponseSchema,
   SandboxPresetSchema,
   ThreadMetadataSchema,
+  HeadlampSettingsSchema,
   TraceSearchSettingsSchema,
+  type HeadlampSettings,
   type LangfuseSearchSettings,
   type SessionDefaultsSchema,
   type TraceSearchSettings,
@@ -184,6 +186,11 @@ const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSch
 });
 let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
+const HEADLAMP_SETTINGS: HeadlampSettings = create(HeadlampSettingsSchema, {
+  baseUrl: "https://headlamp.test.invalid",
+  clusterName: "test-cluster",
+});
+let headlampSettings: HeadlampSettings | null = HEADLAMP_SETTINGS;
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
@@ -210,6 +217,7 @@ afterEach(async () => {
   centralSamplerEnabled = false;
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
+  headlampSettings = HEADLAMP_SETTINGS;
   policyWatch.selector = undefined;
   policyWatch.fence = undefined;
   policyWatch.identities = [policyIdentity];
@@ -291,6 +299,7 @@ async function render(
               frontendConfig: create(FrontendConfigSchema, {
                 traceSearch: traceSearchSettings ?? undefined,
                 langfuseSearch: langfuseSearchSettings ?? undefined,
+                headlamp: headlampSettings ?? undefined,
               }),
             })
           )
@@ -1483,6 +1492,26 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
+});
+
+it("links the Sandbox's Pod and Node into Headlamp", async () => {
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect((menuItem("Open Pod in Headlamp") as HTMLAnchorElement).href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
+  );
+  expect((menuItem("Open Node in Headlamp") as HTMLAnchorElement).href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/nodes/test-node"
+  );
+  await act(async () => sandboxMenuButton.click());
+});
+
+it("hides Headlamp links when the app leaves Headlamp unconfigured", async () => {
+  headlampSettings = null;
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) => node.textContent?.includes("in Headlamp"))
+  ).toBe(false);
+  await act(async () => sandboxMenuButton.click());
 });
 
 it("hides Sandbox Langfuse links without the bound Identity UID", async () => {

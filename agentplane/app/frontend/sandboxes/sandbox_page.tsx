@@ -12,6 +12,7 @@ import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
 import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
@@ -95,6 +96,7 @@ export function SandboxPage({
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
+  const headlamp = frontendConfig?.headlamp ?? null;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
@@ -396,6 +398,12 @@ export function SandboxPage({
                   Find Identity LLM traces in Langfuse
                 </Menu.Item>
               )}
+              {headlamp &&
+                headlampLinks(headlamp, sandbox).map((link) => (
+                  <Menu.Item key={link.url} component="a" href={link.url} target="_blank" rel="noreferrer">
+                    Open {link.label} in Headlamp
+                  </Menu.Item>
+                ))}
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash size={15} />}
