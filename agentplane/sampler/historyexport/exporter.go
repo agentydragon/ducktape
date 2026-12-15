@@ -26,7 +26,7 @@ import (
 // Keeping the cursor beside the description prevents an export from announcing newer metadata
 // than the event prefix it is prepared to send.
 type Snapshot struct {
-	Description *sampleradminpb.GetSessionResponse
+	Description *sampleradminpb.SessionDescription
 	SourceID    string
 	Cursor      uint64
 }

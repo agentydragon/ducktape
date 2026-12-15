@@ -24,7 +24,7 @@ type handoffProbeJournal struct {
 }
 
 func (j handoffProbeJournal) ExportSnapshot(_ context.Context, sessionID string) (Snapshot, error) {
-	return Snapshot{SourceID: "test-source", Cursor: j.cursor - 1, Description: &sampleradminpb.GetSessionResponse{
+	return Snapshot{SourceID: "test-source", Cursor: j.cursor - 1, Description: &sampleradminpb.SessionDescription{
 		Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "test", Name: "executor", Uid: "test-executor"}},
 		Attached: &sessionpb.Attached{
 			SessionId:         sessionID,

@@ -103,7 +103,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 				t.Fatalf("expired completed provider turn settled=%v, err=%v", settled, err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "ambiguous-finish")
-			if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
 				t.Fatalf("completed provider command=%v, err=%v", command, err)
 			}
 			state, err := store.GetSession(t.Context(), session.ID, "")

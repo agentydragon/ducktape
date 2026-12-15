@@ -25,11 +25,9 @@ from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
     assert_single_command_settlement,
     follow_history_entries,
-    get_sampler_session,
     read_thread_entities,
     start_codex_turn,
     submit_exact_input,
-    wait_for_execution_progress,
     wait_for_folded_turn,
     wait_for_history_fold,
 )
@@ -58,12 +56,20 @@ def _completed_initialization(
 async def _started_gateway_roll_process(
     deployed: CentralStack, session_id: str, marker: str = "gateway-roll-marker"
 ) -> tuple[int, str, str]:
-    cursor = (await get_sampler_session(deployed, session_id)).attached.last_cursor
-    process_ids = []
+    process_ids: list[str] = []
     initialize_intents: set[str] = set()
     native_session_id = None
-    async with asyncio.timeout(10), aclosing(follow_history_entries(deployed, session_id, through=cursor)) as entries:
+    async with asyncio.timeout(30), aclosing(follow_history_entries(deployed, session_id)) as entries:
         async for entry in entries:
+            progress = entry.event.execution_progress
+            if (
+                progress.kind == event_pb2.ExecutionProgress.KIND_PROCESS
+                and progress.phase == event_pb2.ExecutionProgress.PHASE_RUNNING
+                and progress.operation_id in process_ids
+            ):
+                (process_id,) = process_ids
+                assert native_session_id, "the original native executor session was not journaled"
+                return entry.cursor, process_id, native_session_id
             boundary = entry.event.boundary_record
             if boundary.boundary != "executor" or boundary.fragment_count != 1:
                 continue
@@ -76,9 +82,7 @@ async def _started_gateway_roll_process(
                 and marker in json.dumps(payload.get("params"))
             ):
                 process_ids.append(payload["params"]["processId"])
-    (process_id,) = process_ids
-    assert native_session_id, "the original native executor session was not journaled"
-    return cursor, process_id, native_session_id
+    raise TimeoutError(f"History ended before the executor process for {marker!r} started")
 
 
 async def _wait_for_native_session(
@@ -550,9 +554,6 @@ async def gateway_roll_keeps_live_central_read_and_turn(
             result_expression="{session_id: started.session_id, output: started.output}",
         )
         assert request.native.client_metadata.session_id == session_id
-        await wait_for_execution_progress(
-            deployed, session_id, event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING
-        )
         cursor, process_id, native_session_id = await _started_gateway_roll_process(deployed, session_id)
         await _send_single_exec_cell(
             request,
@@ -589,8 +590,8 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         second_command = await _check_next_input(
             deployed, model, session_id, first_command, after="the Gateway roll", turn_timeout_s=60
         )
-        snapshot = await get_sampler_session(deployed, session_id)
-        assert not snapshot.blocked
+        host_status = await deployed.sampler_session_status(session_id)
+        assert not host_status.central_sampler_v1.HasField("blocked"), host_status
         entities = await read_thread_entities(deployed, session_id)
         for command_id in (first_command, second_command):
             assert any(
@@ -939,9 +940,6 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
             command="printf 'once\\n' >> gateway-loss-marker; sleep 120",
             process_handle="gateway-loss-handle",
             result_expression="started",
-        )
-        await wait_for_execution_progress(
-            deployed, session_id, event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING
         )
         cursor, process_id, original_native_session_id = await _started_gateway_roll_process(
             deployed, session_id, "gateway-loss-marker"

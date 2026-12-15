@@ -249,7 +249,7 @@ func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
 	return request.GetExecutionIdentity(), nil
 }
 
-func Describe(session *Session) (*sampleradminpb.GetSessionResponse, error) {
+func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 	request, err := session.configurationWithIdentity()
 	if err != nil {
 		return nil, err
@@ -286,7 +286,7 @@ func Describe(session *Session) (*sampleradminpb.GetSessionResponse, error) {
 	if session.BlockedReason != nil {
 		blockedReason = *session.BlockedReason
 	}
-	return &sampleradminpb.GetSessionResponse{
+	return &sampleradminpb.SessionDescription{
 		Attached: attached, Executor: request.GetExecutor(),
 		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Blocked: session.Blocked,
 		BlockedReason: blockedReason,

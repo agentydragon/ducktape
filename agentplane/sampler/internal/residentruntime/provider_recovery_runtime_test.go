@@ -22,7 +22,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -83,15 +82,15 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	return id
 }
 
-func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *sampleradminpb.GetCommandResponse {
+func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *sessionstore.CommandStatus {
 	t.Helper()
-	var command *sampleradminpb.GetCommandResponse
+	var command *sessionstore.CommandStatus
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var err error
 		if command, err = store.GetCommand(t.Context(), sessionID, commandID); err != nil {
 			t.Fatal(err)
 		}
-		return command.GetOutcome() == want, fmt.Sprintf("command %q outcome=%v, want %v", commandID, command.GetOutcome(), want)
+		return command.Outcome == want, fmt.Sprintf("command %q outcome=%v, want %v", commandID, command.Outcome, want)
 	})
 	return command
 }
@@ -315,8 +314,8 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				WHERE provider_command_id=$1 AND provider_attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
 				t.Fatal(err)
 			}
-			if lastAttemptReason == "" || !strings.Contains(failed.GetFailureReason(), lastAttemptReason) {
-				t.Fatalf("command failure reason %q does not report the last attempt's reason %q", failed.GetFailureReason(), lastAttemptReason)
+			if lastAttemptReason == "" || !strings.Contains(failed.FailureReason, lastAttemptReason) {
+				t.Fatalf("command failure reason %q does not report the last attempt's reason %q", failed.FailureReason, lastAttemptReason)
 			}
 			sessionState, err := store.GetSession(t.Context(), session.ID, "")
 			if err != nil || sessionState.Blocked {

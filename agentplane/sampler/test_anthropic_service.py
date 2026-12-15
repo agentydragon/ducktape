@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import grpc
 import pytest
 import pytest_bazel
 from pydantic import SecretStr
@@ -25,8 +24,6 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
-    SamplerTestClient,
-    assert_provider_request,
     change_model,
     create_request,
     service,
@@ -100,28 +97,19 @@ def end_turn_events(message_id: str) -> tuple[SseEvent, ...]:
     )
 
 
-async def assert_reconstructed_request(
-    stub: SamplerTestClient, intent: IntentSnapshot, expected: dict[str, Any]
-) -> None:
+def assert_reconstructed_request(intent: IntentSnapshot, expected: dict[str, Any]) -> None:
     assert intent.body == expected, "reconstructed content differs from the captured provider request"
     assert intent.request.get("profile_id"), "request has no stored profile reference"
     assert "body" not in intent.request
     assert "wire_request" not in intent.request
-    request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=intent.id)
-    await assert_provider_request(stub, request, expected)
-    with pytest.raises(grpc.aio.AioRpcError) as denied:
-        _ = [
-            chunk
-            async for chunk in stub.admin.ReadProviderRequest(
-                request, metadata=(("authorization", "Bearer recreated-account-token"),), timeout=10
-            )
-        ]
-    assert denied.value.code() == grpc.StatusCode.UNAUTHENTICATED
+    assert {"authorization", "x-api-key"}.isdisjoint(
+        key.lower() for field in ("headers", "extra_headers") for key in intent.request.get(field, {})
+    )
 
 
 @pytest.mark.parametrize("compact", [False, True])
 async def test_anthropic_group_switch_replays_signed_window(
-    endpoint: Endpoint, config: Settings, tmp_path: Path, compact: bool
+    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, compact: bool
 ) -> None:
     native_config(config)
     config.models["replacement"] = config.models[ROUTE].model_copy(update={"provider_model": "claude-next"})
@@ -148,7 +136,7 @@ async def test_anthropic_group_switch_replays_signed_window(
                 anthropic_event("message_delta", delta={"stop_reason": "end_turn"}, usage={"output_tokens": 3}),
                 anthropic_event("message_stop"),
             )
-        await wait_for_command(stub, SESSION_ID, "seed", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+        await wait_for_command(store, SESSION_ID, "seed", sampler_pb2.COMMAND_OUTCOME_APPLIED)
         if compact:
             summary = {"type": "compaction", "content": "Remember violet.", "signature": "signed-compaction"}
             await stub.admin.Compact(sampler_admin_pb2.CompactRequest(session_id=SESSION_ID, command_id="compact"))
@@ -160,7 +148,7 @@ async def test_anthropic_group_switch_replays_signed_window(
                     anthropic_event("message_delta", delta={"stop_reason": "compaction"}, usage={"output_tokens": 3}),
                     anthropic_event("message_stop"),
                 )
-            await wait_for_command(stub, SESSION_ID, "compact", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+            await wait_for_command(store, SESSION_ID, "compact", sampler_pb2.COMMAND_OUTCOME_APPLIED)
             expected = [summary]
         await change_model(stub, session_id=SESSION_ID, command_id="switch", model="replacement", timeout_s=None)
         await submit_input(stub, session_id=SESSION_ID, command_id="recall", text="Which color?")
@@ -171,7 +159,7 @@ async def test_anthropic_group_switch_replays_signed_window(
             assert body["tools"] == seed["tools"]
             assert [m["content"] for m in body["messages"] if m["role"] == "assistant"] == [expected]
             await exchange.send(*end_turn_events("msg_recalled"))
-        await wait_for_command(stub, SESSION_ID, "recall", sampler_pb2.COMMAND_OUTCOME_APPLIED)
+        await wait_for_command(store, SESSION_ID, "recall", sampler_pb2.COMMAND_OUTCOME_APPLIED)
 
 
 @pytest.mark.parametrize("operation", ["partial_exec", "failed_compaction"])
@@ -238,7 +226,7 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                     await exchange.close()
             assert compact_request is not None
             command = await wait_for_command(
-                stub, SESSION_ID, "anthropic-compact-failed", sampler_pb2.COMMAND_OUTCOME_FAILED
+                store, SESSION_ID, "anthropic-compact-failed", sampler_pb2.COMMAND_OUTCOME_FAILED
             )
             assert command.failure_reason
             assert await store.transcript_items(SESSION_ID) == transcript_before, (
@@ -249,8 +237,8 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 "anthropic-compact-failed", "compaction", await store.intents(), count=3
             )
             for intent in compaction_intents:
-                await assert_reconstructed_request(stub, intent, compact_request)
-            snapshot = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=SESSION_ID))
+                assert_reconstructed_request(intent, compact_request)
+            snapshot = await store.get_session(SESSION_ID)
             assert not snapshot.blocked, "exhausting provider retries blocked the Session"
 
             await submit_input(
@@ -267,7 +255,7 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 await turn_completed(stub, SESSION_ID, "input-after-failed-compaction", timeout_s=TIMEOUT_SECONDS)
             ).status == event_pb2.TURN_STATUS_COMPLETED
             await wait_for_command(
-                stub, SESSION_ID, "input-after-failed-compaction", sampler_pb2.COMMAND_OUTCOME_APPLIED
+                store, SESSION_ID, "input-after-failed-compaction", sampler_pb2.COMMAND_OUTCOME_APPLIED
             )
         else:
             await submit_input(
@@ -307,13 +295,13 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
             assert body is not None
             terminal = await turn_completed(stub, SESSION_ID, TURN_ID, timeout_s=TIMEOUT_SECONDS)
             assert terminal.status == event_pb2.TURN_STATUS_FAILED
-            command = await wait_for_command(stub, SESSION_ID, TURN_ID, sampler_pb2.COMMAND_OUTCOME_FAILED)
+            command = await wait_for_command(store, SESSION_ID, TURN_ID, sampler_pb2.COMMAND_OUTCOME_FAILED)
             assert command.failure_reason
             assert not (await store.get_session(SESSION_ID)).blocked
             intents = await store.intents()
             sampling_intents = await store.assert_abandoned_attempts(TURN_ID, "sampling", intents, count=3)
             for intent in sampling_intents:
-                await assert_reconstructed_request(stub, intent, body)
+                assert_reconstructed_request(intent, body)
             assert not any(intent.request.get("kind") == "tool" for intent in intents), (
                 "partial tool arguments crossed the terminal provider-message boundary"
             )
@@ -335,11 +323,10 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 await turn_completed(stub, SESSION_ID, "input-after-truncated-sampling", timeout_s=TIMEOUT_SECONDS)
             ).status == event_pb2.TURN_STATUS_COMPLETED
             await wait_for_command(
-                stub, SESSION_ID, "input-after-truncated-sampling", sampler_pb2.COMMAND_OUTCOME_APPLIED
+                store, SESSION_ID, "input-after-truncated-sampling", sampler_pb2.COMMAND_OUTCOME_APPLIED
             )
 
 
-# gazelle:include_dep @pypi//grpcio
 # gazelle:include_dep @pypi//protobuf
 
 if __name__ == "__main__":

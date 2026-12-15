@@ -55,7 +55,7 @@ to a bearer. During the Runtime proxy cutover, `gateway_tls.server_uri` may pin
 (Environments). Each connection verifies only its configured identity; it never falls back between
 receivers. Staging selects the Environments receiver at `environments.{namespace}.svc:8082`.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
-service SVID in the exact `service_callers` allowlist. `SamplerAdmin` diagnostics and recovery RPCs
+service SVID in the exact `service_callers` allowlist. `SamplerAdmin` compaction and recovery RPCs
 use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID
 admission and retain their exact SPIFFE ID as the Session owner key. The receiver does not use bearer tokens,
 ServiceAccount admission or TokenReview. The admitted service SPIFFE ID is the owner key; it is
@@ -82,8 +82,7 @@ admission nor the continuation database.
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 
-`SamplerAdmin` owns `RecoverSession`, `GetSession`, `GetCommand`, `ReadProviderRequest`
-and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
+`SamplerAdmin` owns `RecoverSession` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
 `spec.instructions` is the caller's briefing. Callers that expose an additive
@@ -102,10 +101,9 @@ Creating or briefing a Session does not start a provider turn. Optional setup ma
 the first model turn starts only after an explicit `SubmitInput`.
 
 `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn` admit durable,
-idempotent commands. A returned admission is not execution completion. `SamplerAdmin.GetCommand`
-exposes command outcomes. History serves evidence after export.
-`SamplerAdmin.GetSession` and `HarnessHost.ListSessions` provide persisted
-inventory without the executor or History. Interrupts target the current turn and bypass ordinary
+idempotent commands. An admission confirms persistence. History serves command and turn
+evidence after export. `HarnessHost.ListSessions` provides persisted status without the executor
+or History. Interrupts target the current turn and bypass ordinary
 queued input while work is running. Compaction preserves standing instructions and opaque provider
 continuation, replacing context transactionally with the compaction command outcome.
 Each interrupt request also records its target turn. Completing or failing that turn settles its
@@ -736,7 +734,7 @@ whose Finish reply is lost is read back under the exact intent and owner fence. 
 only persistence of that in-memory response may be retried; a confirmed commit is never sampled
 again. A durable interrupt prevents a new provider result commit.
 The original driver error is retained in command and turn failure reasons and, for blocked sessions,
-in `SamplerAdmin.GetSession.blocked_reason`.
+in the HarnessHost Session’s `central_sampler_v1.blocked.detail`.
 An explicit Code Mode `operation/response` with `status: "error"` is returned to the model as a failed
 tool result with the host message and method/phase evidence. For `session/execute`, the host's operation
 error is emitted before it starts a cell, so the result records that no execution started; errors in the
@@ -770,7 +768,7 @@ Its reads and result journal digests, not image bytes. Images a cell emits are p
 tool output (bounded to high- or original-detail size, labelled with their real MIME type) before
 entering the conversation; ones that cannot be prepared become upstream's placeholder text.
 A submitted input is effected in History when it is confirmed and retained in the conversation;
-a later turn failure may still leave `SamplerAdmin.GetCommand` as `FAILED` or `UNKNOWN`. The failure settles the turn
+a later turn failure may still leave the stored command outcome as `FAILED` or `UNKNOWN`. The failure settles the turn
 without changing that confirmed input outcome, while queued commands follow the existing failure policy.
 
 Process exit can precede stdout/stderr closure. Setup, tool reads and idle reconciliation retain the
@@ -836,7 +834,7 @@ reconciliation, which continues with unrelated live handles. The delegate bindin
 for later tool calls; uncaught JavaScript promise rejections still follow the normal cell failure
 behavior.
 
-When a Session is blocked, `SamplerAdmin.GetSession.blocked_reason` names the unresolved intent or live handle and
+When a Session is blocked, HarnessHost reports the cause in `central_sampler_v1.blocked` and
 points operators to the linked boundary evidence. Ordinary executor connection or operation
 uncertainty is settled at its tool boundary and does not by itself block a Session. A blocked
 Session whose recorded JavaScript host is gone is selected by the next runtime's work scan,
@@ -844,7 +842,7 @@ settled and unblocked as described above without an operator. A Session blocked 
 still serves it after native cleanup could not confirm every handle waits: it settles the same
 way once that host is replaced, or an operator recovers it earlier. Provider-only failures use
 the attempt chain above and do not require this operator path. An authenticated caller for the same account can
-call `SamplerAdmin.RecoverSession` with the current `attached.last_cursor` from `SamplerAdmin.GetSession` and an operator note
+call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note
 to abandon a blocked cell/runtime or provider-sampling failure. Its transaction locks the conversation
 before its session and requires an expired owner lease and an exact cursor match. It supports
 unresolved cell, nested tool, and executor intents or lost live cells/processes. It also supports one
@@ -918,9 +916,8 @@ Provider requests/responses, tool intents/results, commands and context checkpoi
 sampler DB. Each provider intent commits immutable context/profile references before dispatch.
 Preparation returns the rendered bytes directly to the dispatcher; provider objects and rendered
 bytes are absent from the persisted intent. The retained contract is equivalent provider JSON.
-`SamplerAdmin.ReadProviderRequest` streams the request metadata and body for an authorized Session/request pair;
-content hashes alone grant no read access. The public read metadata and new dispatch boundaries expose
-the request ID and route, not private content, context or profile IDs.
+Dispatch boundaries expose the request ID and route. The profile and context references
+stay private to Sampler, which reconstructs the request internally for retries.
 The sampler retains HTTP status and request ID, ordered native events, errors, final content and
 usage. Credentials and authentication headers are excluded. Parsing buffers are capped at 64 MiB
 per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler

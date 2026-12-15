@@ -21,17 +21,16 @@ reads](../sampler/internal/sessionstore/event_journal.go)
 
 Keep transcript and active context, content and controls, frozen provider request recipes and profiles,
 step ancestry, retry due time, budget and result, plus commands, intents, pending work, process output
-and cursors, cells, interrupts and notices. The next turn and an independently authorized
-`ReadProviderRequest` still use local state. An eligible provider retry reloads the original prepared
+and cursors, cells, interrupts and notices. The next turn still uses local state. An eligible provider retry reloads the original prepared
 request, and a lost host builds fresh reset context within the existing step budget. Uncertain external
 effects still settle without automated replay. [Recovery and request
 contract](../sampler/SPEC.md#implementation-and-database-ownership) · [Provider request
 reads](../sampler/internal/sessionstore/content_request.go) ·
 [Recovery](../sampler/internal/sessionstore/recovery.go)
 
-### Duplicate `Admit` and `SamplerAdmin.GetCommand`
+### Duplicate command admission
 
-Duplicate admission and command lookup reconstruct the original event from the command row alone.
+Duplicate admission reconstructs the original event from the command row alone.
 Migration 0050 requires the source ID and timestamp alongside the payload and admission sequence.
 A payload conflict for the same command ID must still fail. [Admission and
 checkpoint](../sampler/internal/sessionstore/admission.go)
@@ -89,7 +88,7 @@ pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
   it reverse-scans local entries in 256-entry pages. `RecoverSession` and code-host-loss recovery call
   this path for a pending sampling intent. Pin such Sessions until every permitted writer has proven
   complete projections, or recovery has settled. A dispatch pointer alone does not prove started-item
-  coverage. Other recovery state, duplicate `Admit`, `GetCommand`, and `ReadProviderRequest` comes
+  coverage. Other recovery state, duplicate admission and provider retries read
   from conversation/intent/content or command rows, not old journal entries; keep those rows intact.
   [Reconciliation](../sampler/internal/sessionstore/sampling_recovery.go) ·
   [Recovery](../sampler/internal/sessionstore/recovery.go) · [Admission](../sampler/internal/sessionstore/admission.go) ·
@@ -122,7 +121,7 @@ local prefix. Do not reset `cursor` or renumber History events.
 Add PostgreSQL coverage for zero/nonzero floors, absolute append cursors, local suffix
 gaps, missing proofs and recovery during History outages. Cover stale exporter reannouncement and
 checkpoint/protection races, projected and legacy sampling recovery, and duplicate admission
-and `GetCommand` after local deletion. Test verification, compaction, audit and body pruning at
+after local deletion. Test verification, compaction, audit and body pruning at
 an aligned floor with a pending body row and a corrupt suffix gap. Relevant suites:
 [journal reads](../sampler/internal/sessionstore/event_journal_test.go),
 [sampling recovery](../sampler/internal/sessionstore/sampling_recovery_test.go),
@@ -187,7 +186,7 @@ prefix still resolve in History. Reclamation advances no logical cursor and emit
    close or archive can select a candidate, but neither proves Sampler has drained or that its
    past events can be dropped. Work already admitted can still arrive, unarchiving and reopening
    have distinct semantics, and a blocked Session can still need inspection or recovery. Keep
-   command deduplication and request reads valid after reopening.
+   command deduplication and provider retries valid after reopening.
    [Dispatcher admission lifecycle](../session_dispatcher/dispatcher/SPEC.md#session-admission-state) · [Sampler work scan](../sampler/internal/sessionstore/leases.go)
 
 Require the same bound History destination after the first deletion. Reject a changed binding

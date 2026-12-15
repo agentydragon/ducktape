@@ -38,7 +38,6 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
-    assert_provider_request,
     change_model,
     change_reasoning_effort,
     create_request,
@@ -295,9 +294,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
         snapshot_counts = [json.dumps(items).count("Active execution handles: ") for items in sampled_inputs]
         assert len(snapshot_counts) >= 5
         assert snapshot_counts == [0] * len(sampled_inputs)
-        steered = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=SESSION_ID, command_id="queued"), timeout=10
-        )
+        steered = await store.get_command(SESSION_ID, "queued")
         assert steered.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
         await stub.admin.Compact(
             sampler_admin_pb2.CompactRequest(session_id=SESSION_ID, command_id="compact"), timeout=10
@@ -355,14 +352,13 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
 ) -> None:
     async with service(config) as stub:
         await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
-        for metadata, expected in (
-            ((("authorization", "Bearer recreated-account-token"),), grpc.StatusCode.UNAUTHENTICATED),
-        ):
-            with pytest.raises(grpc.aio.AioRpcError) as error:
-                await stub.admin.GetSession(
-                    sampler_admin_pb2.GetSessionRequest(session_id=SESSION_ID), metadata=metadata, timeout=10
-                )
-            assert error.value.code() == expected
+        with pytest.raises(grpc.aio.AioRpcError) as error:
+            await stub.admin.Compact(
+                sampler_admin_pb2.CompactRequest(session_id=SESSION_ID, command_id="unauthenticated-compact"),
+                metadata=(("authorization", "Bearer recreated-account-token"),),
+                timeout=10,
+            )
+        assert error.value.code() == grpc.StatusCode.UNAUTHENTICATED
         await submit_input(stub, session_id=SESSION_ID, command_id="active", text="Wait for interrupt")
         async with await endpoint.next() as exchange:
             payload = {"type": "response.output_text.delta", "item_id": "partial", "delta": "partial output"}
@@ -442,7 +438,7 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
     assert summaries == ["Weighing the answer."]
 
 
-async def test_extra_headers_reach_provider_and_request_inspection(
+async def test_extra_headers_reach_provider_and_persist_in_request(
     endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
 ) -> None:
     extra = {"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
@@ -457,12 +453,8 @@ async def test_extra_headers_reach_provider_and_request_inspection(
             assert headers["x-openai-internal-codex-responses-lite"] == "true"
             assert exchange.request.body["input"][0]["tools"]
             [intent] = await store.intents()
-            metadata = await assert_provider_request(
-                stub,
-                sampler_admin_pb2.ReadProviderRequestRequest(session_id=request.session_id, request_id=intent.id),
-                exchange.request.body,
-            )
-            assert dict(metadata.headers) == {
+            assert intent.body == exchange.request.body
+            assert intent.request["headers"] | intent.request["extra_headers"] == {
                 "content-type": "application/json",
                 "x-openai-internal-codex-responses-lite": "true",
                 **extra,
@@ -500,9 +492,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
             await exchange.send(*response_stream([Message("resampled")], model="test-model").events)
         terminal = await turn_completed(stub, SESSION_ID, "lost")
         assert terminal.status == event_pb2.TURN_STATUS_COMPLETED
-        snapshot = await stub.admin.GetSession(
-            sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
-        )
+        snapshot = await store.get_session(request.session_id)
         assert not snapshot.blocked
         assert await stub.harness_host.SubmitInput(command, timeout=10) == receipt
     snapshots = {intent.id: intent for intent in await store.intents()}
@@ -515,7 +505,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
 
 
 async def test_interrupt_admission_survives_unavailable_executor(
-    endpoint: Endpoint, config: Settings, executor_server: ExecutorServer, tmp_path: Path
+    endpoint: Endpoint, config: Settings, store: Store, executor_server: ExecutorServer, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
@@ -543,14 +533,9 @@ async def test_interrupt_admission_survives_unavailable_executor(
             receipt = await stub.harness_host.InterruptTurn(interrupt, timeout=10)
             assert receipt.admission.event.command_admitted.command.interrupt_turn.turn_id == "remote"
             assert (await turn_completed(stub, SESSION_ID, "remote")).status == event_pb2.TURN_STATUS_INTERRUPTED
-        session = await stub.admin.GetSession(
-            sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
-        )
+        session = await store.get_session(request.session_id)
         assert session.blocked
-        outcome = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=request.session_id, command_id="remote-interrupt"),
-            timeout=10,
-        )
+        outcome = await store.get_command(request.session_id, "remote-interrupt")
         assert outcome.outcome == sampler_pb2.COMMAND_OUTCOME_UNKNOWN
 
 
@@ -588,9 +573,7 @@ async def test_restart_settles_live_javascript_and_continues(
             ),
             timeout_s=10,
         )
-        session = await stub.admin.GetSession(
-            sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
-        )
+        session = await store.get_session(request.session_id)
         assert not session.blocked
         await submit_input(stub, session_id=request.session_id, command_id="lost-cell", text="Continue after host loss")
         async with await endpoint.next() as exchange:
@@ -828,9 +811,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
                 process = await store.process(process_id)
                 assert process is not None
                 assert process.status == "running"
-                session = await stub.admin.GetSession(
-                    sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
-                )
+                session = await store.get_session(request.session_id)
                 assert not session.blocked
                 unknown_intents = [
                     intent
@@ -903,9 +884,7 @@ async def test_unknown_json_function_call_returns_function_output(
         assert (
             await turn_completed(stub, request.session_id, "unknown-function")
         ).status == event_pb2.TURN_STATUS_COMPLETED
-        session = await stub.admin.GetSession(
-            sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
-        )
+        session = await store.get_session(request.session_id)
         assert not session.blocked
 
     failed_results = [
@@ -1100,12 +1079,9 @@ async def test_chat_completions_tool_round_trip(
             if entry.event.HasField("item_completed") and entry.event.item_completed.item_id == "chat-tool#reasoning"
         ]
         assert observed_reasoning == [reasoning]
-        metadata = await assert_provider_request(
-            stub,
-            sampler_admin_pb2.ReadProviderRequestRequest(session_id=request.session_id, request_id=dispatches[-1]),
-            continued,
-        )
-        assert metadata.url.endswith("/v1/chat/completions")
+        [intent] = [item for item in await store.intents() if item.id == dispatches[-1]]
+        assert intent.body == continued
+        assert intent.request["url"].endswith("/v1/chat/completions")
 
         await change_model(stub, session_id=request.session_id, command_id="switch", model="replacement")
         await submit_input(stub, session_id=request.session_id, command_id="follow-up", text="Continue.")
@@ -1203,8 +1179,9 @@ async def test_chat_completions_compaction(
             outcome = (
                 sampler_pb2.COMMAND_OUTCOME_FAILED if case == "context_limit" else sampler_pb2.COMMAND_OUTCOME_APPLIED
             )
-            compact = await wait_for_command(stub, request.session_id, "compact", outcome)
+            compact = await wait_for_command(store, request.session_id, "compact", outcome)
             if case == "context_limit":
+                assert compact.failure_reason
                 assert "context_length_exceeded" in compact.failure_reason
             await submit_input(stub, session_id=request.session_id, command_id="after", text="Go on.")
 
@@ -1575,7 +1552,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
 
 
 async def test_input_yields_a_running_cell_and_joins_the_turn(
-    endpoint: Endpoint, config: Settings, tmp_path: Path
+    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
@@ -1610,9 +1587,7 @@ async def test_input_yields_a_running_cell_and_joins_the_turn(
             assert "Active execution handles: " not in json.dumps(exchange.request.body["input"])
             await exchange.send(*response_stream([Message("steered")], model="test-model").events)
         assert (await turn_completed(stub, request.session_id, "steered")).status == event_pb2.TURN_STATUS_COMPLETED
-        steer = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=request.session_id, command_id="steer"), timeout=10
-        )
+        steer = await store.get_command(request.session_id, "steer")
         assert steer.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
 
 

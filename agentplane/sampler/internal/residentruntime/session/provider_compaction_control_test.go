@@ -116,8 +116,8 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				t.Fatalf("changed compaction policy was allowed to consume a frozen request: %v", err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "compaction-control")
-			if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED ||
-				!strings.Contains(command.GetFailureReason(), "changed during recovery") {
+			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED ||
+				!strings.Contains(command.FailureReason, "changed during recovery") {
 				t.Fatalf("command=%v err=%v", command, err)
 			}
 			got, err := store.GetSession(t.Context(), session.ID, "")

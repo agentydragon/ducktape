@@ -14,7 +14,6 @@ proto_library(
     name = "sampler_admin_proto",
     srcs = ["sampler_admin.proto"],
     deps = [
-        ":sampler_proto",
         "//agentplane/proto:event_log_proto",
         "//agentplane/proto:identity_proto",
         "//agentplane/proto:session_proto",
@@ -53,7 +52,6 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb",
     proto = ":sampler_admin_proto",
     deps = [
-        ":sampler_go_proto",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",

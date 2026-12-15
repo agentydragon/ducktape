@@ -10,7 +10,6 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
-from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -22,20 +21,18 @@ from agentplane.testing.scripted_model import ModelRequest
 
 
 async def follow_history_entries(
-    deployed: CentralStack, session_id: str, *, after_cursor: int = 0, through: int | None = None
+    deployed: CentralStack, session_id: str, *, after_cursor: int = 0
 ) -> AsyncGenerator[event_log_pb2.EventEntry]:
     """Yield committed History entries, resuming at the last covered cursor after renewal."""
     cursor = after_cursor
     attached = False
-    while through is None or cursor < through:
+    while True:
         reconnect = False
         try:
             async with aclosing(deployed.history.follow_session(session_id, after_cursor=cursor)) as frames:
                 async for frame in frames:
                     if frame.HasField("entries"):
                         for entry in frame.entries.entries:
-                            if through is not None and entry.cursor > through:
-                                return
                             yield entry
                         cursor = frame.through_cursor
                     elif frame.HasField("caught_up"):
@@ -43,8 +40,6 @@ async def follow_history_entries(
                     elif frame.HasField("reconnect_required"):
                         reconnect = True
                         break
-                    if through is not None and cursor >= through:
-                        return
                     attached = True
         except ServiceError as error:
             if error.code != grpc.StatusCode.NOT_FOUND or attached:
@@ -84,7 +79,7 @@ async def wait_for_execution_progress(
     session_id: str,
     kind: event_pb2.ExecutionProgress.Kind,
     phase: event_pb2.ExecutionProgress.Phase,
-) -> None:
+) -> int:
     with tracer.start_as_current_span(
         "system_test.sampler.execution",
         attributes={
@@ -99,7 +94,7 @@ async def wait_for_execution_progress(
                 if event.HasField("execution_progress"):
                     progress = event.execution_progress
                     if progress.kind == kind and progress.phase == phase:
-                        return
+                        return entry.cursor
         raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
 
 
@@ -232,13 +227,6 @@ async def start_codex_turn(
         model.request() if request_timeout_s is None else asyncio.wait_for(model.request(), timeout=request_timeout_s)
     )
     return model, request
-
-
-async def get_sampler_session(deployed: CentralStack, session_id: str) -> sampler_admin_pb2.GetSessionResponse:
-    snapshot: sampler_admin_pb2.GetSessionResponse = await deployed.sampler_admin.GetSession(
-        sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10
-    )
-    return snapshot
 
 
 async def read_thread_entities(

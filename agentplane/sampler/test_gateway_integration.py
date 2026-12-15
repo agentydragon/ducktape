@@ -360,16 +360,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         environments, remote, running_runner = stack.environments, stack.remote, stack.runner
         history, store = stack.history, stack.store
         initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
+        recovery = sampler_admin_pb2.RecoverSessionRequest(
+            session_id=session_id, operator_note="Check missing session."
+        )
         with pytest.raises(grpc.aio.AioRpcError) as bearer_rejected:
-            await stub.admin.GetSession(
-                sampler_admin_pb2.GetSessionRequest(session_id=session_id),
-                metadata=(("authorization", "Bearer ignored"),),
-                timeout=10,
-            )
+            await stub.admin.RecoverSession(recovery, metadata=(("authorization", "Bearer ignored"),), timeout=10)
         assert bearer_rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
         assert not await store.events(session_id, 0, limit=1000)
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
-            await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
+            await stub.admin.RecoverSession(recovery, timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
         await create_and_wait(
             dispatcher,
@@ -440,9 +439,9 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
         assert any(isinstance(item, InputMessage) and item.text == outage_prompt for item in parsed.input)
-        active = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
-        assert active.attached.active_turn_id == outage_command_id
-        before = await history.folded(UUID(session_id), active.attached.last_cursor)
+        active = await store.get_session(session_id)
+        assert active.active_turn_id == outage_command_id
+        before = await history.folded(UUID(session_id), active.cursor)
         assert before.attached.active_turn_id == outage_command_id
         prefix = list((await history.reader.read_session_events(session_id, limit=before.committed_cursor)).entries)
         assert prefix[-1].cursor == before.committed_cursor
@@ -501,7 +500,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             await turn_completed(stub, session_id, next_command_id, timeout_s=20)
         ).status == event_pb2.TURN_STATUS_COMPLETED
         for command_id in (outage_command_id, next_command_id):
-            await wait_for_command(stub, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
+            await wait_for_command(store, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
         recovered_snapshot = await store.get_session(session_id)
         await assert_history_ready(history, session_id, recovered_snapshot.cursor)
         final_page = await history.reader.read_session_events(session_id, limit=1000)

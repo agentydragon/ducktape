@@ -363,7 +363,6 @@ def central_sampler_props(
         keep_http_bodies_after_export=False,
         http_body_gc_batch_size=64,
         http_body_gc_interval_s=60,
-        admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
             target=ACTIONS_SERVICE.authority,
             tls=TLS(

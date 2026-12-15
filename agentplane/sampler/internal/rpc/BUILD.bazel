@@ -70,7 +70,6 @@ go_test(
     size = "medium",
     srcs = [
         "harness_host_test.go",
-        "request_read_service_test.go",
         "test_helpers_test.go",
     ],
     embed = [":rpc"],

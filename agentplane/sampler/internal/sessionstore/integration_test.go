@@ -857,8 +857,8 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 		t.Fatalf("interrupted sampling recovery retained item projection rows: %d", got)
 	}
 	command, err := store.GetCommand(t.Context(), session.ID, commandID)
-	if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
-		t.Fatalf("original command outcome=%v err=%v", command.GetOutcome(), err)
+	if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
+		t.Fatalf("original command outcome=%v err=%v", command.Outcome, err)
 	}
 	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"late": true}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("late provider completion wrote after recovery: %v", err)
@@ -1602,8 +1602,8 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
-		t.Fatalf("interrupt outcome=%v", response.GetOutcome())
+	if response.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+		t.Fatalf("interrupt outcome=%v", response.Outcome)
 	}
 	if pending, err := store.PendingInterrupts(t.Context(), owner); err != nil || len(pending) != 0 {
 		t.Fatalf("turn completion left interrupt pending: %v err=%v", pending, err)
@@ -1769,8 +1769,8 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {
 					response, err := store.GetCommand(t.Context(), session.ID, commandID)
-					if err != nil || response.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
-						t.Fatalf("interrupt command %q outcome=%v err=%v", commandID, response.GetOutcome(), err)
+					if err != nil || response.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+						t.Fatalf("interrupt command %q outcome=%v err=%v", commandID, response.Outcome, err)
 					}
 				}
 				_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{
@@ -1819,8 +1819,8 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 				t.Fatalf("other effect uncertainty was cleared: blocked=%v err=%v", observed.Blocked, err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "first")
-			if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
-				t.Fatalf("in-flight command outcome=%v err=%v", command.GetOutcome(), err)
+			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
+				t.Fatalf("in-flight command outcome=%v err=%v", command.Outcome, err)
 			}
 			_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{
 				CommandId: "second",
@@ -1985,7 +1985,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 		t.Fatalf("process state lost: %+v err=%v", process, err)
 	}
 	command, err := store.GetCommand(t.Context(), session.ID, "stored-command")
-	if err != nil || command.GetAdmission().GetEvent().GetCommandAdmitted().GetCommand().GetCommandId() != "stored-command" {
+	if err != nil || command.Admission.GetEvent().GetCommandAdmitted().GetCommand().GetCommandId() != "stored-command" {
 		t.Fatalf("command identity lost: %v err=%v", command, err)
 	}
 }
@@ -2148,11 +2148,11 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if response.GetOutcome() != want {
-					t.Fatalf("GetCommand(%q) outcome=%v, want %v", commandID, response.GetOutcome(), want)
+				if response.Outcome != want {
+					t.Fatalf("GetCommand(%q) outcome=%v, want %v", commandID, response.Outcome, want)
 				}
-				if commandID == "active-input" && test.wantReasonContains != "" && !strings.Contains(response.GetFailureReason(), test.wantReasonContains) {
-					t.Fatalf("GetCommand(%q) failure_reason=%q, want it to contain %q", commandID, response.GetFailureReason(), test.wantReasonContains)
+				if commandID == "active-input" && test.wantReasonContains != "" && !strings.Contains(response.FailureReason, test.wantReasonContains) {
+					t.Fatalf("GetCommand(%q) failure_reason=%q, want it to contain %q", commandID, response.FailureReason, test.wantReasonContains)
 				}
 			}
 			if test.wantReasonContains != "" {
@@ -2212,7 +2212,7 @@ func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
 	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
 		t.Fatal("new input must load the retained transcript")
 	}
-	if cmd, err := store.GetCommand(ctx, session.ID, "new-turn"); err != nil || cmd.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+	if cmd, err := store.GetCommand(ctx, session.ID, "new-turn"); err != nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
 		t.Fatalf("failed context load consumed input: command=%v err=%v", cmd, err)
 	}
 }
@@ -2325,8 +2325,8 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
-		if err != nil || response.GetOutcome() != want {
-			t.Fatalf("%s outcome=%v err=%v, want %v", id, response.GetOutcome(), err, want)
+		if err != nil || response.Outcome != want {
+			t.Fatalf("%s outcome=%v err=%v, want %v", id, response.Outcome, err, want)
 		}
 	}
 	entries, err := store.Events(t.Context(), session.ID, 0, 64)

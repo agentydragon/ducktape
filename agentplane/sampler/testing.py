@@ -19,9 +19,9 @@ from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, ClientTLS, ServerTLSListener
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
-from agentplane.sampler.api import sampler_admin_pb2, sampler_admin_pb2_grpc, sampler_pb2
+from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig, Settings
-from agentplane.sampler.testing_store import Store
+from agentplane.sampler.testing_store import CommandSnapshot, Store
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -288,35 +288,13 @@ async def turn_completed(
     return events[-1].turn_completed
 
 
-async def assert_provider_request(
-    stub: SamplerTestClient, request: sampler_admin_pb2.ReadProviderRequestRequest, expected: dict[str, Any]
-) -> sampler_admin_pb2.ReadProviderRequestMetadata:
-    """The admin stream reconstructs the provider's request without its credentials."""
-    frames = [frame async for frame in stub.admin.ReadProviderRequest(request, timeout=10)]
-    assert frames
-    assert frames[0].HasField("metadata")
-    metadata = frames[0].metadata
-    assert metadata.request_id == request.request_id
-    assert {"authorization", "x-api-key"}.isdisjoint(name.lower() for name in metadata.headers)
-    assert all(frame.HasField("body_chunk") for frame in frames[1:])
-    assert json.loads(b"".join(frame.body_chunk for frame in frames[1:])) == expected
-    return metadata
-
-
 async def wait_for_command(
-    stub: SamplerTestClient,
-    session_id: str,
-    command_id: str,
-    outcome: sampler_pb2.CommandOutcome,
-    *,
-    timeout_s: float = 10,
-) -> sampler_admin_pb2.GetCommandResponse:
+    store: Store, session_id: str, command_id: str, outcome: sampler_pb2.CommandOutcome, *, timeout_s: float = 10
+) -> CommandSnapshot:
     """Poll the command until it records `outcome`."""
 
-    async def read_command() -> sampler_admin_pb2.GetCommandResponse:
-        command = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=session_id, command_id=command_id), timeout=10
-        )
+    async def read_command() -> CommandSnapshot:
+        command = await store.get_command(session_id, command_id)
         assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
         return command
 

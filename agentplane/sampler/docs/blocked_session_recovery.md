@@ -8,8 +8,9 @@ executor connection and operation uncertainty is settled at the nested tool boun
 by itself block the Session. The sampler never automatically replays a possibly accepted external
 operation.
 
-Use the `SamplerAdmin` API for `GetSession`, `GetCommand`, `ReadProviderRequest` and
-`RecoverSession`. Its caller must be listed separately in `admin_service_callers`.
+Read current status with HarnessHost and exported evidence with History. Recovery requires a
+separate `admin_service_callers` grant for `SamplerAdmin.RecoverSession` and the original
+Session owner’s identity.
 
 ## Investigate a PostgreSQL lock wait
 
@@ -163,18 +164,17 @@ abandoned with its last observed cursor and buffered output, then returns contro
 
 Use the API to inspect the durable record:
 
-1. Call `SamplerAdmin.GetSession` and read `blocked_reason` for the unresolved intent or handle.
-2. Call `SamplerAdmin.GetCommand` for the active or last command. Its `failure_reason` explains the command
-   outcome when a command was active.
-3. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
-   run `agentplane history read-session-events SESSION_ID --after 0 --limit 100` for the same
-   Session. Start with `--after 0` or the last cursor
-   already inspected. For each full page, resume after its final entry. For a short page, check
-   `settlements` and `removed` through `last_cursor`. Compare that tail with `attached.last_cursor`
-   from step 1. If export lags, wait for it to catch up and read again. Inspect `ExecutionProgress`
-   and linked `BoundaryRecord` entries by correlation ID. Require all fragments before decoding.
-   If History is unavailable, export is disabled, or evidence is missing, leave the operation
-   unresolved until you can establish its outcome independently. Absence does not prove it never ran.
+1. Call `HarnessHost.ListSessions` as the Session owner and select the matching `session_id`.
+   Verify the response header `x-agentplane-harness-host-session-version` is `1`.
+   Inspect `central_sampler_v1.blocked` for the cause and detail. Confirm the Session is still blocked.
+2. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
+   run `agentplane history read-session-events SESSION_ID --after 0 --limit 100`.
+   Resume after the final entry of each full page. On a short page, record the reviewed
+   `last_cursor`. Check `settlements` and `removed` for gaps. History may lag Sampler.
+3. Inspect command and turn failures, `ExecutionProgress` and linked `BoundaryRecord` entries
+   by command and correlation ID. Require all fragments before decoding. If History is
+   unavailable, export is disabled, or evidence is missing, leave the operation unresolved
+   until you can establish its outcome independently. Absence does not prove it never ran.
 4. Reconcile the named provider request, executor process, or JavaScript cell with the external
    system using its retained evidence. Confirm whether its side effects occurred before deciding
    what work to perform next.
@@ -183,12 +183,12 @@ Do not resubmit an uncertain operation or edit the database to clear `blocked` o
 reviewing the evidence, an authorized caller may explicitly abandon a blocked cell/runtime failure:
 
 ```text
-SamplerAdmin.GetSession(session_id) -> attached.last_cursor
-SamplerAdmin.RecoverSession(session_id, expected_cursor=attached.last_cursor, operator_note=review_summary)
+SamplerAdmin.RecoverSession(session_id, expected_cursor=reviewed_last_cursor, operator_note=review_summary)
 ```
 
-The caller must be authenticated as the same account that opened the Session. Recovery requires an
-expired owner lease and the current attached cursor, so a stale review cannot clear a newer failure.
+Recovery requires an expired owner lease and an exact match with Sampler’s current cursor.
+If the cursor is stale, wait for export, read the newly available evidence and repeat the
+review. Never guess a newer cursor or advance it automatically.
 It supports unresolved cell, nested tool, and executor intents, and lost live cells or process
 handles. Existing blocked Sessions are not cleared automatically by the executor uncertainty
 contract; this explicit review remains available for older blocked executor boundaries and other
