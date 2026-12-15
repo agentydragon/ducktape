@@ -83,7 +83,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Open the PR and let CI test; local `bbr` is for iterating on CI failures, uncertain changes, or what CI doesn't cover. Changes bypassing PR checks get validated first.
 - **Gotcha:** mypy/ruff aspects only lint targets named on the command line — `bbr build` changed `py_library` targets too. If gazelle is unavailable, building the library catches missing `@pypi//…` deps.
 - Touched `ansible/` → <ansible/AGENTS.md>.
-- **Watching CI:** `pull_request_read` `get_check_runs` paginates — `Pre-commit checks` is on a later page. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `Bazel CI` failures → `buildbuddy` skill.
+- **Watching CI:** `pull_request_read` `get_check_runs` paginates — `Lint and syntax checks` is on a later page. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `Bazel CI` failures → `buildbuddy` skill.
 
 ## Git
 
