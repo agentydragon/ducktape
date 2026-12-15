@@ -2111,6 +2111,30 @@ js_test(
     },
 )
 
+test_runner(
+    name = "machine_exchange_runner",
+    src = "Operations/MachineExchangeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "machine_exchange_test",
+    data = [
+        ":machine_exchange_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "machine_exchange_test.mjs",
+    env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "MACHINE_EXCHANGE": "$(rootpath :machine_exchange_runner)",
+    },
+)
+
 lean_library(
     name = "operations_ordered_machine",
     testonly = False,
@@ -2119,6 +2143,7 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_ordered_global_read",
+        "//devinfra/js/debundle/lean:corejs_literal_value",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
@@ -2130,12 +2155,37 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
+        "EsmSplit.Approaches.Operations.OrderedMachine.literal",
         "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
         "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.staged",
     ],
     deps = [":operations_ordered_machine"],
+)
+
+lean_library(
+    name = "operations_machine_exchange",
+    testonly = False,
+    srcs = ["Operations/MachineExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_exchange_axioms_test",
+    modules = ["Operations.MachineExchange"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineExchange.append",
+        "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.check?",
+    ],
+    deps = [":operations_machine_exchange"],
 )
 
 lean_library(
@@ -2166,6 +2216,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_machine_exchange",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
@@ -2179,6 +2230,7 @@ lean_proof_test(
     modules = ["Operations.SuspendExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
+        "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
     ],
     deps = [":operations_suspend_exchange"],

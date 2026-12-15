@@ -107,13 +107,22 @@ dequeue, the FIFO is empty at 3456 but the delivery promise is pending.
 public promise, listener and resolver even when unrelated jobs remain.
 The [suspending machine](Operations/OrderedMachine.lean) also checks an
 ordered split across an expression containing `await` (budget ≥ 8). Changed
-scopes support numeric constants and direct zero-argument calls.
+scopes support primitive literals, direct zero-argument calls, live aliases
+and literal-key reads from aliases and global bindings.
 [After resumption](Operations/OrderedMachineTest.lean) it reads the live
 export and checks the original promise on fulfillment and caught rejection.
 The strict CLI now publishes these fixtures after checking the same
 [post-drain state](Operations/StartupTransfer.lean) on both installed programs.
 [The test](exchanged_export_read_test.mjs) also checks rejection when a
 resumed job stops.
+
+[Direct machine exchanges](Operations/MachineExchange.lean) commute
+`let` and `const` primitive initializers at distinct linked cells. The
+common prefix can already have queued a continuation. The
+[regression](machine_exchange_test.mjs) advances one initializer over two
+others while an async function waits. Replacing the literals with calls
+that both write the captured variable changes the resumed result from
+47 to 72. Operations refuses that move.
 
 For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
 reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
