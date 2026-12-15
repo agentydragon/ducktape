@@ -1,13 +1,13 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 public section
 
 open CoreJS
 
-private def scenario : M World.probe (List Bool) := do
+private def scenario : M ECMAScriptStartup.world (List Bool) := do
   let call := callFn 30
   let eval := evalExpr 30 ⟨[], .undef, none⟩
   let iterator ← eval (.callMethod (.arr [.num 37]) (.str "values") [])
@@ -25,7 +25,7 @@ private def scenario : M World.probe (List Bool) := do
     current == replacement, replacedResult == .num 99, restored == saved]
 
 def main : IO Unit := do
-  let state := { initialState World.probe 1 [] with region := 1 }
+  let state := { initialState ECMAScriptStartup.world 1 [] with region := 1 }
   match scenario state with
   | .ok checks _ =>
     checks.forM IO.println
