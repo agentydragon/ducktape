@@ -47,7 +47,7 @@ func (acknowledgementOutbox) CommitCheckpoint(context.Context, string, string, u
 	return errors.New("unexpected checkpoint write")
 }
 
-func (acknowledgementOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
+func (acknowledgementOutbox) PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error) {
 	return nil, errors.New("unexpected pending-session read")
 }
 
@@ -174,7 +174,7 @@ type flakyScanOutbox struct {
 	cancel   context.CancelFunc
 }
 
-func (o *flakyScanOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
+func (o *flakyScanOutbox) PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error) {
 	o.scans++
 	if o.scans <= o.failures {
 		return nil, errors.New("database failover")
@@ -188,7 +188,7 @@ type periodicScanOutbox struct {
 	scans chan struct{}
 }
 
-func (o periodicScanOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
+func (o periodicScanOutbox) PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error) {
 	o.scans <- struct{}{}
 	return []PendingSession{{ID: "pending-session"}}, nil
 }

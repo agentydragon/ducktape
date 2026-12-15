@@ -33,6 +33,37 @@ type Snapshot struct {
 	SourceID         string
 	Cursor           uint64
 	ReclaimedThrough uint64
+	Pin              *JournalPin
+	ProtectionOnly   bool
+}
+
+// JournalPin comes from the same local snapshot as the floor.
+type JournalPin struct {
+	Destination string
+	StoreID     string
+	Binding     *ingresspb.SamplerJournalBinding
+}
+
+// The initial data ACK cannot distinguish a restore from before protection.
+// GetProtection authenticates as Sampler, without a delegated Session identity.
+func (s Snapshot) checkProtection(ctx context.Context, target, token string, tls *peertls.ClientTLS, timeout time.Duration) (uint64, error) {
+	if s.Pin == nil || s.Pin.Destination != target {
+		return 0, errors.New("reclaimed journal requires its original History destination")
+	}
+	conn, err := OpenJournalMaintenanceConn(target, token, tls, timeout)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	p, err := ingresspb.NewSamplerJournalRetentionClient(conn).GetProtection(ctx, s.Pin.Binding)
+	if err != nil {
+		return 0, fmt.Errorf("verify reclaimed journal protection: %w", err)
+	}
+	if p.GetStoreId() != s.Pin.StoreID || p.GetWriterServiceUri() != peertls.CentralSamplerURI || !proto.Equal(p.GetBinding(), s.Pin.Binding) ||
+		p.GetSealed() || p.GetProtectedThrough() < s.ReclaimedThrough || p.GetProtectedThrough() > p.GetLastCursor() {
+		return 0, fmt.Errorf("History conflicts with reclaimed journal: last=%d protected=%d floor=%d", p.GetLastCursor(), p.GetProtectedThrough(), s.ReclaimedThrough)
+	}
+	return p.GetLastCursor(), nil
 }
 
 type samplerJournal interface {
@@ -47,7 +78,7 @@ type Outbox interface {
 	Checkpoint(context.Context, string, string) (*uint64, error)
 	CommitCheckpoint(context.Context, string, string, uint64) error
 	AcknowledgeHTTPBodies(context.Context, string, string, uint64) error
-	PendingSessions(context.Context, string, string, int) ([]PendingSession, error)
+	PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error)
 }
 
 // PendingSession is a committed outbox position. CoalesceTurn is empty for
@@ -108,7 +139,7 @@ func ExportSession(ctx context.Context, outbox Outbox, sessionID, target, tokenF
 	defer history.Close()
 	// Direct exports run immediately through the full quantum.
 	paging.CoalesceWindow = 0
-	_, err = exportSession(ctx, outbox, sessionID, target, history, paging)
+	_, err = exportSession(ctx, outbox, sessionID, target, history, tokenFile, tls, paging)
 	return err
 }
 
@@ -118,12 +149,22 @@ type exportTurn struct {
 }
 
 // exportSession sends at most one scheduling quantum.
-func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, paging Paging) (exportTurn, error) {
+func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, tokenFile string, tls *peertls.ClientTLS, paging Paging) (exportTurn, error) {
 	pages := 0
 	for refresh := 0; refresh < paging.PagesPerTurn; refresh++ {
 		session, err := outbox.ExportSnapshot(ctx, sessionID)
 		if err != nil {
 			return exportTurn{}, err
+		}
+		if session.ReclaimedThrough > 0 {
+			last, err := session.checkProtection(ctx, target, tokenFile, tls, paging.timeout())
+			if err != nil {
+				return exportTurn{}, err
+			}
+			// A restore can retain protection but lose some of the local suffix.
+			if session.ProtectionOnly && last == session.Cursor {
+				return exportTurn{caughtUp: true}, nil
+			}
 		}
 		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
 		completedSnapshot := false
@@ -360,7 +401,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		rescan = ticker.C
 	}
 	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (exportTurn, error) {
-		return exportSession(ctx, outbox, sessionID, target, history, paging)
+		return exportSession(ctx, outbox, sessionID, target, history, tokenFile, tls, paging)
 	})
 	defer queue.stopCollectionTimers()
 	tasks, taskCtx := errgroup.WithContext(ctx)

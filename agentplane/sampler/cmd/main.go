@@ -276,9 +276,9 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "protect-journal" {
-		if err := runProtectJournal(ctx, os.Args[2:]); err != nil {
-			slog.Error("central sampler journal protection stopped", "error", err)
+	if len(os.Args) > 1 && (os.Args[1] == "protect-journal" || os.Args[1] == "reclaim-journal") {
+		if err := runJournalMaintenance(ctx, os.Args[1], os.Args[2:]); err != nil {
+			slog.Error("central sampler journal maintenance stopped", "error", err)
 			os.Exit(1)
 		}
 		return

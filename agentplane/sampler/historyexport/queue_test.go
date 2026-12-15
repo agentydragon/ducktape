@@ -16,7 +16,7 @@ type pendingPageOutbox struct {
 	onScan   func()
 }
 
-func (o *pendingPageOutbox) PendingSessions(context.Context, string, string, int) ([]PendingSession, error) {
+func (o *pendingPageOutbox) PendingSessions(context.Context, string, string, int, bool) ([]PendingSession, error) {
 	if o.onScan != nil {
 		o.onScan()
 	}

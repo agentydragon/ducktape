@@ -433,6 +433,40 @@ rechecks its journal, checkpoint and binding before advancing the cursor. A swit
 History database or a restore behind the locally verified cursor requires recovery of the
 pinned History prefix. This command issues protection and leaves all local journal entries intact.
 
+### Reclaim one protected journal page
+
+Reclamation is manual. Before the first deletion, complete the
+[rollout checks](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
+including backup coverage, compatible readers, writers and rollback images. Use the
+[read-only audit](docs/journal_audit.md) to select an idle Session, then protect and verify
+a prefix as above. Read the local floor for this Session and destination:
+
+```sql
+SELECT reclaimed_through, verified_through FROM sampler_journal_protection
+WHERE session_id = :'session_id' AND destination = :'destination';
+```
+
+With the same Sampler settings and SVID, supply the observed floor explicitly:
+
+```bash
+central-sampler reclaim-journal --session "$SESSION_ID" --expected-floor "$FLOOR" --apply
+```
+
+The command keeps at least 4,096 entries (`--recent-tail` can increase this) and removes
+at most 256 entries (`--max-entries` can reduce this). It stops before pending bodies,
+inline diagnostics or a block crossing a limit. It asks the pinned History store to verify
+the exact page again before taking locks. The transaction rechecks local work, checkpoint,
+binding and bytes, then deletes complete rows and advances the floor together.
+
+After an error or lost reply, read the floor again. Retrying with a stale floor fails.
+Check the retained suffix, History reads, WAL and disk pressure before another page.
+Encoded bytes removed do not measure space returned to PostgreSQL.
+
+Exporters check the pinned store and protection before announcing a reclaimed Session.
+Startup and periodic scans also check idle reclaimed Sessions. If History loses coverage,
+restore the original protected prefix before resuming. To roll back to a reader that
+requires the full journal, first rehydrate and verify the missing entries.
+
 ## Agentplane opt in
 
 Staging selects the sampler service SVID for Gateway Executor and History export. History retains
