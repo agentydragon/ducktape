@@ -474,6 +474,8 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.runUnits_le",
         "CoreJS.Machine.Suspending.runJob_le",
         "CoreJS.Machine.Suspending.drainJobs_le",
+        "CoreJS.Machine.Suspending.drainJobs_empty",
+        "CoreJS.Machine.Suspending.normal_empty",
         "CoreJS.Machine.Suspending.fuel_mono",
         "CoreJS.Machine.Suspending.Ends.unique",
     ],
@@ -4171,7 +4173,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Run.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_from_estree",
         ":corejs_machine",
         ":corejs_runtime_ecmascript_premises",

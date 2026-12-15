@@ -834,21 +834,6 @@ js_test(
     shard_count = 2,
 )
 
-# The frame-stack machine against the evaluator, on the broad suite's programs.
-js_test(
-    name = "corejs_machine_differential_test",
-    size = "medium",
-    args = [
-        "--machine",
-        "--count",
-        "40",
-    ],
-    data = _DIFFERENTIAL_DATA,
-    entry_point = "differential.mjs",
-    env = _DIFFERENTIAL_ENV,
-    shard_count = 2,
-)
-
 js_test(
     name = "corejs_inheritance_differential_test",
     size = "medium",

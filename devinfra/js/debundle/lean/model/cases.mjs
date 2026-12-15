@@ -1586,9 +1586,34 @@ export const cases = [
   },
 ];
 
-// Programs whose `await` continuations run: only the machine that suspends (`differential.mjs --suspend`) runs the
-// queued jobs, so only it prints what they print, as Node does.
+// Run the resumed continuations against Node, including FIFO stops.
 export const suspendCases = [
+  {
+    name: "a stop in the first resumed job leaves the next continuation queued",
+    source: `
+      let live = "before";
+      async function first() {
+        await 0;
+        console.log("resumed", live);
+        await {};
+      }
+      async function second() {
+        await 1;
+        console.log("later", live);
+      }
+      first();
+      second();
+      live = "after";
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 0,
+      pendingJobs: 1,
+      detail: "await of an object other than an intrinsic Promise requires thenable semantics",
+      left: 0,
+      out: ["resumed after"],
+    },
+  },
   {
     name: "await expressions inside larger expressions resume in order",
     source: `

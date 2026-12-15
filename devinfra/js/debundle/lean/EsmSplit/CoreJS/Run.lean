@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.FromESTree
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
@@ -11,16 +10,18 @@ public section
 /-!
 # CoreJS: the `corejs` executable
 
-`corejs --ast dumps.jsonl` runs annotated ESTree dumps and prints one line for each:
-`{"out": […], "end": "normal" | "throw" | "unknown" | "fuel" | "malformed", "detail": …, "region": …, "order": […],
-"world": …, "left": …, "hostLeft": …, "state": …}`. `out` has one entry for each `console.log`. `detail` describes a thrown value as
-`differential.mjs` describes Node's, or says which unknown code the run reached; `region` is 1 + the identity of the
-statement it ended in; `order` is the order in which the modules run; `state` is a hash of every object and binding
-of the final state, with its address. Each line is an entry module,
+`corejs --ast dumps.jsonl` runs annotated ESTree dumps and prints one JSON object per line.
+`end` is `normal`, `throw`, `unknown`, `fuel`, `violated` or `malformed`. `out` has one entry
+for each `console.log`. `detail` describes a thrown value as `differential.mjs` describes
+Node's, or gives the reason for a stop. `region` is 1 + the identity of the statement
+it ended in, or zero outside a unit. `order` gives the module evaluation order.
+`pendingJobs` counts the remaining promise jobs and is null for outcomes without a state.
+
+Each input line is an entry module,
 optionally with `"entry"`, its filename (default `main`), and `"providers"`: its relative dependencies by
 resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
-By default an async activation suspends at `await` and the runner drains queued jobs after the last unit.
+An async activation suspends at `await` and the runner drains queued jobs after the last unit.
 An unsupported AST produces a `malformed` result with its reason.
 
 `corejs --ast-ecmascript dumps.jsonl` uses a fresh standalone realm. Its integer typed-array
@@ -511,99 +512,36 @@ def showVal : Val → String
   | .error kind msg => s!"error {reprStr kind} {msg}"
   | .host name => s!"host {name}"
 
-private def showKey : PropertyKey → String
-  | .str k => (Json.str k).compress
-  | .symbol (.wellKnown sym) => sym.description
-  | .symbol (.fresh a) => showSymbol a
-  | .symbol (.registered key) => s!"Symbol.for({key.quote})"
-
-def showAddr (a : Addr) : String :=
-  s!"@{a.region}.{a.index}"
-
-def showProperty : Property → String
-  | .data v w e c => s!"data {showVal v} {w} {e} {c}"
-  | .accessor g st e c => s!"accessor {showVal g} {showVal st} {e} {c}"
-  | .named key w e c => s!"named {key.unit} {(Json.str key.spelling).compress} {w} {e} {c}"
-
-def showCode : Code → String
-  | .derived => "derived"
-  | .derivedFields env fields =>
-    s!"derived fields {env.vars.map fun (x, a) => (x, showAddr a)} {fields.map fun (key, _) => showKey key}"
-  | .derivedBody before args f env fields =>
-    let argumentShape :=
-      match args with
-      | .forward => "forward"
-      | .explicit es => toString es.length
-      | .conditional _ yes no => s!"if({yes.length},{no.length})"
-    let base :=
-      s!"derived {f.name} {f.params} {before.length} {argumentShape} {env.vars.map fun (x, a) => (x, showAddr a)}"
-    if fields.isEmpty then base else s!"{base} {fields.map fun (key, _) => showKey key}"
-  | .closure f env fields =>
-    s!"closure {f.name} {f.params} {env.vars.map fun (x, a) => (x, showAddr a)} {showVal env.this} {fields.map fun (k, _) => showKey k}"
-  | .host name => s!"host {name}"
-  | .opaque code part cells ctor => s!"opaque {code} {part} {cells.map (·.map showAddr)} {ctor}"
-  | .awaitResume rest env _ promise rejected =>
-    s!"await resume {rest.length} {env.vars.map fun (x, a) => (x, showAddr a)} {showAddr promise} {rejected}"
-  | .awaitContinuation frames promise rejected =>
-    s!"await continuation {frames.length} {showAddr promise} {rejected}"
-
-def showObj (o : Obj) : String :=
-  let promise :=
-    match o.promise with
-    | none => ""
-    | some (.pending reactions) => s!" promise: pending {reactions.length} reactions"
-    | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
-    | some (.rejected reason) => s!" promise: rejected {showVal reason}"
-  s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"
-
-def showBinding (b : Binding) : String :=
-  s!"{b.value.map showVal} {b.mutable}"
-
-/-- Every object and every binding of a state as text, each at its address. Two states with the same text have the
-same heap and the same bindings, up to the code of their functions, of which only the name, the parameters and the
-kept bindings are written. -/
-def showState {W : World} (s : State W) : String :=
-  s!"{s.heap.map (·.map showObj)} {s.cells.map (·.map showBinding)}"
-
-/-- `s`: the state the run ended in. Its region says where: 0 outside every statement, `i + 1` in the statement
-with identity `i`. `state` is a hash of `showState`. -/
-def report {W : World} (order : List String) (s : State W) (world : Replay)
-    (ending detail : String) : String :=
+/-- Only completed, thrown and unknown outcomes have a final state. -/
+private def report {W : World} (order : List String) (s : State W) (world : Replay)
+    (ending detail : String) (pendingJobs : Option Nat) : String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
         ("world", world.problem.getD ""), ("left", world.left.length),
-        ("hostLeft", world.hostScripts.length),
-        ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
+        ("hostLeft", world.hostScripts.length), ("handed", s.world.handed.size),
+        ("pendingJobs", Lean.toJson pendingJobs)]).compress
 
-/-- Which evaluator runs a program: `Eval.lean`'s, or the frame-stack machine (`Machine.lean`), which agrees with it,
-or the machine that suspends at `await` and then runs the queued jobs. -/
-inductive Evaluator where
-  | bigStep
-  | machine
-  | suspending
-
-def Evaluator.runProgram : Evaluator → (W : World) → Display → Nat → Program → Res W Unit
-  | .bigStep => CoreJS.runProgram
-  | .machine => Machine.runProgram false
-  | .suspending => Machine.runProgram true
-
-private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program) (W : World)
+private def runAndReport (fuel : Nat) (program : Program) (W : World)
     (status : W.σ → Replay) : String :=
   let order := program.evalOrder
-  let finish (s : State W) := report order s (status s.world.state)
-  match evaluator.runProgram W [] fuel program with
+  let finish (s : State W) (ending detail : String) :=
+    report order s (status s.world.state) ending detail (some s.jobs.size)
+  let incomplete (ending detail : String) :=
+    let s := initialState W 0 []
+    report order s (status s.world.state) ending detail none
+  match Machine.runProgram true W [] fuel program with
   | .ok () s => finish s "normal" ""
   | .throw v s => finish s "throw" (describe s v)
   | .unknown why s => finish s "unknown" why.message
-  | .fuel => finish (initialState W 0 []) "fuel" ""
-  | .violated promise => finish (initialState W 0 []) "violated" promise
+  | .fuel => incomplete "fuel" ""
+  | .violated promise => incomplete "violated" promise
 
 def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except String Program)
-    (runtime : Option World := none) (evaluator : Evaluator := .suspending) : String :=
+    (runtime : Option World := none) : String :=
   let malformed (msg : String) :=
     let state := initialState (replay [] []) 0 []
-    report [] state state.world.state "malformed" msg
+    report [] state state.world.state "malformed" msg none
   match
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
@@ -616,12 +554,12 @@ def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except S
     | some W =>
       if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
           hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
-        runAndReport evaluator fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
       let recorded := HostPremises.ecmascript.specialize
         (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-      runAndReport evaluator fuel program recorded (id (α := Replay))
+      runAndReport fuel program recorded (id (α := Replay))
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)
@@ -657,7 +595,7 @@ def main (args : List String) : IO UInt32 := do
     pure 0
   | _ =>
     IO.eprintln
-        "usage: corejs [--big-step | --machine | --suspend] (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
+        "usage: corejs (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
     pure 2
 
 end CoreJS
