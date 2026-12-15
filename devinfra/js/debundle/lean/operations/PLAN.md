@@ -23,8 +23,9 @@ count as a successful split.
       exercise Acorn, SemVer and D3 Shape. The [baseline](https://app.buildbuddy.io/invocation/331d4594-fc96-4f57-9b7c-5eff47f04044)
       loaded 26, 49 and 53 modules respectively. These counts measure the
       layouts; the consumer checks decide whether they work.
-- [ ] Recover named groups from a complete minified bundle and run a
-      consumer through the split entry.
+- [x] [Recover minified SemVer](README.md#recover-minified-semver) from
+      hand-written YAML. Compare version and range queries through the
+      split entry with the original in an isolated realm.
 - [ ] Cover ordinary built-in reads and replacements in the standalone
       realm. Check saved references and lexical shadowing.
 - [ ] Extend the production exchange rules for lexical reads and literal
@@ -62,7 +63,7 @@ initialization hazard, run a safe move and an unsafe move through the
 actual checker and require the latter to leave no output. Do not select
 an Acorn statement or edit its emitted imports to exercise that rule.
 
-- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer, Acorn and [Zod (#24593)](https://github.com/agentydragon/ducktape/commit/15283042971feb30dd425da56b945d83c588cae4) require certified startup. Only Lodash uses `--placement-only`.
+- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) split complete bundles. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer, Acorn and [Zod (#24593)](https://github.com/agentydragon/ducktape/commit/15283042971feb30dd425da56b945d83c588cae4) require certified startup. Only Lodash uses `--placement-only`.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
 - [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
@@ -371,8 +372,8 @@ at 642 in that experiment. Keep `--placement-only` until these gates pass:
 ### Package regressions
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
-For Zod and Lodash keep the full bundles, original one-group moves,
-entry-loaded splits and API checks. Require normal certificates. Reduce
+For Zod and Lodash keep the full bundles, authored YAML, entry-loaded
+splits and API checks. Require normal certificates for publication. Reduce
 the next unsupported operation to a small native comparison. Do the same
 for static graphs (I10–I12) and the full editor (I4–I9, I13).
 Moving a stop or drawing on a preview does not retire it.
