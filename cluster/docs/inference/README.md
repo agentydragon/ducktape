@@ -64,17 +64,20 @@ one deployment go here; reusable service scripts live with the workload
 
 ## Current state
 
-TabbyAPI serves Qwen3.8 Flash-Next EXL3 on both RTX 5090s on `wyrm2`.
-The stock route selects the 2.68 bpw checkpoint. The 3.18 bpw and
-abliterated 2.50 bpw routes switch the same server to their respective checkpoints.
-The server runs one generation at a time with a 262,144-token window and
-8 GiB RAM and 16 GiB NVMe prefix caches. Ollama is scaled to zero and its
+One TabbyAPI server shares both RTX 5090s on `wyrm2` across four EXL3
+checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock
+2.68 bpw, 3.18 bpw and abliterated 2.50 bpw. Qwen4-35B-A3B 5.13 bpw
+uses 1,048,576 tokens including generation. The server loads one
+checkpoint at a time and runs one generation at a time. Its prefix
+caches use 8 GiB of RAM and 16 GiB of NVMe. Ollama is scaled to zero and its
 volumes are retained for rollback. Checkpoint pins, routes, and rollback
 steps are in the [workload README](../../cdk8s/ollama/README.md).
 
 - The [December sampling replay](runs/2026-12-14_qwen_sampling/README.md)
-  checks Qwen's thinking settings against three Agentplane failures and
-  records a separate Qwen4 long-context trial.
+  checks Flash-Next sampling on three Agentplane failures and covers
+  Qwen4 million-token retrieval, a [43-draw replay on the deployed
+  checkpoint](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)
+  and a two-turn LiteLLM tool check.
 - The [December decode comparison](runs/2026-12-04_tabby_318/README.md) measures
   2.68 and 3.18 bpw on matched requests through 261K input tokens.
 - The [matched SSD run](runs/2026-11-18_dual_5090_exl3/README.md) compares

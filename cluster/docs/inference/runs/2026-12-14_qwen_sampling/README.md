@@ -6,6 +6,11 @@ showed abrupt multilingual word salad. With Qwen's thinking parameters, 0 of
 4 did. This is a small, failure-selected replay. It estimates neither
 the production incident rate nor the probability of solving the task.
 
+On the same conversation, the [deployed Qwen4 EXL3 replay](#live-qwen4-exl3-replay)
+produced 43 distinct continuations. The multilingual detector flagged
+none of the 42 nonempty reasoning blocks. I scored those draws
+automatically. The Flash-Next comparison above also used manual review.
+
 ## Request path
 
 The stored Chat Completions profiles omitted sampling parameters. The
@@ -290,6 +295,50 @@ tool constraints for both families and avoids another model router.
 The test used sequential requests. Concurrent switches can still race
 between prompt preparation and generation. The test bypassed Agentplane
 and did not exercise compaction near the context limit.
+
+### Live Qwen4 EXL3 replay
+
+After rollout I replayed prefix B directly against the deployed TabbyAPI
+pod on Wyrm2. Qwen4-35B-A3B EXL3 5.13 bpw rendered the same conversation
+as 154,822 tokens. I used high reasoning effort, temperature 1, top-k 20,
+top-p 0.95 and a 1,536-token cap per draw. The other sampling parameters
+matched the [card settings](#replay-method). The model was
+already loaded. The first draw had zero cached input tokens and the
+remaining 42 reused 154,624 tokens each.
+
+In 120.1 s the server generated 13,649 tokens across 43 sequential draws.
+All 43 continuations were distinct when comparing reasoning, answer
+text, function names and arguments. I excluded generated tool call IDs.
+
+| Finish reason | Nonempty reasoning | Empty reasoning | Draws |
+| ------------- | -----------------: | --------------: | ----: |
+| `tool_calls`  |                 41 |               1 |    42 |
+| `length`      |                  1 |               0 |     1 |
+| Total         |                 42 |               1 |    43 |
+
+- **Drift.** The [three-range detector](#replay-method) flagged 0/42
+  nonempty reasoning blocks. Their median length was 250 characters.
+  The detector missed three failures found by eye in the
+  [Flash-Next controls](#flash-next-results).
+  I did not review the Qwen4 continuations for fluent digressions.
+  One selected prefix and no unrestricted Qwen4 arm give no basis for
+  ranking the two models or isolating the effect of quantization.
+- **Tools.** I assembled streamed arguments by call index. Of 43 draws,
+  37 returned one `exec` call, five returned two and one reached the cap
+  without a call. All 47 argument objects parsed as JSON with a string
+  `code` field. I did not run or grade the proposed code.
+
+### Live LiteLLM tool check
+
+Before the replay I sent two synthetic streaming requests through LiteLLM
+Chat Completions with the Wyrm2 workstation key and the
+`tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m` route. The first
+request switched from stock Flash-Next to Qwen4 and returned one required
+`lookup` call with `{"item":"00123"}` in 89.87 s. I passed a synthetic
+tool result back with the same call ID. The warm second turn returned
+exactly `Copper-827` in 1.17 s with no further calls. Neither check ran
+an Agentplane session. After the replay I restored stock Flash-Next and
+verified its 262,144-token window, Q8 cache and empty queue.
 
 ### Other candidates
 

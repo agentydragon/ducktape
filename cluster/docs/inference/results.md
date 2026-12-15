@@ -26,6 +26,18 @@ saw the failure with MTP disabled and no cached input. Two shorter
 prefixes did not trigger the same multilingual text detector.
 [Replay, controls and sample counts](runs/2026-12-14_qwen_sampling/README.md).
 
+On the same conversation, deployed Qwen4-35B-A3B EXL3 5.13 bpw produced
+43 distinct continuations in 120 s with top-k 20 and top-p 0.95.
+The detector flagged **0/42 nonempty reasoning blocks**. It missed three
+manually identified failures in the Flash-Next controls. Across all 43
+draws, 42 returned parseable tool calls and one hit the output limit
+(`local~`). [Live replay and limitations](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay).
+
+In a separate [TabbyAPI retrieval check](runs/2026-12-14_qwen_sampling/README.md#switching-between-qwen4-and-flash-next-in-tabbyapi),
+the same EXL3 checkpoint retrieved all three values in order from
+**1,004,870 uncached input tokens**. Prefill took 97.44 s and generation
+ran at 85.9 tok/s (`local~`).
+
 On the same cards, Qwen4-35B-A3B UD-Q5_K_XL with llama.cpp retrieved
 three marked values in order at both **422,103 and 1,004,870 uncached
 input tokens**. Prefill took 62.8 and 204.5 s respectively (`local~`).
