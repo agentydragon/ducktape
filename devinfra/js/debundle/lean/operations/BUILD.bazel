@@ -498,6 +498,13 @@ js_test(
 )
 
 js_test(
+    name = "operation_receipt_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "operation_receipt_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "batch_move_test",
     data = [
         "fixtures/batch_moves/entry.mjs",
@@ -2793,6 +2800,14 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_receipt",
+    testonly = False,
+    srcs = ["Operations/Receipt.lean"],
+    module_system = True,
+    deps = [":operations_resolved"],
+)
+
+lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
@@ -2808,6 +2823,7 @@ lean_library(
         ":operations_move",
         ":operations_node_vm",
         ":operations_ordered_delivery",
+        ":operations_receipt",
         ":operations_reference",
         ":operations_registration_config",
         ":operations_resolved",
@@ -2844,6 +2860,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
+)
+
+executable_test(
+    name = "reference_coverage_test",
+    src = "Operations/ReferenceCoverageTest.lean",
+    module_system = True,
+    deps = [":operations_reference"],
 )
 
 lean_proof_test(

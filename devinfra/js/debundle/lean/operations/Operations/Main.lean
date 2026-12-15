@@ -12,6 +12,7 @@ public import Operations.FreshGlobal
 public import Operations.Move
 public import Operations.NodeVm
 public import Operations.OrderedDelivery
+public import Operations.Receipt
 public import Operations.Reference
 public import Operations.RegistrationConfig
 public import Operations.Resolved
@@ -160,7 +161,9 @@ private def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps 
     (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
-      { operation, strength, coverage := run.coverage (moves.flatMap ids) }
+      let linked := moves.flatMap ids
+      let complete := linked.length == (moves.map (·.units.length)).sum
+      { operation, strength, coverage := if complete then run.coverage linked else .unknown }
     reference := run.toJson locate world }
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
@@ -387,23 +390,28 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
   if partialLog : keepGoing then
     match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
     | ((state, levels), refused) =>
-      -- Save the refusal rows even when a pinned callback subsequently throws.
+      -- Preserve the decisions even if pinning or startup subsequently fails.
+      record refused
+      let requireAccepted : IO Unit := do
+        if !refused.isEmpty && refused.length == requests.length then
+          throw (IO.userError "every operation was refused")
       let ⟨pinned⟩ ← show IO (PLift (∀ ids, expected = some ids →
           OrderedDelivery.Pinned requests refused ids)) from do
         match chosen : expected with
         | none => return ⟨by simp [chosen]⟩
         | some ids =>
-          record refused
+          requireAccepted
           let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
           return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
       let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
-      if expected.isNone then record refused
+      if expected.isNone then requireAccepted
       return ⟨(⟨state, report⟩, refused), fun h => by simp [partialLog] at h,
         fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
   else
     match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
     | .error why => ofLog refusal (.error why)
     | .ok (state, levels) =>
+      record []
       let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
       return ⟨(⟨state, report⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
         fun h => False.elim (partialLog h)⟩
@@ -611,18 +619,6 @@ private def renameRefusal (number : Nat) (rename : Resolved.Rename) (why : Renam
   Json.mkObj [("operation", Lean.toJson number), ("request", rename.toJson), ("reason", .str why.reason),
     ("category", .str why.category.toString)]
 
-/-- What a `--keep-going` run reports before it publishes. -/
-private structure KeepGoingReport where
-  /-- Numbers (from 1) of the accepted operations. -/
-  accepted : List Nat := []
-  refused : List Json := []
-  /-- Refused import-cycle steps of several owners, `(chunk ID, owner)` pairs with the reason.
-  Not operations: their owners are retried one at a time, and each owner's final status is
-  its retry's. -/
-  cycleSteps : List (List ChunkOwner × String) := []
-  /-- What the check of each accepted move or batch established, by operation number. -/
-  levels : List (Nat × Level) := []
-
 /-- Validated authored-spec options. -/
 private structure ResolvedArgs where
   config : String
@@ -662,11 +658,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
-    (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
-    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
+    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO CoreJS.Program := do
   let chunks := authored.map (·.chunk)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
+  let index := Receipt.index steps
   let resolved := steps.flatMap (·.moves)
   -- Targets do not depend on which earlier moves were applied.
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
@@ -711,29 +707,36 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
-    moves.set resolved
     let renames := renamesOf resolved
-    let (run, found) ← ofLog refusal
-      (← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing sequentialMode chunks steps)))
-    moves.set run.moves
-    -- Renames are numbered after the moves, one per move even in a batch.
+    let result ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing sequentialMode chunks steps))
+    if let .error _ := result then
+      report.set { index, moves := resolved
+                   batchAttempt := if sequentialMode then none else Receipt.attempt index steps }
+    let (run, found) ← ofLog refusal result
+    let checks := Receipt.checks index sequentialMode run.steps.toList
+    let history : Receipt.History := { index, checks, moves := Receipt.finalMoves run.steps.toList }
+    report.set history
+    -- Renames are numbered after all owners and import-only requests.
     let claims := Resolved.renameClaims renames
     let names ← ofLog refusal (renames.zipIdx.foldlM (init := SelectorReadback.unchanged run.state facts claims)
       fun names (next, i) => (names.push next).mapError fun (why : RenameRefusal) =>
-        { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
+        { operation := index.size + i + 1, refusal := Refusal.ofReason why.reason })
     -- An atomic refusal discards the entire rename batch, including any valid prefix.
-    renamed.set names.kept.toList
-    return ← publish run (SelectorCoverage.noneRefused run) names (numberLevels (acceptedNumbers found.size []) found)
+    let renameChecks := (names.kept.toList.zipIdx (index.size + 1)).map fun (r, n) =>
+      ({ ids := [n], request := .rename r.operation } : Receipt.Check)
+    report.set { history with checks := checks ++ renameChecks, renames := names.kept.toList }
+    return ← publish run (SelectorCoverage.noneRefused run) names (numberLevels (checks.map (·.ids.head!)) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let Progress := Σ run : SelectorReadback.Selection init existing true,
-    SelectorCoverage.Refusals run × KeepGoingReport × Array (ChunkOwner × String)
+    SelectorCoverage.Refusals run × Receipt.History × Array (ChunkOwner × String)
   let step (step : Resolved.Step) : StateT Progress (Except String) (Option Refusal) := do
     let ⟨run, failed, report, owners⟩ ← get
-    let number := report.accepted.length + report.refused.length + 1
+    let ids := index.ids step
+    let number := ids.head!
     match outcome : run.push step with
     | .ok next =>
       set (σ := Progress) ⟨next, failed.advance outcome,
-        { report with accepted := report.accepted ++ [number]
+        { report with checks := report.checks ++ [⟨ids, step.operation⟩]
                       levels := report.levels ++ [(number, next.state.layout.strength, step.operation.moveOps)] }, owners⟩
       return none
     | .error raw =>
@@ -745,31 +748,32 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       -- The owner's import-cycle step was refused first: a note on its final refusal.
       let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
         ("cycleStepRefusal", Json.str reason)
-      let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson)] ++
+      let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson),
+        ("check", Receipt.Check.toJson ⟨ids, step.operation⟩)] ++
         why.fields ++ note.toList)
       set (σ := Progress) ⟨run, failed.record outcome, { report with refused := report.refused ++ [refused] },
         owners ++ (pairs.map (·, why.reason)).toArray⟩
       return some raw
   let sequential : IO (Σ mode, Σ run : SelectorReadback.Selection init existing mode,
-      SelectorCoverage.Refusals run × KeepGoingReport) := do
+      SelectorCoverage.Refusals run × Receipt.History) := do
     let start := SelectorReadback.empty init existing
     let ((), ⟨run, failed, checked, _⟩) ← IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run
       ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
     pure ⟨true, run, failed, checked⟩
   let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing false chunks steps)) with
-    | .ok (run, _) =>
-      let accepted := (List.range resolved.length).map (· + 1)
+    | .ok (run, found) =>
+      let checks := Receipt.checks index false run.steps.toList
       pure ⟨false, run, SelectorCoverage.noneRefused run,
-        { accepted, levels := (accepted.zip run.moves).map fun (n, move) => (n, run.state.layout.strength, [move.operation]) }⟩
+        { checks, levels := numberLevels (checks.map (·.ids.head!)) found }⟩
     | .error refused => do
-      batchRefusal.set (some refused)
-      sequential
+      let ⟨mode, run, failed, checked⟩ ← sequential
+      pure ⟨mode, run, failed, { checked with batchAttempt := Receipt.attempt index steps, batchRefusal := some refused }⟩
+  let checked := { checked with index }
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
     throw (IO.userError "every operation was refused")
-  let accepted := run.moves
-  let renames := renamesOf accepted
+  let renames := renamesOf run.moves
   let claims := Resolved.renameClaims renames
   let mut names := SelectorReadback.unchanged run.state facts claims
   let mut checked := checked
@@ -778,11 +782,10 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match names.push request with
     | .ok next =>
       names := next
-      checked := { checked with accepted := checked.accepted ++ [number] }
+      checked := { checked with
+        checks := checked.checks ++ [⟨[number], .rename request.operation⟩] }
     | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
-  moves.set accepted
-  renamed.set names.kept.toList
-  report.set checked
+  report.set { checked with moves := Receipt.finalMoves run.steps.toList, renames := names.kept.toList }
   publish run failed names checked.levels
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
@@ -790,8 +793,7 @@ The resulting placements stay in memory throughout the matching and move path. -
 private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (moves : IO.Ref (List Resolved.Move)) (renamed : IO.Ref (List Resolved.Rename))
-    (report : IO.Ref KeepGoingReport) (refusal batchRefusal : IO.Ref (Option LogRefusal))
+    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO CoreJS.Program := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
@@ -847,7 +849,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
     chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
-    maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees
+    maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
@@ -964,11 +966,8 @@ normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 def main (args : List String) : IO UInt32 := do
   let startup ← IO.mkRef (none : Option Json)
-  let moves ← IO.mkRef ([] : List Resolved.Move)
-  let renamed ← IO.mkRef ([] : List Resolved.Rename)
-  let kept ← IO.mkRef ({} : KeepGoingReport)
+  let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
-  let batchRefusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
   let reported ← IO.mkRef (none : Option Report)
   -- Graph dependencies that no operation names as a source are read as
@@ -1035,21 +1034,17 @@ def main (args : List String) : IO UInt32 := do
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
-    let converted ← moves.get
+    let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
-    let fields := fields ++ refusalField "refusal" (← refusal.get) ++ refusalField "batchRefusal" (← batchRefusal.get)
+    let fields := fields ++ refusalField "refusal" (← refusal.get) ++ refusalField "batchRefusal" checked.batchRefusal
     let selectorFailureFields := match ← selectorFailure.get with
       | none => []
       | some diagnostics => [("selectorFailure", diagnostics)]
     let fields := fields ++ selectorFailureFields
-    let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
-    let renames ← renamed.get
-    let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
-    let checked ← kept.get
-    let cycleSteps := checked.cycleSteps.map fun (members, reason) => Json.mkObj [
-      ("owners", .arr (members.map fun owner => Json.str s!"{owner.chunk}::{owner.owner}").toArray),
-      ("reason", .str reason)]
+    let fields := fields ++ checked.fields keepGoing
+    let fields := if args.head? == some "--spec-config" then
+        fields ++ [("renameMembers", .bool (flagged.renames.getD keepGoing))] else fields
     -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
@@ -1057,10 +1052,7 @@ def main (args : List String) : IO UInt32 := do
         fields ++ [("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray),
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
-    return if keepGoing then
-        fields ++ [("accepted", Lean.toJson checked.accepted), ("refused", .arr checked.refused.toArray)] ++
-          (if cycleSteps.isEmpty then [] else [("cycleStepRefusals", .arr cycleSteps.toArray)])
-      else fields
+    return fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
@@ -1107,7 +1099,7 @@ def main (args : List String) : IO UInt32 := do
       let program ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
-          flagged.maxImportDepth renameMembers moves renamed kept refusal batchRefusal selectorFailure guarantees
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
@@ -1124,10 +1116,9 @@ def main (args : List String) : IO UInt32 := do
       | _ => #[]
     let record (refused : List LogRefusal) : IO Unit := do
       kept.set {
-        accepted := acceptedNumbers requests.length refused
+        checks := (requests.zipIdx 1).filterMap fun (request, n) =>
+          if refused.any (·.operation == n) then none else some ⟨[n], request⟩
         refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
-      if !refused.isEmpty && refused.length == requests.length then
-        throw (IO.userError "every operation was refused")
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
@@ -1143,7 +1134,7 @@ def main (args : List String) : IO UInt32 := do
           emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
-        let ⟨(⟨state, evidence⟩, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees
+        let ⟨(⟨state, evidence⟩, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
         guarantees.recordStartup evidence.matched
         return state.checked.program
       | some path =>
