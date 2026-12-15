@@ -1,1 +1,1 @@
-zod.mjs
+zod.min.mjs

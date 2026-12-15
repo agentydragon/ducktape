@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var ObjectDefineProperty = Object.defineProperty;
+    bindings: [ObjectDefineProperty]
