@@ -1229,6 +1229,7 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
+    BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
@@ -1495,6 +1496,18 @@ dialect and exec encoding; standard mode sends top-level function tools and reje
 Do not silently strip required tool behavior, retry arbitrary HTTP 400s with progressively different
 payloads, or replay already dispatched effects. Independent of the [deployed Anthropic adapter](../sampler/docs/anthropic_acceptance.md);
 no implementation or rollout is scheduled by this entry.
+
+### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
+
+**Unscheduled. No prerequisites.** In [direct Wyrm2 tests](https://github.com/agentydragon/ducktape/pull/24974),
+Basalt sent four agents with a shared prompt prefix to one GPU. Distinct session IDs split them
+evenly. On the Basalt Chat Completions route, send `X-Session-ID` through LiteLLM using the
+Session ID verified by LLM ingress. Keep it stable across turns and tool calls, and give each
+independent agent Session its own value. Basalt can then prefer the GPU with the warm KV cache.
+
+**Exit.** Test that only the Basalt route adds the header. Verify forwarding through ingress and
+LiteLLM with two concurrent Sessions sharing a system prompt and one tool follow-up each.
+Check the IDs received by Basalt, GPU placement and cached tokens on the follow-ups.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
