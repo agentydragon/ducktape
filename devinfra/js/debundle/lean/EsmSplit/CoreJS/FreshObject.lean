@@ -11,8 +11,8 @@ initially name the same heap function. Ambient worlds instead use a host
 identity for the latter. Select the heap link once, after linking and before
 the first unit. This is evidence for standalone startup only. The CLI still
 requires an ambient observation for Object. Direct heap construction
-also needs to distinguish this intrinsic from a derived new target before
-it is handed to the world. -/
+handles nullish and supported object arguments, leaving primitive
+boxing outside this model. -/
 
 namespace CoreJS.FreshObject
 

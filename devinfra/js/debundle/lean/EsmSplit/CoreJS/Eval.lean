@@ -489,7 +489,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (converse n) name newTarget args
+        if name == IntrinsicName.object && newTarget == .obj a then constructDirectObject a args
+        else if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
+          constructCollectionParent (callFn n) name newTarget args
+        else hostNew (converse n) name newTarget args
       | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
