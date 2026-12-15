@@ -2485,17 +2485,44 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_effect_bridge",
+    testonly = False,
+    srcs = ["Operations/EffectBridge.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:bundle",
+        "//devinfra/js/debundle/lean:corejs_literal_value",
+        "//devinfra/js/debundle/lean:corejs_program_link",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_effect_bridge_axioms_test",
+    modules = ["Operations.EffectBridge"],
+    required_theorems = ["EsmSplit.Approaches.Operations.EffectBridge.separate"],
+    deps = [":operations_effect_bridge"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
+        ":operations_effect_bridge",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+executable_test(
+    name = "operations_effect_bridge_test",
+    src = "Operations/EffectBridgeTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
 )
 
 lean_proof_test(
@@ -2506,6 +2533,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkFootprintSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
         "EsmSplit.Approaches.Operations.MachineExchange.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
