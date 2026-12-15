@@ -71,13 +71,12 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
-		summary := &environmentpb.EnvironmentResourceSummary{Target: &identitypb.EnvironmentTarget{Uid: uid}, EnvironmentUid: uid, Status: resourceTargetNotFound}
+		summary := &environmentpb.EnvironmentResourceSummary{EnvironmentUid: uid, Status: resourceTargetNotFound}
 		target, err := s.exactTarget(ctx, uid)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, err
 		}
 		if err == nil {
-			summary.Target = target
 			details, err := s.environmentResources(ctx, target, series)
 			switch status.Code(err) {
 			case codes.OK:
@@ -117,7 +116,7 @@ func (s *Service) environmentResources(ctx context.Context, target *identitypb.E
 	if err != nil {
 		return nil, err
 	}
-	result := &environmentpb.EnvironmentResources{Target: target, EnvironmentUid: target.GetUid(), Status: unavailableResources}
+	result := &environmentpb.EnvironmentResources{EnvironmentUid: target.GetUid(), Status: unavailableResources}
 	if s.resourceMetrics == nil {
 		result.Status = notConfigured
 		return result, nil

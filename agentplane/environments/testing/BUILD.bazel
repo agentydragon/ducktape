@@ -44,7 +44,6 @@ py_test(
         ":environment_inventory",
         "//:conftest",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
