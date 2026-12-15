@@ -10,6 +10,12 @@ namespace CoreJS.HoistedFunctionLink
 
 variable {w : World}
 
+theorem hostFallback_register (s : State w) (a : Addr) : hostFallback s "register" a := by
+  have prefixNe : "register".startsWith "get TypedArray.prototype." = false :=
+    String.startsWith_string_eq_false_iff.mpr (by decide)
+  simp only [hostFallback, ExternalCall.eligible, hostAnswers, ExternalCall.worldArgs_object, prefixNe]
+  rfl
+
 /-- Evidence for one host reply, with any finite number of calls back into
 the handed object. Each step uses the actual host decision and evaluator.
 A callback exception is reported to the host, which can catch or rethrow it.
@@ -147,16 +153,7 @@ theorem OrderedLinks.registerReader {source candidate : Program} {display : Disp
       t.cells = s.cells ∧ t.world.state = some k ∧ CallbackHandle.Holds t k a o ∧
       writeVar writer "value" (.bool true) t = .ok () next ∧
       ∀ m, callSaved (m + 5) t = .ok (.bool false) t ∧ callSaved (m + 5) next = .ok (.bool true) next := by
-  have route : hostFallback s "register" a := by
-    have objects : worldArgs "register" .undef [.obj a] = none := by
-      unfold worldArgs
-      cases worldFunction "register" with
-      | none => rfl
-      | some method => cases method <;> rfl
-    have prefixNe : "register".startsWith "get TypedArray.prototype." = false :=
-      String.startsWith_string_eq_false_iff.mpr (by decide)
-    simp only [hostFallback, hostAnswers, objects, prefixNe]
-    rfl
+  have route : hostFallback s "register" a := hostFallback_register s a
   obtain ⟨k, handed, sent, _, before, after⟩ := proof.hostDispatch hit callee args route
   obtain ⟨_, _, other, held⟩ := CallbackHandle.handoff atObj
   rw [sent] at other

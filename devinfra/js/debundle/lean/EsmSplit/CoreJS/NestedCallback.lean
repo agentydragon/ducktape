@@ -51,13 +51,10 @@ theorem call_wrapper {s : State w} (opaqueCall : worldFunction "recall" = none)
     funext u
     have prefixNe : "recall".startsWith "get TypedArray.prototype." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
-    have fallback : hostAnswers u "recall" .undef [] = false := by
-      simp only [hostAnswers, prefixNe, worldArgs, opaqueCall]
+    have fallback : ExternalCall.eligible u "recall" .undef [] := by
+      simp only [ExternalCall.eligible, hostAnswers, prefixNe, worldArgs, opaqueCall]
       rfl
-    change (if hostAnswers u "recall" .undef [] then hostCall "recall" .undef []
-      else converse n hostCode [] recallMsg) u = _
-    rw [fallback]
-    rfl
+    exact ExternalCall.eval fallback n
   change (((callFn (n + 1) (.host "recall") .undef [] >>= fun v => pure (Flow.ret v)) >>= fun flow =>
     match flow with
     | .normal => execStmts (n + 3) inner []
@@ -71,24 +68,14 @@ private theorem dispatch {name : String} (known : name = "save" ∨ name = "regi
     (hand : toW (.obj a) s = .ok (.handle k) t) (n : Nat) :
     callFn (n + 1) (.host name) .undef [.obj a] s =
       converse n hostCode [] (.host name (.prim .undef) [.handle k] false) t := by
-  have prefixNe : name.startsWith "get TypedArray.prototype." = false := by
-    rcases known with rfl | rfl <;> exact String.startsWith_string_eq_false_iff.mpr (by decide)
-  have objects : worldArgs name .undef [.obj a] = none := by
-    unfold worldArgs
-    cases worldFunction name with
-    | none => rfl
-    | some method => cases method <;> rfl
-  have fallback : hostAnswers s name .undef [.obj a] = false := by
-    simp only [hostAnswers, prefixNe, objects]
-    rcases known with rfl | rfl <;> rfl
-  have route : callFn (n + 1) (.host name) .undef [.obj a] s =
-      (if hostAnswers s name .undef [.obj a] then hostCall name .undef [.obj a]
-       else [Val.obj a].mapM toW >>= fun args => converse n hostCode []
-         (.host name (.prim .undef) args false)) s := by
-    rcases known with rfl | rfl <;> rfl
-  rw [route]
-  simp only [fallback, Bool.false_eq_true, ↓reduceIte, List.mapM_cons, List.mapM_nil, pure_bind, M.bind_apply, hand]
-  rfl
+  suffices route : ExternalCall.eligible s name .undef [.obj a] by
+    rw [ExternalCall.eval_object route, M.bind_apply, hand]
+  rcases known with rfl | rfl
+  · have prefixNe : "save".startsWith "get TypedArray.prototype." = false :=
+      String.startsWith_string_eq_false_iff.mpr (by decide)
+    simp only [ExternalCall.eligible, hostAnswers, prefixNe, ExternalCall.worldArgs_object]
+    rfl
+  · exact hostFallback_register s a
 
 /-- Derive the canonical retained slot from the earlier production call. -/
 theorem saved (atObj : s.objAt a = some o)
