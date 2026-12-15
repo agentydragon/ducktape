@@ -387,6 +387,26 @@ Use the previous mixed-format image to repack and verify all retained journals, 
 blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
 restores that still contain legacy blocks. See the [rollout checks](../eventblock/rollout.md).
 
+### Protect a journal prefix in History
+
+`central-sampler protect-journal --session "$SESSION_ID" --apply` attempts one contiguous
+page for one explicitly selected Session. Use the deployed Sampler settings with
+`history_target` and its direct Sampler service SVID in `history_tls`. History must already
+have the exported Session and permit [prefix protection](../history_service/README.md#protect-original-sampler-journal-entries).
+
+The command starts after Sampler's last locally verified cursor. Before the first protection
+request it pins the History store UUID, destination, writer and exact Session binding. It sends
+up to 256 digests from the stored entries, bounded by the completed export checkpoint and an
+8 MiB page budget. `--max-entries` can reduce the page size. A gap or malformed local entry
+fails the page. Inline provider diagnostics stop the page before the diagnostic. The separate
+HTTP-body retention policies govern when those diagnostics can become detached references.
+
+The log reports the opening cursor, the number of digests sent and the locally committed
+`verified_through` cursor. Repeat the same command after a partial or lost reply. Sampler
+rechecks its journal, checkpoint and binding before advancing the cursor. A switched
+History database or a restore behind the locally verified cursor requires recovery of the
+pinned History prefix. This command issues protection and leaves all local journal entries intact.
+
 ## Agentplane opt in
 
 Staging selects the sampler service SVID for Gateway Executor and History export. History retains
