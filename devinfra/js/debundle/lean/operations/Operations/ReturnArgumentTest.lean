@@ -1,5 +1,6 @@
 module
 
+import Operations.FreshSource
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
@@ -45,6 +46,17 @@ private def origin {p tree} (cert : SourceReplayWorld.Certified p tree) (s : Sta
   unless text.contains site.text do throw (IO.userError "missing checked spelling")
   return text ++ "|" ++ events
 
+private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
+    (installed : program = p.initial.installed ∨ program = cert.candidate) : IO String := do
+  let some e := FreshSource.entry? cert program installed 113 2
+    | throw (IO.userError "missing fresh argument")
+  let some observed := FreshSource.observe? e | throw (IO.userError "missing ordinary conversion")
+  let some cell := e.env.vars.lookup e.x | throw (IO.userError "missing parameter")
+  let check := FreshSource.binding? p e.allocated e.addr e.env e.x
+  if (check (e.state.assign cell (.obj e.fn))).isSome then throw (IO.userError "accepted callee as argument")
+  if (check { e.state with display := [] }).isSome then throw (IO.userError "accepted stale display")
+  return observed.val
+
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
   let invoke := fun view => ReturnArgument.call (W := World.probe) (p := p) (tree := tree) (some view)
@@ -74,6 +86,9 @@ private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
       | throw (IO.userError "link failed")
     let .str (.text text) ← exported linked state "result" | throw (IO.userError "missing result")
     let .str (.text custom) ← exported linked state "custom" | throw (IO.userError "missing override")
+    let original ← fresh cert p.initial.installed (.inl rfl)
+    let moved ← fresh cert cert.candidate (.inr rfl)
+    unless original == text && moved == text do throw (IO.userError "unexpected fresh source")
     return .ok (text ++ "|" ++ custom)
   let before ← origin cert state p.initial.installed
   let after ← origin cert state cert.candidate
