@@ -1557,6 +1557,55 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_decision_prefix",
+    testonly = True,
+    srcs = ["Operations/DecisionPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_await_delivery",
+        ":operations_decision_world",
+        ":operations_machine_sites",
+        ":operations_public_identity",
+        ":operations_reply_tree",
+    ],
+)
+
+lean_proof_test(
+    name = "decision_prefix_axioms_test",
+    modules = ["Operations.DecisionPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DecisionPrefix.Dispatch.decide",
+        "EsmSplit.Approaches.Operations.DecisionPrefix.Branch.resume",
+        "EsmSplit.Approaches.Operations.DecisionPrefix.recover",
+        "EsmSplit.Approaches.Operations.DecisionPrefix.inspect",
+        "EsmSplit.Approaches.Operations.DecisionPrefix.Shared.beforeAnswer",
+        "EsmSplit.Approaches.Operations.DecisionPrefix.check",
+    ],
+    deps = [":operations_decision_prefix"],
+)
+
+test_runner(
+    name = "decision_prefix_runner",
+    src = "Operations/DecisionPrefixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_decision_prefix",
+        ":operations_machine_family",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "decision_prefix_test",
+    data = [
+        "fixtures/d1_denial/entry.mjs",
+        ":decision_prefix_runner",
+    ],
+    entry_point = "decision_prefix_test.mjs",
+    env = {"DECISION_PREFIX": "$(rootpath :decision_prefix_runner)"},
+)
+
+lean_library(
     name = "operations_decision_world",
     testonly = False,
     srcs = ["Operations/DecisionWorld.lean"],
