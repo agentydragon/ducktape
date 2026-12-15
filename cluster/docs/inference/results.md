@@ -17,6 +17,17 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## Qwen4 serving on two RTX 5090s
+
+[Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
+(`local~`). On a short coding prompt, the TabbyAPI fork with MTP reached
+211 tok/s, upstream 208 and the fork with DFlash2 163. Basalt on **one**
+card reached 463 tok/s with the answer reserve disabled and reused 151,031
+of 151,053 tokens on a tool-result turn. With its default reserve it
+retrieved three values from 1,004,870 tokens in 44.85 s. QEngine reached
+478 tok/s on two cards but presented a cutoff midway through a JavaScript
+string as a complete tool call. Each rate is the median of three draws.
+
 ## December Agentplane sampling and Qwen4
 
 On a 155,727-token prefix selected for prior reasoning failure, stock
