@@ -213,6 +213,16 @@ backup was December 13. Continuous archiving was healthy at launch. Check both p
 summaries, skipped ranges and subsequent backup coverage before declaring completion.
 Do not add preview estimates to committed savings.
 
+**December 15 staging check, 21:05 UTC.** The December 15 base backup completed and
+continuous archiving was healthy. Two archive disks were below 88 GiB. The paused
+Sampler run reported 3,075,844,389 payload bytes saved and one failed handoff.
+History retained 29 Sessions for a single former Sampler ServiceAccount UID. Only
+the failed Session still existed in Sampler. Both stores recorded cursor 970.
+The current service URI could not confirm the old binding, leaving 134 fragments
+pending and zero replacements for that Session. Equal cursors do not prove receipt.
+Recheck the overlap and use the [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
+after the current Job ends and the archive guard clears.
+
 Ordinary Sampler previews use the local checkpoint. Release only the prefix confirmed by live
 History, even if a restore moved History behind that checkpoint. Apply requires the receiver
 to confirm the recorded writer, Session, journal source, executor and original Identity
@@ -410,8 +420,19 @@ The longer window recorded 426 successful archives and no increase in failures.
 [Sampler backlog](../../cluster/cdk8s/monitoring/dashboards/agentplane.py) samples from
 02:49:17 through 04:44:40 peaked at 1,120 entries and seven Sessions and returned to zero.
 Use the maximum across replicas for each gauge. Missing samples provide no backlog evidence.
-The workload includes the migration period. Measure statement deltas in `sandbox_service`
-during another burst before attributing it to History packing or cleanup.
+Over two hours ending around 21:05 UTC, the cluster generated 699 KiB/s of WAL.
+Statement counters attributed 296 KiB/s to `sandbox_service`, 194 KiB/s to Sampler
+and 35 KiB/s to Notifications. Sampler appends averaged 18.7 entries. The sampled
+backlog peaked at 1,359 entries and six Sessions. The paused migration and failed
+handoff still preclude a clean coalescing control.
+
+A separate 68-second sample starting at 21:06:30 UTC compared `pg_stat_statements`
+WAL counters for matching statement IDs among the top 100 by cumulative WAL in
+each database. Grouped by the first table in each statement, `session_event`
+accounted for 152 KiB/s, `session_history` 78, `thread_history_summary` 56 and
+`session_event_block` 55. In Sampler, `sampler_event_block` and `sampler_event`
+accounted for 68 and 66 KiB/s. These short-window rates include index writes
+and do not isolate the effects of packing.
 
 #### Why ordinary rows still churn
 

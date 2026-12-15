@@ -2684,7 +2684,7 @@ filter and optional live follow. The browser follows Threads through Electric
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
     SAMPLER_JOURNAL_AUDIT[Measure exact journal coverage and exclusions]
-    HTTP_BODY_MIGRATION[In progress: guarded HTTP body cleanup]
+    HTTP_BODY_MIGRATION[Paused: archive headroom and former writer handoff]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
     HTTP_BODY_MIGRATION -->|collect a clean control| SAMPLER_EXPORT_COALESCING_TRIAL
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
@@ -2724,11 +2724,12 @@ before local deletion.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging Job logs, 2026-12-14 22:52 UTC.** The operator switched from a partial preview
-to the guarded apply at 1 MiB/s. Sampler began committing replacements. History waits for
-Sampler to succeed. Verify former ServiceAccount writers against History before release.
-Review both summaries and skipped ranges, check backup and archive
-health, and verify remaining eligible bodies before retiring any compatibility paths.
+**Staging, December 15 at 21:05 UTC.** The archive guard paused Sampler after
+27.49 million of 77.89 million opening cursor positions. One failed handoff blocks
+the subsequent History phase even when space recovers. Preserve the Job result
+and logs before replacing it. Recheck the [former writer inventory](storage_representations.md#complete-the-historical-http-body-migration),
+preview the overlapping Session against its original writer, then verify its release
+before expiring History bodies. Finish both ordinary scans and review skipped ranges.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
