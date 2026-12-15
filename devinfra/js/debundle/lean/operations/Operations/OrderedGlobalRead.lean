@@ -13,7 +13,7 @@ variable {w : World}
 
 /-- Resume a real read on two stacks. Even an abrupt answer carries the
 post-read state into unwinding. A decline, violation or exhaustion stops both. -/
-private theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
+theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
     (value : ∀ v, (Machine.run true n (.ret (.val v), k) : M w Ret) =
       Machine.run true n (.ret (.val v), l))
     (raised : ∀ v, (Machine.run true n (.raise v, k) : M w Ret) =
