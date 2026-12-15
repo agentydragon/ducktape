@@ -75,7 +75,7 @@ theorem Selection.push_steps {run next : Selection initial existing true} {step 
 
 abbrev Facts := GraphModule → RenameFacts
 
-def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :
+@[expose] def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :
     Except RenameRefusal GraphState := do
   distinct claims request
   state.rename facts request.operation
