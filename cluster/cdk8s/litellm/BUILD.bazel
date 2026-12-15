@@ -200,6 +200,7 @@ py_test(
         ":upstreams",
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/testing:manifests",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
@@ -243,6 +244,7 @@ py_library(
     name = "upstreams",
     srcs = ["upstreams.py"],
     deps = [
+        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/ollama:tabby_endpoint",
         "//model_catalog:catalog",
     ],

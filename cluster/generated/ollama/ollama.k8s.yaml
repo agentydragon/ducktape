@@ -1086,7 +1086,7 @@ metadata:
   name: tabbyapi
   namespace: ollama
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: tabbyapi
@@ -1308,5 +1308,201 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: tabbyapi
+  policyTypes:
+    - Ingress
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wyrm2-basalt-qwen4-nvfp4
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 33Gi
+  claimRef:
+    name: basalt-qwen4-nvfp4
+    namespace: ollama
+  local:
+    path: /games/llm-models/basalt-qwen4-nvfp4
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: basalt-qwen4-nvfp4
+  namespace: ollama
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 33Gi
+  storageClassName: ""
+  volumeName: wyrm2-basalt-qwen4-nvfp4
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: basalt
+  name: basalt
+  namespace: ollama
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: basalt
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: basalt
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - /models/Qwen4-35B-A3B-NVFP4.basalt
+            - --alias
+            - qwen4-35b-a3b-nvfp4-1m
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --allowed-host
+            - basalt.ollama.svc
+            - --allowed-host
+            - basalt.ollama.svc.cluster.local
+            - --max-running
+            - "1"
+            - --max-context
+            - "1048576"
+            - --kv
+            - nvfp4
+            - --ple-io
+            - ram
+            - --drafter
+            - dflash2
+            - --answer-room
+            - "0"
+          image: git.allegedly.works/ducktape-ci/basalt:unset
+          name: basalt
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import json, sys, urllib.request as u; sys.exit(not json.load(u.urlopen('http://127.0.0.1:8080/health', timeout=3))['loaded'])
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 48Gi
+              nvidia.com/gpu: "1"
+            requests:
+              cpu: "4"
+              memory: 20Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+          startupProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import json, sys, urllib.request as u; sys.exit(not json.load(u.urlopen('http://127.0.0.1:8080/health', timeout=3))['loaded'])
+            failureThreshold: 72
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /models
+              name: weights
+              readOnly: true
+            - mountPath: /dev/shm
+              name: shm
+      imagePullSecrets:
+        - name: forgejo-images-creds
+      nodeSelector:
+        kubernetes.io/hostname: wyrm2
+      runtimeClassName: nvidia
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: weights
+          persistentVolumeClaim:
+            claimName: basalt-qwen4-nvfp4
+            readOnly: true
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+          name: shm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: basalt
+  name: basalt
+  namespace: ollama
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: basalt
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: basalt-ingress
+  namespace: ollama
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: litellm
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gatus
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gatus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy-node
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: basalt
   policyTypes:
     - Ingress

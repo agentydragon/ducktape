@@ -47,8 +47,9 @@ py_library(
     # Clients in other packages read SERVICE.
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":backend",
+        ":basalt",
         ":tabby",
-        ":tabby_endpoint",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
@@ -60,6 +61,7 @@ py_library(
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:volume_claim",
         "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//model_catalog:ollama",
@@ -81,13 +83,13 @@ py_library(
     ],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":backend",
+        ":gpu",
         ":tabby_endpoint",
-        "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
-        "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
@@ -101,4 +103,57 @@ py_library(
     name = "tabby_endpoint",
     srcs = ["tabby_endpoint.py"],
     visibility = ["//cluster/cdk8s/litellm:__pkg__"],
+    deps = [":backend"],
+)
+
+py_library(
+    name = "backend",
+    srcs = ["backend.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+py_library(
+    name = "gpu",
+    srcs = ["gpu.py"],
+    deps = [
+        ":backend",
+        "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s/monitoring:alloy_endpoints",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_library(
+    name = "basalt",
+    srcs = ["basalt.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":backend",
+        ":gpu",
+        "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//model_catalog:catalog",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+    ],
+)
+
+py_test(
+    name = "test_backend",
+    srcs = ["test_backend.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":app",
+        ":backend",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//model_catalog:catalog",
+        "@pypi//cdk8s",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )

@@ -1,4 +1,4 @@
-# Shared OpenCode access to the Atlas-hosted TabbyAPI models.
+# Shared OpenCode access to the Atlas-hosted Qwen models.
 { config, lib, ... }:
 let
   cfg = config.ducktape.atlasInference;
@@ -49,6 +49,21 @@ in
               output = 8192;
             };
           };
+          qwen4 = name: effort: {
+            inherit name;
+            capabilities = {
+              tools = true;
+              reasoning = {
+                supported = true;
+                inherit effort;
+              };
+            };
+            compatibility.reasoningField = "reasoning_content";
+            limit = {
+              context = 1048576;
+              output = 32768;
+            };
+          };
         in
         {
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
@@ -58,25 +73,12 @@ in
             qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
         }
         // lib.optionalAttrs (cfg.machine == "wyrm2") {
-          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = {
-            name = "Qwen4 35B-A3B EXL3 5.13 bpw (1M)";
-            capabilities = {
-              tools = true;
-              reasoning = {
-                supported = true;
-                effort = [
-                  "high"
-                  "low"
-                  "xhigh"
-                ];
-              };
-            };
-            compatibility.reasoningField = "reasoning_content";
-            limit = {
-              context = 1048576;
-              output = 32768;
-            };
-          };
+          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = qwen4 "Qwen4 35B-A3B EXL3 5.13 bpw (1M)" [
+            "high"
+            "low"
+            "xhigh"
+          ];
+          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = qwen4 "Qwen4 35B-A3B NVFP4 (1M)" [ "high" ];
         };
     };
 

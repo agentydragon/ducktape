@@ -24,8 +24,10 @@ from cluster.cdk8s.litellm.crossplane_keys import chart as crossplane_keys_chart
 from cluster.cdk8s.litellm.proxy import LiteLLMProxy
 from cluster.cdk8s.litellm.secrets import LANGFUSE_EXPORTERS_TEMPLATE
 from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LOCAL_LLM_KEY_ENV
+from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    BASALT_QWEN4,
     QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
@@ -56,6 +58,7 @@ def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Call
     expected = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
     if host == "wyrm2":
         expected.add(QWEN4_35B_A3B.id)
+        expected.add(BASALT_QWEN4.id)
     assert set(provider["models"]) == expected
     assert provider["keyWoSecretRef"] == {"name": f"litellm-client-key-atlas-inference-{host}", "key": "api-key"}
     assert provider["keyWoVersion"] == "1"
@@ -79,6 +82,31 @@ def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
     assert info["supports_function_calling"]
     assert info["max_input_tokens"] >= 1_004_870  # The measured long prompt.
     assert info["max_input_tokens"] + info["max_output_tokens"] == 1_048_576
+
+
+def test_basalt_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
+    resources = crossplane_keys_chart(scratch_app_factory()).to_json()
+    agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
+    assert BASALT_QWEN4.id in agentplane["spec"]["forProvider"]["models"]
+    [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == BASALT_QWEN4.id]
+    params = entry["litellm_params"]
+    assert params["model"] == "openai/qwen4-35b-a3b-nvfp4-1m"
+    assert params["api_base"] == BASALT_API_BASE
+    assert params["api_key"] == "basalt"
+    assert params["allowed_openai_params"] == ["reasoning_effort"]
+    assert params["use_chat_completions_api"] is True
+    assert "reasoning_effort" not in params.get("extra_body", {})
+    assert params["timeout"] == params["stream_timeout"] == 900
+    info = entry["model_info"]
+    assert info["mode"] == "chat"
+    assert info["supports_function_calling"]
+    qwen4_info = model_entry(QWEN4_35B_A3B)["model_info"]
+    assert (info["max_input_tokens"], info["max_output_tokens"]) == (
+        qwen4_info["max_input_tokens"],
+        qwen4_info["max_output_tokens"],
+    )
+    assert BASALT_QWEN4.reasoning_efforts == ("high",)
+    assert BASALT_QWEN4.default_reasoning_effort == "high"
 
 
 def test_tana_routes_project_to_the_in_process_provider() -> None:
@@ -114,7 +142,9 @@ def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Ro
     assert params["use_chat_completions_api"] is True
 
 
-@pytest.mark.parametrize(("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh")])
+@pytest.mark.parametrize(
+    ("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh"), (BASALT_QWEN4, "high")]
+)
 def test_chat_adapter_preserves_message_history(route: Route, effort: str) -> None:
     params = model_entry(route)["litellm_params"]
     model, provider, *_ = litellm.get_llm_provider(model=params["model"])

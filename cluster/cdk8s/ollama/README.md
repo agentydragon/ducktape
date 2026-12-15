@@ -1,5 +1,72 @@
 # Local inference on wyrm2
 
+## Switching between Basalt and TabbyAPI
+
+[WYRM2_BACKEND](backend.py) selects the only GPU Deployment with a replica.
+Basalt takes one 5090. TabbyAPI takes both. The inactive Deployment stays at
+zero, so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays
+at zero independently.
+
+1. Let active generations finish. Check that the target image has a real
+   `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
+   and its checkpoint is on the SSD.
+2. Set `WYRM2_BACKEND = Backend.BASALT` for Qwen4 NVFP4 or
+   `WYRM2_BACKEND = Backend.TABBYAPI` to restore all four EXL3 routes.
+   Run `bb run //cluster/cdk8s:generate_manifests` and include the generated
+   changes in the same PR.
+3. After merge, Flux scales the Deployments and updates its readiness check,
+   Gatus, Agentplane's picker and the Haku preset. Expect downtime while the old
+   pod releases its GPU allocation, the new one loads and clients roll out.
+   Check `kubectl -n ollama get deployments basalt tabbyapi` and
+   `kubectl -n ducktape-flux get kustomization ollama`. Confirm the selected
+   model can complete a tool turn through LiteLLM.
+
+LiteLLM keeps separate model IDs, upstreams and key grants across switches.
+An inactive backend has no Service endpoints. Its IDs can still appear in
+OpenCode and LiteLLM. Select an available model or start a new session when
+switching backends. Existing conversations keep their model ID. New Haku
+threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
+
+## Basalt
+
+`basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m` is available to Agentplane staging's
+central sampler via Chat Completions and to Wyrm2's OpenCode client.
+The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
+compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
+The picker offers high effort. Basalt uses its own tool handling.
+
+The [server](basalt.py) runs one generation at a time with NVFP4 weights and
+KV, RAM for PLE, DFlash2 and `--answer-room 0` to avoid shortening reasoning
+under small output caps. Kubernetes can assign either card. Readiness checks
+the `loaded` field because HTTP 200 alone also occurs during startup.
+See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
+for the tool and context checks and limits of the speed comparisons.
+
+The pod mounts a retained local volume read-only. To stage a missing pack on
+Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4
+pack, license and model card from the
+[pinned release](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb).
+The file is 34,384,266,513 bytes. Verify it before publishing the directory.
+
+```bash
+set -euo pipefail
+root=/games/llm-models
+dest=$root/basalt-qwen4-nvfp4
+test ! -e "$dest"
+stage=$(mktemp -d "$root/.basalt-XXXXXXXX")
+pack=Qwen4-35B-A3B-NVFP4.basalt
+nixpkgs_revision=$(jq -er '.nodes.nixpkgs.locked.rev' flake.lock)
+nix shell "github:NixOS/nixpkgs/$nixpkgs_revision#python3Packages.huggingface-hub" \
+  --command hf download jesdga/Qwen4-35B-A3B-Basalt "$pack" LICENSE README.md \
+    --revision fde27ca96fb02865c677d689a453ae23e826ddfb --local-dir "$stage"
+digest=09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0
+test "$(nix hash file --type sha256 --base16 "$stage/$pack")" = "$digest"
+chmod 755 "$stage"
+chmod 644 "$stage/$pack" "$stage/LICENSE" "$stage/README.md"
+mv -nT --no-copy "$stage" "$dest"
+test ! -e "$stage"
+```
+
 ## TabbyAPI
 
 TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68 bpw. The same server
@@ -85,8 +152,8 @@ remaining first-use compilation. After a restart, watch the initial request
 and confirm the Service endpoint stays ready.
 
 Ollama is scaled to zero. Its direct API, embeddings, and other model routes
-are offline. To restore Ollama through GitOps, first revert the TabbyAPI
-deployment and LiteLLM bindings and wait for the TabbyAPI Pod to stop.
+are offline. To restore Ollama through GitOps, first disable the selected GPU
+Deployment and its LiteLLM bindings. Wait for the serving pod to stop.
 Then restore the Ollama Deployment to one replica. Its existing claims,
 registry, and completed setup Job support that rollback.
 
