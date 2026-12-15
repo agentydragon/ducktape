@@ -5,7 +5,7 @@ description: Interact with Proxmox VMs - screenshots, keystrokes, network info (
 
 # Proxmox VM Interaction
 
-Interact with VMs on Proxmox via QEMU monitor. Actions execute sequentially in command-line order.
+Interact with VMs on Proxmox via QEMU monitor, over `ssh root@atlas` (`qm monitor`, `qm guest cmd`). Actions execute sequentially in command-line order.
 
 ## Usage
 
@@ -17,13 +17,14 @@ vm-interact <vmid> [actions...]
 
 | Action                        | Description                                                           |
 | ----------------------------- | --------------------------------------------------------------------- |
-| `--screenshot`, `-s`          | Take screenshot, save to `~/.cache/proxmox-vm/vm<id>/<timestamp>.png` |
+| `--screenshot`, `-s`          | Take screenshot, save to `~/.cache/proxmox_vm/vm<id>/<timestamp>.png` |
 | `--type "text"`, `-t "text"`  | Type text (converts chars to QEMU keys)                               |
 | `--enter`, `-e`               | Press Enter                                                           |
 | `--sendkey <key>`, `-k <key>` | Send QEMU key code (e.g., `ctrl-c`, `ret`, `shift-a`)                 |
 | `--info`, `-i`                | Show VM network interfaces via guest agent                            |
 | `--sleep <secs>`              | Sleep between actions                                                 |
 | `--stdin`                     | Read commands from stdin (one per line)                               |
+| `--delay <secs>`, `-d <secs>` | Delay between keys (default 0.05)                                     |
 
 ## Examples
 
