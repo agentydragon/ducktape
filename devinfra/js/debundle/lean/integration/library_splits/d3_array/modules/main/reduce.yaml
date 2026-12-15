@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function reduce(values, reducer, initial) {
+        if (EXPR) throw new TypeError("reducer is not a function");
+        STMT_LIST;
+      }
+    bindings: [reduce]

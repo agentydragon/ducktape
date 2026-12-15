@@ -1,0 +1,5 @@
+source_matches:
+  - match: "function pairs(values, combine = pair) { STMT_LIST; }"
+    bindings: [pairs]
+  - match: "function pair(first, second) { return [first, second]; }"
+    bindings: [pair]

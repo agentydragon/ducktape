@@ -1006,6 +1006,15 @@ filegroup(
 )
 '''
 
+# Published D3 Array 3.2.5 ESM includes its internmap implementation.
+http_archive(
+    name = "d3_array_bundle",
+    build_file_content = 'exports_files(["dist/d3-array.min.mjs"])',
+    sha256 = "90139c20a9a7678badb0ddeb9aafd504c935dc24f5a53c3e61ccf866e4479572",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz"],
+)
+
 # Complete source modules from d3-shape 1.3.7, pinned in the root pnpm lock.
 http_archive(
     name = "d3_shape_source",

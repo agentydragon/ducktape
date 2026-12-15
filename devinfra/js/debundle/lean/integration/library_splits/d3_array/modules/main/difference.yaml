@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function difference(values, ...others) {
+        STMT_LIST;
+        for (const other of others) for (const item of other) values.delete(item);
+        STMT_LIST;
+      }
+    bindings: [difference]

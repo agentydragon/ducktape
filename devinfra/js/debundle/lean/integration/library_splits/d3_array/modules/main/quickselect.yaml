@@ -1,0 +1,13 @@
+source_matches:
+  - match: |
+      function quickselect(values, position, left = 0, right = EXPR, compare) {
+        AST_CONTAINS_BINDING(compareDefined);
+        STMT_LIST;
+      }
+    bindings: [quickselect]
+  - match: |
+      function swap(values, left, right) {
+        STMT_LIST;
+        values[left] = values[right], values[right] = EXPR;
+      }
+    bindings: [swap]

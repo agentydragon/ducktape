@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function greatestIndex(values, compare = ascending) {
+        if (EXPR) return maxIndex(values, compare);
+        STMT_LIST;
+      }
+    bindings: [greatestIndex]

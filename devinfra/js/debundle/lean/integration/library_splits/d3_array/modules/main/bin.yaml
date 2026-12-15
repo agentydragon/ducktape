@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function bin() {
+        STMT_LIST;
+        return builder.value = EXPR, builder.domain = EXPR, builder.thresholds = EXPR, builder;
+      }
+    bindings: [bin]

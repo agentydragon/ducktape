@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function count(values, accessor) {
+        let total = 0;
+        if (EXPR) for (let item of values) EXPR && ++total;
+        else ANYTHING;
+        return total;
+      }
+    bindings: [count]

@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function some(values, test) {
+        if (EXPR) throw new TypeError("test is not a function");
+        STMT_LIST;
+        for (const value of values) if (test(ARGS)) return EXPR;
+        STMT_LIST;
+      }
+    bindings: [some]

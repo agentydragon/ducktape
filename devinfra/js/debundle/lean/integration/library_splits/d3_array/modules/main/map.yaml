@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function map(values, mapper) {
+        STMT_LIST;
+        if (EXPR) throw new TypeError("mapper is not a function");
+        STMT_LIST;
+      }
+    bindings: [map]
