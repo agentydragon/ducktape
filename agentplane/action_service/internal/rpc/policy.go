@@ -24,36 +24,24 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 	case store.OperatorPrincipal:
 		viewer = policyview.Operator
 	}
-	account, identity := request.GetSubject(), request.GetIdentity()
+	account := request.GetSubject()
 	// A retired selector must never fall back to the caller's own policy.
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, invalidRequest("unknown policy selector")
 	}
-	selectedUID := request.IdentityUid
-	if selectedUID != nil && (identity != nil || account != nil) {
-		return nil, invalidRequest("set only one policy selector")
-	}
 	switch {
-	case account != nil && identity != nil:
-		return nil, invalidRequest("set only one of subject (ServiceAccount) and identity")
+	case account != nil && request.IdentityUid != nil:
+		return nil, invalidRequest("set only one policy selector")
 	case account != nil:
 		if len(validation.IsDNS1123Label(account.GetNamespace())) != 0 || len(validation.IsDNS1123Subdomain(account.GetName())) != 0 {
 			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
 		}
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
-	case identity != nil || selectedUID != nil:
-		raw := identity.GetUid()
-		if selectedUID != nil {
-			raw = *selectedUID
+	case request.IdentityUid != nil:
+		if !canonicaluuid.Valid(request.GetIdentityUid()) {
+			return nil, invalidRequest("identity_uid must be a canonical UUID")
 		}
-		if (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) || !canonicaluuid.Valid(raw) {
-			return nil, invalidRequest("identity needs a canonical UUID and any supplied name must be valid")
-		}
-		if identity.GetName() == "" {
-			subject = s.policy.Rules.IdentityByUID(raw)
-		} else {
-			subject = reader.Identity{Name: identity.GetName(), UID: identity.GetUid()}
-		}
+		subject = s.policy.Rules.IdentityByUID(request.GetIdentityUid())
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}

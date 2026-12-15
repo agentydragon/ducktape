@@ -98,17 +98,11 @@ func displayName(name string) (string, error) {
 	return trimmed, nil
 }
 
-func parseIdentity(field string, identity *identitypb.Identity, selectedUID *string) (auth.Identity, error) {
-	if selectedUID != nil {
-		if identity != nil {
-			return auth.Identity{}, invalid("set only one %s selector", field)
-		}
-		identity = &identitypb.Identity{Uid: *selectedUID}
-	}
-	if identity.GetUid() == "" {
+func parseIdentity(field, uid string) (auth.Identity, error) {
+	if uid == "" {
 		return auth.Identity{}, invalid("%s must set a UID", field)
 	}
-	return auth.Identity{Name: identity.GetName(), UID: identity.GetUid()}, nil
+	return auth.Identity{UID: uid}, nil
 }
 
 func identityRef(identity auth.Identity) *identitypb.Identity {
@@ -243,7 +237,7 @@ func (s *Service) RebindConnection(ctx context.Context, request *pb.RebindConnec
 	if err := checkVersion("expected_version", request.GetExpectedVersion()); err != nil {
 		return nil, err
 	}
-	identity, err := parseIdentity("identity", request.GetIdentity(), request.IdentityUid)
+	identity, err := parseIdentity("identity_uid", request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +287,7 @@ func parseDecision(request *pb.DecideConnectionEnrollmentRequest) (decision, err
 		if choice.Allow == nil {
 			return d, invalid("allow is required")
 		}
-		identity, err := parseIdentity("allow.identity", choice.Allow.GetIdentity(), choice.Allow.IdentityUid)
+		identity, err := parseIdentity("allow.identity_uid", choice.Allow.GetIdentityUid())
 		if err != nil {
 			return decision{}, err
 		}

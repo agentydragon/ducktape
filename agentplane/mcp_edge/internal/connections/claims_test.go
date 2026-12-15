@@ -63,7 +63,7 @@ func (c *claimed) bindClaimed(t *testing.T, identity auth.Identity) uuid.UUID {
 func (c *claimed) rebindTo(t *testing.T, id uuid.UUID, identity auth.Identity) error {
 	t.Helper()
 	_, err := c.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: id.String(), ExpectedVersion: 1, Identity: identityMessage(identity),
+		ConnectionId: id.String(), ExpectedVersion: 1, IdentityUid: &identity.UID,
 	})
 	return err
 }
@@ -223,7 +223,7 @@ func TestReconnectingToAnotherIdentityMovesTheClaim(t *testing.T) {
 	c := serveClaimed(t, nil)
 	id := c.bindClaimed(t, c.a)
 	request := reconnect(c.previewed(t), id.String(), 1)
-	request.GetAllow().Identity = identityMessage(c.b)
+	request.GetAllow().IdentityUid = &c.b.UID
 	c.decide(t, request)
 	var enrollment uuid.UUID
 	if err := c.db.QueryRowContext(t.Context(), `SELECT id FROM connection_enrollment WHERE verdict IS NOT NULL`).Scan(&enrollment); err != nil {

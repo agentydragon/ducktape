@@ -465,7 +465,7 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 
 [Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
 upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
-older replicas can lack `subject_identity_uid`; [`exact_identity`](SPEC.md#decisions) excludes those
+older replicas can lack `subject_identity_uid`; [`identity_uid`](SPEC.md#decisions) excludes those
 rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
 
 Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in

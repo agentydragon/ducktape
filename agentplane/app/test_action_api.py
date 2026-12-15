@@ -210,10 +210,10 @@ async def test_action_policy_watch_uses_generated_facade(
     expected_policy = review.service.policy.action_policy
     expected_policy.synced = True
     if select_identity:
-        query = {"identity.name": ACTION_POLICY_SUBJECT_NAME, "identity.uid": ACTION_POLICY_IDENTITY_UID}
-        expected_request.identity.name = ACTION_POLICY_SUBJECT_NAME
-        expected_request.identity.uid = ACTION_POLICY_IDENTITY_UID
-        expected_policy.identity.CopyFrom(expected_request.identity)
+        query = {"identityUid": ACTION_POLICY_IDENTITY_UID}
+        expected_request.identity_uid = ACTION_POLICY_IDENTITY_UID
+        expected_policy.identity.name = ACTION_POLICY_SUBJECT_NAME
+        expected_policy.identity.uid = ACTION_POLICY_IDENTITY_UID
     else:
         query = {"subject.namespace": ACTION_POLICY_SUBJECT_NAMESPACE, "subject.name": ACTION_POLICY_SUBJECT_NAME}
         expected_request.subject.namespace = ACTION_POLICY_SUBJECT_NAMESPACE

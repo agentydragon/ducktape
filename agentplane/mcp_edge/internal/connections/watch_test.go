@@ -66,7 +66,7 @@ func TestAWatchSendsEveryConnectionInBoundedChunksThenEachChange(t *testing.T) {
 	}
 	rebound := s.get(t, uuid.MustParse(want[5]))
 	if _, err := s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: rebound.GetId(), ExpectedVersion: 1, Identity: identityMessage(otherIdentity),
+		ConnectionId: rebound.GetId(), ExpectedVersion: 1, IdentityUid: &otherIdentity.UID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -59,7 +59,7 @@ func (s *served) allowed(t *testing.T, identity auth.Identity) uuid.UUID {
 	t.Helper()
 	id, handle := s.authorize(t)
 	request := allowNew(handle)
-	request.GetAllow().Identity = identityMessage(identity)
+	request.GetAllow().IdentityUid = &identity.UID
 	s.decide(t, request)
 	return id
 }
@@ -232,7 +232,7 @@ func TestAGrantResolvesToTheIdentityItsConnectionIsBoundToNow(t *testing.T) {
 		t.Errorf("resolved %v, %v; want %v", grant, err, callerIdentity)
 	}
 	if _, err := s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: s.connectionOf(t, id).GetId(), ExpectedVersion: 1, Identity: identityMessage(otherIdentity),
+		ConnectionId: s.connectionOf(t, id).GetId(), ExpectedVersion: 1, IdentityUid: &otherIdentity.UID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -479,7 +477,7 @@ const consentPrefix = testConsentURL + "/#/connection-enrollments/"
 // newConnection allows a new Connection bound to the Identity.
 func newConnection(identity workloadauth.Identity) *pb.EnrollmentAllow {
 	return &pb.EnrollmentAllow{
-		Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+		IdentityUid: &identity.UID,
 		Connection: &pb.EnrollmentAllow_NewConnection{
 			NewConnection: &pb.NewConnection{DisplayName: "test-connection"},
 		},

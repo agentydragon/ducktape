@@ -198,7 +198,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Uid: identity.UID}}
+	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: &identity.UID}
 	ctx := as(t, s.operatorToken)
 	watch, err := s.client.WatchActionPolicy(ctx, request)
 	if err != nil {
@@ -212,15 +212,15 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 
 	successor := namespace.identities.ReplaceIdentityAndWait(t, identity)
 	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
-	successorRequest := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Name: successor.Name, Uid: successor.UID}}
+	successorRequest := &action_servicepb.GetActionPolicyRequest{IdentityUid: &successor.UID}
 	eventually.Eventually(t, "the successor's policy", func() bool {
 		got, err := s.client.GetActionPolicy(ctx, successorRequest)
-		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), successorRequest.Identity) &&
+		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: successor.Name, Uid: successor.UID}) &&
 			len(got.GetActionPolicy().GetAutoApproveIf()) != 0
 	})
 	cleared, err := watch.Recv()
 	empty := &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{
-		Identity: request.Identity, Synced: true,
+		Identity: &identitypb.Identity{Uid: identity.UID}, Synced: true,
 	}}
 	// Binding deletion may arrive before the Identity deletion, while the
 	// display name is still available. Both frames must clear the grants.
@@ -371,19 +371,16 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 	s := serve(t)
 	for name, request := range map[string]*action_servicepb.GetActionPolicyRequest{
-		"mixed Identity forms":          {Identity: s.caller.Identity.Proto(), IdentityUid: proto.String(s.caller.Identity.UID)},
 		"empty UID selector":            {IdentityUid: proto.String("")},
-		"both selectors":                {Subject: accountView(callerAccount), Identity: s.caller.Identity.Proto()},
+		"both selectors":                {Subject: accountView(callerAccount), IdentityUid: proto.String(s.caller.Identity.UID)},
 		"no namespace":                  {Subject: &identitypb.ServiceAccount{Name: callerAccount.Name}},
 		"no ServiceAccount name":        {Subject: &identitypb.ServiceAccount{Namespace: testNamespace}},
 		"malformed namespace":           {Subject: &identitypb.ServiceAccount{Namespace: "bad.namespace", Name: callerAccount.Name}},
 		"malformed ServiceAccount name": {Subject: &identitypb.ServiceAccount{Namespace: testNamespace, Name: "bad/account"}},
 		"empty ServiceAccount":          {Subject: &identitypb.ServiceAccount{}},
-		"no Identity UID":               {Identity: &identitypb.Identity{Name: s.caller.Identity.Name}},
-		"malformed Identity name":       {Identity: &identitypb.Identity{Name: "bad/name", Uid: s.caller.Identity.UID}},
-		"malformed Identity UID":        {Identity: &identitypb.Identity{Name: s.caller.Identity.Name, Uid: "not-a-uid"}},
-		"zero Identity UID":             {Identity: &identitypb.Identity{Name: s.caller.Identity.Name, Uid: uuid.Nil.String()}},
-		"empty Identity":                {Identity: &identitypb.Identity{}},
+
+		"malformed Identity UID": {IdentityUid: proto.String("not-a-uid")},
+		"zero Identity UID":      {IdentityUid: proto.String(uuid.Nil.String())},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, token := range []string{callerCertificate, s.operatorToken} {
@@ -526,7 +523,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	account := fmt.Sprintf("?subject.namespace=%s&subject.name=%s", otherAccount.Namespace, otherAccount.Name)
 	identity := s.otherCaller.Identity.Proto()
-	named := "?" + url.Values{"identity.uid": {identity.GetUid()}}.Encode()
+	named := "?" + url.Values{"identityUid": {identity.GetUid()}}.Encode()
 	for name, tc := range map[string]struct {
 		token, query string
 		request      *action_servicepb.GetActionPolicyRequest
@@ -534,7 +531,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
 		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
 		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, "?identityUid=" + identity.GetUid(), &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
+		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
 	} {
 		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
 		answered := &action_servicepb.GetActionPolicyResponse{}
@@ -555,8 +552,6 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"an unlabeled reader":           {readerCertificate, "", http.StatusForbidden},
 		"an operator naming no account": {s.operatorToken, "", http.StatusBadRequest},
 		"a subject without a name":      {callerCertificate, "?subject.namespace=" + testNamespace, http.StatusBadRequest},
-		"an Identity without a UID":     {callerCertificate, "?identity.name=" + identity.GetName(), http.StatusBadRequest},
-		"mixed Identity forms":          {callerCertificate, named + "&identityUid=" + identity.GetUid(), http.StatusBadRequest},
 		"both selectors":                {callerCertificate, account + "&" + strings.TrimPrefix(named, "?"), http.StatusBadRequest},
 	} {
 		if code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token); code != tc.code {

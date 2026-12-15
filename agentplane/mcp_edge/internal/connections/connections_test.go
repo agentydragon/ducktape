@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/google/uuid"
@@ -24,10 +22,6 @@ func wantBound(t *testing.T, what string, c *pb.Connection, want *auth.Identity)
 	if (got == nil) != (want == nil) || got != nil && *got != *want {
 		t.Errorf("%s: bound to %v, want %v", what, got, want)
 	}
-}
-
-func identityMessage(identity auth.Identity) *identitypb.Identity {
-	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
 }
 
 func TestConnectionsAreListedOldestFirstWithEveryGrantInRevisionOrder(t *testing.T) {
@@ -132,7 +126,7 @@ func TestARebindRetargetsAnActiveConnectionToALabeledAccount(t *testing.T) {
 	c := s.active(t, "test-rebound", callerIdentity)
 	rebind := func(id string, version int64, identity auth.Identity) (*pb.RebindConnectionResponse, error) {
 		return s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-			ConnectionId: id, ExpectedVersion: version, Identity: identityMessage(identity),
+			ConnectionId: id, ExpectedVersion: version, IdentityUid: &identity.UID,
 		})
 	}
 	rebound, err := rebind(c.GetId(), 1, auth.Identity{UID: otherIdentity.UID})
@@ -154,7 +148,7 @@ func TestARebindRetargetsAnActiveConnectionToALabeledAccount(t *testing.T) {
 	_, err = rebind(c.GetId(), 2, unavailableIdentity)
 	wantCode(t, "a rebind to a non-live Identity", err, codes.FailedPrecondition)
 	_, err = s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: c.GetId(), ExpectedVersion: 2, Identity: &identitypb.Identity{Name: callerIdentity.Name},
+		ConnectionId: c.GetId(), ExpectedVersion: 2,
 	})
 	wantCode(t, "a rebind without a UID", err, codes.InvalidArgument)
 
@@ -177,7 +171,7 @@ func TestARebindToAReusedNameKeepsTheOriginalConsentUID(t *testing.T) {
 	replacement := auth.Identity{Name: callerIdentity.Name, UID: "00000000-0000-4000-8000-000000000004"}
 	s.identities.live(replacement)
 	rebound, err := s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: connection.GetId(), ExpectedVersion: connection.GetVersion(), Identity: identityMessage(replacement),
+		ConnectionId: connection.GetId(), ExpectedVersion: connection.GetVersion(), IdentityUid: &replacement.UID,
 	})
 	if err != nil {
 		t.Fatal(err)

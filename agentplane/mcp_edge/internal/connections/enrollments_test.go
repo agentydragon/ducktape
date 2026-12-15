@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -61,7 +59,7 @@ func allowNew(handle string) *pb.DecideConnectionEnrollmentRequest {
 	return &pb.DecideConnectionEnrollmentRequest{
 		Handle: handle, ExpectedVersion: 1,
 		Decision: &pb.DecideConnectionEnrollmentRequest_Allow{Allow: &pb.EnrollmentAllow{
-			Identity: &identitypb.Identity{Uid: callerIdentity.UID},
+			IdentityUid: &callerIdentity.UID,
 			Connection: &pb.EnrollmentAllow_NewConnection{
 				NewConnection: &pb.NewConnection{DisplayName: " test-new-connection "},
 			},
@@ -219,7 +217,7 @@ func TestADecisionNeedsTheReviewedVersionAndALiveIdentity(t *testing.T) {
 	_, err := s.client.DecideConnectionEnrollment(as(t, testOperator), stale)
 	wantCode(t, "a decision at a stale version", err, codes.Aborted)
 	unlabeled := allowNew(handle)
-	unlabeled.GetAllow().Identity = identityMessage(unavailableIdentity)
+	unlabeled.GetAllow().IdentityUid = &unavailableIdentity.UID
 	_, err = s.client.DecideConnectionEnrollment(as(t, testOperator), unlabeled)
 	wantCode(t, "an allow of a non-live Identity", err, codes.FailedPrecondition)
 	s.identities.goStale()
@@ -237,7 +235,7 @@ func TestAMalformedDecisionIsAnInvalidArgument(t *testing.T) {
 	for name, change := range map[string]func(*pb.DecideConnectionEnrollmentRequest){
 		"no decision":               func(r *pb.DecideConnectionEnrollmentRequest) { r.Decision = nil },
 		"version 0":                 func(r *pb.DecideConnectionEnrollmentRequest) { r.ExpectedVersion = 0 },
-		"an allow of no Identity":   func(r *pb.DecideConnectionEnrollmentRequest) { r.GetAllow().Identity = nil },
+		"an allow of no Identity":   func(r *pb.DecideConnectionEnrollmentRequest) { r.GetAllow().IdentityUid = nil },
 		"an allow of no Connection": func(r *pb.DecideConnectionEnrollmentRequest) { r.GetAllow().Connection = nil },
 		"a blank Connection name": func(r *pb.DecideConnectionEnrollmentRequest) {
 			r.GetAllow().GetNewConnection().DisplayName = " "

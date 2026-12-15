@@ -106,10 +106,8 @@ func ofSubject(namespace, name string) *egressadminpb.DecisionFilter {
 	}}
 }
 
-func ofExactIdentity(name, uid string) *egressadminpb.DecisionFilter {
-	return &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{
-		ExactIdentity: &identitypb.Identity{Name: name, Uid: uid},
-	}}
+func ofExactIdentity(uid string) *egressadminpb.DecisionFilter {
+	return &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: uid}}
 }
 
 var unauthenticated = &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_Unauthenticated{
@@ -166,7 +164,7 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 	store := &fakeDecisions{records: []decision.Record{admitted, refused}}
 	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})
 
-	exactIdentity := ofExactIdentity("test-workload", "identity-uid")
+	exactIdentity := ofExactIdentity("identity-uid")
 	response, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: ofSubject("test-namespace", "test-workload")})
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +196,7 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 		}
 	}
 	if len(store.asked) != 3 || store.asked[0] != subject || store.asked[1] != nil ||
-		store.asked[2] != (decision.Identity{Name: "test-workload", UID: "identity-uid"}) {
+		store.asked[2] != (decision.Identity{UID: "identity-uid"}) {
 		t.Fatalf("asked for %v", store.asked)
 	}
 }
@@ -232,7 +230,7 @@ func TestFilterMustSelectAWholeSubjectOrTheUnauthenticated(t *testing.T) {
 		"no name":               ofSubject("test-namespace", ""),
 		"no namespace":          ofSubject("", "test-workload"),
 		"neither":               ofSubject("", ""),
-		"exact identity no UID": ofExactIdentity("builder", ""),
+		"exact identity no UID": ofExactIdentity(""),
 	} {
 		_, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter})
 		if status.Code(err) != codes.InvalidArgument {
@@ -467,23 +465,6 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 		if got := reasonOf(reason); got != want {
 			t.Errorf("reasonOf(%q) = %v, want %v", reason, got, want)
 		}
-	}
-}
-
-func TestExactIdentityFilter(t *testing.T) {
-	selected := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: "incarnation"}}
-	if got, err := subjectOf(selected); err != nil || got != (decision.Identity{UID: "incarnation"}) {
-		t.Fatalf("UID selector: %v, %v", got, err)
-	}
-
-	id := &identitypb.Identity{Uid: "incarnation"}
-	filter := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{ExactIdentity: id}}
-	if got, err := subjectOf(filter); err != nil || got != (decision.Identity{Name: id.Name, UID: id.Uid}) {
-		t.Fatalf("exact subject: %v, %v", got, err)
-	}
-	id.Uid = ""
-	if _, err := subjectOf(filter); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("missing UID: %v", err)
 	}
 }
 

@@ -279,11 +279,6 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")
 		}
 		return decision.Identity{UID: scope.IdentityUid}, nil
-	case *egressadminpb.DecisionFilter_ExactIdentity:
-		if scope.ExactIdentity.GetUid() == "" {
-			return nil, status.Error(codes.InvalidArgument, "exact identity needs a UID")
-		}
-		return decision.Identity{Name: scope.ExactIdentity.GetName(), UID: scope.ExactIdentity.GetUid()}, nil
 	case *egressadminpb.DecisionFilter_Unauthenticated:
 		return nil, nil
 	default:

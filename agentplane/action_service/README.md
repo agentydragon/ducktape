@@ -533,7 +533,7 @@ The Go admission implementation lives under `internal/admission`; the Python `po
 authoring package and its `resources` target remain at their existing path for cdk8s and
 system-test consumers.
 
-Use `GetActionPolicy` or `WatchActionPolicy` with `identity.name` and `identity.uid` to inspect an exact
+Use `GetActionPolicy` or `WatchActionPolicy` with `identity_uid` to inspect an exact
 Identity incarnation. Both methods also accept `subject.namespace` and `subject.name` for a
 ServiceAccount. See the [policy read and watch contract](SPEC.md#action-policies).
 
