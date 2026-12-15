@@ -252,6 +252,7 @@ manifest:
     ml_dtypes: ml_dtypes
     mmh3: mmh3
     more_itertools: more_itertools
+    moto: moto
     mpl_toolkits.axes_grid1: matplotlib
     mpl_toolkits.axisartist: matplotlib
     mpl_toolkits.mplot3d: matplotlib
@@ -321,6 +322,7 @@ manifest:
     publication: publication
     publicsuffix2: publicsuffix2
     py: pytest
+    py_partiql_parser: py_partiql_parser
     pyaes: pyaes
     pyasn1: pyasn1
     pyasn1_modules: pyasn1_modules
@@ -355,6 +357,7 @@ manifest:
     regex: regex
     requests: requests
     requests_oauthlib: requests_oauthlib
+    responses: responses
     respx: respx
     rich: rich
     rich_rst: rich_rst
@@ -419,6 +422,7 @@ manifest:
     werkzeug: werkzeug
     wrapt: wrapt
     wsproto: wsproto
+    xmltodict: xmltodict
     yaml: pyyaml
     yarl: yarl
     zipp: zipp

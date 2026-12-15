@@ -1,0 +1,15 @@
+# A fixed runfiles path (`ducktape/third_party/borg/borg_bin`) for the pinned Borg CLI.
+# The upstream binary is a PyInstaller one-file build: each run unpacks itself into
+# `$TMPDIR`, so callers need a writable temporary directory.
+genrule(
+    name = "borg",
+    srcs = ["@borg_linux_x86_64//file"],
+    outs = ["borg_bin"],
+    cmd = "cp $< $@ && chmod +x $@",
+    executable = True,
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//llm_archive:__pkg__"],
+)
