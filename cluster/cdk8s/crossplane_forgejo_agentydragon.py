@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 from cdk8s import App, Chart
+from pydantic import BaseModel
 
 from cluster.cdk8s import opentofu
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.workstation_git_keys import read_public_keys
 
 NAME = "crossplane-forgejo-agentydragon"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 TF_MODULE_NAME = "forgejo-agentydragon"
+
+
+class Variables(BaseModel):
+    public_keys: dict[str, str]
 
 
 def chart(app: App) -> Chart:
@@ -20,5 +26,6 @@ def chart(app: App) -> Chart:
         name=TF_MODULE_NAME,
         provider_config_name=NAME,
         management_policies=["Observe", "Create", "Update"],
+        variables=Variables(public_keys=read_public_keys()),
     )
     return chart
