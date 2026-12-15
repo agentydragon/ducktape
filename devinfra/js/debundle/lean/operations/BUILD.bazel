@@ -2785,8 +2785,10 @@ lean_proof_test(
     name = "public_identity_axioms_test",
     modules = ["Operations.PublicIdentity"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.PublicIdentity.checkCapture",
         "EsmSplit.Approaches.Operations.PublicIdentity.capture",
         "EsmSplit.Approaches.Operations.PublicIdentity.checkWriter",
+        "EsmSplit.Approaches.Operations.PublicIdentity.Writer.readCallback",
         "EsmSplit.Approaches.Operations.PublicIdentity.Writer.handed",
         "EsmSplit.Approaches.Operations.PublicIdentity.Checked.binding",
         "EsmSplit.Approaches.Operations.PublicIdentity.Checked.handlesAgree",
@@ -3182,6 +3184,7 @@ lean_library(
         ":operations_display_move",
         ":operations_graph_trace",
         ":operations_machine_checkpoint",
+        ":operations_public_identity",
         ":operations_selector_realization",
     ],
 )
@@ -3196,6 +3199,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorBindings.linked",
         "EsmSplit.Approaches.Operations.SelectorBindings.transfer",
         "EsmSplit.Approaches.Operations.SelectorBindings.inspect",
+        "EsmSplit.Approaches.Operations.SelectorBindings.Snapshot.held",
         "EsmSplit.Approaches.Operations.SelectorBindings.Snapshot.reads",
         "EsmSplit.Approaches.Operations.SelectorBindings.checkPin",
         "EsmSplit.Approaches.Operations.SelectorBindings.checkpoint",
