@@ -8,7 +8,6 @@ Usage:
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -43,8 +42,7 @@ def main() -> None:
     if args.path.is_dir():
         files = sorted(args.path.glob("*.EDF")) + sorted(args.path.glob("*.edf"))
         if not files:
-            print(f"No EDF files found in {args.path}")
-            sys.exit(1)
+            raise SystemExit(f"No EDF files found in {args.path}")
         for f in files:
             summarize_edf(f)
     else:
@@ -52,4 +50,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
