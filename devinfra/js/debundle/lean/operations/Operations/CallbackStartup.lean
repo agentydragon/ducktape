@@ -144,6 +144,7 @@ def Validated.delivery (v : Validated state spec) :
   lookup := by simp [world, lookup, v.binding]
   external := v.external
   ask := by simp [world, dispatch]
+  opaqueReply := rfl
   onThrow := by simp [world, dispatch, v.expected]
 
 /-- Both actual runs consume the registration, catching the first write's
@@ -176,6 +177,7 @@ def Validated.propagating (v : Validated state spec) :
   lookup := by simp [world, lookup, v.binding]
   external := v.external
   ask := by simp [world, propagateThrow, dispatch]
+  opaqueReply := rfl
   onThrow := by simp [world, propagateThrow, dispatch, v.expected]
 
 /-- Propagation ends both schedules before the snapshot declaration. The

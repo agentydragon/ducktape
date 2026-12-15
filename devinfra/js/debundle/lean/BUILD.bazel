@@ -4012,6 +4012,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Error.Identity"],
     required_theorems = [
         "CoreJS.Error.perform_newError",
+        "CoreJS.Error.raiseNative_fresh",
         "CoreJS.Error.raiseType_fresh",
         "CoreJS.Error.thrown_view",
     ],

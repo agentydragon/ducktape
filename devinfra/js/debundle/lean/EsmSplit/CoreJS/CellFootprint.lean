@@ -333,9 +333,23 @@ theorem cellFootprint_readVar (env : Env) (x : Name) :
       (cellFootprint_throwErr (W := W) .reference s!"{x} is not defined")
   | some a =>
     simp only [readVar, hx]
-    exact
-      (cellFootprint_readInitialized (W := W) a s!"cannot access '{x}' before initialization").mono
-        (rd' := fun c => some a = some c) (fun c hc => congrArg some hc.symm) (fun _ h => h)
+    constructor
+    intro s v t h
+    simp only [M.bind_apply, getState] at h
+    cases hc : s.cellAt a with
+    | none =>
+      cases realm : W.errorRealm <;>
+        simp [hc, realm, throwErr, throwVal, unknown] at h
+    | some b =>
+      obtain ⟨value, mutable⟩ := b
+      cases value with
+      | none => simp [hc] at h
+      | some value =>
+        simp only [hc] at h
+        cases h
+        refine ⟨[], by simp [CellPatch.Supported], rfl, fun t ha => ?_⟩
+        simp only [M.bind_apply, getState, (ha a (Or.inl rfl)).symm, hc]
+        rfl
 
 theorem cellFootprint_initVar (env : Env) (x : Name) (v : Val) :
     CellFootprint (fun _ => False) (fun c => env.vars.lookup x = some c)

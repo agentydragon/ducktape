@@ -76,19 +76,13 @@ theorem reachFrame_symbolFor (r R cells A) (key : Val) :
   (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
     reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
-/-- The same allocation capability covers abrupt exits at every result type. -/
-abbrev TypeErrorsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
-    (cells : List (Option Addr)) (A : HeapNode → Prop) : Prop :=
-  ∀ {α : Type} {P : α → Prop} (message : String),
-    ReachFrame G r R cells A P (Error.raiseType message : M W α)
-
-theorem typeErrorsFramed {r R cells A}
+theorem nativeErrorsFramed {r R cells A}
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) : TypeErrorsFramed W G r R cells A := by
-  intro α P message
-  unfold Error.raiseType
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) : NativeErrorsFramed W G r R cells A := by
+  intro α P kind message
+  unfold Error.raiseNative
   split
-  · exact reachFrame_typeError _
+  · exact reachFrame_errorValue (.error kind.opaqueKind message) (fun _ h => by cases h)
   · rename_i proto found
     have root : A (.obj proto) := by
       obtain ⟨region, i⟩ := proto
@@ -99,13 +93,13 @@ theorem typeErrorsFramed {r R cells A}
     exact fun _ accessible => reachFrame_errorValue _ (safeVal_obj.2 accessible)
 
 theorem reachFrame_symbolKeyFor (r R cells A)
-    (errors : TypeErrorsFramed W G r R cells A) (v : Val) :
+    (errors : NativeErrorsFramed W G r R cells A) (v : Val) :
     ReachFrame G r R cells A (SafeVal A) (symbolKeyFor v : M W Val) := by
   cases v
   case symbol id =>
     cases id <;> exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   case host => exact reachFrame_unknown r R cells A _ _
-  all_goals exact errors _
+  all_goals exact errors .type _
 
 theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto))
     (length : Nat) (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
@@ -121,6 +115,7 @@ theorem constructedArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProt
       cases hnode
 
 theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
+    (errors : NativeErrorsFramed W G r R cells A)
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
@@ -132,16 +127,12 @@ theorem reachFrame_constructArray {r R cells A} (root : A (.obj arrayProto))
     · exact
         (allocate _ (constructedArray_nodes root _ [] (by simp))).bind fun a ha =>
           reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-    · exact
-        ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
-          fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+    · exact errors .range _
   · split
     · exact
         (allocate _ (constructedArray_nodes root _ args safe)).bind fun a ha =>
           reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-    · exact
-        ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s,
-          fun _ hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
+    · exact errors .range _
 
 private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj regexpProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
@@ -156,7 +147,7 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
 /-- Reading a Set through an accessible receiver exposes only accessible
 keys, including objects that can be handed to a forEach callback. -/
 theorem reachFrame_readSet {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun entries => ∀ key ∈ entries, SafeVal A key.val)
       (readSet receiver : M W (List SetKey)) := by
@@ -173,8 +164,8 @@ theorem reachFrame_readSet {r R cells A} (away : Away r R A)
       simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
         List.flatMap_nil, List.append_nil]
       exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_flatMap.2 ⟨key, mem, edge⟩))))))
-    · exact errors _
-  all_goals exact errors _
+    · exact errors .type _
+  all_goals exact errors .type _
 
 theorem setKey_safe {A : HeapNode → Prop} {v : Val} {key : SetKey}
     (safe : SafeVal A v) (found : SetKey.ofVal? v = some key) : SafeVal A key.val := by
@@ -185,7 +176,7 @@ def SafeMapEntry (A : HeapNode → Prop) (entry : SetKey × Val) : Prop :=
   SafeVal A entry.1.val ∧ SafeVal A entry.2
 
 theorem reachFrame_readMap {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (fun entries => ∀ entry ∈ entries, SafeMapEntry A entry)
       (readMap receiver : M W (List (SetKey × Val))) := by
@@ -200,8 +191,8 @@ theorem reachFrame_readMap {r R cells A} (away : Away r R A)
       intro entry mem
       exact ⟨fun node edge => nodes node (Obj.mapEntry_nodes found mem (.inl edge)),
         fun node edge => nodes node (Obj.mapEntry_nodes found mem (.inr edge))⟩
-    · exact errors _
-  all_goals exact errors _
+    · exact errors .type _
+  all_goals exact errors .type _
 
 theorem insertMapEntry_safe {A : HeapNode → Prop} (key : SetKey) (value : Val)
     (keySafe : SafeVal A key.val) (valueSafe : SafeVal A value) (entries : List (SetKey × Val))
@@ -227,7 +218,7 @@ theorem insertMapEntry_safe {A : HeapNode → Prop} (key : SetKey) (value : Val)
       · exact ih tailSafe _ mem
 
 theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (receiver key value : Val) (safe : SafeVal A receiver) (keySafe : SafeVal A key) (valueSafe : SafeVal A value) :
     ReachFrame G r R cells A (SafeVal A) (mapSet receiver key value : M W Val) := by
   cases receiver <;> simp only [mapSet]
@@ -258,7 +249,7 @@ theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
           · exact Or.inl old
           · exact (map new).elim
   case host => exact reachFrame_unknown r R cells A _ _
-  all_goals exact errors _
+  all_goals exact errors .type _
 
 private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
     (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
@@ -303,7 +294,7 @@ theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Va
   all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
 private theorem reachFrame_setAdd {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A) (receiver value : Val)
+    (errors : NativeErrorsFramed W G r R cells A) (receiver value : Val)
     (safe : SafeVal A receiver) (valueSafe : SafeVal A value) :
     ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
   cases receiver <;> simp only [setAdd]
@@ -334,7 +325,7 @@ private theorem reachFrame_setAdd {r R cells A} (away : Away r R A)
             · exact (set new).elim
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
-  all_goals exact errors _
+  all_goals exact errors .type _
 
 private theorem freeze_nodes (o : Obj) : o.freeze.nodes = o.nodes := by
   have same (p : Property) : p.freeze.nodes = p.nodes := by cases p <;> rfl
@@ -360,7 +351,7 @@ private theorem seal_nodes (o : Obj) : o.seal.nodes = o.nodes := by
   simp [Obj.seal, Obj.nodes, List.flatMap_map, same]
 
 private theorem reachFrame_integrityCall {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (call : IntegrityCall) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (integrityCall call v : M W Val) := by
   have bool (b : Bool) : SafeVal A (.bool b) := by simp [SafeVal, Val.nodes]
@@ -391,12 +382,12 @@ private theorem reachFrame_integrityCall {r R cells A} (away : Away r R A)
   case host | error => exact reachFrame_unknown r R cells A _ _
   all_goals
     rcases call with ((_ | _) | (_ | _) | _ | _)
-    any_goals exact errors _
+    any_goals exact errors .type _
     any_goals exact reachFrame_pure r R cells A _ safe
     all_goals exact reachFrame_pure r R cells A _ (bool _)
 
 private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (key : String) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (integerViewGetter key v : M W Val) := by
   unfold integerViewGetter
@@ -414,13 +405,14 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
   · apply reachFrame_pure
     cases slot <;> simp [SafeVal, Val.nodes]
   cases slot with
-  | none => exact errors _
+  | none => exact errors .type _
   | some view =>
     exact reachFrame_worldAnswer (G := G) (W := W) r R cells A
       (.metadata view.backing key) (fun value => pure value.val)
       (fun value => reachFrame_pure r R cells A _ (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
 
 private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (arrayRoot : A (.obj arrayProto))
@@ -428,7 +420,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     ReachFrame G r R cells A (SafeVal A) (reflectedOwnKeys kind receiver : M W Val) := by
   have array (values : List Val) (safeValues : ∀ v ∈ values, SafeVal A v) :
       ReachFrame G r R cells A (SafeVal A) (constructArray values : M W Val) :=
-    reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) values safeValues
+    reachFrame_constructArray arrayRoot errors (fun o hs => reachFrame_alloc o hs outside) values safeValues
   cases receiver <;> simp only [reflectedOwnKeys]
   case obj a =>
     apply (forward (safeVal_obj.1 safe)).bind
@@ -457,7 +449,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     all_goals exact array [] (by simp)
 
 private theorem reachFrame_weakSetHas {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A) (receiver value : Val)
+    (errors : NativeErrorsFramed W G r R cells A) (receiver value : Val)
     (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (weakSetHas receiver value : M W Val) := by
   cases receiver <;> simp only [weakSetHas]
@@ -469,11 +461,11 @@ private theorem reachFrame_weakSetHas {r R cells A} (away : Away r R A)
     · cases value <;> first
         | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
         | exact reachFrame_unknown r R cells A _ _
-    · exact errors _
-  all_goals exact errors _
+    · exact errors .type _
+  all_goals exact errors .type _
 
 private theorem reachFrame_weakSetAdd {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A) (receiver value : Val)
+    (errors : NativeErrorsFramed W G r R cells A) (receiver value : Val)
     (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (weakSetAdd receiver value : M W Val) := by
   cases receiver <;> simp only [weakSetAdd]
@@ -501,12 +493,12 @@ private theorem reachFrame_weakSetAdd {r R cells A} (away : Away r R A)
             exact Or.inl mem
       all_goals first
         | exact reachFrame_unknown r R cells A _ _
-        | exact errors _
-    · exact errors _
-  all_goals exact errors _
+        | exact errors .type _
+    · exact errors .type _
+  all_goals exact errors .type _
 
 theorem reachFrame_collectionCall (r R cells A)
-    (errors : TypeErrorsFramed W G r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
+    (errors : NativeErrorsFramed W G r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
     (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
   cases op <;> unfold CollectionCall.run
@@ -626,7 +618,7 @@ theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val
     · exact hs
 
 theorem reachFrame_hostCall (r R cells A)
-    (errors : TypeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
+    (errors : NativeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -637,7 +629,7 @@ theorem reachFrame_hostCall (r R cells A)
   unfold hostCall
   by_cases isThrowTypeError : name == IntrinsicName.throwTypeError
   · rw [ite_eq_left isThrowTypeError]
-    exact errors _
+    exact errors .type _
   · rw [ite_eq_right isThrowTypeError]
     by_cases isSymbol : name == IntrinsicName.symbol
     · rw [ite_eq_left isSymbol]
@@ -655,7 +647,7 @@ theorem reachFrame_hostCall (r R cells A)
     · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
         reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
     split
-    · exact reachFrame_constructArray arrayRoot (fun o hs => reachFrame_alloc o hs outside) args safe
+    · exact reachFrame_constructArray arrayRoot errors (fun o hs => reachFrame_alloc o hs outside) args safe
     split
     · apply reachFrame_arrayIsArray away
       cases args with
@@ -686,7 +678,7 @@ theorem reachFrame_hostCall (r R cells A)
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
     split
-    · apply reachFrame_reflectedOwnKeys away forward outside arrayRoot
+    · apply reachFrame_reflectedOwnKeys away errors forward outside arrayRoot
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)

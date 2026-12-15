@@ -380,7 +380,7 @@ private theorem reachFrame_iteratorResult {r R cells A}
   · exact safe _ edge
 
 private theorem reachFrame_mapValues {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (root : A (.obj mapIteratorProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (mapValues receiver : M W Val) := by
@@ -413,7 +413,7 @@ private theorem reachFrame_arrayValues {r R cells A}
     · exact safeVal_obj.1 safe
 
 private theorem reachFrame_valueAtCursor {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (brand : ValueIteratorBrand) (source : Addr) (index : Nat) (safe : A (.obj source)) :
     ReachFrame G r R cells A (fun result => ∀ v, result = some v → SafeVal A v)
       (valueAtCursor brand source index : M W (Option Val)) := by
@@ -438,21 +438,21 @@ private theorem reachFrame_valueAtCursor {r R cells A} (away : Away r R A)
     exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
 
 private theorem reachFrame_valueIteratorNext {r R cells A} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (brand : ValueIteratorBrand) (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (valueIteratorNext brand receiver : M W Val) := by
   have finished := reachFrame_iteratorResult (W := W) (G := G) (R := R) (cells := cells) root objects Val.undef true
     (by simp [SafeVal, Val.nodes])
   unfold valueIteratorNext
-  cases receiver <;> try exact errors _
+  cases receiver <;> try exact errors .type _
   case obj address =>
     have ha := safeVal_obj.1 safe
     apply (reachFrame_getNonProxyObj away ha).bind
     intro obj nodes
     split
     · rename_i cursor hc
-      split <;> try exact errors _
+      split <;> try exact errors .type _
       split
       · rename_i source hs
         have sourceSafe : A (.obj source) := nodes _ (by simp [Obj.nodes, hc, hs])
@@ -494,7 +494,7 @@ private theorem reachFrame_valueIteratorNext {r R cells A} (away : Away r R A)
               exact Or.inl (Or.inl member)
             · exact Or.inl member
       · exact finished
-    · exact errors _
+    · exact errors .type _
 
 private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode)
     (h : n ∈ (o.mapPromise (PromiseSlot.react reaction)).nodes) :
@@ -548,6 +548,7 @@ private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
 /-- An async body runs to its first `await` inside the envelope: the handlers it allocates keep only the
 function's scope and promise. -/
 theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
     (functionRoot : A (.obj functionProto)) {body : Env → List Stmt → M W Flow}
     (stmts : ∀ env ss, Env.Safe A env →
@@ -568,7 +569,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
     apply (stmts env before henv).bind
     intro flow safe
     split
-    · apply (reachFrame_readVar away env operand henv).bind
+    · apply (reachFrame_readVar away errors env operand henv).bind
       intro value hv
       simp only [awaitValue]
       refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A none (fun _ h => by cases h)
@@ -704,10 +705,10 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     exact reachFrame_stringSplit away call hf root arrayRoot intrinsic objects _ _ _
       (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
   | unresolvedImport _ _ => exact reachFrame_unknown r R cells A _ _
-  | mapValues => exact reachFrame_mapValues away (typeErrorsFramed objects intrinsic) (intrinsic _) objects _ (safe_arg safe 0)
-  | mapIteratorNext => exact reachFrame_valueIteratorNext away (typeErrorsFramed objects intrinsic) root objects .map _ (safe_arg safe 0)
+  | mapValues => exact reachFrame_mapValues away (nativeErrorsFramed objects intrinsic) (intrinsic _) objects _ (safe_arg safe 0)
+  | mapIteratorNext => exact reachFrame_valueIteratorNext away (nativeErrorsFramed objects intrinsic) root objects .map _ (safe_arg safe 0)
   | arrayValues => exact reachFrame_arrayValues (intrinsic _) objects _ (safe_arg safe 0)
-  | arrayIteratorNext => exact reachFrame_valueIteratorNext away (typeErrorsFramed objects intrinsic) root objects .array _ (safe_arg safe 0)
+  | arrayIteratorNext => exact reachFrame_valueIteratorNext away (nativeErrorsFramed objects intrinsic) root objects .array _ (safe_arg safe 0)
   | allocatePromise =>
     exact (reachFrame_alloc _ (pendingPromiseObject_edges promiseRoot) objects).bind fun a ha =>
       reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
@@ -854,7 +855,7 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | setEntry receiver index =>
     apply (reachFrame_fromW r R cells A receiver).bind
     intro value safe
-    apply (reachFrame_readSet away (typeErrorsFramed outside intrinsic) value safe).bind
+    apply (reachFrame_readSet away (nativeErrorsFramed outside intrinsic) value safe).bind
     intro entries accessible
     split
     · rename_i key found

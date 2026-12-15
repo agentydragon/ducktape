@@ -25,18 +25,19 @@ def host (propagate : Bool) : World where
 variable {w : World} {s : State w} {k : Nat} {a cell : Addr} {o : Obj} {closed : Env}
 
 /-- A handed closure can run before its captured declaration. The failed
-read preserves the entire state, including the still-uninitialized cell. -/
+read propagates the realm-specific throw, including its allocation. -/
 theorem early (held : s.world.handed[k]? = some a)
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure reader closed []))
     (capture : closed.vars.lookup "value" = some cell)
     (pending : s.cellAt cell = some ⟨none, true⟩) (n : Nat) :
-    invoke (n + 4) k s = .throw (.error .reference message) s := by
+    invoke (n + 4) k s = Error.raiseNative .reference message s := by
   have resolve : fromW (.handle k) s = .ok (.obj a) s := by simp [fromW, held]
   change ((fromW (.handle k) >>= fun fn => callFn (n + 4) fn .undef [] >>= fun result =>
     toW result >>= fun out => pure (Told.value out)) s) = _
   simp only [M.bind_apply, resolve, call_reader atObj ordinary code, readVar, capture, getState, pending]
-  rfl
+  cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : s.heap[s.region]? <;>
+    simp [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal, message] <;> rfl
 
 def declaration := Stmt.decl .let_ "value" (.bool false)
 
@@ -81,7 +82,8 @@ private theorem of_ready {propagate : Bool} {r : Res (host propagate) WVal} (n :
       obtain ⟨held, ordinary, code, pending, root⟩ := ready
       let saved := withHostState t (some 0)
       let next := saved.assign ⟨1, 0⟩ (.bool false)
-      have thrown := early (s := saved) (k := 0) (cell := ⟨1, 0⟩) held atObj ordinary code rfl pending n
+      have thrown : invoke (n + 4) 0 saved = .throw (.error .reference message) saved :=
+        early (s := saved) (k := 0) (cell := ⟨1, 0⟩) held atObj ordinary code rfl pending n
       refine ⟨t, rfl, pending, thrown, ?_, ?_⟩
       · unfold invoke at thrown
         refine .call (entered := saved) (receiver := .prim .undef) (args := [])

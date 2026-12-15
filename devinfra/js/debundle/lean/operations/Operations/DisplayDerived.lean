@@ -109,7 +109,7 @@ theorem Derived.call (e : Derived copy) (obj : s.objAt c.fn = some c.object)
     let after := store s row c.cell bit
     callFn (n + 6) (.obj c.fn) .undef [.bool bit] s =
       match value with
-      | none => .throw (.error .reference (diagnostic late)) after
+      | none => Error.raiseNative .reference (diagnostic late) after
       | some v => .ok v after := by
   let addr : Addr := ⟨s.region, row.size⟩
   let inner := {c.closed with this := Val.undef, vars := (param, addr) :: c.closed.vars}
@@ -135,7 +135,7 @@ theorem Derived.call (e : Derived copy) (obj : s.objAt c.fn = some c.object)
       (execStmts (m + 4) inner [.expr (.assign (.var c.scalar.spelling) (.var param)),
         .ret (.var late)] >>= Flow.functionResult) t =
         match value with
-        | none => .throw (.error .reference (diagnostic late)) after
+        | none => Error.raiseNative .reference (diagnostic late) after
         | some v => .ok v after := by
     change ((continueBody (execStmt (m + 3) inner (.expr (.assign (.var c.scalar.spelling) (.var param))))
       (execStmts (m + 3) inner [.ret (.var late)]) >>= Flow.functionResult) t) = _
@@ -145,7 +145,9 @@ theorem Derived.call (e : Derived copy) (obj : s.objAt c.fn = some c.object)
       | .normal => execStmts (m + 2) inner []
       | other => pure other) >>= Flow.functionResult) after = _
     cases value <;> simp only [readVar, inner, List.lookup, beq_eq_false_iff_ne.mpr e.result.symm,
-      copy.capture, M.bind_apply, getState, kept] <;> rfl
+      copy.capture, M.bind_apply, getState, kept] <;> try rfl
+    cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row' : after.heap[after.region]? <;>
+      simp only [Error.raiseNative, hp, M.bind_apply, alloc, row', throwErr, throwVal, diagnostic]
   rw [enterWriter (c := c) obj region]
   cases c.guarded
   · cases value <;> exact body (n + 1)
@@ -246,8 +248,10 @@ theorem Derived.early {propagate : Bool} (e : Derived copy)
       .ok (.threw (.error .reference (diagnostic late))) (e.thrown h d) := by
   let s := r.entered w d h.calling
   have called : callFn (n + 6) (.obj c.fn) .undef [.bool first] s =
-      .throw (.error .reference (diagnostic late)) (e.thrown h d) :=
-    e.call (s := s) c.present e.active c.live copy.uninitialized first n
+      .throw (.error .reference (diagnostic late)) (e.thrown h d) := by
+    rw [e.call (s := s) c.present e.active c.live copy.uninitialized first n]
+    simp only [Error.raiseNative, h.opaqueReply, Error.prototype?]
+    rfl
   have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
   change (attempt (fromW (.handle 0) >>= fun fn => callFn (n + 6) fn .undef [.bool first] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _

@@ -165,14 +165,20 @@ theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a ke
   cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;>
     cases findProp s s.objectCount a key <;> rfl
 
-theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
-  unfold readVar
-  split
-  · exact inert_throwErr _ _
-  · refine inert_bind inert_getState fun s => ?_
-    split
-    · exact inert_pure _
-    · exact inert_throwErr _ _
+/-- Even in a configured realm a successful read is inert. -/
+theorem readVar_success_state {env : Env} {x : Name} {s t : State W} {v : Val}
+    (h : readVar env x s = .ok v t) : t = s := by
+  cases addr : env.vars.lookup x with
+  | none => simp [readVar, addr, throwErr, throwVal] at h
+  | some a =>
+    cases cell : s.cellAt a with
+    | none =>
+      cases realm : W.errorRealm <;>
+        simp [readVar, addr, M.bind_apply, getState, cell, realm, unknown, throwErr, throwVal] at h
+    | some b =>
+      obtain ⟨value, mutable⟩ := b
+      cases value <;> simp [readVar, addr, M.bind_apply, getState, cell, pure] at h
+      exact h.2.symm
 
 /-! ## The steps that change the state -/
 
@@ -262,6 +268,24 @@ theorem alloc_keeps (o : Obj) {base s : State W} (hb : Extends base s) :
     unfold alloc at h; split at h <;> cases h; exact hb
   | fuel => trivial
   | violated _ => trivial
+
+theorem readVar_keeps (env : Env) (x : Name) {base s : State W} (hb : Extends base s) :
+    (readVar env x s).Keeps base := by
+  cases addr : env.vars.lookup x with
+  | none => simp only [readVar, addr]; exact hb
+  | some a =>
+    simp only [readVar, addr, M.bind_apply, getState]
+    cases cell : s.cellAt a with
+    | none => cases W.errorRealm <;> exact hb
+    | some b =>
+      obtain ⟨value, mutable⟩ := b
+      cases value with
+      | some => exact hb
+      | none =>
+        simp only [Error.raiseNative]
+        cases Error.prototype? W.errorRealm (some .reference)
+        · exact hb
+        · exact keeps_bind (alloc_keeps _ hb) fun _ _ _ h => h
 
 theorem newCell_ok {b : Binding} {s s' : State W} {a : Addr} (h : newCell b s = .ok a s') :
     s.cellAt a = none ∧ Extends s s' := by
@@ -661,7 +685,7 @@ theorem allocOnly_keeps (n : Nat) :
         rcases evalExpr_padded (W := W) (n + 1) env _ he with ⟨_, hf⟩ | ⟨_, hv⟩
         · rw [hf]; trivial
         · rw [hv]; exact (inert_pure _).keeps hb
-      case var x => exact (inert_readVar env x).keeps hb
+      case var x => exact readVar_keeps env x hb
       case unary op operand =>
         simp only [Bool.and_eq_true] at he
         obtain ⟨hop, ha⟩ := he

@@ -31,12 +31,12 @@ def constructArray (args : List Val) : M W Val :=
     if n == Float.ofNat length && length ≤ 4294967295 then
       .obj <$> alloc (constructedArrayObject length [])
     else
-      throwErr .range "invalid array length"
+      Error.raiseNative .range "invalid array length"
   | _ =>
     if args.length ≤ 4294967295 then
       .obj <$> alloc (constructedArrayObject args.length args)
     else
-      throwErr .range "invalid array length"
+      Error.raiseNative .range "invalid array length"
 
 /-- Follow live Proxy slots without consulting any handler. At the bound
 require an ordinary target, so a deeper chain never reports a false brand. -/

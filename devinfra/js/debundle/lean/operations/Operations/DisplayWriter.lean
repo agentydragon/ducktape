@@ -62,14 +62,16 @@ def Exit.tail : Exit → List CoreJS.Stmt
   | .raise reason => [.throw (.str reason)]
 
 def Exit.finish {w : World} (s : State w) : Exit → Res w Val
-  | .tdz late => .throw (.error .reference (diagnostic late)) s
+  | .tdz late => Error.raiseNative .reference (diagnostic late) s
   | .normal => .ok .undef s
   | .raise reason => .throw (.str reason) s
 
-def Exit.report : Exit → Told
-  | .tdz late => .threw (.error .reference (diagnostic late))
-  | .normal => .value (.prim .undef)
-  | .raise reason => .threw (.prim (.str reason))
+/-- Native exceptions cross the host boundary as handles, with allocation and
+publication reflected in the returned state. -/
+def Exit.report {w : World} (s : State w) : Exit → Res w Told
+  | .tdz late => (attempt (Error.raiseNative .reference (diagnostic late)) >>= toldOf) s
+  | .normal => .ok (.value (.prim .undef)) s
+  | .raise reason => .ok (.threw (.prim (.str reason))) s
 
 def writer (key : DisplayKey) (target : Name) (bit : Bool) (mode : Exit) (site : Option (Nat × Nat) := none) : Func :=
   .mk (.binding key) .normal false [] (.expr (.assign (.var target) (.bool bit)) :: mode.tail) site
@@ -160,7 +162,7 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
       subst a
       simp [live] at uninit
     let after := s.assign cell (.bool bit)
-    have read : readVar inner late after = .throw (.error .reference (diagnostic late)) after := by
+    have read : readVar inner late after = Error.raiseNative .reference (diagnostic late) after := by
       simp only [readVar, inner, bound, M.bind_apply, getState, after, State.cellAt_assign_other _ _ _ _ other,
         uninit]
       rfl
@@ -168,8 +170,10 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
       match flow with
       | .normal => execStmts (n + 2) inner []
       | other => pure other) >>= Flow.functionResult) after = _
+    change _ = Error.raiseNative .reference (diagnostic late) after
     rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
-    rfl
+    cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>
+      simp only [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal]
 
 /-- Call the same closure after the late initializer. The return comes
 from the other capture; the repeated assignment cannot affect it. -/
@@ -204,11 +208,13 @@ An abrupt exit carries the store at the throw. -/
 theorem report {mode : Exit} {slot fuel : Nat} {a : Addr} {after : State w}
     (held : s.world.handed[slot]? = some a)
     (called : callFn fuel (.obj a) .undef [] s = mode.finish after) :
-    (attempt (RetainedCallback.invoke fuel slot) >>= toldOf) s = .ok mode.report after := by
+    (attempt (RetainedCallback.invoke fuel slot) >>= toldOf) s = mode.report after := by
   have resolve : fromW (.handle slot) s = .ok (.obj a) s := by simp [fromW, held]
   change (attempt (fromW (.handle slot) >>= fun fn => callFn fuel fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
-  cases mode <;> simp only [attempt, M.bind_apply, resolve, called, Exit.finish] <;> rfl
+  cases mode <;> simp only [attempt, M.bind_apply, resolve, called, Exit.finish] <;> try rfl
+  cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>
+    simp only [Exit.report, attempt, Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal]
 
 end EsmSplit.Approaches.Operations.DisplayWriter
 

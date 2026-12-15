@@ -42,7 +42,7 @@ theorem bind_throws {env : Env} {s : State w} {callee : Name} {names : List Name
   rw [fails]
   cases hp : Error.prototype? w.errorRealm (some .type) <;>
     cases row : s.heap[s.region]? <;>
-    simp only [Error.raiseType, hp, M.bind_apply, alloc, row, throwVal, throwErr]
+    simp only [Error.raiseType, Error.raiseNative, hp, M.bind_apply, alloc, row, throwVal, throwErr]
 
 private theorem arguments_fuel {env : Env} {s : State w} (names : List Name)
     (reads : ∀ x ∈ names, ∃ v, readVar env x s = .ok v s) (n : Nat) (low : n ≤ names.length) :

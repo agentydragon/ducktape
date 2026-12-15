@@ -75,10 +75,8 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     cases h
     change readVar env param _ = _
     simp only [readVar, address, M.bind_apply, getState]
-    change (match s.cellAt c with
-      | some { value := some v, .. } => pure v
-      | _ => throwErr .reference _) _ = _
-    rw [cell]
+    unfold State.cellAt at cell ⊢
+    simp only [cell]
   | _ => rfl
 
 /-- A proof-only sequence consumes the same depth as a short-circuiting

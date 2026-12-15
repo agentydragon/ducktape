@@ -155,7 +155,7 @@ def Reentry (c : Checked state valueName callback mode cut) (n : Nat) {w : World
   ∃ handed, toW (.obj c.fn) s = .ok (.handle 0) handed ∧
     ∀ st : w.σ, let entered := RetainedCallback.withHostState handed st
       let after := entered.assign c.cell (.bool (!c.old))
-      (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) entered = .ok mode.report after ∧
+      (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) entered = mode.report after ∧
       getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
       readCell c.cell after = .ok (.bool (!c.old)) after
 
