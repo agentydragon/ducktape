@@ -2191,6 +2191,51 @@ test_runner(
     ],
 )
 
+test_runner(
+    name = "d1_native_reentry_runner",
+    src = "Operations/D1NativeReentryTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callback_queue",
+        ":operations_graph_trace",
+        ":operations_rename",
+        ":operations_suspend_exchange",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "d1_native_reentry_axioms_test",
+    modules = ["Operations.D1NativeReentryTest"],
+    required_theorems = [
+        "NativeReentry.machine",
+        "NativeReentry.unique",
+        "NativeReentry.denialFault",
+    ],
+    deps = [":d1_native_reentry_runner_modules"],
+)
+
+js_test(
+    name = "d1_native_reentry_test",
+    data = [
+        "fixtures/d1_native_reentry/config.yaml",
+        "fixtures/d1_native_reentry/entry.mjs",
+        "fixtures/d1_native_reentry/js-files.txt",
+        "fixtures/d1_native_reentry/modules/input/slot.yaml",
+        "fixtures/d1_native_reentry/modules/input/tokens.yaml",
+        ":d1_native_reentry_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "d1_native_reentry_test.mjs",
+    env = {
+        "D1_NATIVE_REENTRY": "$(rootpath :d1_native_reentry_runner)",
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 js_test(
     name = "machine_exchange_test",
     data = [
