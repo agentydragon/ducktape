@@ -251,6 +251,8 @@ message SessionSummary {
   FeedStatus feed_status = 12;
   // With FEED_STATUS_FAILED: why the runner's history was rejected.
   optional string feed_error = 13;
+  // CLEANUP(added 2026-12-15): remove once every History caller reads environment_{name,uid}
+  //   (the History contract change that reserves this tag).
   // The execution Sandbox; the authenticated producer may be a central sampler. Absent until recorded.
   optional SandboxRef sandbox = 14;
   // When the harness last became idle: running with no turn in progress, from the event that
@@ -258,6 +260,11 @@ message SessionSummary {
   // and until the fold meets the event that sets it. Display only: suspension reads the runner's
   // busy state on its Lease.
   google.protobuf.Timestamp idle_since = 15;
+  // The name of the execution environment; the authenticated producer may be a central sampler.
+  // Absent until recorded.
+  optional string environment_name = 16;
+  // The environment's immutable UID. Absent for legacy writers that recorded only a name.
+  optional string environment_uid = 17;
 }
 
 message SandboxRef {
@@ -269,12 +276,16 @@ message SandboxRef {
 
 message FindSessionsRequest {
   oneof sandbox {
-    // The Sandbox's exact name.
+    // CLEANUP(added 2026-12-15): remove sandbox_* once every caller sends environment_*.
     string sandbox_name = 1;
-    // Text the Sandbox's name contains, ignoring case.
     string sandbox_name_contains = 2;
-    // The exact Sandbox incarnation.
     string sandbox_uid = 3;
+    // The environment's exact name.
+    string environment_name = 4;
+    // Text the environment's name contains, ignoring case.
+    string environment_name_contains = 5;
+    // The exact environment incarnation.
+    string environment_uid = 6;
   }
 }
 
@@ -284,7 +295,11 @@ message FindSessionsResponse {
 
 message SessionSandbox {
   string session_id = 1;
+  // CLEANUP(added 2026-12-15): remove once every caller reads environment_{name,uid}.
   SandboxRef sandbox = 2;
+  string environment_name = 3;
+  // Absent for legacy writers that recorded only a name.
+  optional string environment_uid = 4;
 }
 
 message ReadThreadEntitiesRequest {

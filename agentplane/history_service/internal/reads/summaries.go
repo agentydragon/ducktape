@@ -59,25 +59,36 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 	return &historypb.BatchGetSessionSummariesResponse{Summaries: summaries}, err
 }
 
-// FindSessions is every Session written by a Sandbox with the exact name, or whose name contains the text.
+// CLEANUP(added 2026-12-15): drop session_history.sandbox_* and the 00034 mirror trigger once every
+//   History replica runs an image that neither reads nor writes them.
+
+// FindSessions is every Session written by an environment with the exact name or UID, or whose name contains the text.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
 	var match, name string
 	var argument any
 	switch sandbox := request.GetSandbox().(type) {
+	case *historypb.FindSessionsRequest_EnvironmentName:
+		match, name, argument = "h.environment_name = $1", sandbox.EnvironmentName, sandbox.EnvironmentName
+	case *historypb.FindSessionsRequest_EnvironmentNameContains:
+		match, name = `h.environment_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(sandbox.EnvironmentNameContains)
+		argument = name
+	case *historypb.FindSessionsRequest_EnvironmentUid:
+		match, name, argument = "h.environment_uid = $1", sandbox.EnvironmentUid, sandbox.EnvironmentUid
+	// CLEANUP(added 2026-12-15): remove with the sandbox_* request fields.
 	case *historypb.FindSessionsRequest_SandboxName:
-		match, name, argument = "h.sandbox_name = $1", sandbox.SandboxName, sandbox.SandboxName
+		match, name, argument = "h.environment_name = $1", sandbox.SandboxName, sandbox.SandboxName
 	case *historypb.FindSessionsRequest_SandboxNameContains:
-		match, name = `h.sandbox_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(sandbox.SandboxNameContains)
+		match, name = `h.environment_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(sandbox.SandboxNameContains)
 		argument = name
 	case *historypb.FindSessionsRequest_SandboxUid:
-		match, name, argument = "h.sandbox_uid = $1", sandbox.SandboxUid, sandbox.SandboxUid
+		match, name, argument = "h.environment_uid = $1", sandbox.SandboxUid, sandbox.SandboxUid
 	}
 	if name == "" {
-		return nil, invalid("a non-empty Sandbox name or UID match is required")
+		return nil, invalid("a non-empty environment name or UID match is required")
 	}
 	predicate, scopeArgs := r.sessionPredicate("h", 2)
 	args := append([]any{argument}, scopeArgs...)
-	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.sandbox_namespace, h.sandbox_name, h.sandbox_uid FROM session_history h WHERE ("+match+") AND "+predicate+" ORDER BY h.id", args...)
+	rows, err := r.DB.QueryContext(ctx, "SELECT h.id, h.sandbox_namespace, h.environment_name, h.environment_uid FROM session_history h WHERE ("+match+") AND "+predicate+" ORDER BY h.id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,15 +96,14 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	response := &historypb.FindSessionsResponse{}
 	for rows.Next() {
 		var sessionID uuid.UUID
-		sandbox := &historypb.SandboxRef{}
-		var uid sql.NullString
-		if err := rows.Scan(&sessionID, &sandbox.Namespace, &sandbox.Name, &uid); err != nil {
+		var namespace sql.NullString
+		found := &historypb.SessionSandbox{}
+		if err := rows.Scan(&sessionID, &namespace, &found.EnvironmentName, &found.EnvironmentUid); err != nil {
 			return nil, err
 		}
-		if uid.Valid {
-			sandbox.Uid = &uid.String
-		}
-		response.Sessions = append(response.Sessions, &historypb.SessionSandbox{SessionId: sessionID.String(), Sandbox: sandbox})
+		found.SessionId = sessionID.String()
+		found.Sandbox = &historypb.SandboxRef{Namespace: namespace.String, Name: found.EnvironmentName, Uid: found.EnvironmentUid}
+		response.Sessions = append(response.Sessions, found)
 	}
 	return response, rows.Err()
 }
@@ -102,7 +112,7 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*historypb.SessionSummary, error) {
 	predicate, scopeArgs := r.sessionPredicate("h", 2)
 	args := append([]any{pq.Array(sessionIDs)}, scopeArgs...)
-	rows, err := r.DB.QueryContext(ctx, `SELECT h.id, h.last_cursor, h.sandbox_namespace, h.sandbox_name, h.sandbox_uid,
+	rows, err := r.DB.QueryContext(ctx, `SELECT h.id, h.last_cursor, h.sandbox_namespace, h.environment_name, h.environment_uid,
 			c.projection_epoch, c.through_cursor, s.first_event_at, s.last_event_at, s.last_model_activity_at,
 			s.idle_since, s.last_turn_status, s.attached, s."end"
 		FROM session_history h
@@ -134,11 +144,14 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			FirstEventAt: timestamp(firstEvent), LastEventAt: timestamp(lastEvent),
 			LastModelActivityAt: timestamp(lastModelActivity), IdleSince: timestamp(idleSince),
 		}
+		if name.Valid {
+			summary.EnvironmentName = &name.V
+		}
+		if sandboxUID.Valid {
+			summary.EnvironmentUid = &sandboxUID.V
+		}
 		if namespace.Valid && name.Valid {
-			summary.Sandbox = &historypb.SandboxRef{Namespace: namespace.V, Name: name.V}
-			if sandboxUID.Valid {
-				summary.Sandbox.Uid = &sandboxUID.V
-			}
+			summary.Sandbox = &historypb.SandboxRef{Namespace: namespace.V, Name: name.V, Uid: summary.EnvironmentUid}
 		}
 		if epoch.Valid {
 			summary.ProjectionEpoch = &epoch.V

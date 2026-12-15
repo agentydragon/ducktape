@@ -230,7 +230,7 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	var namespace, name, uid *string
 	var serviceURI *string
 	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
-	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, sandbox_uid,
+	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
 		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
 		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
 		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.sandboxUID,
@@ -349,7 +349,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			result, err := tx.ExecContext(ctx, `INSERT INTO session_history
-				(id, writer_namespace, writer_name, writer_uid, sandbox_namespace, sandbox_name, sandbox_uid,
+				(id, writer_namespace, writer_name, writer_uid, sandbox_namespace, environment_name, environment_uid,
 				writer_identity_name, writer_identity_uid, writer_service_uri, execution_identity_name, execution_identity_uid, source_id, last_cursor)
 				VALUES ($1, $2, $3, $4, $6, $7, $5, $8, $9, $10, $11, $12, NULL, 0) ON CONFLICT DO NOTHING`,
 				sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
@@ -374,7 +374,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		switch {
 		case row.writer == nil:
 			if _, err := tx.ExecContext(ctx, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4,
-				sandbox_namespace = COALESCE(sandbox_namespace, $6), sandbox_name = COALESCE(sandbox_name, $7), sandbox_uid = $5,
+				sandbox_namespace = COALESCE(sandbox_namespace, $6), environment_name = COALESCE(environment_name, $7), environment_uid = $5,
 				writer_identity_name = $8, writer_identity_uid = $9, writer_service_uri = $10
 				WHERE id = $1`, sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
 				written[3], written[4], written[5]); err != nil {
@@ -388,7 +388,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if row.writer != nil && row.writer == writer {
 			switch {
 			case row.sandboxUID == nil && sandboxUID != "":
-				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET sandbox_uid = $2 WHERE id = $1`, sessionID, sandboxUID); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, sessionID, sandboxUID); err != nil {
 					return err
 				}
 				row.sandboxUID = optionalString(sandboxUID)
