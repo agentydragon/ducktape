@@ -16,6 +16,88 @@ const proxy = (traps) => `const px = new Proxy(t, { ${traps} });`;
 
 export const cases = [
   c(
+    "a method builds its result through a species constructor that the program assigned",
+    `
+const o = { n: 0 };
+const arr = [1];
+arr.constructor = { [Symbol.species]: function () { o.n = 1; return {}; } };
+arr.map((x) => x);
+console.log(o.n);
+`,
+    [0, 1, 2, 4, 3]
+  ),
+  c(
+    "a static of Array called on a subclass constructs the subclass",
+    `
+const o = { n: 0 };
+class MyArr extends Array { constructor() { super(); o.n++; } }
+MyArr.from([1]);
+console.log(o.n);
+`,
+    [0, 1, 3, 2]
+  ),
+  ...["filter(Boolean)", "slice()", "splice(0, 1)", "concat([])", "flat()", "flatMap(x => [x])"].map((method) =>
+    c(
+      `ArraySpeciesCreate in ${method} reads a species getter`,
+      `
+const hits = { n: 0 };
+const arr = [1];
+arr.constructor = { get [Symbol.species]() { hits.n++; return Array; } };
+arr.${method};
+const seen = hits.n;
+console.log(seen);
+`,
+      [0, 1, 2, 4, 3, 5]
+    )
+  ),
+  c(
+    "a computed constructor store can redirect map output into an existing object",
+    `
+const result = { n: 0 };
+const arr = [1];
+const key = "constructor";
+arr[key] = { [Symbol.species]: function () { return result; } };
+arr.map(x => x).n = 1;
+const seen = result.n;
+console.log(seen);
+`,
+    [0, 1, 2, 3, 5, 4, 6]
+  ),
+  c(
+    "Array.from constructs a borrowed array-like receiver with its length",
+    `
+const state = { n: 0 };
+function Make(n) { state.n = n; }
+Array.from.call(Make, { length: 1 });
+const seen = state.n;
+console.log(seen);
+`,
+    [0, 1, 3, 2, 4]
+  ),
+  c(
+    "Array.of stores its elements in the object returned by the receiver",
+    `
+const result = [0];
+function Make() { return result; }
+Array.of.call(Make, 7);
+const seen = result[0];
+console.log(seen);
+`,
+    [0, 1, 3, 2, 4]
+  ),
+  {
+    name: "default species and a non-constructor static receiver keep fresh array summaries",
+    source: `
+const arr = [{ n: 1 }];
+const a = arr.map(x => x.n);
+const b = Array.from.call({}, [2]);
+const c = Array.of(3);
+console.log(a[0], b[0], c[0]);
+`,
+    expect: ["pure", "pure", "pure", "pure", "world"],
+    reorders: [{ order: [0, 3, 2, 1, 4], behavior: "same", accepted: true }],
+  },
+  c(
     "Reflect.get runs a getter with another receiver",
     `
 const target = { n: 0 };
