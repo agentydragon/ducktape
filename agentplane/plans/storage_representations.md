@@ -142,6 +142,24 @@ holds or exact event content. HTTP body migration can change the encoded size. V
 the original entries and every recovery dependency before choosing a retention policy.
 No prefix has durable History protection or approval for deletion.
 
+#### Repair the Sampler audit query
+
+**Staging, December 15 at 22:20 UTC.** A read-only `LIMIT 0` query against `session_history`
+accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` and
+`sandbox_uid` failed on the first column. [History migration 36](../history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
+dropped all three. [Sampler's binding query](../sampler/internal/sessionstore/journal_audit.go)
+still selects them for both `audit-journal` and the [former writer comparison](../sampler/internal/sessionstore/prune_legacy_writer.go).
+The ordinary [HTTP handoff RPC](../history_service/internal/ingress/http_body_maintenance.go)
+already uses History's current binding.
+
+Match `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
+Keep the Session, source and execution Identity checks. Require the service URI for current
+writers and the pinned namespace, name and UID for a former ServiceAccount. Exercise both
+paths against a database created by History migrations. The [handwritten fixture](../sampler/internal/sessionstore/journal_audit_test.go)
+still creates the dropped columns. Verify that a changed source, writer, Identity or
+Environment fails closed, including same-name replacements. Repeat the bounded read-only
+audit with the fixed image. A successful comparison alone grants no permission to delete.
+
 ### Avoid writing History events twice
 
 [History append](../history_service/internal/storage/store.go) now settles the pending batch
@@ -220,8 +238,10 @@ History retained 29 Sessions for a single former Sampler ServiceAccount UID. Onl
 the failed Session still existed in Sampler. Both stores recorded cursor 970.
 The current service URI could not confirm the old binding, leaving 134 fragments
 pending and zero replacements for that Session. Equal cursors do not prove receipt.
-Recheck the overlap and use the [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
-after the current Job ends and the archive guard clears.
+Recheck the overlap. The [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
+needs a [fixed Sampler audit query](#repair-the-sampler-audit-query) even for preview.
+Wait for the current Job to end and the [archive guard](#restore-archive-headroom) to clear
+before starting another Job.
 
 Ordinary Sampler previews use the local checkpoint. Release only the prefix confirmed by live
 History, even if a restore moved History behind that checkpoint. Apply requires the receiver
@@ -602,21 +622,51 @@ frequent early checkpoints, test 4 GiB alone, comparing checkpoint distances, fu
 image bytes and write latency. Check free space on both shared data/WAL volumes and recovery
 time before adopting it. The replication slot retention limit is a separate control.
 
+#### Restore archive headroom
+
+**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../httpbody/maintenance/metrics.go)
+show two volume servers below the [bulk Job's 88 GiB threshold](../httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
+The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and each backing pool.
+
+| HDD node | SeaweedFS available above reserve (GiB) | LINSTOR pool free (GiB) |
+| -------- | --------------------------------------: | ----------------------: |
+| 102453   |                                   111.3 |                 1,157.4 |
+| 103656   |                                    78.6 |                    89.6 |
+| 103711   |                                    71.7 |                   228.4 |
+
+Budget each disk through the next daily base backup. Include retained bases, live and
+[rewrite WAL](#wal-during-historical-cleanup), compression, replica placement and temporary
+space for volume moves. Measure how much expiry and SeaweedFS vacuum return before the next
+backup. Track thin-pool recovery separately under the [PVC trim proposal](../../cluster/docs/plans/seaweed_pvc_trim.md).
+
+If normal reclamation sustains the margin, keep the existing layout. Otherwise compare
+moving replicas with expanding the claim on `102453` and placing replicas there. Expansion
+alone leaves both constrained volumes below the threshold. Bring the required GiB, placement
+constraints and expected WAL budget per hour for operator review before changing storage.
+Keep the guard enabled. Verify fresh readings on all volumes and pools, writable archive
+volumes and successful WAL archiving. Record the minimum headroom and backup outcome over a
+full cycle. Check the running Job before scheduling another run. It resumes automatically
+when its guards pass.
+
 #### Verify archive recoverability
 
-Barman exhausted its multipart upload retries on the December 14 base backup. SeaweedFS reported
-no writable or free volumes for the staging backup collection at the time. The failed backup has
+**December 14 observations.** Barman exhausted its multipart upload retries on the base backup.
+SeaweedFS reported no writable or free volumes for the staging backup collection. The failed backup has
 metadata only. The PostgreSQL archiver last failed at 03:18 UTC. It archived 271 additional
 segments between the 18:43 and 19:02 samples with no new failures or queued segments at either
 sample.
 
-The Barman ObjectStore status reports December 13 at 05:13:45 UTC as both the last successful
-backup and the first recoverability point. The CNPG Cluster status leaves both fields empty.
+The Barman ObjectStore status then reported December 13 at 05:13:45 UTC as both the last successful
+backup and the first recoverability point. The CNPG Cluster status left both fields empty.
 SeaweedFS listed the 57.7 GiB compressed December 13 base and all 10,438 timeline-16 WAL segments
 from the start of that backup through 18:45 UTC on December 14. Those WAL objects total 97.7 GiB
 compressed, about 60% of the raw segment capacity. Object names and sizes establish continuity
-in the listing. Time an isolated restore at both ends of the intended recovery window to verify
-that the base archive and WAL contents replay successfully.
+in the listing.
+
+**December 15 update.** Barman reported a successful base backup at 05:28 UTC. The archiver reported
+a failure at 10:33 UTC and a subsequent successful archive at 22:19 UTC. Recheck the latest
+base and WAL continuity. Time isolated restores at both ends of the intended recovery window
+and record the latest replayed timestamp and any gaps.
 
 Keep the [daily bases and one-day retention](../../cluster/cdk8s/agentplane/db_backups.py) while
 verifying restore and SeaweedFS disk headroom. Use measured base and compressed WAL sizes to
@@ -642,25 +692,53 @@ a historical size breakdown.
 
 ### Remove redundant response capture
 
-Trace [transport capture](../sampler/protocol/evidence.go),
-[provider evidence](../sampler/internal/sessionstore/provider_evidence.go), provider stream readers and the
-[final intent audit](../sampler/internal/sessionstore/intents.go). Decide which representation each
-consumer actually needs. Reference retained native items from the completed operation.
-Keep final response content only where it supplies information that cannot be referenced
-or derived from retained items. A 2026-11-12 staging sample found 17
-OpenAI responses retaining 370 KB of `instructions` and 151 KB of `tools`, which request profiles
-already represent.
+#### Inventory completed provider attempts
+
+The [adapters](../sampler/internal/residentruntime/session/protocol_adapter.go) produce separate
+continuation records and an audit. On success [Sampler](../sampler/internal/sessionstore/intents.go)
+writes the audit to `sampler_intent.result_json` and to the result event in its journal.
+History receives that event too. Raw HTTP expiry leaves these copies and the parsed stream
+evidence in place.
+
+| API                                                                | Successful sampling audit                                              | Continuation                                    |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------- |
+| [Responses](../sampler/providers/responses/responses.go)           | Terminal response, including echoed fields                             | Native output items                             |
+| [Anthropic Messages](../sampler/providers/anthropic/anthropic.go)  | Assembled message, context tokens, HTTP status and provider request ID | Native message                                  |
+| [Chat Completions](../sampler/providers/chatcompletions/stream.go) | ID, finish reason and optional usage                                   | Assistant record assembled from streamed chunks |
+
+Chat Completions records individual frames as [provider evidence](../sampler/internal/sessionstore/provider_evidence.go).
+Check what an operator can reconstruct from those frames after raw expiry, including a broken
+stream. A smaller terminal audit can still leave the output in several places.
+
+For each API, follow a single attempt by Session and correlation ID through the frozen request,
+[wire capture](../sampler/protocol/evidence.go), parsed events, result event, intent row and native
+context. Distinguish retries, failures and compactions from ordinary successes. Record who reads
+each copy and for how long. Measure bytes per attempt before and after HTTP expiry in both
+stores, separating logical bytes, compressed blocks and PostgreSQL storage. Report aggregates only.
+
+Recommend which fields can refer to retained items, which need a diagnostic lifetime and which
+must survive for continuation, retry and recovery. Include the completed intent row itself.
+Today `result_json IS NULL` marks unresolved work. Clearing the result would change recovery behavior.
+Take any change to retention or export to the [harness log review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness).
+No completed-intent expiry or additional History copy has been selected.
 
 Preserve the rule that failed persistence of required evidence stops processing.
 [RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
 commits ordered evidence and its derived observations together. An unknown provider outcome
 must not trigger replay.
 
-The bounded source probe found a narrower first change: successful sampling and compaction audits
-copy `Response.Events` into both `sampler_intent.result` and result-phase boundary evidence. No
-serving consumer was found that deserializes those successful audit arrays for continuation or
-recovery. Compaction validates native output records; its audit is diagnostic, with Anthropic also
-recording the replacement context. Recovery checks unresolved intents and rejection metadata.
+Sampler exports result events unchanged. Check direct and exported reads before changing the
+audit shape. Preserve the correlation and source links used to reconcile partial items.
+
+#### Previous reductions and follow-up measurements
+
+A November 12 staging sample found 17 OpenAI responses retaining 370 KB of `instructions`
+and 151 KB of `tools` already represented in request profiles. Successful sampling and
+compaction audits also copied `Response.Events` into both `sampler_intent.result_json` and
+result-phase boundary evidence. The investigation found no serving consumer that reads
+those arrays for continuation or recovery. Compaction validates native output records.
+Its audit is diagnostic and, for Anthropic, includes the replacement context.
+Recovery checks unresolved intents and rejection metadata.
 
 Successful sampling and compaction audits now omit `events`, retaining terminal content, usage and
 HTTP metadata. Per-event evidence and transient failure diagnostics remain. The staging rewrite
@@ -675,6 +753,8 @@ and the [current Sampler and History baselines](../postgres/migrate/README.md#sa
 compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
 one fragment, releasing an acknowledged prefix and expiring old fragments independently.
 
+#### Verify Codex response exclusions
+
 A successful Responses call can carry the same `usage.attribution.items` breakdown
 in the wire stream, parsed terminal event, sampling
 result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
@@ -682,15 +762,31 @@ uses `usage.total_tokens`. [Codex](https://github.com/openai/codex/blob/9596d6e4
 requests `x-codex-exclude: tools,usage.attribution` to omit echoed tools and detailed attribution.
 The pinned [CLIProxyAPI header builder](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/runtime/executor/codex_executor_request.go#L553-L592)
 forwards that header on the regular Codex path. The optional Sign in with ChatGPT
-(`use_siwc`) path skips it by default. After rollout, compare calls with and without the
-header on each route. Check that the tool definitions and attribution disappear while
-aggregate usage survives. A server that ignores exclusions must still work without
-storing the breakdown in each audit.
+(`use_siwc`) path skips it by default.
 
-History export exposes the result boundary records unchanged, so the new summary
-shape is an externally visible evidence-contract change even without a serving decoder for its
-`events` field. Preserve the correlated provider boundaries and source links used by partial-item
-reconciliation, and cover both export and direct event reads in the consumer checks.
+[CLIProxyAPI v8.1.27](https://github.com/agentydragon/ducktape/pull/24789) and
+[Sampler route headers](https://github.com/agentydragon/ducktape/pull/24777) shipped.
+[Staging](../../cluster/cdk8s/agentplane/staging.py) requests both exclusions on five
+ChatGPT subscription and four direct OpenAI Responses Lite routes.
+
+- The [matched GPT-6 Luna subscription probe](https://github.com/agentydragon/ducktape/pull/24778)
+  through LiteLLM and CLIProxyAPI cut the HTTP stream from 9,282 to 7,943 bytes (14.4%).
+  All three snapshots went from one echoed tool to an empty list. Three attribution items
+  disappeared. Both calls returned the requested text, 155 total tokens and 6 output tokens.
+  This measured the proxy path before database compression.
+- **December 15, 22:18 UTC.** A staging replica sample of completed GPT-6.3 Astra subscription
+  calls grouped by the frozen request's `extra_headers` found empty tool lists and absent
+  attribution in all 28 results requesting exclusions. All 150 without the header echoed
+  tools and 141 included attribution. All 178 retained `usage.total_tokens`. Mean
+  `pg_column_size(result_json)` was 17,980 bytes with the header and 43,881 without
+  (`sampler_intent TABLESAMPLE SYSTEM (0.3) REPEATABLE (1512)`, sampling only).
+  The requests and outputs differed. These means cannot isolate the header's storage savings.
+
+Use the [matched probe](../sampler/README.md#model-contracts) on the remaining routes.
+Record route, proxy path, echoed fields, output and aggregate usage. Compare stream bytes,
+stored audit size and compressed journal bytes separately. Keep ignored or untested routes
+explicit. If a provider ignores the hint, preserve continuation and aggregate usage and
+evaluate removing repeated breakdowns under the [provider inventory](#inventory-completed-provider-attempts).
 
 ### Can we send less context on each Responses call?
 
