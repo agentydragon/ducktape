@@ -41,11 +41,16 @@ theorem newBeforeArguments {s : State W} {o : Obj} {value : Val} {cell : Addr}
   · rw [evalExpr, M.bind_apply, read kind env n record ordinary field]
   · rw [evalExpr, M.bind_apply, lexical]
 
+/-- The pinned realm table gives each modeled integer-view binding its own
+writable global data property. -/
+private theorem initialGlobalField (kind : IntegerViewKind) :
+    SpecRealm.globalObjectObj.props.lookup (.str kind.name) =
+      some (.data (.obj (integerViewConstructor kind)) true false true) := by
+  cases kind <;> decide
+
 /-- In the fresh heap a bare read and the prototype's constructor link
 resolve to the same object. The pinned global table supplies this descriptor. -/
-theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (kind : IntegerViewKind)
-    (field : SpecRealm.globalObjectObj.props.lookup (.str kind.name) =
-      some (.data (.obj (integerViewConstructor kind)) true false true)) :
+theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (kind : IntegerViewKind) :
     let s := initialState W regions display
     let ctor := integerViewConstructor kind
     evalExpr (n + 3) env (.get (.prim .globalObject []) (.str kind.name)) s = .ok (.obj ctor) s ∧
@@ -62,8 +67,7 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
   have record : (initialState W regions display).objAt globalObject = some SpecRealm.globalObjectObj := by
     rw [atSlot _ rfl]
     rfl
-  have field' : SpecRealm.globalObjectObj.props.lookup (.str kind.name) =
-      some (.data (.obj (integerViewConstructor kind)) true false true) := field
+  have field' := initialGlobalField kind
   have proto : (initialState W regions display).objAt (integerViewProto kind) =
       some (integerViewPrototypeObject kind) := by
     rw [atSlot _ rfl]
@@ -81,19 +85,15 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
 global reads and equality of the native dispatch handles both coincide with
 kind equality. In particular, sharing an element width cannot merge them. -/
 theorem initialIdentity (W : World) (env : Env) (regions n : Nat) (display : Display)
-    (left right : IntegerViewKind)
-    (leftField : SpecRealm.globalObjectObj.props.lookup (.str left.name) =
-      some (.data (.obj (integerViewConstructor left)) true false true))
-    (rightField : SpecRealm.globalObjectObj.props.lookup (.str right.name) =
-      some (.data (.obj (integerViewConstructor right)) true false true)) :
+    (left right : IntegerViewKind) :
     let s := initialState W regions display
     evalExpr (n + 4) env (.binary .strictEq
       (.get (.prim .globalObject []) (.str left.name))
       (.get (.prim .globalObject []) (.str right.name))) s =
         .ok (.bool (left == right)) s ∧
     (left.identity.handle = right.identity.handle ↔ left = right) := by
-  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions n display left leftField
-  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions n display right rightField
+  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions n display left
+  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions n display right
   constructor
   · rw [evalExpr, M.bind_apply, readLeft]
     simp only [M.bind_apply, readRight]
