@@ -72,6 +72,19 @@ public def main : IO Unit := do
   let verify := checkAt fuel view (.num 7) i
   unless verify { s with jobs := #[] } matches .error _ do throw (IO.userError "accepted lost observer")
   let some cb := s.objAt i.callback | throw (IO.userError "missing callback")
+  let duplicate := { s with world := { s.world with handed := #[i.callback, i.callback] } }
+  if (checkPublic { i with slot := 1 } (.num 7) duplicate).isOk then
+    throw (IO.userError "accepted handle that hands back as a different slot")
+  let some (.closure f closed self) := cb.code | throw (IO.userError "expected a writer")
+  let change := fun code =>
+    let heap := s.heap.modify i.callback.region (·.modify i.callback.index fun o => { o with code })
+    { s with heap }
+  if (checkPublic i (.num 7) (change none)).isOk then
+    throw (IO.userError "accepted non-callable callback")
+  -- The same address under another name cannot justify the observer's read.
+  let renamed := change (some (.closure f { closed with vars := [("other", i.current)] } self))
+  unless verify renamed matches .error "different writer cell" do
+    throw (IO.userError "accepted wrong saved name")
   let .ok other copied := alloc cb s | throw (IO.userError "copy failed")
   let swapped := { copied with world := { copied.world with handed := #[other] } }
   unless verify swapped matches .error _ do throw (IO.userError "accepted copied callback")

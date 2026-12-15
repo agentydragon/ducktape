@@ -212,7 +212,7 @@ def inspect (route : Dispatch s n) (gap : Nat)
       let ⟨waiting⟩ ← checkPending i prior b.cut.atCall
       let u := atPhase t (.calling i.slot)
       let ⟨written⟩ ← checkPending i (.num s.argument) u
-      have call := recover route valid i b.cut t request phase waiting.publicCells.1 produced done
+      have call := recover route valid i b.cut t request phase waiting.publicCells.writer.handed produced done
       have restore : atPhase u (.answered i.slot) = t := by simp [u, atPhase, ← done]
       return ⟨i, a, registered, b, prior, u, linked, initial, sent, exported, accepted, slot,
         PublicIdentity.retained_held held, next, request, phase, waiting, call, rfl, written,
@@ -238,7 +238,7 @@ theorem Shared.beforeAnswer {program : Reply → Program} (shared : Shared progr
   refine ⟨a, b, same, ?_⟩
   have cell := congrArg (fun x => x.decision.atCall.cellAt x.ids.current) same
   change a.decide.cut.atCall.cellAt a.ids.current = b.decide.cut.atCall.cellAt b.ids.current at cell
-  rw [a.waiting.publicCells.2.2.2.2, b.waiting.publicCells.2.2.2.2] at cell
+  rw [a.waiting.publicCells.writer.live, b.waiting.publicCells.writer.live] at cell
   simpa using cell
 
 def check {program : Reply → Program} (route : Dispatch s n) (gap : Nat)
