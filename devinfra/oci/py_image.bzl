@@ -4,6 +4,7 @@ Uses aspect_rules_py's py_image_layer for multi-layer OCI images
 (interpreter, site-packages, app code) on a debian-slim base with bash.
 The aspect py_binary launcher is a bash script that sets up a venv and
 exec's the Python interpreter, so the base image must provide /bin/bash.
+Usage and the base-image decision: <docs/adr_python_oci_images.md>.
 """
 
 load("@aspect_rules_py//py:defs.bzl", "py_binary", "py_image_layer")
