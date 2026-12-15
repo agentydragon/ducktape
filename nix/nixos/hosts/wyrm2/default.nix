@@ -103,7 +103,7 @@ in
   # Open nvidia module allowlists GPUs by subsystem-ID; Gigabyte RTX 5090 (1458:416f) isn't listed.
   # nvidia-drm modeset HISTORY: modeset=0 was a workaround for the Blackwell
   # VFIO FLR bug (host soft lockups on VM shutdown, see
-  # debug/atlas/black_screen_lockup.md). It was accidentally overridden to =1
+  # docs/atlas_host_lockups_2026.md). It was accidentally overridden to =1
   # for the entire 28-day host-stable streak (modesetting.enable appended
   # modeset=1 after it, last-wins), so =1 + the other mitigations is the
   # empirically host-stable config. modeset=1 is REQUIRED for the

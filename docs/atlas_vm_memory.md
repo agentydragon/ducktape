@@ -13,7 +13,7 @@ of shared-memory growth under directory-scanning workloads with `cache=auto`
 or `cache=metadata`. The safeguard was lost when Wyrm2 replaced Wyrm; on
 2026-03-18, Wyrm2's code-share worker reached 6.6 GiB RSS, leaving the host near
 memory exhaustion. `cache=never` stopped the growth in both investigations.
-The [chipset/memory investigation](../debug/atlas/black_screen_lockup.md)
+The [historical host-lockup record](atlas_host_lockups_2026.md)
 retains the incident evidence.
 
 Keep `cache = "never"` on both `tankshare` and `code`. `metadata` is not equivalent:

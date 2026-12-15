@@ -100,13 +100,13 @@ write-up. What actually got RCA'd were the _catastrophic_ events (host crashes, 
 FULLCHIP_RESET), so the documented sample skews toward "both GPUs" — that is not the true
 base rate. The table below is the **documented** incidents only, with that bias noted:
 
-| Incident                                      | GPUs                | Xid / signature                          | Trigger              |
-| --------------------------------------------- | ------------------- | ---------------------------------------- | -------------------- |
-| Apr 16 (<../gpu_lockup_20260417/README.md>)   | both                | none (silent, no Xid, no watchdog)       | external/unknown     |
-| suspend/resume (<../wyrm_gpu_lockup.md>)      | both → FULLCHIP_RST | regs `0xBADF4100`, **Xid 119** (GSP RPC) | host suspend/resume  |
-| VFIO instant-crash (`black_screen_lockup.md`) | both (2-GPU config) | crash 30–120 s after VFIO FLR reset      | Blackwell FLR @ boot |
-| incident 15 (`black_screen_lockup.md`)        | one (1-GPU config)  | ZFS/pcieport stalls, **survived**        | —                    |
-| **this one (Jul 18)**                         | **one (GPU1)**      | **Xid 79 (fell off the bus)** + Xid 154  | sustained compute    |
+| Incident                                                                      | GPUs                | Xid / signature                          | Trigger              |
+| ----------------------------------------------------------------------------- | ------------------- | ---------------------------------------- | -------------------- |
+| Apr 16 (<../gpu_lockup_20260417/README.md>)                                   | both                | none (silent, no Xid, no watchdog)       | external/unknown     |
+| suspend/resume (<../wyrm_gpu_lockup.md>)                                      | both → FULLCHIP_RST | regs `0xBADF4100`, **Xid 119** (GSP RPC) | host suspend/resume  |
+| VFIO instant-crash ([host lockups](../../../docs/atlas_host_lockups_2026.md)) | both (2-GPU config) | crash 30–120 s after VFIO FLR reset      | Blackwell FLR @ boot |
+| incident 15 ([host lockups](../../../docs/atlas_host_lockups_2026.md))        | one (1-GPU config)  | ZFS/pcieport stalls, **survived**        | —                    |
+| **this one (Jul 18)**                                                         | **one (GPU1)**      | **Xid 79 (fell off the bus)** + Xid 154  | sustained compute    |
 
 So the single-GPU outcome is **not** the surprising part (it's the norm for compute
 wedges). What is a genuine, narrower technical signal is the **Xid**: today was **Xid 79
