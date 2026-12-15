@@ -76,7 +76,7 @@ go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", isolate = 
 go_deps.from_file(go_mod = "//:go.mod")
 go_deps.module(
     path = "github.com/router-for-me/CLIProxyAPI/v8",
-    version = "v8.0.64-0.20261110011029-4122f254516d",
+    version = "v8.1.28-0.20261215004633-b47b28a6df58",
 )
 
 # The pinned v8 source imports stun/v3.
@@ -86,7 +86,7 @@ go_deps.module(
     version = "v3.1.6",
 )
 
-# Rebased OIDC branch: v8.0.63 plus the closed management OIDC PR.
+# Rebased OIDC branch based on upstream v8.1.27.
 go_deps.archive_override(
     patch_strip = 1,
     patches = [
@@ -97,8 +97,8 @@ go_deps.archive_override(
         "//patches:oidc-cookie-path.patch",
     ],
     path = "github.com/router-for-me/CLIProxyAPI/v8",
-    sha256 = "c28b92b57a8f753011df467b0b291c9a413495ccbcfd4df24fa41a6a4c784c5e",
-    strip_prefix = "CLIProxyAPI-4122f254516d2acfa56f044bfc45f6a1eb44ebfd",
-    urls = ["https://github.com/agentydragon/CLIProxyAPI/archive/4122f254516d2acfa56f044bfc45f6a1eb44ebfd.tar.gz"],
+    sha256 = "fc3f9dd2e6a3d4860e5629b3e7a2f7bfeabd0933af37e516f48abc9d7beff768",
+    strip_prefix = "CLIProxyAPI-b47b28a6df58dd9528c64284c71430ac4f80b09b",
+    urls = ["https://github.com/agentydragon/CLIProxyAPI/archive/b47b28a6df58dd9528c64284c71430ac4f80b09b.tar.gz"],
 )
 use_repo(go_deps, "com_github_router_for_me_cliproxyapi_v8")
