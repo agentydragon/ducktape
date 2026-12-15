@@ -33,18 +33,55 @@ private abbrev host (fail : Bool) : World where
     | _, s => (.unknown "unexpected reply", s)
 
 -- Preserve decoder-assigned unit identities when exchanging the two declarations.
-private def exampleSplit (decl rhs : String) : IO Program := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource (
-    "export let live = false; export function write(next) { live = next; return live; } " ++
-    "function reader(next) { return write(" ++ rhs ++ "); } " ++
-    "const saved = register; " ++ decl ++ " export const result = saved(reader); " ++
-    "export const seen = live; export {live as alias};"))
+private def splitWriter (source : String) : IO Program := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "main.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let move : MoveOperation := ⟨file.name, "writer.mjs", [0, 1], .exact []⟩
   let split ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
   return split.layout.installed
+
+private def exampleSplit (decl rhs : String) : IO Program :=
+  splitWriter (
+    "export let live = false; export function write(next) { live = next; return live; } " ++
+    "function reader(next) { return write(" ++ rhs ++ "); } " ++
+    "const saved = register; " ++ decl ++ " export const result = saved(reader); " ++
+    "export const seen = live; export {live as alias};")
+
+-- No host calls. Moving the flag past a throwing call strands it in the
+-- TDZ, but both aliases must still see the write and the exception.
+private def localThrow : IO Unit := do
+  let p ← splitWriter (
+    "export let live = false; export function write(next) { live = next; throw 'failed'; } " ++
+    "const flag = true; write(true); export {live as alias};")
+  let some m := p.modules.find? (·.name == p.entry) | throw (IO.userError "no entry")
+  let [flag, call] := m.body | throw (IO.userError "unexpected entry schedule")
+  let q := { p with modules := p.modules.map fun part =>
+    if part.name == p.entry then {part with body := [call, flag]} else part }
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let some proof := checkAt? pair 2 | throw (IO.userError "refused private crossing")
+  have _preserved := proof.transfer.preserves
+  match resolved : EntryExports.resolve p.entry pair.before.linked with
+  | .error why => throw (IO.userError why)
+  | .ok cells =>
+    let some live := cells.lookup "live" | throw (IO.userError "missing live")
+    match run : runProgram World.probe [] 100 p with
+    | .throw (.str "failed") s =>
+      if read : s.cellAt live = some ⟨some (.bool true), true⟩ then
+        for name in ["live", "alias"] do
+          let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
+            | throw (IO.userError "missing alias")
+          have src : RegistrationWrite p [] (98+2) p.entry name live (.bool true)
+              (.error (.str "failed")) s := ⟨⟨pair.before, cells, resolved, found⟩, run, read⟩
+          have _dst := proof.transfer.entryWrite pair.after src
+          pure ()
+      else throw (IO.userError "missing write before throw")
+    | _ => throw (IO.userError "expected local throw")
+  let failed := atThrow (w := World.probe) proof.cell (.str "failed")
+  unless failed (runProgram World.probe [] 100 p) == some (some (.bool true)) &&
+      failed (runProgram World.probe [] 100 q) == some none do
+    throw (IO.userError "expected different private states")
 
 private def exchange (decl rhs : String) : IO (Program × Program) := do
   let p ← exampleSplit decl rhs
@@ -209,7 +246,7 @@ private def crossings (first : String) : IO (Program × Program × Program) := d
 private def composed : IO Unit := do
   let (p, mid, q) ← crossings "const first = true;"
   let some ⟨ok⟩ := checkChain? p q 4 [(5, mid)] | throw (IO.userError "refused two private crossings")
-  have _normal := ok.normal
+  have _preserved := ok.preserves
   if (checkChain? p q 4 [(5, q)]).isSome then throw (IO.userError "accepted skipped intermediate")
   for program in [p, mid, q] do
     observe program false
@@ -230,6 +267,7 @@ private def composed : IO Unit := do
     throw (IO.userError "accepted a stranded public initializer")
 
 public def main : IO Unit := do
+  localThrow
   composed
   stagedCrossing
   let decl := "const flag = true;"

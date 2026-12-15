@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.PrivateFrame
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
@@ -21,6 +22,34 @@ particular the throw carries exactly the original error and all effects,
 including callback writes, except for this single cell. -/
 def Matched (a : Addr) (v : Val) (early late : Res w Unit) : Prop :=
   early = late ∨ (∀ t, late ≠ .ok () t) ∧ early = PrivateFrame.replay a v late
+
+/-- The state observed by an uncaught exception in `ThrowsWith`. An
+unexported binding can still be reachable through the thrown value. -/
+def Thrown (e : Val) (out : Array String) (host : Host w)
+    (view : HeapNode → Option (Obj ⊕ CoreJS.Binding)) (r : Res w Unit) : Prop :=
+  ∃ t, r = .throw e t ∧ t.out = out ∧ t.world = host ∧ t.jobs = #[] ∧ View t e = view
+
+def SameThrow (early late : Res w Unit) : Prop :=
+  ∀ e out host view, Thrown e out host view early ↔ Thrown e out host view late
+
+private theorem replay_throw {a : Addr} {roots : List (Option Addr)} {s : State w}
+    {e : Val} (v : Val) (safe : SafeVal (PrivateFrame.Visible a.region) e)
+    (access : Access roots (PrivateFrame.Visible a.region) s) :
+    SameThrow (.throw e (s.assign a v)) (.throw e s) := by
+  have hidden : View (s.assign a v) e = View s e := by
+    rw [← PrivateFrame.patch s s a v (CoreJS.Preserves.refl _ _ _)]
+    exact view_put (access.withCells (by simp)) safe (by
+      intro node h
+      cases node with
+      | obj => exact h
+      | cell => exact h.1) _ _
+  intro err out host view
+  simp only [Thrown, Res.throw.injEq]
+  by_cases h : e = err
+  · subst err
+    simp [hidden]
+    <;> rfl
+  · simp [h]
 
 /-- A stranded write is possible only on abrupt exit. Even a zero-fuel
 stop or a violation must match exactly. Patches are semantic witnesses
@@ -108,9 +137,9 @@ theorem cross {a : Addr} {env : Env} {x : Name} {roots : List (Option Addr)}
     (safe : PrivateFrame.permits a.region call)
     (id : Nat) (b : Bool) (tail : List LinkedUnit) (n : Nat) :
     let literal : LinkedUnit := (id, .decl .const x (.bool b), env)
-    Matched a (.bool b)
-      (runUnits (n+2) (pre ++ [literal] ++ [call] ++ tail) s)
-      (runUnits (n+2) (pre ++ [call] ++ [literal] ++ tail) s) := by
+    let early := runUnits (n+2) (pre ++ [literal] ++ [call] ++ tail) s
+    let late := runUnits (n+2) (pre ++ [call] ++ [literal] ++ tail) s
+    Matched a (.bool b) early late ∧ SameThrow early late := by
   dsimp only
   have visible := (PrivateFrame.suffix nz access pre prefixSafe (.bool b) (n+2)).2.1
   simp only [List.append_assoc, runUnits_append, M.bind_apply]
@@ -118,7 +147,7 @@ theorem cross {a : Addr} {env : Env} {x : Name} {roots : List (Option Addr)}
   | ok u t =>
     have root' := reset root hp
     rw [hp] at visible
-    have replay := (PrivateFrame.suffix nz visible.2 [call] (by simpa using safe) (.bool b) (n+2)).1
+    obtain ⟨replay, closed, _⟩ := PrivateFrame.suffix nz visible.2 [call] (by simpa using safe) (.bool b) (n+2)
     dsimp only
     rw [literal link b id n t root']
     dsimp only
@@ -127,10 +156,14 @@ theorem cross {a : Addr} {env : Env} {x : Name} {roots : List (Option Addr)}
     | ok u r =>
       dsimp only [PrivateFrame.replay]
       rw [literal link b id n r (reset root' hr)]
-      exact Or.inl rfl
-    | throw | unknown => exact Or.inr ⟨by intro t; simp, rfl⟩
-    | fuel | violated => exact Or.inl rfl
-  | throw | unknown | fuel | violated => exact Or.inl rfl
+      exact ⟨Or.inl rfl, fun _ _ _ _ => Iff.rfl⟩
+    | throw e r =>
+      rw [hr] at closed
+      exact ⟨Or.inr ⟨by intro t; simp, rfl⟩, replay_throw (.bool b) closed.1 closed.2⟩
+    | unknown =>
+      exact ⟨Or.inr ⟨by intro t; simp, rfl⟩, by simp [SameThrow, Thrown, PrivateFrame.replay]⟩
+    | fuel | violated => exact ⟨Or.inl rfl, fun _ _ _ _ => Iff.rfl⟩
+  | throw | unknown | fuel | violated => exact ⟨Or.inl rfl, fun _ _ _ _ => Iff.rfl⟩
 
 variable {p q : Program}
 
@@ -139,34 +172,55 @@ structure Certificate (p q : Program) where
   flag : Bool
   exports : SameExports p q
   hidden : ∀ w rows, LinkedBehavior.exports w p = some rows → ∀ name, (name, cell) ∉ rows
-  runs : ∀ w display n, Matched cell (.bool flag)
-    (runProgram w display (n+2) p) (runProgram w display (n+2) q)
+  runs : ∀ w display n,
+    let early := runProgram w display (n+2) p
+    let late := runProgram w display (n+2) q
+    Matched cell (.bool flag) early late ∧ SameThrow early late
 
 /-- The same public rows witness the entire sequence of crossings. -/
 def Transfer (p q : Program) : Prop :=
   ∀ w, ∃ xs ys, exports w p = some xs ∧ exports w q = some ys ∧ xs.Perm ys ∧
-    ∀ d n, Corresponds xs (runProgram w d (n+2) p) (runProgram w d (n+2) q)
+    ∀ d n,
+      let early := runProgram w d (n+2) p
+      let late := runProgram w d (n+2) q
+      Corresponds xs early late ∧ SameThrow early late
 
 theorem Certificate.transfer (c : Certificate p q) : Transfer p q := by
   intro w
   obtain ⟨xs, ys, h, k, same⟩ := c.exports w
-  exact ⟨xs, ys, h, k, same, fun d n => (c.runs w d n).corresponds (c.hidden w xs h)⟩
+  exact ⟨xs, ys, h, k, same, fun d n =>
+    ⟨(c.runs w d n).1.corresponds (c.hidden w xs h), (c.runs w d n).2⟩⟩
 
 theorem Transfer.trans {r : Program} (h : Transfer p q) (k : Transfer q r) : Transfer p r := by
   intro w
   obtain ⟨xs, ys, src, left, perm, first⟩ := h w
   obtain ⟨zs, us, right, dst, perm', last⟩ := k w
   cases left.symm.trans right
-  exact ⟨xs, us, src, dst, perm.trans perm', fun d n => (first d n).trans (last d n) perm⟩
+  exact ⟨xs, us, src, dst, perm.trans perm', fun d n =>
+    ⟨(first d n).1.trans (last d n).1 perm,
+      fun e o h v => ((first d n).2 e o h v).trans ((last d n).2 e o h v)⟩⟩
 
 theorem Transfer.normal (c : Transfer p q) : NormalEquivalent (fun _ => True) p q := by
   intro w _ d t
   obtain ⟨_, _, _, _, _, runs⟩ := c w
   constructor
   · rintro ⟨n, run, done⟩
-    exact ⟨n+2, ((runs d n).normal t).mp (fuel_mono run done (by omega)), done⟩
+    exact ⟨n+2, ((runs d n).1.normal t).mp (fuel_mono run done (by omega)), done⟩
   · rintro ⟨n, run, done⟩
-    exact ⟨n+2, ((runs d n).normal t).mpr (fuel_mono run done (by omega)), done⟩
+    exact ⟨n+2, ((runs d n).1.normal t).mpr (fuel_mono run done (by omega)), done⟩
+
+theorem Transfer.preserves (c : Transfer p q) : LinkedBehavior.Preserves (fun _ => True) p q := by
+  refine ⟨c.normal, ?_⟩
+  intro w _ d e out host view
+  obtain ⟨_, _, _, _, _, runs⟩ := c w
+  apply and_congr_right
+  intro _
+  refine observations_iff_of_agree_above (W := w) (display := d) (source := p) (candidate := q)
+    2 (Thrown e out host view) (by simp [Thrown]) ?_
+  intro n hn
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le hn
+  rw [Nat.add_comm 2 m]
+  exact (runs d m).2 e out host view
 
 theorem Certificate.normal (c : Certificate p q) : NormalEquivalent (fun _ => True) p q :=
   c.transfer.normal
@@ -200,10 +254,9 @@ def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : L
       exact (closed.supplied cell (List.mem_map.mpr ⟨_, mem, rfl⟩)).1 rfl, by
       obtain ⟨_, link, nz, root, closed, preOk, callOk⟩ := valid
       intro w d n
+      dsimp only
       rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
-      change Matched _ _
-        (runUnits _ (unitsOf pair.before.linked) (linkState w d pair.before.ready))
-        (runUnits _ (unitsOf pair.after.linked) (linkState w d pair.after.ready))
+      dsimp only [CheckedLink.forWorld]
       rw [← same, runUnits_same _ first, runUnits_same _ second]
       exact cross (s := linkState w d ready) link nz root (Access.linkState (accessOk_outsideRegion closed)) preOk callOk id b tail n⟩
   none
@@ -226,6 +279,17 @@ def checkChain? (p q : Program) (last : Nat) :
     let first ← checkAt? pair cut
     let ⟨next⟩ ← checkChain? mid q last rest
     return ⟨first.transfer.trans next⟩
+
+/-- Any accepted chain preserves entry identities and modeled endings.
+The choice of intermediate programs and cut positions is unrestricted. -/
+theorem checkChain_sound {last : Nat} {steps : List (Nat × Program)}
+    (accepted : (checkChain? p q last steps).isSome) :
+    SameExports p q ∧ LinkedBehavior.Preserves (fun _ => True) p q := by
+  obtain ⟨moves⟩ := (checkChain? p q last steps).get accepted
+  refine ⟨?_, moves.preserves⟩
+  intro w
+  obtain ⟨xs, ys, left, right, perm, _⟩ := moves w
+  exact ⟨xs, ys, left, right, perm⟩
 
 /-- A throw after the initializer is distinguishable even if no closure
 could read it. Missing bindings, other errors and stops do not count. -/
