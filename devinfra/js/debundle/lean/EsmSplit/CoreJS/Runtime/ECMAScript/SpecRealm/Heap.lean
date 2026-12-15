@@ -14,6 +14,8 @@ namespace CoreJS.SpecRealm
 
 /-- Intrinsics whose hand-written objects stand for them. -/
 def aliases : List (Id × Addr) :=
+  (IntegerViewKind.all.map fun k => (IntrinsicName.ofPath k.name, integerViewConstructor k)) ++
+  (IntegerViewKind.all.map fun k => (IntrinsicName.ofPath s!"{k.name}.prototype", integerViewProto k)) ++
   [("%Object.prototype%", objectProto), ("%Function.prototype%", functionProto), ("%Array.prototype%", arrayProto),
     ("%AsyncFunction.prototype%", asyncFunctionProto), ("%Iterator.prototype%", iteratorProto),
     ("%GeneratorFunction.prototype.prototype%", generatorProto),
@@ -25,10 +27,7 @@ def aliases : List (Id × Addr) :=
     ("%TypedArray.prototype%", integerViewBase), ("%TypedArray%", integerViewBaseConstructor)] ++
   (regexpGetters.mapIdx fun i (key, _) => (s!"get %RegExp.prototype.{key}%", ⟨0, regexpProto.index + 1 + i⟩)) ++
   [("%Map.prototype%", collectionProto .map), ("%Set.prototype%", collectionProto .set),
-    ("%WeakMap.prototype%", collectionProto .weakMap), ("%WeakSet.prototype%", collectionProto .weakSet)] ++
-  (IntegerViewKind.all.flatMap fun k =>
-    [(IntrinsicName.ofPath k.name, integerViewConstructor k),
-      (IntrinsicName.ofPath s!"{k.name}.prototype", integerViewProto k)])
+    ("%WeakMap.prototype%", collectionProto .weakMap), ("%WeakSet.prototype%", collectionProto .weakSet)]
 
 /-- The intrinsics without a hand-written object, in table order. -/
 def fresh : List Object :=
@@ -65,8 +64,27 @@ def addr (id : Id) : Addr :=
     | some a => a
     | none => panic! s!"no address for intrinsic {id}"
 
-/-- The handwritten integer-view constructors are exactly the corresponding
-aliases in the generated realm address table. -/
+/-- The handwritten table reserves each integer-view constructor under the
+matching spec intrinsic name. -/
+theorem integerViewConstructorAlias (kind : IntegerViewKind) :
+    aliases.lookup (IntrinsicName.ofPath kind.name) = some (integerViewConstructor kind) := by
+  cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.name,
+    IntrinsicName.ofPath, List.lookup]
+
+/-- The generated objects excluded from `fresh` cannot overwrite any reserved
+integer-view constructor alias when the address table is built. -/
+theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object)
+    (h : o ∈ fresh) : o.id ≠ IntrinsicName.ofPath kind.name := by
+  intro heq
+  have hnone : (aliases.lookup o.id).isNone := by
+    have hfilter : o ∈ objects ∧ (aliases.lookup o.id).isNone := by
+      simpa only [fresh, List.mem_filter] using h
+    exact hfilter.2
+  rw [heq, integerViewConstructorAlias] at hnone
+  simp at hnone
+
+/-- The stable constructor view used by proof-heavy global initialization. The
+independent table check lives in `SpecRealm/HeapTest.lean`. -/
 theorem addr_integerViewConstructor (kind : IntegerViewKind) :
     addr (IntrinsicName.ofPath kind.name) = integerViewConstructor kind := by
   cases kind <;> simp [addr, integerViewAddress?, IntegerViewKind.name, IntrinsicName.ofPath]

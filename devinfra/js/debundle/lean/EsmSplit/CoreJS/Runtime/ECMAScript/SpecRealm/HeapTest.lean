@@ -10,6 +10,10 @@ private def require (condition : Bool) (message : String) : IO Unit :=
   unless condition do
     throw (IO.userError message)
 
+private def hasIntegerViewConstructorAddress
+    (table : Std.HashMap SpecRealm.Id Addr) (kind : IntegerViewKind) : Bool :=
+  table.get? (IntrinsicName.ofPath kind.name) == some (integerViewConstructor kind)
+
 def main : IO Unit := do
   let ids := SpecRealm.objects.map (·.id)
   for (id, _) in SpecRealm.aliases do
@@ -53,6 +57,13 @@ def main : IO Unit := do
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
   for kind in IntegerViewKind.all do
+    require (hasIntegerViewConstructorAddress SpecRealm.addresses kind)
+      s!"the generated address table does not resolve {kind.name} to its realm constructor"
+    let expected := integerViewConstructor kind
+    let wrong := if integerViewProto kind == expected then objectProto else integerViewProto kind
+    let mismatched := SpecRealm.addresses.insert (IntrinsicName.ofPath kind.name) wrong
+    require (!hasIntegerViewConstructorAddress mismatched kind)
+      s!"the address check did not detect a mismatched {kind.name} entry"
     require (global.props.lookup (.str kind.name) ==
         some (Property.data (.obj (integerViewConstructor kind)) true false true))
       s!"the global {kind.name} binding must use its realm constructor"
