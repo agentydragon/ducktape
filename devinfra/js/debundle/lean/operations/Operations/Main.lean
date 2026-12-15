@@ -2,6 +2,7 @@ module
 
 public import Operations.ScheduleReport
 public import Operations.Deployment
+public import Operations.DeploymentRequest
 public import Operations.DeploymentStartup
 public import Operations.StartupTransfer
 public import Operations.Discover
@@ -11,6 +12,7 @@ public import Operations.FrameMap
 public import Operations.FreshGlobal
 public import Operations.Move
 public import Operations.NodeVm
+public import Operations.OperationLog
 public import Operations.OrderedDelivery
 public import Operations.Reference
 public import Operations.RegistrationConfig
@@ -26,7 +28,6 @@ public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 public import EsmSplit.CoreJS.ConstructedOutput
 public import EsmSplit.CoreJS.LinkedInput
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 public import EsmSplit.ESTreeEmit
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
@@ -39,69 +40,8 @@ open CoreJS.LinkedBehavior (Strength)
 
 namespace EsmSplit.Approaches.Operations
 
-private def moveOperation (json : Json) : Except String MoveOperation := do
-  let source ← json.getObjValAs? String "source"
-  let target ← json.getObjValAs? String "target"
-  let units ← json.getObjValAs? (List Nat) "units"
-  -- A listed order is the target's declared import list; an omitted one is checked as empty.
-  let importOrder ←
-    match json.getObjVal? "importOrder" with
-    | .ok value => .declared <$> (value.getArr? >>= (·.toList.mapM (·.getStr?)))
-    | .error _ => pure (.exact [])
-  return { source, target, units, importOrder }
-
-/-- A request's `imports`: declared import lists of modules that exist before it. -/
-private def declaredImports (json : Json) : Except String (List (String × List String)) :=
-  match json.getObjVal? "imports" with
-  | .error _ => pure []
-  | .ok declared => do
-    (← declared.getObj?).toList.mapM fun (module, order) => do
-      return (module, ← (← order.getArr?).toList.mapM (·.getStr?))
-
-private def operation (json : Json) : Except String Operation := do
-  let op ← match json.getObjVal? "op" with
-    | .ok (.str value) => pure (some value)
-    | .ok _ => throw "operation `op` must be a string when present"
-    | .error _ => pure none
-  match op with
-  | some "rename" =>
-    return .rename {
-      module := ← json.getObjValAs? String "module"
-      binding := ← json.getObjValAs? String "binding"
-      to := ← json.getObjValAs? String "to" }
-  | some "phases" =>
-    let source ← json.getObjValAs? String "source"
-    let phases ← json.getObjValAs? (Array Json) "phases"
-    if phases.isEmpty then throw "expected at least one startup phase"
-    let phases ← phases.toList.mapM fun phase => do
-      return (⟨← phase.getObjValAs? String "target", ← phase.getObjValAs? (List Nat) "units"⟩ : StartupPhase)
-    return .phases source phases
-  | some "batch" =>
-    let moves ← json.getObjValAs? (Array Json) "moves"
-    if moves.isEmpty then throw "a batch needs at least one move"
-    let imports ← declaredImports json
-    let moves ← moves.toList.zipIdx.mapM fun (move, k) => do
-      if let .ok op := move.getObjVal? "op" then
-        unless op == .str "move" do throw s!"move {k + 1}: a batch holds only moves"
-      if let .ok _ := move.getObjVal? "imports" then
-        throw s!"move {k + 1}: declare `imports` at the batch level, not on a child move"
-      (moveOperation move).mapError fun why => s!"move {k + 1}: {why}"
-    return .batch moves imports
-  | some "move" | none =>
-    -- A move that redeclares existing modules' imports is a batch of one, on the graph route.
-    match ← declaredImports json with
-    | [] => return .move (← moveOperation json)
-    | imports => return .batch [← moveOperation json] imports
-  | some other => throw s!"unknown operation `{other}`"
-
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
-
-private def operations (json : Json) : Except String (List Operation) := do
-  let .arr rows := json | throw "expected a JSON array of operations"
-  if rows.isEmpty then throw "expected at least one operation"
-  rows.toList.zipIdx.mapM fun (item, i) =>
-    (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
 /-- The module name of a dependency-free input at path `name`: its first operation's module.
 An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
@@ -172,106 +112,6 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
 
 private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
-
-/-- A deployment chooses both the reference world and how to lower ambient
-names. The default and Window retain open-world binding observations. -/
-private inductive Deployment where
-  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool) (freshGlobals absentGlobals : List String)
-  | standalone
-  | nodeNativeSource (observations : NodeObservations)
-  | nodeVm (observations : NodeObservations)
-  | window (configured : WindowDeployment)
-
-private def standaloneJson : Json :=
-  Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
-
-private def nodeSourceFields : List (String × Json) :=
-  [("version", .num 1), ("node", .str "22.23.5"),
-   ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-   ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
-   ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
-
-/-- Only the isolated VM accepts additional callable observations. WeakMap
-keeps its existing tagLookup and weakMapToString records. -/
-private def vmCallables : List (String × CoreJS.NativeSource.Receiver) :=
-  [("create", .create), ("map", .map), ("set", .set)]
-
-private def optionalNodeSources (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
-  [("weakMapSource", .weakMap)] ++
-    (if isolated then (("object", .object) :: ("defineProperty", .defineProperty) :: vmCallables).map
-      fun (key, r) => (key ++ "Source", r) else [])
-
-private def optionalNodeTags (isolated : Bool) : List (String × CoreJS.NativeSource.Receiver) :=
-  ("defineProperty", .defineProperty) :: (if isolated then vmCallables else [])
-
-/-- Optional observations apply only within the selected Node realm. -/
-private def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
-  let fields := if isolated then
-      ("profile", Json.str "node-isolated-vm") ::
-        ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
-    else ("profile", Json.str "node-native-source") :: nodeSourceFields
-  let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
-    if observations.extraSources.contains receiver then
-      let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-        ("receiver", .str receiver.identity), ("arguments", .arr #[]), ("source", .str receiver.source)]
-      (key, observation) :: fields
-    else fields) fields
-  let lookup := fun (receiver key : String) (own : Bool) =>
-    [("receiver", Json.str receiver), ("key", .str key),
-     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool own)]
-  let fields := if observations.weakMapTag then
-      let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
-      ("tagLookup", Json.mkObj tag) :: fields
-    else fields
-  let fields := (optionalNodeTags isolated).foldl (fun fields (key, receiver) =>
-    if let some method := observations.tags.lookup receiver then
-      let tag := lookup receiver.identity CoreJS.WellKnownSymbol.toStringTag.description method.own
-      let tag := if method.ordinaryCallable then ("ordinaryCallable", Json.bool true) :: tag else tag
-      (key ++ "Tag", Json.mkObj tag) :: fields
-    else fields) fields
-  let fields := if observations.inheritedCall then
-      let method := lookup CoreJS.Object.prototypeToStringHandle "call" false
-      ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
-    else fields
-  let fields := if observations.weakMapToString then
-      let call := Json.mkObj [("callee", .str CoreJS.Object.prototypeToStringHandle),
-        ("receiver", .str CoreJS.CollectionKind.weakMap.identity), ("arguments", .arr #[]),
-        ("result", .str "[object Function]")]
-      ("weakMapToString", call) :: fields
-    else fields
-  Json.mkObj fields
-
-private def Deployment.parse (json : Json) : Except String Deployment := do
-  let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
-  if name == "window" then return .window (← WindowDeployment.parse json)
-  if name == "node-native-source" || name == "node-isolated-vm" then
-    let methodTag (key : String) : Option MethodTag := do
-      let tag ← (json.getObjVal? key).toOption
-      let own ← (tag.getObjValAs? Bool "own").toOption
-      return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
-    let isolated := name == "node-isolated-vm"
-    let observations : NodeObservations := {
-      weakMapTag := (json.getObjVal? "tagLookup").isOk
-      tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
-        (methodTag (key ++ "Tag")).map (receiver, ·)
-      inheritedCall := (json.getObjVal? "inheritedCall").isOk
-      weakMapToString := (json.getObjVal? "weakMapToString").isOk
-      extraSources := (optionalNodeSources isolated).filterMap fun (key, receiver) =>
-        if (json.getObjVal? key).isOk then some receiver else none }
-    if observations.weakMapToString && !observations.weakMapTag then
-      throw "weakMapToString requires the constructor's tagLookup observation"
-    if isolated then
-      unless json == nodeJson observations true do
-        throw "node-isolated-vm requires exact Node observations and codeGeneration.strings set to true"
-      return .nodeVm observations
-    unless json == nodeJson observations false do
-      throw "node-native-source requires the exact pinned Node source and prototype observations"
-    return .nodeNativeSource observations
-  unless name == CoreJS.HostProfile.standaloneECMAScript.label do
-    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source, node-isolated-vm or standalone-ecmascript)"
-  unless json == standaloneJson do
-    throw "standalone-ecmascript requires exactly version 1 and profile"
-  return .standalone
 
 private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
@@ -1118,7 +958,7 @@ def main (args : List String) : IO UInt32 := do
       | [js, op, out] => pure (js, op, some out)
       | _ => throw (IO.userError usage)
     let log ← readJson operationPath
-    let requests ← IO.ofExcept (operations log)
+    let requests ← IO.ofExcept (Operation.parseLog log)
     let rows := match log with
       | .arr rows => rows
       | _ => #[]

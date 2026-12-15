@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
 public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
+import Operations.RequestFields
 public import Lean.Data.Json
 
 public section
@@ -11,6 +12,9 @@ public section
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS Lean
+open RequestFields (optionalField)
+
+private def checkFields := RequestFields.checkFields "deployment"
 
 structure NumberFormatting where
   bits : UInt64
@@ -21,7 +25,6 @@ structure ArraySortObservation where
   property : String
   keys : List (List Nat)
   order : List Nat
-  deriving Lean.FromJson
 
 /-- Captures and consumption belong to the deployment, not to the ECMAScript realm. -/
 structure StartupReplay where
@@ -67,17 +70,6 @@ structure WindowDeployment where
   replay : StartupReplay := {}
   checkStartup : Bool
   json : Json
-
-private def checkFields (path : String) (fields : List String) (json : Json) : Except String Unit := do
-  let obj ← json.getObj?.mapError fun error => s!"{path}: {error}"
-  for (key, _) in obj.toList do
-    unless fields.contains key do throw s!"unknown deployment field {path}.{key}"
-
-private def optionalField (path : String) (json : Json) (key : String)
-    (decode : Json → Except String α) : Except String (Option α) :=
-  match json.getObjVal? key with
-  | .ok value => (some <$> decode value).mapError fun error => s!"{path}.{key}: {error}"
-  | .error _ => pure none
 
 private def parseNavigator (json : Json) : Except String NavigatorData := do
   checkFields "navigator" ["platform", "userAgent"] json
@@ -206,12 +198,24 @@ def parseStartupTimes (json : Json) : Except String (Array Nat) := do
   unless times.all (· ≤ 8640000000000000) do throw "Date.now outside the supported ECMAScript date range"
   return times
 
-def StartupReplay.parse (json : Json) : Except String StartupReplay := do
+private def parseArraySorts (json : Json) : Except String (Array ArraySortObservation) := do
+  let mut rows : Array ArraySortObservation := #[]
+  for row in ← json.getArr? do
+    checkFields s!"startup.arraySorts[{rows.size}]" ["property", "keys", "order"] row
+    let property ← row.getObjValAs? String "property"
+    let keys ← row.getObjValAs? (List (List Nat)) "keys"
+    let order ← row.getObjValAs? (List Nat) "order"
+    rows := rows.push ⟨property, keys, order⟩
+  return rows
+
+private def replayFields := ["random", "now", "numberFormatting", "arraySorts", "numericTupleSort"]
+
+private def parseReplayFields (json : Json) : Except String StartupReplay := do
   let path := "startup"
   let random ← optionalField path json "random" parseRandomDraws
   let now ← optionalField path json "now" parseStartupTimes
   let numberFormatting ← optionalField path json "numberFormatting" parseNumberFormatting
-  let arraySorts ← optionalField path json "arraySorts" Lean.fromJson?
+  let arraySorts ← optionalField path json "arraySorts" parseArraySorts
   let numericTupleSort ← optionalField path json "numericTupleSort" Json.getBool?
   return {
     random := random.getD #[]
@@ -219,6 +223,10 @@ def StartupReplay.parse (json : Json) : Except String StartupReplay := do
     numberFormatting := numberFormatting.getD #[]
     arraySorts := arraySorts.getD #[]
     numericTupleSort := numericTupleSort.getD false }
+
+def StartupReplay.parse (json : Json) : Except String StartupReplay := do
+  checkFields "startup" replayFields json
+  parseReplayFields json
 
 private def stringList (json : Json) : Except String (List String) := do
   (← json.getArr?).toList.mapM Json.getStr?
@@ -246,8 +254,8 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
 private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json : Json) :
     Except String (Startup.Config × StartupReplay) := do
   let path := "startup"
-  checkFields path ["random", "now", "numberFormatting", "arraySorts", "rootId", "windowStrings", "windowUndefined",
-    "undefinedGlobals", "expandos", "errorRealm", "recordListenerArguments", "numericTupleSort"] json
+  checkFields path (replayFields ++ ["rootId", "windowStrings", "windowUndefined", "undefinedGlobals",
+    "expandos", "errorRealm", "recordListenerArguments"]) json
   let root ← optionalField path json "rootId" Json.getStr?
   let errorRealm ← optionalField path json "errorRealm" fun value => do
     let name ← value.getStr?
@@ -270,7 +278,7 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
   let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
   let expandos ← optionalField path json "expandos" (parseExpandos root)
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
-  let replay ← StartupReplay.parse json
+  let replay ← parseReplayFields json
   return ({
     dom, errorRealm, root := root.map (·, "root")
     readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
@@ -329,11 +337,16 @@ def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : Host
       if expected != .undef && (w.hostIn owner key w.init).map Prod.fst == some false then
         throw s!"host promise contradicts deployment: {owner}.{key} is absent"
 
+def Deployment.version : Nat := 1
+
+def Deployment.profileName (json : Json) : Except String String :=
+  (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
+
 def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   checkFields "deployment" ["version", "profile", "origin", "devicePixelRatio", "navigator", "features", "dom", "startup"] json
   let version ← (json.getObjValAs? Nat "version").mapError fun error => s!"deployment.version: {error}"
-  unless version == 1 do throw s!"unsupported deployment.version {version}; expected 1"
-  let profile ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
+  unless version == Deployment.version do throw s!"unsupported deployment.version {version}; expected {Deployment.version}"
+  let profile ← Deployment.profileName json
   unless profile == "window" do throw s!"unsupported deployment.profile {repr profile}; expected window"
   let origin ← optionalField "deployment" json "origin" Json.getStr?
   let devicePixelRatioBits ← optionalField "deployment" json "devicePixelRatio" fun value => do
