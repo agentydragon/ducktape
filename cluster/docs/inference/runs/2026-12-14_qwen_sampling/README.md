@@ -189,7 +189,7 @@ tokens, prefix cache on disk, healthy endpoint and one ready replica.
 ### Tested on this machine
 
 With both Q5 shards staged on the model NVMe, I ran the
-[proposed GPU router](https://github.com/agentydragon/ducktape/pull/24857)
+[initial GPU router](https://github.com/agentydragon/ducktape/blob/0b2cf81473c68436d434c6e65e5ee9f7abb1b74b/cluster/cdk8s/ollama/gpu_router.py)
 in an isolated container with both 5090s and the pod's 48 GiB RAM limit.
 It serialized requests through the last streaming chunk. Switching from
 stock Flash-Next to Qwen4 took 46.6 s and switching back took 57.8 s,
@@ -198,14 +198,14 @@ the requested arguments and exact tool result. The million-token run
 above used the same llama.cpp build and quant directly. Neither run
 went through Agentplane.
 
-TabbyAPI uses EXL3 on Wyrm2. The tested Qwen4 weights are GGUF.
-A single TabbyAPI server would need a separate Qwen4 EXL3 checkpoint.
+The initial Qwen4 trial used GGUF. Running both families under TabbyAPI
+requires a separate Qwen4 EXL3 checkpoint.
 [ExLlamaV3 1.7.0](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.0)
 introduced Qwen4 support. [1.7.4](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.4)
 corrected multi-GPU sparse cache offload. The
 [5.13 bpw EXL3 checkpoint](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3/tree/34fe0e015c89c25f80704ef724f48934e90dca70)
 has 42.1 GiB of weight files. About 18 GiB remained on the NVMe after
-staging Q5. File size alone cannot establish the context that fits.
+staging Q5, so I used a scratch HDD for the EXL3 test.
 
 I rebased the three constrained tool-call commits onto upstream
 [9c60108](https://github.com/theroyallab/tabbyAPI/commit/9c601088440e225979cc217473a767878beb024b).
@@ -218,9 +218,78 @@ run separately on a Docker bridge. For each checkpoint I set
 Both the stock Flash-Next and Qwen4 tokenizers selected the Qwen3-Coder
 parser and passed 146 tool and grammar tests, including EOS masking.
 On the GPUs, stock Flash-Next with MTP completed a two-turn lookup and
-streamed the string `00123` with its leading zeroes. Qwen4 EXL3 generation,
-cache fit at 1M and throughput remain untested. I restored the deployed
-Flash-Next model and kept the deployment on v3.
+streamed the string `00123` with its leading zeroes.
+
+### Switching between Qwen4 and Flash-Next in TabbyAPI
+
+The same fork ran Qwen4 EXL3 and stock Flash-Next in sequence on both
+5090s with the deployment's 48 GiB host RAM limit. I mounted the two
+checkpoints and the Flash-Next template, omitted the startup model, and
+selected each checkpoint through Chat Completions. Qwen4 used its native
+template. I verified all 27 files against the pinned Hugging Face tree.
+
+- Qwen4 used a 1,048,576-token context, a 1,056,768-token Q8 cache,
+  one generation slot, 2,048-token chunks, a 22/30 GiB GPU split and
+  three draft tokens from its MTP head. The 19.4 GiB n-gram table lived
+  in host RAM. I sent `top_k=20` and `top_p=0.95` on the requests.
+- The two-turn lookup returned the expected argument and exact tool
+  result. Combining tool constraints and a response grammar gave HTTP
+  400 as expected. A streamed required call finished with `tool_calls`,
+  one `lookup` argument `{"item":"00123"}` and `[DONE]`. A short arithmetic
+  prompt worked with omitted effort, `low` and `xhigh`.
+- On the same 50,000-row prompt as above, Qwen4 returned the three
+  exact values in order. All 1,004,870 input tokens were uncached.
+  Prefill took 97.44 s (10,313 tok/s) and generation took 4.10 s
+  (352 tokens at 85.9 tok/s). It accepted 230 of 366 draft tokens.
+  The request took 102.92 s end to end with the model already loaded.
+  At two-second intervals, the minimum free memory during the request
+  was 4,454 MiB on GPU 0 and 14,640 MiB on GPU 1.
+- The llama.cpp trial took 204.46 s for prefill and decoded at
+  108.1 tok/s. The quant, runtime, MTP and generated lengths differ.
+  These single runs establish that the full input fits and retrieval
+  worked. They cannot isolate the cause of the speed difference.
+
+The initial Qwen4 load took 299.7 s from a scratch HDD. Switching away
+after the long prompt took 73.4 s just to unload Qwen4, including saving
+3,927 pages and 33 recurrent checkpoints to the same HDD. The deployment
+stores both the weights and the persistent prefix cache on NVMe.
+
+The next request named `qwen38-exl3-268` on the same server. The full
+switch including unload, a 63.6 s model load and the first short answer
+took 141.32 s. The active profile returned to 262,144 tokens with a
+270,336-token Q8 cache. Flash-Next passed the same conflicting-grammar
+and streamed `00123` checks.
+
+### All four checkpoints on NVMe
+
+I removed the two trial GGUF shards and verified all 27 EXL3 files
+again on NVMe before renaming the staging directory into place.
+An isolated server used the unmodified deployment config, the four
+read-only NVMe checkpoints and a separate scratch prefix cache.
+It listed all four IDs and loaded stock Flash-Next at startup.
+I asked for seven times nine after each switch.
+
+| Checkpoint in request order | Context   | Model load, s | Request including switch, s |
+| --------------------------- | --------- | ------------- | --------------------------- |
+| Flash-Next 2.68 bpw         | 262,144   | 88.8          | 2.57 (already loaded)       |
+| Qwen4 5.13 bpw              | 1,048,576 | 64.4          | 69.35                       |
+| Flash-Next 3.18 bpw         | 262,144   | 34.3          | 39.08                       |
+| Flash-Next 2.50 bpw ablated | 262,144   | 32.6          | 36.45                       |
+
+All four returned 63 with Q8 cache and active MTP. I repeated the
+conflicting-grammar and streamed string checks after each of the three
+switches. All passed. These requests used short prompts. A large cache
+flush, cold files or other GPU activity can change the timings.
+The 3.18 bpw variant had just 1,124 and 812 MiB free on GPUs 0 and 1
+at the lowest two-second samples during loading and warmup. This run
+did not retest full-context Flash-Next generation on the new runtime.
+I stopped the isolated server and restored the deployed stock checkpoint.
+
+Use one TabbyAPI service and switch by model ID. This keeps the fork's
+tool constraints for both families and avoids another model router.
+The test used sequential requests. Concurrent switches can still race
+between prompt preparation and generation. The test bypassed Agentplane
+and did not exercise compaction near the context limit.
 
 ### Other candidates
 
