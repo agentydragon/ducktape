@@ -824,6 +824,10 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
   | stringKeys i => exact perform_bindingOrKeys away call construct code _ rfl
   | writeVar i v
   | initVar i v => exact perform_bindingOrKeys away call construct code _ rfl
+  | enqueueMicrotask callback =>
+    exact (reachFrame_fromW r R cells A callback).bind fun v _ =>
+      (reachFrame_enqueueJobs [.microtask v]).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun _ => True) (Told.value (.prim .undef)) trivial
   | get o k => exact perform_get away call construct code hf root (intrinsic _) intrinsic o k
   | numericArray o =>
     exact (reachFrame_fromW r R cells A o).bind fun v safe =>

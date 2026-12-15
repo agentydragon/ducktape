@@ -17,6 +17,7 @@ def Job.nodes : Job → List HeapNode
   | .reaction _ capability handler argument =>
     capability.toList.flatMap PromiseCapability.nodes ++ handler.toList.flatMap Val.nodes ++ argument.nodes
   | .resolveThenable promise thenable then_ => .obj promise :: (thenable.nodes ++ then_.nodes)
+  | .microtask callback => callback.nodes
 
 namespace LinkedBehavior.JobObservation
 

@@ -63,6 +63,9 @@ theorem executeJob_le (le : n ≤ m) (job : Job) :
   have sim := mono (W := W) n m le
   cases job with
   | resolveThenable => exact M.le_refl _
+  | microtask callback =>
+    unfold executeJob
+    exact M.le_bind (attempt_le (sim.call _ _ _)) fun _ => M.le_refl _
   | reaction kind capability handler argument =>
     unfold executeJob
     refine M.le_bind (attempt_le ?_) ?_
@@ -98,7 +101,7 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
       simp only [drainJobs]
       split
       · rename_i empty
-        simp [M.bind_apply, stepJob, Array.isEmpty_iff.mp empty, Res.le, pure]
+        simp [M.bind_apply, stepJob, Array.isEmpty_iff.mp empty, Res.le]
       · exact .inl rfl
   | succ i ih =>
     cases j with
@@ -110,17 +113,24 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
       · exact M.le_refl _
       · exact ih (Nat.le_of_succ_le_succ budget)
 
-/-- Finishing the drain consumes even jobs enqueued by earlier jobs. This
-says nothing about pending promises with no runnable reaction. -/
-theorem drainJobs_empty {budget : Nat} {s t : State W}
-    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] := by
+/-- A successful checkpoint has neither pending jobs nor unhandled host
+callback errors. This says nothing about promises with no runnable reaction. -/
+theorem drainJobs_clean {budget : Nat} {s t : State W}
+    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] ∧ t.microtaskErrors = #[] := by
+  have finish {a : State W} (empty : a.jobs = #[]) (ok : finishCheckpoint a = .ok () t) :
+      t.jobs = #[] ∧ t.microtaskErrors = #[] := by
+    unfold finishCheckpoint at ok
+    split at ok
+    · rename_i clean
+      cases ok
+      exact ⟨empty, Array.isEmpty_iff.mp clean⟩
+    · cases ok
   induction budget generalizing s with
   | zero =>
     simp only [drainJobs] at done
     split at done
     · rename_i empty
-      cases done
-      exact Array.isEmpty_iff.mp empty
+      exact finish (Array.isEmpty_iff.mp empty) done
     · contradiction
   | succ budget ih =>
     rw [drainJobs, M.bind_apply] at done
@@ -131,9 +141,13 @@ theorem drainJobs_empty {budget : Nat} {s t : State W}
       | some => exact ih done
       | none =>
         obtain ⟨empty, rfl⟩ := stepJob_none_iff.mp step
-        cases done
-        exact empty
+        exact finish empty done
     | _ => simp [step] at done
+
+/-- Finishing the drain consumes even jobs enqueued by earlier jobs. -/
+theorem drainJobs_empty {budget : Nat} {s t : State W}
+    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] :=
+  (drainJobs_clean done).1
 
 /-- A normal result reported by the production machine has no queued jobs. -/
 theorem normal_empty {p : Program} {d : Display} {t : State W}

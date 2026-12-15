@@ -883,6 +883,14 @@ def executeJob (fuel : Nat) : Job → M W (ReactionResult W)
       | some c, .error e => some <$> call true fuel c.reject .undef [e]
     pure ⟨result, returned, resolverResult⟩
   | .resolveThenable .. => unknown "NewPromiseResolveThenableJob is not modeled"
+  | .microtask callback => do
+    -- HTML queueMicrotask: invoke with no arguments, report exceptions and
+    -- continue the checkpoint. There is no Promise capability to settle.
+    let result ← attempt (call true fuel callback .undef [])
+    let returned ← getState
+    if let .error e := result then
+      modifyState fun s => { s with microtaskErrors := s.microtaskErrors.push e }
+    pure ⟨result, returned, none⟩
 
 /-- Run a supplied job without dequeuing it. -/
 def runJob (fuel : Nat) (job : Job) : M W Unit :=
@@ -896,12 +904,18 @@ def stepJob (fuel : Nat) : M W (Option (Job × ReactionResult W)) := fun s =>
   | job :: later =>
     ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := later.toArray }
 
+/-- Reporting a callback exception does not abort dispatch. Until host error
+events are modeled, such a checkpoint cannot certify a normal startup. -/
+def finishCheckpoint : M W Unit := fun s =>
+  if s.microtaskErrors.isEmpty then .ok () s
+  else unknown "uncaught exception in queueMicrotask callback" s
+
 /-- Run queued jobs, oldest first, until none is left: at most `budget` of them. -/
 def drainJobs (fuel : Nat) : Nat → M W Unit
-  | 0 => fun s => if s.jobs.isEmpty then .ok () s else .fuel
+  | 0 => fun s => if s.jobs.isEmpty then finishCheckpoint s else .fuel
   | budget + 1 => do
     match ← stepJob fuel with
-    | none => pure ()
+    | none => finishCheckpoint
     | some _ => drainJobs fuel budget
 
 /-- `runProgram` on the machine: each top-level statement takes at most `fuel` steps. A machine that `suspends`

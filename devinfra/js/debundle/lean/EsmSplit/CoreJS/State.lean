@@ -24,8 +24,8 @@ inductive ReactionType where
   | reject
   deriving DecidableEq
 
-/-- A job the program enqueued (HostEnqueuePromiseJob, § 9.5.5). These are the two Job Abstract Closures
-ECMAScript creates (§ 27.2.2). An `await` continuation is a `reaction` whose handler resumes the async function,
+/-- The microtask queue interleaves host callbacks with ECMAScript jobs (§ 27.2.2).
+An `await` continuation is a `reaction` whose handler resumes the async function,
 as in Await (§ 27.7.5.3). -/
 inductive Job where
   /-- NewPromiseReactionJob (§ 27.2.2.1). `handler` is `none` for an empty handler, which passes `argument`
@@ -34,6 +34,7 @@ inductive Job where
   /-- NewPromiseResolveThenableJob (§ 27.2.2.2): call `then_` on `thenable` with resolving functions for the
   promise `promise`. -/
   | resolveThenable (promise : Addr) (thenable then_ : Val)
+  | microtask (callback : Val)
   deriving DecidableEq
 
 structure State (W : World) where
@@ -45,6 +46,8 @@ structure State (W : World) where
   out : Array String
   /-- The realm's job queue, oldest first. A synchronous run only enqueues: nothing here runs a job. -/
   jobs : Array Job := #[]
+  /-- Uncaught host callback exceptions, in report order. -/
+  microtaskErrors : Array Val := #[]
   /-- The state of the world. -/
   world : Host W
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/

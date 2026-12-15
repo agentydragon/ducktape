@@ -209,6 +209,9 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .initVar i v => do
     setCell (← opaqueCell cells i) (← fromW v)
     pure (.value (.prim .undef))
+  | .enqueueMicrotask callback => do
+    enqueueJobs [.microtask (← fromW callback)]
+    pure (.value (.prim .undef))
   | .get o k => requestGet (fun run => run) (getProp call) o k
   | .set o k v => do
     setProp call (← fromW o) (← fromW k) (← fromW v)
