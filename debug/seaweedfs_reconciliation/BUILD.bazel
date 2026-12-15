@@ -1,0 +1,29 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "reconcile",
+    srcs = ["reconcile.py"],
+)
+
+py_test(
+    name = "test_reconcile",
+    srcs = ["test_reconcile.py"],
+    deps = [
+        ":reconcile",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "cli",
+    srcs = ["cli.py"],
+    deps = [":reconcile"],
+)
+
+py_binary(
+    name = "audit",
+    main_module = "debug.seaweedfs_reconciliation.cli",
+    deps = [":cli"],
+)
