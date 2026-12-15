@@ -239,3 +239,24 @@ func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 		t.Fatalf("recovered command head: %v %v %v", opening, head, err)
 	}
 }
+
+func TestSessionCreationRequiresExactPlacement(t *testing.T) {
+	s := testStore(t, 3)
+	ctx := t.Context()
+	const id = "test-placement"
+	create := func() (*Session, error) {
+		return createSession(s, ctx, id, "original", sandboxUID, &sessionpb.SessionSpec{}, nil)
+	}
+	for range 2 {
+		session, err := create()
+		if err != nil || session.PlacementGeneration != 1 {
+			t.Fatalf("create or retry: %v, %v", session, err)
+		}
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE session_placement SET environment_uid=gen_random_uuid() WHERE session_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSession(ctx, id); err == nil {
+		t.Fatal("accepted placement for a same-name replacement")
+	}
+}
