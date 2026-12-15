@@ -567,10 +567,7 @@ func startEdge(
 			UpstreamClientID: upstreamClientID, UpstreamClientSecretFile: upstreamSecret,
 			BaseURL: edgeURL, IntegrationAppURL: "http://127.0.0.1:49152",
 			UpstreamIssuer: upstream.server.URL, UpstreamSubject: upstreamSubject,
-			ApprovingOperator: struct {
-				Issuer  string `yaml:"issuer"`
-				Subject string `yaml:"subject"`
-			}{Issuer: upstream.server.URL, Subject: operatorSubject},
+			ApprovingOperator: operatorPrincipal{Issuer: upstream.server.URL, Subject: operatorSubject},
 		},
 		MaxWaitSeconds: 30, DirectWaitSeconds: 30,
 	}

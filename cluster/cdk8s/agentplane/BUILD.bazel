@@ -705,7 +705,7 @@ py_library(
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
-        "//agentplane/mcp_edge:settings",
+        "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:cilium",
@@ -720,6 +720,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -1061,13 +1062,13 @@ py_library(
     testonly = True,
     srcs = ["mounted_settings.py"],
     deps = [
+        ":mcp_edge",
         "//agentplane/action_service:settings",
         "//agentplane/app:settings",
         "//agentplane/egress:settings",
         "//agentplane/environments:settings",
         "//agentplane/history_service:settings",
         "//agentplane/llm_ingress:settings",
-        "//agentplane/mcp_edge:settings",
         "//agentplane/notification_service:settings",
         "//agentplane/policy_controller:settings",
         "//agentplane/sampler:settings",
@@ -1875,15 +1876,15 @@ py_library(
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
         "//agentplane/env:config",
-        "//agentplane/firecracker:config",
+        "//agentplane/firecracker:config_pb2",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/crossplane:environment_template",
-        "//util:settings_contract",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

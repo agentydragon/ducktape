@@ -9,11 +9,13 @@ from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.environments.settings import Settings as EnvironmentSettings
 from agentplane.history_service.settings import Settings as HistorySettings
 from agentplane.llm_ingress.settings import Settings as IngressSettings
-from agentplane.mcp_edge.settings import Settings as McpEdgeSettings
 from agentplane.notification_service.settings import Settings as NotificationSettings
 from agentplane.policy_controller.settings import Settings as PolicySettings
 from agentplane.sampler.settings import Settings as SamplerSettings
 from agentplane.session_dispatcher.settings import Settings as SessionSettings
+
+# Aliased: this module's own `mcp_edge()` reader takes the module's name.
+from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
@@ -48,7 +50,7 @@ def llm_ingress(docs: Sequence[Document]) -> Document:
 
 
 def mcp_edge(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", McpEdgeSettings.config_file_env)
+    return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", MCP_EDGE_CONFIG_FILE_ENV)
 
 
 def notifications(docs: Sequence[Document]) -> Document:

@@ -171,7 +171,7 @@ py_test(
         "//agentplane/egress:settings",
         "//agentplane/env/runtime:harness",
         "//agentplane/llm_ingress:settings",
-        "//agentplane/mcp_edge:oauth_settings",
+        "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
@@ -197,6 +197,7 @@ py_test(
         "//util:settings_contract",
         "@pypi//bcrypt",
         "@pypi//more_itertools",
+        "@pypi//protobuf",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -362,8 +363,9 @@ py_library(
         ":mcp_fixture_servers",
         ":mcp_servers",
         ":rendered_fixture",
-        "//agentplane/mcp_edge:oauth_settings",
+        "//agentplane/mcp_edge:config_pb2",
         "//agentplane/system_tests/k3s:namespaces",
+        "//cluster/cdk8s:config_format",
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:environment",
         "//cluster/cdk8s/providers/agentplane:policy_set",
@@ -373,6 +375,7 @@ py_library(
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
         "@pypi//more_itertools",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

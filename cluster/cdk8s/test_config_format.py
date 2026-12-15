@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import protovalidate
 import pytest
 import pytest_bazel
 import yaml
+from google.protobuf.message import Message
 from pydantic import (
     AnyHttpUrl,
     BaseModel,
@@ -17,6 +19,7 @@ from pydantic import (
     model_serializer,
 )
 
+from agentplane.net.peertls import config_pb2
 from cluster.cdk8s.config_format import json_config, yaml_config
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
@@ -68,7 +71,7 @@ class FloatSettings(BaseModel):
     value: float
 
 
-def _render(format: str, data: BaseModel | dict[str, Any]) -> dict[str, Any]:
+def _render(format: str, data: BaseModel | Message | dict[str, Any]) -> dict[str, Any]:
     decoded = yaml.safe_load(yaml_config(data)) if format == "yaml" else json.loads(json_config(data))
     assert isinstance(decoded, dict)
     return decoded
@@ -173,6 +176,22 @@ def test_config_preserves_default_destination_discriminators(format: str, nested
     parsed = Config.model_validate(settings)
     assert isinstance(parsed.tokens[0].destination, SopsDestination)
     assert isinstance(parsed.tokens[1].destination, KubernetesDestination)
+
+
+@pytest.mark.parametrize("format", ["yaml", "json"])
+def test_messages_render_set_fields_in_field_number_order(format: str) -> None:
+    message = config_pb2.ClientTLS(server_uri="spiffe://agentplane/actions", ca_file="/ca/ca.crt")
+    assert list(_render(format, message)) == ["ca_file", "server_uri"]
+
+
+@pytest.mark.parametrize("render", [yaml_config, json_config])
+def test_messages_must_satisfy_their_rules(render: Any) -> None:
+    # Each field is valid; only the message rule pairing the service SVID fields rejects it.
+    message = config_pb2.ClientTLS(
+        ca_file="/ca/ca.crt", server_uri="spiffe://agentplane/actions", cert_file="/tls/tls.crt"
+    )
+    with pytest.raises(protovalidate.ValidationError):
+        render(message)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import bcrypt
 import pytest
 import pytest_bazel
 import yaml
+from google.protobuf import json_format
 from more_itertools import one
 from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
@@ -17,7 +18,7 @@ from python.runfiles import Runfiles
 from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.env.runtime.harness import Harness
 from agentplane.llm_ingress.settings import Settings as LlmIngressSettings
-from agentplane.mcp_edge.oauth_settings import OAuthSettings
+from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -407,7 +408,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     edge_settings_env = {
         entry["name"] for entry in edge_container["env"] if entry["name"].startswith("AGENTPLANE_MCP_EDGE_")
     }
-    assert edge_settings_env == {mcp_edge.Settings.config_file_env, mcp_edge.DATABASE_URL_ENV}
+    assert edge_settings_env == {mcp_edge.CONFIG_FILE_ENV, mcp_edge.DATABASE_URL_ENV}
     egress_pod = find_resource(docs, "Deployment", "egress")["spec"]["template"]["spec"]
     proxy = next(container for container in egress_pod["containers"] if container["name"] == "proxy")
     egress_config = mounted_settings.egress(docs)
@@ -623,9 +624,9 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert {"key": "oauth", "path": "oauth"} in edge_secret_volume["items"]
     edge_secret = find_resource(docs, "Secret", edge_secret_volume["secretName"])["stringData"]
     assert set(edge_secret) == {"oauth", "client-secret"}
-    edge_oauth = OAuthSettings.model_validate_json(edge_secret["oauth"])
+    edge_oauth = json_format.Parse(edge_secret["oauth"], config_pb2.OAuth())
     assert edge_oauth.base_url == _MCP.mcp_edge_origin
-    assert str(edge_oauth.upstream_client_secret_file) == "/etc/agentplane-mcp/client-secret"
+    assert edge_oauth.upstream_client_secret_file == "/etc/agentplane-mcp/client-secret"
     assert edge_secret["client-secret"]
     operator_config = yaml.safe_load(operator["config.yaml"])
     clients = {client["id"]: client for client in operator_config["staticClients"]}

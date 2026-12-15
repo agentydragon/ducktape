@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "protosettings",
+    srcs = ["protosettings.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/protosettings",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@build_buf_go_protoyaml//:protoyaml",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+    ],
+)
+
+go_test(
+    name = "protosettings_test",
+    srcs = ["protosettings_test.go"],
+    embed = [":protosettings"],
+    deps = ["//agentplane/protosettings/testdata:fixture_go_proto"],
+)

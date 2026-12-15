@@ -32,9 +32,8 @@ from agentplane.app.testing.http2_proxy import http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
 from agentplane.identity.operator.settings import OperatorOidcSettings
-from agentplane.mcp_edge import settings as edge_settings
+from agentplane.mcp_edge import config_pb2
 from agentplane.mcp_edge.api.connection import connection_service_pb2
-from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, ClientTLS, ServerTLSListener
 from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
@@ -173,23 +172,20 @@ async def external_mcp(
 
         async def start_service(
             binary: Path,
-            settings: actions_settings.Settings | edge_settings.Settings,
             *,
+            config_file_env: str,
+            settings: str,
             database_env: str,
             readiness: Readiness,
             pass_fds: tuple[int, ...] = (),
         ) -> None:
             name = Path(str(binary)).name
             config = tmp_path / f"{name}.yaml"
-            config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+            config.write_text(settings)
             await resources.enter_async_context(
                 go_process(
                     binary,
-                    env={
-                        settings.config_file_env: str(config),
-                        database_env: database_url(),
-                        "SSL_CERT_FILE": str(issuer_ca),
-                    },
+                    env={config_file_env: str(config), database_env: database_url(), "SSL_CERT_FILE": str(issuer_ca)},
                     stderr=undeclared_outputs_dir() / f"external-{name}.log",
                     readiness=readiness,
                     pass_fds=pass_fds,
@@ -232,7 +228,8 @@ async def external_mcp(
         app_cert, app_key = service_certificates[APP_URI]
         await start_service(
             runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
-            actions,
+            config_file_env=actions.config_file_env,
+            settings=yaml.safe_dump(actions.model_dump(mode="json", exclude_none=True)),
             database_env=actions.database_url_env,
             pass_fds=(action_fd,),
             readiness=GrpcHealth(
@@ -251,35 +248,34 @@ async def external_mcp(
         edge_cert, edge_key = service_certificates[MCP_EDGE_URI]
         secret = tmp_path / "edge-upstream-secret"
         secret.write_text("fixture-edge-client-secret")
-        edge = edge_settings.Settings(
-            actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI),
+        edge = config_pb2.Settings(
+            actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI).config(),
             rpc_tls=ServerTLSListener(
                 listen=edge_target, cert_file=edge_cert, key_file=edge_key, client_ca_file=ca_file
-            ),
+            ).config(),
             operator_services=[APP_URI],
             actions_target=action_target,
             docs_url=echo_origin,
             docs_timeout_seconds=5,
-            policy_service=policy.peer(MCP_EDGE_URI),
+            policy_service=policy.peer(MCP_EDGE_URI).config(),
             host="127.0.0.1",
             http_port=edge_http_port,
-            operator_oidc=operator,
-            identity_claims=edge_settings.IdentityClaims(
-                mode=edge_settings.IdentityClaimsMode.ON, call_timeout_seconds=5, sync_period_seconds=1
-            ),
-            oauth=OAuthSettings(
+            operator_oidc=operator.config(),
+            identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=1),
+            oauth=config_pb2.OAuth(
                 upstream_client_id="test-mcp-edge",
-                upstream_client_secret_file=secret,
+                upstream_client_secret_file=str(secret),
                 base_url=edge_url,
                 integration_app_url=app_url,
                 upstream_issuer=issuer,
                 upstream_subject=_OPERATOR_SUBJECT,
-                approving_operator=OperatorPrincipal(issuer=issuer, subject=_OPERATOR_SUBJECT),
+                approving_operator=config_pb2.OperatorPrincipal(issuer=issuer, subject=_OPERATOR_SUBJECT),
             ),
         )
         await start_service(
             runfiles / "ducktape/agentplane/mcp_edge/cmd/mcp-edge_/mcp-edge",
-            edge,
+            config_file_env="AGENTPLANE_MCP_EDGE_CONFIG_FILE",
+            settings=json_format.MessageToJson(edge, preserving_proto_field_name=True),
             database_env="AGENTPLANE_MCP_EDGE_DATABASE_URL",
             readiness=HttpReadiness(edge_url + "/readyz"),
         )

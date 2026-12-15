@@ -1,0 +1,68 @@
+// Peer TLS blocks shared by Agentplane service settings files.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.net.peertls;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig";
+
+// Verifies a backend SVID, optionally authenticating with the caller's service SVID.
+message ClientTLS {
+  option (buf.validate.message).cel = {
+    id: "client_tls.service_svid"
+    message: "service SVID requires cert_file, key_file and client_uri together"
+    expression: "(has(this.cert_file) || has(this.key_file) || has(this.client_uri)) == (has(this.cert_file) && has(this.key_file) && has(this.client_uri))"
+  };
+
+  string ca_file = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string server_uri = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^spiffe://agentplane/(docs|runner-gateway|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|sandbox-controller)$"
+  ];
+  string cert_file = 3 [(buf.validate.field).string.prefix = "/"];
+  string key_file = 4 [(buf.validate.field).string.prefix = "/"];
+  // A service SPIFFE ID: service IDs never use the agent Identity workload grammar.
+  string client_uri = 5 [(buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"];
+}
+
+// A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.
+message PolicyServicePeer {
+  option (buf.validate.message).cel = {
+    id: "policy_service.caller_svid"
+    message: "policy_service.tls requires the caller's service SVID"
+    expression: "has(this.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "policy_service.server_uri"
+    message: "policy_service.tls.server_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/policy-controller'"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// An additional gRPC listener serving a workload-CA server SVID and bearer-authenticated RPCs.
+message ServerTLSListener {
+  string listen = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string cert_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string key_file = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string client_ca_file = 4 [(buf.validate.field).string.prefix = "/"];
+}

@@ -436,6 +436,8 @@ py_library(
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
         "@pypi//cdk8s",
+        "@pypi//protobuf",
+        "@pypi//protovalidate",
         "@pypi//pydantic",
     ],
 )
@@ -448,8 +450,11 @@ py_test(
     deps = [
         ":config_format",
         "//:conftest",
+        "//agentplane/net/peertls:config_pb2",
         "//cluster/rotators/attic_jwt_rotation:config",
         "//util:settings_contract",
+        "@pypi//protobuf",
+        "@pypi//protovalidate",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

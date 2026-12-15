@@ -174,6 +174,14 @@ go_deps.gazelle_override(
     path = "github.com/grpc-ecosystem/grpc-gateway/v2",
 )
 
+# cel-go ships BUILD files with go_default_library targets; protovalidate-go's generated BUILD
+# refers to import-named targets, so regenerate cel-go's.
+go_deps.gazelle_override(
+    build_file_generation = "clean",
+    directives = ["gazelle:proto disable"],
+    path = "cel.dev/cel-go",
+)
+
 # KubeVirt ships gomock and helper files for its test client in the production
 # package. They depend on removed APIs and are not used by the typed kubecli
 # implementation.
@@ -567,6 +575,9 @@ go_deps.module(
 # entries (gazelle needs them visible for resolution).
 use_repo(
     go_deps,
+    "build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go",
+    "build_buf_go_protovalidate",
+    "build_buf_go_protoyaml",
     "cc_mvdan_garble",
     "cc_mvdan_sh_v3",
     "co_honnef_go_tools",
