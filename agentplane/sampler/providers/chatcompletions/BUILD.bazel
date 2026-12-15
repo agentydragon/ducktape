@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "compaction.go",
         "context.go",
+        "sampling.go",
         "stored.go",
         "stream.go",
     ],

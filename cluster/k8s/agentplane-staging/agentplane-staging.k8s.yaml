@@ -6209,6 +6209,10 @@ data:
               "template": "Summary of earlier conversation:\n{{.Summary}}"
             }
           },
+          "chat_sampling": {
+            "top_p": 0.95,
+            "top_k": 20
+          },
           "exec_encoding": "json",
           "reasoning_efforts": [
             "",
@@ -6232,6 +6236,10 @@ data:
               "template": "Summary of earlier conversation:\n{{.Summary}}"
             }
           },
+          "chat_sampling": {
+            "top_p": 0.95,
+            "top_k": 20
+          },
           "exec_encoding": "json",
           "reasoning_efforts": [
             "",
@@ -6254,6 +6262,10 @@ data:
               "role": "assistant",
               "template": "Summary of earlier conversation:\n{{.Summary}}"
             }
+          },
+          "chat_sampling": {
+            "top_p": 0.95,
+            "top_k": 20
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
