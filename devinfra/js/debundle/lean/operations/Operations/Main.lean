@@ -130,7 +130,15 @@ private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : C
     let base := referenceWorld ps errorRealm allowCompilation
     if keys.isEmpty && absent.isEmpty then base
     else FreshGlobal.without (FreshGlobal.world base keys) absent
-  | .standalone => referenceWorld []
+  | .standalone =>
+    let base := referenceWorld []
+    -- Observe the intrinsic, never the mutable global binding. Writes to the
+    -- host function stop; the prototype itself is an ordinary heap object.
+    { base with hostRef := fun ref state =>
+        match ref with
+        | .property CoreJS.IntrinsicName.array "isArray" => some (.identity CoreJS.Array.isArrayHandle, state)
+        | .property CoreJS.IntrinsicName.array "prototype" => some (.identity CoreJS.Array.prototypeHandle, state)
+        | _ => base.hostRef ref state }
 
 private def Deployment.json? : Deployment → Option Json
   | .reference .. => none

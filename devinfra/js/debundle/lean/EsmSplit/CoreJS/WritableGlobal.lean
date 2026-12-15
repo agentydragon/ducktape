@@ -43,20 +43,25 @@ theorem newBeforeArguments {s : State W} {o : Obj} {value : Val} {cell : Addr}
   · rw [evalExpr, M.bind_apply, read kind.name env n record ordinary field]
   · rw [evalExpr, M.bind_apply, lexical]
 
+/-- The initial Array binding shares the hand-written prototype's host
+constructor. Other enabled ordinary globals use their spec heap objects. -/
+def ordinaryValue (key : String) : Val :=
+  if key == "Array" then .host IntrinsicName.array else .obj (SpecRealm.addr (IntrinsicName.ofPath key))
+
 /-- Each ordinary name enabled by standalone lowering has its exact
-intrinsic address and writable descriptor in the initial heap. -/
+intrinsic value and writable descriptor in the initial heap. -/
 theorem ordinaryInitial (W : World) (env : Env) (regions n : Nat) (display : Display)
     (key : String) (enabled : key ∈ HostProfile.ordinaryBuiltins) :
     let s := initialState W regions display
-    let obj := SpecRealm.addr (IntrinsicName.ofPath key)
+    let value := ordinaryValue key
     (s.objAt globalObject).bind (fun o => o.props.lookup (.str key)) =
-      some (.data (.obj obj) true false true) ∧
-    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s = .ok (.obj obj) s := by
+      some (.data value true false true) ∧
+    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s = .ok value s := by
   have record : (initialState W regions display).objAt globalObject = some SpecRealm.globalObjectObj := by
     rw [SpecRealm.HeapMap.reservedSlot W regions display (a := globalObject) rfl (by decide)]
     rfl
   have field : SpecRealm.globalObjectObj.props.lookup (.str key) =
-      some (.data (.obj (SpecRealm.addr (IntrinsicName.ofPath key))) true false true) := by
+      some (.data (ordinaryValue key) true false true) := by
     simp [HostProfile.ordinaryBuiltins] at enabled
     rcases enabled with rfl | rfl | rfl <;> rfl
   exact ⟨by rw [record]; exact field, read key env n record rfl field⟩

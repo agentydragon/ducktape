@@ -141,7 +141,13 @@ def freshObjects : Array Obj :=
 /-- SetDefaultGlobalBindings on an object whose [[Prototype]] is %Object.prototype%. The prototype is
 implementation-defined (§ 9.3.3); Node's and browsers' chains reach %Object.prototype%. -/
 def globalObjectObj : Obj :=
-  { proto := some objectProto, props := globalProperties.map Property.toEntry }
+  -- Use the same intrinsic as the hand-written Array.prototype.constructor.
+  -- The global data property and the prototype link remain separate writable slots.
+  let entry (p : Property) := match p with
+    | .data key (.intrinsic "%Array%") w e c =>
+      (key.toPropertyKey, CoreJS.Property.data (.host IntrinsicName.array) w e c)
+    | other => other.toEntry
+  { proto := some objectProto, props := globalProperties.map entry }
 
 end CoreJS.SpecRealm
 

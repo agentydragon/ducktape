@@ -163,6 +163,12 @@ resolving the global does not guarantee support for every method.
 Operations decodes the source and rereads the emitted files under this same
 profile. The default and Window deployments still use ambient observations.
 
+Initially `[].constructor === Array`. Assigning to the global leaves the
+prototype link alone. Assigning to `Array.prototype.constructor` changes what
+existing arrays inherit. The model supports reading the intrinsic's
+`isArray` and `prototype` properties. Assigning to a static method on the
+intrinsic stops startup.
+
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
 read such as `globalThis` stops startup. The CLI refuses extra fields,
