@@ -3738,6 +3738,52 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_callback_delivery",
+    testonly = True,
+    srcs = ["Operations/CallbackDelivery.lean"],
+    module_system = True,
+    deps = [":operations_reply_tree"],
+)
+
+lean_proof_test(
+    name = "callback_delivery_axioms_test",
+    modules = ["Operations.CallbackDelivery"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.handoff",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.deliver",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.prepend",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.rethrow",
+    ],
+    deps = [":operations_callback_delivery"],
+)
+
+lean_library(
+    name = "operations_callback_simulation",
+    testonly = True,
+    srcs = ["Operations/CallbackSimulation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callback_delivery",
+        "//devinfra/js/debundle/lean:corejs_interaction",
+    ],
+)
+
+lean_proof_test(
+    name = "callback_simulation_axioms_test",
+    modules = ["Operations.CallbackSimulation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackSimulation.Reached.runProgram",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.advance_close",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.resume_close",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.certify",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.check",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.Covered.installed",
+    ],
+    deps = [":operations_callback_simulation"],
+)
+
+lean_library(
     name = "operations_reentry_confirm",
     testonly = True,
     srcs = ["Operations/ReentryConfirm.lean"],
@@ -3935,6 +3981,8 @@ executable_test(
     src = "Operations/PrefixOutcomesTest.lean",
     module_system = True,
     deps = [
+        ":operations_callback_delivery",
+        ":operations_callback_simulation",
         ":operations_graph_realization",
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
