@@ -17,6 +17,14 @@ verified that sending `top_k: 20` and `top_p: 0.95` reached Tabby as
 request parameters and omitting them left both unset. This check used a
 workstation client key and did not run an Agentplane Session.
 
+I repeated that pair after restoring Tabby. A second pair with the
+same upstream model via LiteLLM Responses, capped at 17 output tokens,
+forwarded only `top_p` in the configured arm. Tabby logged neither option
+on the control. Agentplane's `-256k-chat-completions` alias can forward
+both parameters on stock when the sampler supplies them. The shorter `-256k` ID in the central sampler
+uses Responses. The proxy itself takes the upstream ID ending in `-256k`
+on either endpoint.
+
 ## Replay method
 
 Three private, previously failed Agentplane Chat Completions prefixes
@@ -170,6 +178,11 @@ For Agentplane, start with a separate Qwen4 route at high effort.
 Budget for prompt and output together and check multi-turn reuse and
 compaction before advertising the full window. The trial used one
 server at a time on the same two GPUs.
+
+After the trial I stopped the temporary server and reloaded
+`qwen38-exl3-268` with the deployment defaults. I verified the 262,144
+window, Q8 cache, three draft modules, completed warmup, accepted draft
+tokens, prefix cache on disk, healthy endpoint and one ready replica.
 
 ## DeepSeek feasibility on the same machine
 
