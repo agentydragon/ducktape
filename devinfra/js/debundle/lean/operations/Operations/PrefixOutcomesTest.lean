@@ -1,6 +1,8 @@
 module
 
 import Operations.StartupTransfer
+import Operations.CallbackDelivery
+import Operations.CallbackSimulation
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
@@ -712,6 +714,89 @@ def exercise (wrong : Bool) : IO Unit := do
 
 end Confirmation
 
+namespace SimulationTest
+
+open CallbackDelivery CallbackSimulation
+
+private def host : TreePrefix.Host where
+  resolve := (driver .none).resolve
+  talk := fun _ msg s =>
+    match msg with
+    | .host "register" (.prim .undef) [.handle 0] false =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool false)], s)
+    | .value (.prim (.bool false)) =>
+      (.call (.handle 0) (.prim .undef) [.prim (.bool true)], s)
+    | .threw (.prim (.str "delivery")) => (.done (.prim (.bool true)), s)
+    | .host "confirm" .. | .host "audit" .. => (.done (.prim .null), s)
+    | _ => (.unknown "unexpected request", s)
+
+-- One concrete host for strict publication. The interaction additionally
+-- admits other deliveries, catching, rethrowing and later denials.
+private def choices : Choices := fun e =>
+  match e.message, e.value with
+  | .host "register" .., .null => [.call .undef [.bool false], .call .undef [.bool true]]
+  | .value (.prim (.bool false)), .bool false => [.done (.bool true), .call .undef [.bool true]]
+  | .threw (.prim (.str "delivery")), .bool true => [.raise (.str "delivery"), .done (.bool true)]
+  | .host "confirm" .., .bool _ => [.done .null, .raise (.str "expired"), .call .undef [.bool true]]
+  | .host "audit" .., .bool _ => [.done .null, .raise (.str "closed")]
+  | _, _ => []
+
+def exercise : IO Unit := do
+  let text := "export const marker = true; export let status = null; export let twin = null; " ++
+    "function receive(next) { status = next; if (next) throw 'delivery'; return next; } " ++
+    "const saved = register; const finish = confirm; const other = audit; " ++
+    "export const result = saved(receive); export const stamp = status; " ++
+    "export const answer = finish(receive); export const last = other(receive); " ++
+    "export { status as exposed, status as current };"
+  let world := host.world []
+  stage text world (units := [1, 2, 3]) fun state _ files => do
+    let d := state.startupDisplay
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
+    let reached ← reachRegistration state.installed (w := world) (display := d)
+    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    match found : state.before.modules.find? (·.name == state.entry) with
+    | none => throw (IO.userError "missing entry")
+    | some original =>
+      match resolved : EntryExports.resolve original.name pair.before.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let some cell := cells.lookup "status" | throw (IO.userError "missing status")
+        let k : BindingSpec := ⟨reached.address, 0, "status", cell, "exposed", "current"⟩
+        let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
+        let plan : Plan := [(1, "confirm"), (0, "audit")]
+        let inspect := fun depth binding replies =>
+          CallbackSimulation.check cut world d 96 count depth "register" binding replies plan
+        let ⟨all⟩ ← IO.ofExcept (inspect 8 k choices)
+        have _installed := all.installed files files.installed pair (List.mem_of_find?_eq_some found) resolved alias
+        let spec : Protocol := ⟨"register", .undef, [.obj reached.address], []⟩
+        let c ← IO.ofExcept (ReplyTree.root cut world d 96 count spec)
+        let sent ← IO.ofExcept (handoff k c)
+        let first ← IO.ofExcept (deliver k sent.obj 96 (.host "register" (.prim .undef) [.handle 0] false)
+          sent.handed sent.held)
+        let second ← IO.ofExcept (deliver k sent.obj 95 first.event first.after first.kept)
+        unless first.value == .bool false && second.value == .bool true do
+          throw (IO.userError "lost a write during reentry")
+        unless second.event matches .threw (.prim (.str "delivery")) do
+          throw (IO.userError "lost callback throw")
+        unless CallbackDelivery.aliases { k with alias := "twin" } cells matches .error _ do
+          throw (IO.userError "accepted a different public cell")
+        unless inspect 8 { k with lexical := "twin" } choices matches .error "different captured binding" do
+          throw (IO.userError "accepted a different capture")
+        unless inspect 8 { k with slot := 1 } choices matches .error "different handed slot" do
+          throw (IO.userError "accepted a different handed slot")
+        unless inspect 2 k choices matches .error "uncovered interaction" do
+          throw (IO.userError "accepted a partial search")
+        let missing : Choices := fun e =>
+          if e.operation == "audit" && e.value == .bool true then [] else choices e
+        unless inspect 8 k missing matches .error "missing response" do
+          throw (IO.userError "accepted an unanswered third request")
+        unless CallbackSimulation.check cut world d 96 count 8 "register" k choices
+            [(1, "confirm"), (0, "elsewhere")] matches .error "unavailable response" do
+          throw (IO.userError "accepted a fabricated third request")
+
+end SimulationTest
+
 public def main : IO Unit := do
   exercise false
   exercise true
@@ -726,3 +811,4 @@ public def main : IO Unit := do
   Repeated.exercise
   Confirmation.exercise false
   Confirmation.exercise true
+  SimulationTest.exercise
