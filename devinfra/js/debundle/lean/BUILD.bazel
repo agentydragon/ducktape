@@ -5031,6 +5031,7 @@ lean_proof_test(
         "CoreJS.allocOnly_extends",
         "CoreJS.State.objectCount_pos_of_objAt",
         "CoreJS.getProp_ownData",
+        "CoreJS.classParents_collections",
         "CoreJS.classParents_ownPrototype",
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",

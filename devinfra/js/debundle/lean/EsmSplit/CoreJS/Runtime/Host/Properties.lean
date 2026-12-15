@@ -197,8 +197,12 @@ def hostMember (name k : String) : M W Val :=
             (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
-        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
-        -- fixed on the intrinsic constructor. Its methods remain writable.
+        -- [Map.prototype](https://tc39.es/ecma262/#sec-map.prototype) and
+        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) are fixed
+        -- data properties. No getter can run here. Reuse the live prototype
+        -- objects, including any writes to their methods.
+        else if name == CollectionKind.map.identity && k == "prototype" then
+          pure (.obj (collectionProto .map))
         else if name == CollectionKind.set.identity && k == "prototype" then
           pure (.obj (collectionProto .set))
         else readObservedRef (.property name k)
