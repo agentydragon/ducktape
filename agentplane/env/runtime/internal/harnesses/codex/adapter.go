@@ -170,6 +170,9 @@ func (a *codexAdapter) Handshake(ctx context.Context) (nativeID string, resultEr
 	if nativeThreadID == "" {
 		return "", fmt.Errorf("Codex %s returned no thread id", method)
 	}
+	if threadID != "" && threadID != nativeThreadID {
+		return "", errors.New("Codex resumed a different thread")
+	}
 	a.mu.Lock()
 	a.threadID = nativeThreadID
 	a.historyMode = historyMode
