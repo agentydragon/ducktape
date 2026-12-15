@@ -76,6 +76,38 @@ split(replaced, [0], [true, false]);
 const refusal = split(replaced, [0, 3], null);
 assert.ok(refusal.refusal.scheduleFailure.crossedUnits.some((unit) => unit.id === 2));
 
+for (const array of ["[]", "Array()", "[1,2].slice(1)", "new Array(3)"]) {
+  const source = `const saved = Array; const values = ${array};
+    if (values.constructor === saved) throw "same constructor";
+    export { values };`;
+  assert.throws(
+    () => runInNewContext(source.replace("export { values };", "")),
+    (e) => e === "same constructor"
+  );
+  assert.equal(split(source, [0], null).reference.end, "threw");
+}
+
+split(
+  `const saved = Array;
+   const values = new saved(3);
+   Array = () => 1;
+   if (values.constructor !== saved || [].constructor === Array || Array() !== 1) throw "stale";
+   saved.prototype.constructor = Array;
+   if (values.constructor !== Array) throw "stale prototype";
+   saved.prototype.constructor = saved;
+   Array = saved;
+   export const result = [values.length, [].constructor === Array];`,
+  [0],
+  [3, true]
+);
+
+// A write to a static method on the host constructor must not leave the
+// original method visible to a saved alias.
+const changeStatic = `const saved = Array; Array.isArray = () => false;
+  if (saved.isArray([])) throw "stale method";`;
+runInNewContext(changeStatic);
+assert.equal(split(changeStatic, [0], null).reference.end, "stopped");
+
 // Reaching an unsupported host binding still prevents publication.
 const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [0], null);
 assert.equal(stopped.reference.end, "stopped");
