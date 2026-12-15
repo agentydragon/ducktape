@@ -12,6 +12,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//devinfra/bazel:workspace",
+        "//skills:skills_registry",
         "@pypi//httpx",
         "@pypi//pydantic",
     ],
@@ -178,7 +179,10 @@ py_library(
         "//skills:skills_registry.json",
     ],
     visibility = ["//:__subpackages__"],
-    deps = ["//devinfra/buildbuddy/ci:bes"],
+    deps = [
+        "//devinfra/buildbuddy/ci:bes",
+        "//skills:skills_registry",
+    ],
 )
 
 py_library(
@@ -312,6 +316,7 @@ py_test(
         ":release_content_hash",
         ":release_lookup",
         "//devinfra/buildbuddy/ci:bes",
+        "//skills:skills_registry",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

@@ -33,11 +33,12 @@ the installed skill descriptions and files.
 
 ## Registry
 
-`skills_registry.json` (hand-written) decides what is built and released. Each
-entry carries the skill `name`, release `pkg`, Bazel `target`, released `filename`,
-and optional `nix` setting (default `true`; `false` means released but not pinned
-or deployed by Nix). `release_assets.py` resolves each target's path from the
-build event stream. Consumers: `.github/workflows/release.yml`,
+`skills_registry.json` (hand-written; schema `skills_registry.py`) decides what is
+built and released. Each entry carries the skill `name`, its `<name>_skill` Bazel
+`target`, and optional `nix` (default `true`; `false` means released but not pinned
+or deployed by Nix). The release group `skill-<name>` and asset `<name>.skill` derive
+from `name`. `release_assets.py` resolves each target's path from the build event
+stream. Consumers: `.github/workflows/release.yml`,
 `devinfra/ci/artifacts.py` (pin sync), `flake.nix` / `nix/packages/default.nix`. A
 `skill_package` with no registry entry is valid — just not released or deployed.
 
