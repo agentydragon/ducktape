@@ -454,13 +454,22 @@ async def test_process_output_resume_files_and_incarnation_fence(
             await output.expect_prefix(client, b"first")
         # Closing the gRPC stream detaches the native session; resume keeps the
         # process identity and output cursor without starting the command again.
+        # Cancellation reaches the server asynchronously, so retry only the
+        # explicit already-attached rejection while the cancelled stream exits.
         opened.cancel()
-        resumed = client.OpenSession(
-            executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex, resume_session_id=session),
-            metadata=metadata,
-        )
-        resumed_responses = aiter(resumed)
-        response = await anext(resumed_responses)
+        async with asyncio.timeout(10):
+            while True:
+                resumed = client.OpenSession(
+                    executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex, resume_session_id=session),
+                    metadata=metadata,
+                )
+                resumed_responses = aiter(resumed)
+                response = await anext(resumed_responses)
+                if (
+                    response.status.outcome != executor_pb2.ExecutionStatus.OUTCOME_REJECTED
+                    or response.status.message != "session already attached"
+                ):
+                    break
         assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
         assert response.execution_session_id == session
         written = await client.WriteProcess(
