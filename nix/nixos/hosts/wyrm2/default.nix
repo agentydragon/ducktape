@@ -108,7 +108,7 @@ in
   # modeset=1 after it, last-wins), so =1 + the other mitigations is the
   # empirically host-stable config. modeset=1 is REQUIRED for the
   # direct-display gaming plan (5090 → monitor DP needs NVIDIA KMS) — see
-  # debug/atlas/gpu_strategy.md "Plan: direct display output". A brief
+  # nix/debug/wyrm2/direct_display_bringup/README.md. A brief
   # deliberate modeset=0 experiment ran 2026-07-02 (guest-lockup hypothesis),
   # abandoned in favor of the display.
   boot.kernelParams = [
