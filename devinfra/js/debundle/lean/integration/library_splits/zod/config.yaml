@@ -7,4 +7,4 @@ inputs:
 unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
-  main: [format]
+  main: [format, errors, iso_time]

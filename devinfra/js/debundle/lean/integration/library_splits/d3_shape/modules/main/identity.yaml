@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function identity(value) { return value; }"
+    bindings: [identity]

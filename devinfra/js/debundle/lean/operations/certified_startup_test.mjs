@@ -717,7 +717,7 @@ for (const [label, change, thrown] of [
   });
 }
 
-test("an ambient RegExp call cannot use the literal exchange proof", () => {
+test("an unsupported RegExp binding takes priority over a weak layout proof", () => {
   const source = `
     var pattern = new RegExp("needle", "gi");
     var read = (value) => value.length;
@@ -725,7 +725,9 @@ test("an ambient RegExp call cannot use the literal exchange proof", () => {
   `;
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+  assert.equal(verdict.reason, "reference startup stopped at schedule position 0: unsupported host reference RegExp");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup, undefined);
   const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
   assert.notEqual(preview.guarantee, "all-outcomes");
 });

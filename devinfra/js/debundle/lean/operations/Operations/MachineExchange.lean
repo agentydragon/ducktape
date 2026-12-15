@@ -253,10 +253,8 @@ private def checkRows? (B : UnitSummaries) (i j : Nat)
     (x : LocalEffect a n s) (y : LocalEffect b n s) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  if ok : EffectBridge.Covers B i a x.cell x.reads ∧ EffectBridge.Covers B j b y.cell y.reads ∧
-      EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j) ∧ B.conflict i j = false then
-    return ⟨commuteFootprints B i j x y ok.1 ok.2.1 ok.2.2.1 ok.2.2.2⟩
-  else none
+  let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
+  return ⟨commuteIndependent x y safe⟩
 
 private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =

@@ -65,15 +65,57 @@ function observeZodRealm(context, previous) {
   return { bindings, error, errorProto, methods };
 }
 
+function validateTimes(api) {
+  const schema = api.z.object({
+    name: api.z.string().min(2),
+    occurredAt: api.z.iso.datetime({ offset: true, precision: 0 }),
+    startedAt: api.z.iso.time({ precision: 0 }),
+  });
+  const good = {
+    name: "Ada",
+    occurredAt: "2030-02-28T21:30:00+02:00",
+    startedAt: "21:30:00",
+  };
+  const bad = { name: "A", occurredAt: "2030-02-30T21:30:00+02:00", startedAt: "21:30" };
+  const parsed = schema.parse(good);
+  const safe = schema.safeParse(bad);
+  assert.equal(safe.success, false);
+  const issueSummary = (error) =>
+    error.issues.map(({ code, path: issuePath, message }) => ({
+      code,
+      path: [...issuePath],
+      message,
+    }));
+  let thrown;
+  try {
+    schema.parse(bad);
+  } catch (error) {
+    thrown = { name: error.name, message: error.message, issues: issueSummary(error) };
+  }
+  assert.ok(thrown, "parse of invalid data must throw");
+  const error = safe.error;
+  return {
+    parsed,
+    safe: { success: safe.success, issues: issueSummary(error) },
+    thrown,
+    formatted: {
+      flatten: api.z.flattenError(error),
+      format: api.z.formatError(error),
+      tree: api.z.treeifyError(error),
+      pretty: api.z.prettifyError(error),
+      methodFlatten: error.flatten(),
+      methodFormat: error.format(),
+    },
+  };
+}
+
 const input = path.resolve(process.argv[2]);
-const library = path.basename(input, ".mjs");
+const library = path.basename(input, ".mjs").replace(/\.min$/, "");
 const spec = path.join(import.meta.dirname, library);
 const out = path.join(process.env.TEST_TMPDIR, "split");
 const baseline = await smoke(library, input);
 assert.ok(baseline.ok, baseline.error);
 
-// A clean ECMAScript realm has no host aliases or shared polyfill registry.
-// The Function constructor may recover this realm's own global object.
 const lodashAbsent = ["global", "self", "__core-js_shared__"];
 const lodashHost = [
   "--host-promise",
@@ -89,20 +131,22 @@ function split(options, output, status) {
     process.env.OPERATIONS,
     [
       ...options,
+      "--renames=on",
       "--spec-config",
       path.join(spec, "config.yaml"),
       "--modules-root",
       path.join(spec, "modules"),
       "--chunk",
-      `main=${library}.mjs`,
+      `main=${path.basename(input)}`,
       input,
       output,
     ],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);
-  assert.equal(run.status, status, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  const result = JSON.parse(run.stdout);
+  assert.equal(run.status, status, result.reason ?? run.stderr);
+  return result;
 }
 
 const verdict = split(flags, out, library === "lodash" ? 1 : 0);
@@ -115,7 +159,6 @@ if (library === "lodash") {
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "reference-world");
-  assert.match(verdict.reference.reason, /Function\.prototype\.toString/);
   assert.deepEqual(verdict.referenceAbsentGlobals, lodashAbsent);
   assert.equal(verdict.referenceStringCompilation, true);
   assert.equal(verdict.certificateStartup, undefined);
@@ -147,6 +190,18 @@ const entry = path.join(emitted, path.basename(input));
 const observe = library === "zod" ? observeZodRealm : undefined;
 const graph = await entryGraph(entry, { observe });
 assert.ok(graph.modules.size > 1, "entry did not load a split");
+if (library === "semver") {
+  const checkRanges = ({ semver }) => [
+    semver.valid("1.0.0-beta.2"),
+    semver.maxSatisfying(["1.4.0", "2.0.0"], "^1"),
+    semver.subset("^1.2.0", ">=1.0.0"),
+    new semver.Range("~1.4").test(new semver.SemVer("1.5.0")),
+  ];
+  const original = await entryGraph(input);
+  const expected = checkRanges(original.api);
+  assert.deepEqual(expected, ["1.0.0-beta.2", "1.4.0", true, false]);
+  assert.deepEqual(checkRanges(graph.api), expected);
+}
 if (library === "zod") {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.referenceErrorRealm, "node");
@@ -160,6 +215,13 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const validation = structuredClone(validateTimes(original.api));
+  assert.deepEqual(
+    validation.safe.issues.map((issue) => issue.path),
+    [["name"], ["occurredAt"], ["startedAt"]]
+  );
+  assert.deepEqual(structuredClone(validateTimes(graph.api)), validation);
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);

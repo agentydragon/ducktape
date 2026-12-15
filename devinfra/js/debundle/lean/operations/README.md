@@ -104,15 +104,18 @@ it does not authorize arbitrary callback batches or host responses.
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check
-startup in a fresh realm with writable integer typed-array globals.
+startup in a fresh realm with selected writable ECMAScript globals.
 
 ```json
 { "version": 1, "profile": "standalone-ecmascript" }
 ```
 
-Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
-`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
-A saved constructor retains its identity and uses its own intrinsic semantics.
+Every module shares the realm's bindings of `Array`, `String`, `Math`,
+`Uint8Array`, `Uint16Array`, `Int32Array` and `Uint32Array`. A lexical binding
+shadows the global. Replacing a global changes subsequent reads, while a
+saved reference retains its identity. For example, reading `Math.PI` uses
+the current `Math` object. Calls still require a modeled implementation;
+resolving the global does not guarantee support for every method.
 Operations decodes the source and rereads the emitted files under this same
 profile. The default and Window deployments still use ambient observations.
 
@@ -1529,16 +1532,16 @@ only if the surviving layout passes the publication checks.
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
 
-| `category`                            | The rename check refused because                                  |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| `opaque-name`                         | opaque code may name a function or class after the binding        |
-| `collision`                           | the readable name already names a binding or global of the module |
-| `duplicate-name`                      | another member of the same chunk claims the readable name         |
-| `inline-export`                       | an inline export publishes the binding                            |
-| `shorthand-property`                  | the binding appears in a shorthand property or pattern            |
-| `unknown-syntax`                      | syntax the frontend does not model mentions either name           |
-| `invalid-name`                        | the readable name is not a valid binding name                     |
-| `not-declared`, `module`, `unchanged` | the request does not match the current state                      |
+| `category`                            | The rename check refused because                           |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `opaque-name`                         | opaque code may name a function or class after the binding |
+| `collision`                           | the readable name could collide with a binding or global   |
+| `duplicate-name`                      | another member of the same chunk claims the readable name  |
+| `inline-export`                       | an inline export publishes the binding                     |
+| `shorthand-property`                  | the binding appears in a shorthand property or pattern     |
+| `unknown-syntax`                      | syntax the frontend does not model mentions either name    |
+| `invalid-name`                        | the readable name is not a valid binding name              |
+| `not-declared`, `module`, `unchanged` | the request does not match the current state               |
 
 A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
@@ -2223,8 +2226,11 @@ refuses a binding when:
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;
-- `to` already appears in the module as a binding, a reference or a global
-  the module reads, so a reference could be captured; or
+- `to` names a module binding, import, global reference or another alias
+  in the same original module, or a nested binding in a source unit that
+  declares or uses the identity being renamed. Moving a use to another file
+  does not exempt it. An unrelated unit can have a parameter named `scale`
+  when `a` becomes `scale`; sibling scopes in a single unit still conflict; or
 - syntax the frontend does not model mentions either name.
 
 Direct `eval` refuses the module before any operation, and modules cannot use

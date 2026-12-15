@@ -1,1 +1,1 @@
-semver.mjs
+semver.min.mjs

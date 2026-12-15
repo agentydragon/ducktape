@@ -1,11 +1,48 @@
 # Public placement ladder
 
-The goal is to debundle a package so that its output files group the code roughly
-as the upstream authors did. Use the package's release artifact, or build its
-upstream entry point at the pinned revision. Use that revision's source tree
-as the reference for file boundaries. Existing Ducktape fixtures can exercise
-individual operations. Their hand-picked inputs and expected outputs do not
-establish an upstream layout.
+## Library standard
+
+Recover the original JavaScript or TypeScript module tree as closely as the
+surviving code allows. Follow the upstream directory structure and keep each
+file's implementations together. A re-export alone does not recover a definition.
+
+Each rung tests the full user workflow: start with the minified bundle and
+checked-in YAML, run the public CLI, load the emitted entry and use the
+library as a consumer. The harness may prepare the input and compare results.
+Leave selector resolution, dependency planning and emission to debundle.
+
+The ladder is for end-to-end tests and evaluations only. Whenever a rung
+reveals a bug or missing feature, give it a separate unit test with a small,
+standalone fixture independent of the package. Exercise the affected component
+directly. Keep the regression assertions out of the library test.
+
+1. **Use one minified workload per library.** Pin the complete release bundle
+   or minify the complete upstream entry with a pinned build. An unminified
+   companion can help diagnose a failure. Retire the duplicate test once the
+   minified case works.
+2. **Write and commit the YAML.** Consult source maps and upstream code to
+   understand the bundle. Write `config.yaml` and the module specs by hand.
+   Do not generate specs from source maps, even as a one-time step.
+   Run [Operations](../../operations/README.md#moves-from-authored-selector-ownership)
+   on the bundle with `--spec-config`, `--modules-root`, the chunk bindings and
+   `--renames=on`. Declare the deployment assumptions. The split must work
+   without source maps, upstream sources, a generated operation log or a
+   package-specific program deciding placement or names.
+3. **Write [portable selectors](../../../docs/selectors.md).** Use the smallest
+   distinctive `source_matches` pattern that selects the intended implementation.
+   Anchor it on stable properties, literals or relationships to other bindings.
+   Leave incidental code open with holes such as `EXPR` or `STMT_LIST`. Give
+   captured bindings meaningful names. Avoid minifier spellings, ordinal lists
+   and copies of long function bodies. Validate against the exact pinned input;
+   review each new pin even when the selectors still match.
+4. **Exercise the public entry.** Require certified startup, a real split
+   reachable from the emitted entry and matching public behavior on the
+   original and split bundles. Report a refusal or placement preview separately.
+   Keep exact file counts and ownership assertions out of the consumer test.
+5. **Measure recovery separately.** Compare against the pinned upstream tree
+   and report where the implementation diverges and why. Source maps can
+   supply independent evidence for this comparison. Count contributing files
+   only, and distinguish bundler helpers from upstream definitions.
 
 For example, if upstream defines a helper and two functions in one file, look
 for those three definitions together in the debundled output. Record members
@@ -39,6 +76,9 @@ The source-file column counts JS, JSX, and TypeScript files (including TSX) in t
 
 ## Strict checks on complete bundles
 
+These runs tested the checker with JSON moves supplied directly or derived
+from source maps. They did not exercise the YAML workflow above.
+
 All three tests passed in the [joint run](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
 To repeat it:
 
@@ -52,8 +92,7 @@ The tests run the complete move requests through Operations, require certified
 startup and exercise the emitted entry against the original. They parse a snippet
 with [Acorn](acorn_strict_layout_test.mjs), check ranges with
 [SemVer](operations_ladder/semver.mjs), and draw a line with
-[D3 Shape](operations_ladder/d3_shape.mjs) using both authored and source-map
-derived moves. They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
+[D3 Shape](operations_ladder/d3_shape.mjs) using the [minified YAML spec](d3_shape/). They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
 for layout measurements. The results below are historical checkpoints.
 
 ## Operations CLI on two full package entries
@@ -203,30 +242,10 @@ All 12 outputs passed the separate Node ownership and behavior checks.
 
 ## D3 Shape 1.3.7
 
-The [52 moves](operations_ladder/d3_shape.json) recover **all 52 upstream
-D3 Shape source paths** from a single 55,775-byte ESM bundle. esbuild 0.28.2
-bundles the published `src/index.js` together with d3-path 1.0.9. There are
-151 top-level statements before the public export list. The CLI puts each
-one back in the file that supplied it. For example, `src/curve/linear.mjs`
-gets the `Linear` constructor, its prototype assignment, and the curve
-factory. `src/point.mjs` gets both coordinate accessors.
-
-The 53 emitted modules comprise 51 D3 Shape implementation files, its public
-`src/index.mjs` with all 51 export names, and `d3-path/src/path.mjs`.
-The dependency's `src/index.js` only re-exports `path` and contributes no
-statement to the bundle. The split retains the bundle's internal binding names
-and generates imports and exports between the recovered files.
-
-The earlier CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
-on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
-read the bundle, checked the moves, and published all 53 modules to a fresh
-directory. To reproduce the split and keep the files, run:
-
-```sh
-p=//devinfra/js/debundle/lean/integration/library_splits
-bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
-# Public entry: d3-ladder-output/d3_shape/split/src/index.mjs
-```
+The [hand-written YAML](d3_shape/) groups the minified package by upstream
+file. The [runner](operations_ladder/d3_shape.mjs) bundles the complete entry
+with D3 Path, calls Operations and exercises the public API. See the
+[ownership comparison and replay instructions](d3_shape/README.md).
 
 ## Excalidraw v0.18.1
 

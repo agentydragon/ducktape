@@ -1,0 +1,3 @@
+source_matches:
+  - match: var requireSemVer = __commonJS(AST_CONTAINS_STRING("Invalid major version"));
+    bindings: [requireSemVer]

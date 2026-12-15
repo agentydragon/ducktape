@@ -923,6 +923,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_parents",
+        ":corejs_host_profile",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
     ],
 )
@@ -935,6 +936,7 @@ lean_proof_test(
         "CoreJS.WritableGlobal.initialIdentity",
         "CoreJS.WritableGlobal.newBeforeArguments",
         "CoreJS.WritableGlobal.objectReference",
+        "CoreJS.WritableGlobal.ordinaryInitial",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.notWorldRequest",
         "CoreJS.WritableGlobal.read",
@@ -2627,6 +2629,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_literal_array",
+    srcs = ["EsmSplit/CoreJS/LiteralArray.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_move_local",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_literal_array_axioms_test",
+    modules = ["EsmSplit.CoreJS.LiteralArray"],
+    required_theorems = [
+        "CoreJS.ExactProjectedSwap.LiteralElements.evalArray",
+        "CoreJS.ExactProjectedSwap.LiteralElements.localDecl",
+    ],
+    deps = [":corejs_literal_array"],
+)
+
+lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
     module_system = True,
@@ -2638,6 +2660,7 @@ lean_library(
         ":corejs_indep_swap",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_reads",
+        ":corejs_literal_array",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",
         ":corejs_string_append_swap",
@@ -3438,6 +3461,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RenameOperation.check_separated",
         "EsmSplit.Approaches.Operations.Renames.separated_empty",
         "EsmSplit.Approaches.Operations.Renames.Separated.restore_display",
+        "EsmSplit.Approaches.Operations.Renames.Separated.no_capture",
         "EsmSplit.Approaches.Operations.Renames.checked_emission",
         "EsmSplit.Approaches.Operations.Renames.checked_export_target",
         "EsmSplit.Approaches.Operations.Renames.display_set",

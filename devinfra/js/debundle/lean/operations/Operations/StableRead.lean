@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ExactProjectedSwap
+public import Operations.LexicalExchange
 public import EsmSplit.CoreJS.HostPromise
 
 public section
@@ -73,14 +73,15 @@ diagnostic on failure; no substituted unit reaches the emitter. -/
 def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w, HostPromise.Worlds ps w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready))) := do
-  match ExactProjectedSwap.checkSchedule ready a b with
-  | .ok ⟨runs⟩ => return ⟨fun w _ => runs w⟩
+  match ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready a b with
+  | .ok (_, ⟨runs⟩) => return ⟨fun w _ => runs w⟩
   | .error reason =>
     let ds := HostPromise.intrinsics ps
     unless !ds.isEmpty && a.any (fun u => match u.stmt with
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
         | _ => false) do throw reason
-    let .ok ⟨runs⟩ := ExactProjectedSwap.checkSchedule ready (projected ds a) (projected ds b) |
+    let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready
+        (projected ds a) (projected ds b) |
       throw reason
     return ⟨by
       intro w hw display n

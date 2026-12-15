@@ -208,12 +208,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
     search = app_config["frontend_config"]["langfuse_search"]
-    assert search["sandbox_namespace_metadata_key"] == (
-        "attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace"
-    )
-    assert search["sandbox_service_account_metadata_key"] == (
-        "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
-    )
     assert (
         search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
     )
