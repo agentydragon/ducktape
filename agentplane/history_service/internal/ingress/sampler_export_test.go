@@ -415,7 +415,7 @@ func assertSamplerExportCheckpoint(t *testing.T, f samplerExportFixture, session
 
 func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string, want bool) {
 	t.Helper()
-	pending, err := f.source.Outbox().PendingSessions(t.Context(), f.target, "", 10)
+	pending, err := f.source.Outbox().PendingSessions(t.Context(), f.target, "", 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}

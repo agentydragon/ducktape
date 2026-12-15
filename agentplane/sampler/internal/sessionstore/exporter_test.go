@@ -9,11 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/httpbody"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -40,6 +43,7 @@ import (
 var fixturePaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
 
 type fixtureHistory struct {
+	serviceSVID bool
 	ingresspb.UnimplementedSessionJournalIngressServer
 	mu                  sync.Mutex
 	entries             map[uint64]*eventlogpb.EventEntry
@@ -67,7 +71,11 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
 		return status.Error(codes.Unauthenticated, "fixture announcement has no execution Identity")
 	}
-	if len(authorization) != 1 || authorization[0] != workloadauth.DelegatedScheme+" test-history-token" || len(delegations) != 1 {
+	authenticated := len(authorization) == 1 && authorization[0] == workloadauth.DelegatedScheme+" test-history-token"
+	if h.serviceSVID {
+		authenticated = len(authorization) == 0
+	}
+	if !authenticated || len(delegations) != 1 {
 		return status.Error(codes.Unauthenticated, "fixture delegated service bearer refused")
 	}
 	envelope := new(delegationpb.Delegation)
@@ -210,7 +218,7 @@ func TestPendingExportPageDistinguishesFreshActiveTurnAndTerminalWork(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		pending, err := store.PendingSessions(ctx, target, "", 1)
+		pending, err := store.PendingSessions(ctx, target, "", 1, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -481,7 +489,7 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	if err != nil || checkpoint != nil {
 		t.Fatalf("partial quantum checkpoint=%v err=%v", checkpoint, err)
 	}
-	pending, err := store.PendingSessions(ctx, target, "", 16)
+	pending, err := store.PendingSessions(ctx, target, "", 16, false)
 	if err != nil || len(pending) != 1 || pending[0].ID != session.ID {
 		t.Fatalf("partial quantum pending=%v err=%v", pending, err)
 	}
@@ -648,14 +656,14 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	// A fresh exporter gets the committed cursor in its initial ACK.
 	restarted := New(store.DB(), store.operationTimeout, nil)
 	restarted.httpBodyReleaseTarget, restarted.httpBodyDeleteBatch = target, 1
-	if pending, err := restarted.PendingSessions(ctx, target, "", 10); err != nil || len(pending) != 1 || pending[0].ID != session.ID {
+	if pending, err := restarted.PendingSessions(ctx, target, "", 10, false); err != nil || len(pending) != 1 || pending[0].ID != session.ID {
 		t.Fatalf("missing pending cleanup after restart: sessions=%v err=%v", pending, err)
 	}
 	if err := historyexport.ExportSession(ctx, restarted, session.ID, target, token, nil, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	checkPending(0)
-	if pending, err := restarted.PendingSessions(ctx, target, "", 10); err != nil || len(pending) != 0 {
+	if pending, err := restarted.PendingSessions(ctx, target, "", 10, false); err != nil || len(pending) != 0 {
 		t.Fatalf("completed cleanup still pending: sessions=%v err=%v", pending, err)
 	}
 	after := read()
@@ -825,22 +833,77 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	session := exportFixtureSession(t, store)
 	appendAPBTestJournalThrough(t, store, session.ID, 6)
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
-	target, token := startFixtureHistory(t, history)
+	history.serviceSVID = true
+	ca := peertlstesting.NewCA(t)
+	creds, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.CentralSamplerURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(creds))
+	ingresspb.RegisterSessionJournalIngressServer(server, history)
+	storeID := uuid.New()
+	var protected atomic.Uint64
+	protected.Store(2)
+	ingresspb.RegisterSamplerJournalRetentionServer(server, protectionServer{get: func(b *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
+		history.mu.Lock()
+		defer history.mu.Unlock()
+		return &ingresspb.SamplerJournalProtection{StoreId: storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b, LastCursor: history.cursor, ProtectedThrough: protected.Load()}, nil
+	}})
+	target := grpcserver.Serve(t, server)
+	tls := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.HistoryIngressURI)
 	outbox := &advancingJournal{Store: store, advance: func() {
 		// A peer completes the first two entries after this stream receives ACK 0.
 		history.mu.Lock()
 		history.cursor = 2
 		history.mu.Unlock()
-		simulateReclaimedRows(t, store, session.ID, 2)
+		if err := store.CommitCheckpoint(ctx, session.ID, target, 2); err != nil {
+			t.Fatal(err)
+		}
+		h := &reclaimHistory{storeID: storeID}
+		if _, err := store.ProtectJournalPrefix(ctx, h, session.ID, target, protectionOptions); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := store.ReclaimJournalPrefix(ctx, h, session.ID, target, JournalReclaimOptions{JournalProtectionOptions: protectionOptions, RecentTail: 4}); err != nil || r.Through != 2 {
+			t.Fatalf("reclaim: %+v %v", r, err)
+		}
 	}}
-	if err := historyexport.ExportSession(ctx, outbox, session.ID, target, token, nil, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, outbox, session.ID, target, "", tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
-	defer history.mu.Unlock()
 	if history.cursor != 6 || len(history.entries) != 4 || len(history.snapshots) != 1 {
-		t.Fatalf("cursor=%d entries=%d completed=%d", history.cursor, len(history.entries), len(history.snapshots))
+		t.Errorf("cursor=%d entries=%d completed=%d", history.cursor, len(history.entries), len(history.snapshots))
 	}
+	history.mu.Unlock()
+	pending, err := store.PendingSessions(ctx, target, "", 10, true)
+	if err != nil || len(pending) != 1 || pending[0].Entries != 0 {
+		t.Fatalf("idle protection reconciliation: %+v %v", pending, err)
+	}
+	protected.Store(1)
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err == nil {
+		t.Fatal("accepted restored History with ACK but insufficient protection")
+	}
+	protected.Store(2)
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+		t.Fatal(err)
+	}
+	history.mu.Lock()
+	if len(history.snapshots) != 1 {
+		t.Error("idle reconciliation pushed a new snapshot")
+	}
+	// A receiver restored to the protected floor needs the local suffix
+	// even when the completed checkpoint still covers the entire Session.
+	history.cursor = 2
+	clear(history.entries)
+	history.mu.Unlock()
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+		t.Fatal(err)
+	}
+	history.mu.Lock()
+	if history.cursor != 6 || len(history.entries) != 4 {
+		t.Error("did not replay retained suffix after restore")
+	}
+	history.mu.Unlock()
 	stale := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
 	staleTarget, staleToken := startFixtureHistory(t, stale)
 	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleToken, nil, fixturePaging); err == nil {
