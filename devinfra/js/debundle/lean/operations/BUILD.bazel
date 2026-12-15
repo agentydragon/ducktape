@@ -318,6 +318,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_private_frame",
         "//devinfra/js/debundle/lean:corejs_schedule",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
 
@@ -331,7 +332,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.thrown",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.trans",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.preserves",
         "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain?",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain_sound",
     ],
     deps = [":operations_registration_frame"],
 )
@@ -361,13 +364,19 @@ lean_library(
     testonly = True,
     srcs = ["Operations/RegistrationReadback.lean"],
     module_system = True,
-    deps = [":operations_graph_trace"],
+    deps = [
+        ":operations_graph_trace",
+        ":operations_registration_frame",
+    ],
 )
 
 lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
-    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
+    ],
     deps = [":operations_registration_readback"],
 )
 

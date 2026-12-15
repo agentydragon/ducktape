@@ -43,9 +43,14 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 [Strict publication](Operations/Main.lean) still requires `all-outcomes` and
 normal synchronous startup in an admitted world.
 
-**Registration.** A [private Boolean initializer](Operations/RegistrationFrame.lean)
-can cross registration under isolation for normal runs only. On a host throw,
-[one side alone initializes the flag](Operations/RegistrationFrameTest.lean).
+**Private initializers (test only).** The [crossing analysis](Operations/RegistrationFrame.lean)
+proves `SameExports` and `Preserves` for every accepted sequence. If a call
+throws before a private Boolean initializer, [only one schedule writes the
+flag](Operations/RegistrationFrameTest.lean). The thrown value and handed
+objects cannot reach it. A write through an exported alias survives on
+both sides. This does not prove `all-outcomes` or cover later job delivery.
+
+**Registration.**
 The [staged split](staged_registration_test.mjs) instead crosses an idempotent
 `var flag = undefined`. Given an admitted source run ending normally or
 throwing with a public write, [test-only readback](Operations/RegistrationReadback.lean)
@@ -200,6 +205,11 @@ same relation for **every admissible presentation shared by both runs**.
 It supplies binding-derived names and error spellings, exact callable text
 by proven origin, and locations and labels for logical frames. The host
 policy renders the actual frame sequence, including truncation.
+
+TODO: Revisit `registry[Editor.name] = Editor` if an input depends on the
+original spelling, for example through a lookup by a fixed string. A rename
+can change that key under the [shared presentation contract](../SPEC.md#acceptance).
+Defer special handling until we have a concrete example from a minified bundle.
 
 For example, rename the outer `x` to `count`:
 
