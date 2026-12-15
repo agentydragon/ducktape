@@ -25,6 +25,9 @@ service HarnessHost {
 
 message DeliveryGuard {
   NativeContinuation continuation = 1;
+  // Native delivery is scoped to one attachment. A missing guard predates generation fencing.
+  int64 placement_generation = 2;
+  string environment_uid = 3;
 }
 
 message CreateSessionRequest {

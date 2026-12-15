@@ -165,7 +165,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) {
-	sandbox := SandboxSnapshot{Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	sandbox := SandboxSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
 	proxy := &deliveryHost{t: t, sandbox: &sandbox, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
@@ -187,9 +187,13 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 		host.TargetTemplate, host.TokenFile = serveTokenHost(t, proxy, "proxy-token")
 		central.Target, central.TokenFile = serveTokenHost(t, sampler, "sampler-token")
 	}
+	var guard *harnesshostpb.DeliveryGuard
+	if kind == placement.EnvironmentHosted {
+		guard = &harnesshostpb.DeliveryGuard{PlacementGeneration: 7, EnvironmentUid: sandbox.UID}
+	}
 	router := &SessionDeliveryRouter{
 		Host: host, Target: central,
-		Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, Placement: kind}},
+		Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, PlacementGeneration: 7, Placement: kind}},
 	}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "00000000-0000-4000-8000-00000000a008"}}
 	setup := "printf test-setup"
@@ -197,7 +201,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	if err := router.CreateSession(ctx, sandbox, "test-session", spec, &setup, execution); err != nil {
 		t.Fatal(err)
 	}
-	selected.expect(&harnesshostpb.CreateSessionRequest{SessionId: "test-session", Spec: spec, SetupScript: &setup, ExecutionIdentity: execution.Identity})
+	selected.expect(&harnesshostpb.CreateSessionRequest{Guard: guard, SessionId: "test-session", Spec: spec, SetupScript: &setup, ExecutionIdentity: execution.Identity})
 
 	commands := []struct {
 		command *commandpb.Command
@@ -206,22 +210,22 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}{
 		{
 			&commandpb.Command{CommandId: "input", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test-input"}}},
-			&harnesshostpb.SubmitInputRequest{SessionId: "test-session", CommandId: "input", Text: "test-input"},
+			&harnesshostpb.SubmitInputRequest{Guard: guard, SessionId: "test-session", CommandId: "input", Text: "test-input"},
 			17,
 		},
 		{
 			&commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "test-model"}}},
-			&harnesshostpb.ChangeModelRequest{SessionId: "test-session", CommandId: "model", Model: "test-model"},
+			&harnesshostpb.ChangeModelRequest{Guard: guard, SessionId: "test-session", CommandId: "model", Model: "test-model"},
 			18,
 		},
 		{
 			&commandpb.Command{CommandId: "effort", Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: "high"}}},
-			&harnesshostpb.ChangeReasoningEffortRequest{SessionId: "test-session", CommandId: "effort", Effort: "high"},
+			&harnesshostpb.ChangeReasoningEffortRequest{Guard: guard, SessionId: "test-session", CommandId: "effort", Effort: "high"},
 			19,
 		},
 		{
 			&commandpb.Command{CommandId: "interrupt", Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "test-turn"}}},
-			&harnesshostpb.InterruptTurnRequest{SessionId: "test-session", CommandId: "interrupt", TurnId: "test-turn"},
+			&harnesshostpb.InterruptTurnRequest{Guard: guard, SessionId: "test-session", CommandId: "interrupt", TurnId: "test-turn"},
 			20,
 		},
 	}

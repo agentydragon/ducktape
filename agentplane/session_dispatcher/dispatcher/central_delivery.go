@@ -65,8 +65,8 @@ func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string,
 func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox SandboxSnapshot) (harnessHostTarget, error) {
 	if session.Placement == placement.EnvironmentHosted {
 		target, err := r.Host.proxyTarget(sandbox)
-		if session.Continuation != nil {
-			target.guard = &harnesshostpb.DeliveryGuard{Continuation: session.Continuation}
+		target.guard = &harnesshostpb.DeliveryGuard{
+			Continuation: session.Continuation, PlacementGeneration: session.PlacementGeneration, EnvironmentUid: session.SandboxUID,
 		}
 		return target, err
 	}
