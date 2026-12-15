@@ -41,6 +41,15 @@ def _store_retries() -> AsyncRetrying:
     )
 
 
+async def assert_intents_settled(store: Store, session_id: str) -> None:
+    # Turn completion can be visible while the executor is still recording an intent result.
+    async for attempt in _store_retries():
+        with attempt:
+            pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
+            assert not pending
+    assert not (await store.get_session(session_id)).blocked
+
+
 def wait_for_host_pid(directory: Path) -> int:
     pid_path = directory / "code-mode-host.pid"
     for attempt in Retrying(
@@ -259,9 +268,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
                     *response_stream([Message("Continued after tool error")], model="test-model").events
                 )
             assert (await turn_completed(stub, request.session_id, "first")).status == event_pb2.TURN_STATUS_COMPLETED
-            observed = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
-            assert not observed.blocked
-            assert not any(intent.result is None for intent in await store.intents())
+            await assert_intents_settled(store, request.session_id)
             return
 
         attempts = 1 if failure in {"permanent", "failed"} else 3
@@ -301,11 +308,9 @@ async def test_turn_outcomes_preserve_safe_continuation(
         assert frozen_body is not None
         assert json.dumps(frozen_body["input"]).count('"Start"') == 1
         assert (await turn_completed(stub, request.session_id, "first")).status == event_pb2.TURN_STATUS_FAILED
-        observed = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+        observed = await store.get_session(request.session_id)
         assert not observed.blocked
-        command = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=request.session_id, command_id="first")
-        )
+        command = await store.get_command(request.session_id, "first")
         assert command.outcome == sampler_pb2.COMMAND_OUTCOME_FAILED
         assert command.failure_reason
         sampling_intents = await store.assert_abandoned_attempts(
@@ -328,7 +333,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
             assert "partial-provider-call" not in next_input
             await exchange.send(*response_stream([Message("Recovered")], model="test-model").events)
         assert (await turn_completed(stub, request.session_id, "second")).status == event_pb2.TURN_STATUS_COMPLETED
-        observed = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+        observed = await store.get_session(request.session_id)
         assert not observed.blocked
 
 
@@ -355,7 +360,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
             assert (
                 await turn_completed(stub, request.session_id, "read-recovery")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            session = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+            session = await store.get_session(request.session_id)
             assert not session.blocked
 
     assert_reply_loss_recovered(proxy)
@@ -445,7 +450,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
             assert (
                 await turn_completed(stub, request.session_id, "observed-read-fault")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            session = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+            session = await store.get_session(request.session_id)
             assert not session.blocked
 
             tool_intents = [
@@ -522,7 +527,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
             assert (
                 await turn_completed(stub, request.session_id, "start-ack-lost")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            session = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+            session = await store.get_session(request.session_id)
             assert not session.blocked
 
     assert (tmp_path / "fault-marker").read_text() == "x"
@@ -577,7 +582,7 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
             assert (
                 await turn_completed(stub, request.session_id, "uncaught-patch")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            session = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
+            session = await store.get_session(request.session_id)
             assert not session.blocked
 
     assert (tmp_path / "applied.txt").read_text() == marker + "\n"
@@ -615,9 +620,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
         # and its next owner settles the lost cell without an operator.
         async for attempt in _store_retries():
             with attempt:
-                settled = await stub.admin.GetSession(
-                    sampler_admin_pb2.GetSessionRequest(session_id=request.session_id)
-                )
+                settled = await store.get_session(request.session_id)
                 assert not settled.blocked, f"{settled=}"
         abandoned = [
             intent
@@ -630,7 +633,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
         # Operator recovery stays authenticated and has nothing left to recover.
         recovery = sampler_admin_pb2.RecoverSessionRequest(
             session_id=request.session_id,
-            expected_cursor=settled.attached.last_cursor,
+            expected_cursor=settled.cursor,
             operator_note="Nothing to review; the loss settled on its own.",
         )
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
@@ -790,9 +793,7 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
             assert (
                 await turn_completed(stub, request.session_id, "stale-json-cell")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            observed = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=request.session_id))
-            assert not observed.blocked
-            assert not any(intent.result is None for intent in await store.intents())
+            await assert_intents_settled(store, request.session_id)
             process = await store.process(process_id)
             assert process is not None
             assert process.status == "running"

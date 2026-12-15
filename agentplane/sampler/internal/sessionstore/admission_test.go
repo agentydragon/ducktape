@@ -39,11 +39,11 @@ func TestCommandAdmissionRowServesCurrentResponseWithoutJournal(t *testing.T) {
 	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_event_block RENAME TO sampler_event_block_unavailable`)
 
 	got, err := store.GetCommand(t.Context(), session.ID, command.GetCommandId())
-	if err != nil || !proto.Equal(got.GetAdmission(), wantAdmission) {
+	if err != nil || !proto.Equal(got.Admission, wantAdmission) {
 		t.Fatalf("indexed GetCommand admission=%v err=%v", got, err)
 	}
-	if got.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED || got.GetFailureReason() != failureReason {
-		t.Fatalf("GetCommand outcome=%v failure=%q", got.GetOutcome(), got.GetFailureReason())
+	if got.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED || got.FailureReason != failureReason {
+		t.Fatalf("GetCommand outcome=%v failure=%q", got.Outcome, got.FailureReason)
 	}
 
 	gotAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil)

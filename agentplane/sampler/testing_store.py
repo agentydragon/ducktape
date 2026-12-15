@@ -11,12 +11,20 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.proto import event_log_pb2
+from agentplane.sampler.api import sampler_pb2
 
 
 @dataclass(frozen=True)
 class SessionSnapshot:
     cursor: int
     blocked: bool
+    active_turn_id: str | None
+
+
+@dataclass(frozen=True)
+class CommandSnapshot:
+    outcome: sampler_pb2.CommandOutcome
+    failure_reason: str | None
 
 
 @dataclass(frozen=True)
@@ -175,6 +183,9 @@ class Store:
         api = request.get("api")
         if not profile_id or not api:
             return None
+        if api == "chat_completions":
+            profile = self._content(profile_id, "chat_completions_request")
+            return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}
         profile_kind = "openai_request" if api == "responses" else "anthropic_request"
         profile = self._content(profile_id, profile_kind)
         records = [self._restore_record(api, record_id) for record_id in record_ids]
@@ -208,10 +219,23 @@ class Store:
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
-                    text("SELECT cursor, blocked FROM sampler_session WHERE id=:session_id"), {"session_id": session_id}
+                    text("SELECT cursor, blocked, active_turn FROM sampler_session WHERE id=:session_id"),
+                    {"session_id": session_id},
                 )
             ).one()
-        return SessionSnapshot(cursor=row.cursor, blocked=row.blocked)
+        return SessionSnapshot(cursor=row.cursor, blocked=row.blocked, active_turn_id=row.active_turn)
+
+    async def get_command(self, session_id: str, command_id: str) -> CommandSnapshot:
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT outcome, failure_reason FROM sampler_command WHERE session_id=:session_id AND id=:command_id"
+                    ),
+                    {"session_id": session_id, "command_id": command_id},
+                )
+            ).one()
+        return CommandSnapshot(outcome=row.outcome, failure_reason=row.failure_reason)
 
     async def transcript_items(self, session_id: str) -> list[dict[str, Any]]:
         """Append-only conversation transcript, retained across compaction."""
@@ -331,13 +355,19 @@ class Store:
                 context_heads.append(request["context_id"])
             if request.get("profile_id"):
                 content_roots.append(request["profile_id"])
+                content_roots.extend(request.get("prefix_ids", []))
+                content_roots.extend(request.get("suffix_ids", []))
         contexts = await self._context_record_ids(context_heads)
         for ids in contexts.values():
             content_roots.extend(ids)
         await self._prefetch_content(content_roots)
         intents = []
         for intent_id, request, result in parsed:
-            record_ids = contexts.get(request.get("context_id", ""), [])
+            record_ids = [
+                *request.get("prefix_ids", []),
+                *contexts.get(request.get("context_id", ""), []),
+                *request.get("suffix_ids", []),
+            ]
             body = self._restore_request(request, record_ids)
             intents.append(IntentSnapshot(id=intent_id, request=request, result=result, body=body))
         return intents

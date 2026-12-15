@@ -360,7 +360,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	_ = receiveProviderRequest(t, requests)
 	waitProviderAttemptStatus(t, store, sessionstore.IntentCompaction, compactCommandID, 1, string(sessionstore.IntentResultAbandoned))
 	failed := waitProviderCommandOutcome(t, store, session.ID, compactCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
-	if failed.GetFailureReason() == "" {
+	if failed.FailureReason == "" {
 		t.Fatal("failed compaction did not retain a failure reason")
 	}
 	sessionState, err := store.GetSession(t.Context(), session.ID, "")

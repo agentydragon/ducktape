@@ -292,7 +292,7 @@ func (s *FailedInputScenario) CommandResult(ctx context.Context, commandID strin
 	if err != nil {
 		return nil, err
 	}
-	return &FailedCommandResult{Outcome: response.GetOutcome(), FailureReason: response.GetFailureReason()}, nil
+	return &FailedCommandResult{Outcome: response.Outcome, FailureReason: response.FailureReason}, nil
 }
 
 func (s *FailedInputScenario) BlockedReason(ctx context.Context) (*string, error) {

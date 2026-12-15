@@ -1,7 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.sampler.api.sampler_pb2 //agentplane/sampler/api:sampler_pb2
-# gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2 //agentplane/sampler/api:sampler_admin_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 
@@ -75,8 +73,6 @@ py_library(
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
-        "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:cluster",
@@ -596,7 +592,6 @@ py_library(
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:scripted_upstream",

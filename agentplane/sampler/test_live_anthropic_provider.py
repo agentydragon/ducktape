@@ -30,7 +30,6 @@ from agentplane.sampler.settings import (
     Settings,
 )
 from agentplane.sampler.testing import (
-    SamplerTestClient,
     change_reasoning_effort,
     create_request,
     follow_turn,
@@ -53,12 +52,10 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 BASE_URL = "https://api.anthropic.com"
 
 
-async def wait_applied(stub: SamplerTestClient, session_id: str, command_id: str) -> None:
+async def wait_applied(store: Store, session_id: str, command_id: str) -> None:
     async with asyncio.timeout(TURN_TIMEOUT_SECONDS):
         while True:
-            result = await stub.admin.GetCommand(
-                sampler_admin_pb2.GetCommandRequest(session_id=session_id, command_id=command_id), timeout=10
-            )
+            result = await store.get_command(session_id, command_id)
             if result.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED:
                 return
             if result.outcome in {sampler_pb2.COMMAND_OUTCOME_FAILED, sampler_pb2.COMMAND_OUTCOME_UNKNOWN}:
@@ -224,7 +221,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         await change_reasoning_effort(
             stub, session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
         )
-        await wait_applied(stub, request.session_id, "anthropic-effort-change")
+        await wait_applied(store, request.session_id, "anthropic-effort-change")
         second = await submit(
             stub,
             request.session_id,
@@ -323,7 +320,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         await stub.admin.Compact(
             sampler_admin_pb2.CompactRequest(session_id=request.session_id, command_id="anthropic-compact"), timeout=10
         )
-        await wait_applied(stub, request.session_id, "anthropic-compact")
+        await wait_applied(store, request.session_id, "anthropic-compact")
         compacted_intents = await store.unblocked_intents(request.session_id)
         compact_intents = [intent for intent in compacted_intents if intent.request.get("kind") == "compaction"]
         assert compact_intents, "manual compaction did not retain its provider request/result"
@@ -440,7 +437,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
         await change_reasoning_effort(
             stub, session_id=request.session_id, command_id="cache-effort-change", effort="high"
         )
-        await wait_applied(stub, request.session_id, "cache-effort-change")
+        await wait_applied(store, request.session_id, "cache-effort-change")
         third = await submit(
             stub, request.session_id, "cache-third", f"{markers[2]}: reply READY once more.", timeout_s=FOLLOW_SECONDS
         )

@@ -45,12 +45,10 @@ is no Go implementation package at the service root.
 
 The [HarnessHost API](../harness_host/harness_host.proto) and
 [SamplerAdmin API](api/sampler_admin.proto) are usable without the integration app.
-`service_callers` grants the lifecycle and command API;
-`admin_service_callers` separately grants diagnostics, provider-request reads and recovery. Both
-use the same mTLS listener and retain the exact caller SPIFFE ID for Session ownership.
-The store and History exporter use the same Session description as `SamplerAdmin.GetSession`.
-[CommandOutcome](api/sampler.proto) fixes the numeric values shared by the command table and
-`SamplerAdmin.GetCommand`.
+`service_callers` grants the lifecycle and command API. `admin_service_callers` separately grants
+`Compact` and `RecoverSession`. Both use the same mTLS listener and retain the exact caller SPIFFE ID
+for Session ownership. Use HarnessHost for current status and History for exported evidence.
+[CommandOutcome](api/sampler.proto) fixes the numeric values stored in the command table.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
 
 Agentplane owns the sampler's provider loop and stores provider and tool-effect evidence in its
@@ -518,7 +516,7 @@ nested tools, executor, effect journal and History export.
 
 Each model may set `extra_headers` for sampling and compaction. The default is empty. Use lowercase
 names and printable ASCII values without surrounding whitespace. These headers appear in the
-ConfigMap, dispatch evidence and request inspection. Keep secrets in connection auth. Sampler
+ConfigMap, dispatch evidence and stored request recipe. Keep secrets in connection auth. Sampler
 reserves authentication, delegation, tracing, transport and adapter protocol headers. Retries
 reuse the headers committed with the request. Fresh requests, including those rebuilt after host
 loss, use the current route settings.

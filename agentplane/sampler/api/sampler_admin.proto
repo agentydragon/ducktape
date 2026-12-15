@@ -1,16 +1,12 @@
 syntax = "proto3";
 package agentplane.sampler_admin;
 
-import "agentplane/sampler/api/sampler.proto";
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/session.proto";
 
 service SamplerAdmin {
-  rpc RecoverSession(RecoverSessionRequest) returns (GetSessionResponse);
-  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
-  rpc GetCommand(GetCommandRequest) returns (GetCommandResponse);
-  rpc ReadProviderRequest(ReadProviderRequestRequest) returns (stream ReadProviderRequestResponse);
+  rpc RecoverSession(RecoverSessionRequest) returns (SessionDescription);
   rpc Compact(CompactRequest) returns (CompactResponse);
 }
 
@@ -28,8 +24,7 @@ message RecoverSessionRequest {
   string replacement_incarnation_uid = 4;
 }
 
-message GetSessionRequest { string session_id = 1; }
-message GetSessionResponse {
+message SessionDescription {
   agentplane.proto.Attached attached = 1;
   agentplane.proto.SandboxDestination executor = 2;
   string expected_incarnation_uid = 3;
@@ -37,32 +32,6 @@ message GetSessionResponse {
   bool blocked = 4;
   // Actionable explanation when automatic continuation is blocked.
   string blocked_reason = 5;
-}
-
-message GetCommandRequest { string session_id = 1; string command_id = 2; }
-message GetCommandResponse {
-  agentplane.proto.EventEntry admission = 1;
-  agentplane.sampler.CommandOutcome outcome = 2;
-  string failure_reason = 3;
-}
-
-message ReadProviderRequestRequest {
-  string session_id = 1;
-  string request_id = 2;
-}
-message ReadProviderRequestMetadata {
-  string request_id = 1;
-  reserved 2, 3;
-  reserved "context_id", "profile_id";
-  string method = 4;
-  string url = 5;
-  map<string, string> headers = 6;
-}
-message ReadProviderRequestResponse {
-  oneof item {
-    ReadProviderRequestMetadata metadata = 1;
-    bytes body_chunk = 2;
-  }
 }
 
 message CompactRequest { string session_id = 1; string command_id = 2; }

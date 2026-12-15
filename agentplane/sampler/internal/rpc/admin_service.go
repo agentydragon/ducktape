@@ -2,15 +2,13 @@ package rpc
 
 import (
 	"context"
-	"slices"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
-	"google.golang.org/grpc"
 )
 
-// SamplerAdmin exposes diagnostic and recovery operations under a separate service grant.
+// SamplerAdmin exposes compaction and session recovery under a separate service grant.
 type SamplerAdmin struct {
 	sampleradminpb.UnimplementedSamplerAdminServer
 	Sampler
@@ -27,7 +25,7 @@ func (s *SamplerAdmin) Compact(ctx context.Context, r *sampleradminpb.CompactReq
 	return &sampleradminpb.CompactResponse{Admission: entry}, err
 }
 
-func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.RecoverSessionRequest) (*sampleradminpb.GetSessionResponse, error) {
+func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.RecoverSessionRequest) (*sampleradminpb.SessionDescription, error) {
 	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
 	if err != nil {
@@ -39,65 +37,6 @@ func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.Rec
 	}
 	description, err := sessionstore.Describe(session)
 	return description, samplerError(ctx, err)
-}
-
-func (s *SamplerAdmin) GetSession(ctx context.Context, r *sampleradminpb.GetSessionRequest) (*sampleradminpb.GetSessionResponse, error) {
-	ctx, cancel, principal, err := s.admitted(ctx)
-	defer cancel()
-	if err != nil {
-		return nil, err
-	}
-	session, err := s.Store.GetSession(ctx, r.GetSessionId(), principal)
-	if err != nil {
-		return nil, samplerError(ctx, err)
-	}
-	description, err := sessionstore.Describe(session)
-	return description, samplerError(ctx, err)
-}
-
-func (s *SamplerAdmin) GetCommand(ctx context.Context, r *sampleradminpb.GetCommandRequest) (*sampleradminpb.GetCommandResponse, error) {
-	ctx, cancel, principal, err := s.admitted(ctx)
-	defer cancel()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.Store.GetSession(ctx, r.GetSessionId(), principal); err != nil {
-		return nil, samplerError(ctx, err)
-	}
-	result, err := s.Store.GetCommand(ctx, r.GetSessionId(), r.GetCommandId())
-	return result, samplerError(ctx, err)
-}
-
-const maxProviderRequestBodyChunkSize = 1 << 20
-
-func (s *SamplerAdmin) ReadProviderRequest(r *sampleradminpb.ReadProviderRequestRequest, stream grpc.ServerStreamingServer[sampleradminpb.ReadProviderRequestResponse]) error {
-	ctx, cancel, principal, err := s.admitted(stream.Context())
-	if err != nil {
-		cancel()
-		return err
-	}
-	defer cancel()
-
-	request, err := s.Store.LoadProviderRequest(ctx, r.GetSessionId(), principal, r.GetRequestId())
-	if err != nil {
-		return samplerError(ctx, err)
-	}
-	metadata := &sampleradminpb.ReadProviderRequestMetadata{
-		RequestId: request.RequestID,
-		Method:    request.Method, Url: request.URL, Headers: sessionstore.ProviderRequestHeadersWithoutAuthentication(request.Headers),
-	}
-	if err := stream.Send(&sampleradminpb.ReadProviderRequestResponse{Item: &sampleradminpb.ReadProviderRequestResponse_Metadata{Metadata: metadata}}); err != nil {
-		return err
-	}
-	for chunk := range slices.Chunk(request.Body, maxProviderRequestBodyChunkSize) {
-		if ctx.Err() != nil {
-			return samplerError(ctx, ctx.Err())
-		}
-		if err := stream.Send(&sampleradminpb.ReadProviderRequestResponse{Item: &sampleradminpb.ReadProviderRequestResponse_BodyChunk{BodyChunk: chunk}}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 var _ sampleradminpb.SamplerAdminServer = (*SamplerAdmin)(nil)

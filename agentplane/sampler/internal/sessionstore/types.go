@@ -452,5 +452,5 @@ func (request IntentPayload) dispatchEvidence(id string) any {
 		return request
 	}
 	body := request.ProviderRequest
-	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": ProviderRequestHeadersWithoutAuthentication(body.allHeaders())}
+	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
 }

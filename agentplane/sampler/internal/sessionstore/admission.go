@@ -10,7 +10,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -161,7 +160,14 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 	return admission, err
 }
 
-func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*sampleradminpb.GetCommandResponse, error) {
+// CommandStatus is the durable command admission and outcome read by Go callers.
+type CommandStatus struct {
+	Admission     *eventlogpb.EventEntry
+	Outcome       samplerpb.CommandOutcome
+	FailureReason string
+}
+
+func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*CommandStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var outcome int32
@@ -182,7 +188,7 @@ func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*samplera
 	if err != nil {
 		return nil, err
 	}
-	response := &sampleradminpb.GetCommandResponse{Admission: entry, Outcome: samplerpb.CommandOutcome(outcome)}
+	response := &CommandStatus{Admission: entry, Outcome: samplerpb.CommandOutcome(outcome)}
 	if failure.Valid {
 		response.FailureReason = failure.String
 	}

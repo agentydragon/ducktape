@@ -104,9 +104,8 @@ func (r *ProviderRequest) allHeaders() map[string]string {
 	return headers
 }
 
-// ProviderRequestHeadersWithoutAuthentication returns provider request headers safe to expose
-// through the request-inspection RPC and dispatch event.
-func ProviderRequestHeadersWithoutAuthentication(headers map[string]string) map[string]string {
+// providerRequestHeadersWithoutAuthentication removes credentials from dispatch evidence.
+func providerRequestHeadersWithoutAuthentication(headers map[string]string) map[string]string {
 	result := make(map[string]string, len(headers))
 	for name, value := range headers {
 		switch strings.ToLower(name) {

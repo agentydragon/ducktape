@@ -17,9 +17,9 @@ from kubernetes_asyncio.client.exceptions import ApiException
 
 from agentplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
 from agentplane.grpc.calls import ServiceError, dial
+from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
-from agentplane.sampler.api import sampler_admin_pb2_grpc
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
 from agentplane.system_tests.driver import sandbox_cleanup
@@ -48,7 +48,7 @@ MODEL = GPT6_LUNA_RESPONSES.id
 @dataclass(frozen=True)
 class CentralStack:
     dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
-    sampler_admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
+    sampler_host: harness_host_pb2_grpc.HarnessHostStub
     history: HistoryServiceClient
     sandbox: str
     sandbox_uid: str
@@ -58,6 +58,16 @@ class CentralStack:
     gateway_target: str
     sampler_pod_name: str
     runner: SandboxRunner
+
+    async def sampler_session_status(self, session_id: str) -> harness_host_pb2.Session:
+        call = self.sampler_host.ListSessions(harness_host_pb2.ListSessionsRequest(), timeout=10)
+        headers = await call.initial_metadata()
+        response = await call
+        versions = [value for key, value in headers if key == "x-agentplane-harness-host-session-version"]
+        assert versions == ["1"], f"unsupported HarnessHost Session version: {versions}"
+        (session,) = [entry for entry in response.sessions if entry.session_id == session_id]
+        assert session.HasField("central_sampler_v1"), session
+        return session
 
     async def wait_for_runner(self, incarnation_uid: str) -> None:
         """Prove the Gateway has a callable connection to this workload, without replaying mutations."""
@@ -226,8 +236,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
             # Call through the stable Service so Kubernetes can send every request to any replica.
             gateway_target = await _address(cluster, core, "environments", 8082)
-            # Direct observations act as the same Sessions service principal as Gateway.
-            # Its certificate survives a Gateway Pod roll; no Pod-bound bearer is involved.
+            # Read HarnessHost status as the Sessions principal that owns the sampler Session.
             sampler_client = await core.read_namespaced_secret("sessions-client-workload-tls", cluster.namespace)
             sampler_trust = await core.read_namespaced_config_map("agentplane-workload-ca-bundle", cluster.namespace)
             sampler_credentials = grpc.ssl_channel_credentials(
@@ -274,7 +283,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             )
             deployed = CentralStack(
                 dispatcher=session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel),
-                sampler_admin=sampler_admin_pb2_grpc.SamplerAdminStub(sampler_channel),
+                sampler_host=harness_host_pb2_grpc.HarnessHostStub(sampler_channel),
                 history=history,
                 sandbox=sandbox,
                 sandbox_uid=uid,

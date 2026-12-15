@@ -28,7 +28,7 @@ func (o acknowledgementOutbox) AcknowledgeHTTPBodies(_ context.Context, sessionI
 }
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
-	return Snapshot{Description: &sampleradminpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
+	return Snapshot{Description: &sampleradminpb.SessionDescription{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
 }
 
 func (o acknowledgementOutbox) CurrentCursor(context.Context, string) (uint64, error) {
