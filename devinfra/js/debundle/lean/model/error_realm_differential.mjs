@@ -143,6 +143,41 @@ for (const fail of [
   assert.throws(fail, TypeError);
 }
 
+for (const [expression, kind] of [
+  ["late; let late = 1;", "ReferenceError"],
+  ["new Array(4294967296);", "RangeError"],
+]) {
+  // A shadowing binding must not supply the engine's exception prototype.
+  const result = runInNewContext(`
+    const proto = ${kind}.prototype;
+    function capture() {
+      const ${kind} = null;
+      let saved, side;
+      try {
+        try {
+          side = true;
+          ${expression}
+          side = false;
+        } catch (caught) {
+          saved = caught;
+          throw caught;
+        }
+      } catch (escaped) {
+        return { escaped, saved, side };
+      }
+    }
+    ({ ...capture(), again: capture().escaped, proto })
+  `);
+  assert.equal(result.side, true);
+  assert.equal(result.escaped, result.saved);
+  assert.notEqual(result.escaped, result.again);
+  assert.equal(result.escaped.name, kind);
+  assert.equal(Object.getPrototypeOf(result.escaped), result.proto);
+  assert.equal(Object.getPrototypeOf(result.again), result.proto);
+  assert.notEqual(result.proto, globalThis[kind].prototype);
+  assert.ok(dataIs(result.escaped, "message", result.escaped.message, true, false, true));
+}
+
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,

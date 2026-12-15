@@ -100,7 +100,7 @@ def site? (rows : List Nat) (s : State World.probe) (env : Env) (e : Expr) (n : 
       let ⟨method⟩ ← method? s addr
       return ⟨by
         intro v t ran
-        rw [(inert_readVar _ _).ok base] at base
+        rw [readVar_success_state base] at base
         simp only [shape, callSite, evalExpr, evalArgs, M.bind_apply, pure_bind, base, method,
           sourceCall, RecursiveSource.intrinsic] at ran
         have same := (dispatch_exact view ran).1
@@ -116,7 +116,7 @@ def argument? (s : State World.probe) (env : Env) (e : Expr) (n : Nat) :
     match read : readVar env x s with
     | .ok v _ =>
       return ⟨v, by
-        rw [(inert_readVar _ _).ok read] at read
+        rw [readVar_success_state read] at read
         rw [shape]
         change (readVar env x >>= fun y => pure [y]) s = _
         rw [M.bind_apply, read]
@@ -143,7 +143,7 @@ def call? (rows : List Nat) (s : State World.probe) (env : Env) (x : Name) (arg 
               let ⟨body⟩ ← site? view rows u inner e n
               return ⟨by
                 intro result t ran
-                rw [(inert_readVar _ _).ok read] at read
+                rw [readVar_success_state read] at read
                 simp only [rhs, callSite, directExprCall, evalExpr, M.bind_apply, read, supplied] at ran
                 rw [sourceCall, RecursiveSource.call_return view found plain code [v] (n + 1),
                   M.bind_apply, entered] at ran

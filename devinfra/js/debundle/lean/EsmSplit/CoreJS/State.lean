@@ -218,6 +218,57 @@ def alloc (o : Obj) : M W Addr := fun s =>
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
   | none => .unknown (.model "model: no such region") s
 
+namespace Error
+
+/-- Resolve the same live prototype that the selected constructor exposes.
+Without a snapshot only the default Error prototype is available. -/
+def prototype? : Option ErrorRealmSnapshot → Option NativeErrorKind → Option Addr
+  | none, none => some errorProto
+  | none, some _ => none
+  | some .chromium, none => some chromiumErrorProto
+  | some .chromium, some k => some (nativeErrorProto k)
+  | some .node, kind => some (errorFamilyProto true kind)
+  | some .standard, kind => some (errorFamilyProto false kind)
+
+/-- CreateNonEnumerableDataPropertyOrThrow on a fresh object cannot call
+user code. Keep the original UTF-16 units. An omitted message is inherited.
+A stack observation requires host evidence even for an empty Error. -/
+def object (proto : Addr) (message : Option JSString) : Obj :=
+  { proto := some proto, props := ("stack", .unobserved) ::
+      message.toList.map fun text => ("message", .data (.str text) true false true) }
+
+theorem prototype_region {snapshot kind proto} (found : prototype? snapshot kind = some proto) :
+    proto.region = 0 := by
+  cases snapshot with
+  | none => cases kind <;> cases found <;> rfl
+  | some realm => cases realm <;> cases kind <;> cases found <;> rfl
+
+/-- Engine failures use the realm's intrinsic prototype, independent of
+the current lexical or global binding. A world without native prototypes
+retains the opaque value. Failed allocation propagates a model stop. -/
+def raiseNative {α : Type} (kind : NativeErrorKind) (message : String) : M W α :=
+  match prototype? W.errorRealm (some kind) with
+  | none => throwErr kind.opaqueKind message
+  | some proto => do
+    let address ← alloc (object proto (some (.text message)))
+    throwVal (.obj address)
+
+abbrev raiseType {α : Type} (message : String) : M W α :=
+  raiseNative .type message
+
+@[simp] theorem raiseNative_ne_ok {α : Type} (kind : NativeErrorKind) (message : String)
+    (s t : State W) (v : α) : raiseNative kind message s ≠ .ok v t := by
+  cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>
+    simp [raiseNative, hp, throwErr, throwVal, M.bind_apply, alloc, row]
+
+theorem raiseNative_bind {α β : Type} (kind : NativeErrorKind) (message : String)
+    (f : α → M W β) : (raiseNative kind message >>= f) = raiseNative kind message := by
+  funext s
+  cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>
+    simp [raiseNative, hp, throwErr, throwVal, M.bind_apply, alloc, row]
+
+end Error
+
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
 
@@ -322,8 +373,13 @@ def readVar (env : Env) (x : Name) : M W Val := do
     match (← getState).cellAt a with
     | some { value := some v, .. } =>
       pure v
-    | _ =>
-      throwErr .reference s!"cannot access '{x}' before initialization"
+    | some { value := none, .. } =>
+      Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+    | none =>
+      -- A dangling address is not a TDZ. Preserve the old diagnostic in opaque worlds.
+      match W.errorRealm with
+      | none => throwErr .reference s!"cannot access '{x}' before initialization"
+      | some _ => unknown "model: missing binding cell"
 
 /-- An assignment to a name. In strict code one that does not resolve throws. -/
 def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do

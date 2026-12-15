@@ -204,7 +204,7 @@ private theorem reachFrame_hostWorldCall {r R cells A n}
 
 /-- A modeled intrinsic, a host step, or a conversation that hands the world the receiver and arguments. -/
 private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
@@ -412,6 +412,7 @@ theorem reachFrame_withArgumentsTag {r R cells A} (away : Away r R A)
   · exact regular
 
 private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (arrayRoot : A (.obj arrayProto)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (call : Call W) (framed : CallFramed G r R cells A call) (callee target : Val)
     (safe : SafeVal A target) (fallback : M W Val)
@@ -438,7 +439,7 @@ private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
           | exact active
       apply keys.bind
       intro snapshot _
-      apply reachFrame_constructArray arrayRoot (fun o ho => reachFrame_alloc o ho outside)
+      apply reachFrame_constructArray arrayRoot errors (fun o ho => reachFrame_alloc o ho outside)
       intro value mem
       obtain ⟨key, _, eq⟩ := List.mem_filterMap.mp mem
       cases kind <;> cases key <;> simp [OwnKeyKind.value, PropertyKey.symbolValue?] at eq
@@ -447,7 +448,7 @@ private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
 
 /-- Frame ordinary dispatch independently of the runner for local, non-opaque bodies. -/
 theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (objectRoot : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (regexpRoot : A (.obj regexpProto))
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -470,14 +471,14 @@ theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
     apply (reachFrame_getNonProxyObj away (safeVal_obj.1 hc)).bind
     intro obj safe
     cases kind : obj.code with
-    | none => exact errors "not a function"
+    | none => exact errors .type "not a function"
     | some code =>
       have caps := objectCode_safe safe kind
       cases code with
       | derived
       | derivedFields
       | derivedBody =>
-        exact errors "class constructor cannot be invoked without 'new'"
+        exact errors .type "class constructor cannot be invoked without 'new'"
       | host name => exact reachFrame_hostInvoke away errors outside objectRoot arrayRoot regexpRoot conversation name this args ht ha
       | «opaque» code part inner _ =>
         exact
@@ -487,7 +488,7 @@ theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
       | closure f closed fields =>
         simp only []
         split
-        · exact errors "class constructor cannot be invoked without 'new'"
+        · exact errors .type "class constructor cannot be invoked without 'new'"
         · cases h : f.opaqueBody with
           | none => exact run f closed this args caps ht ha
           | some body =>
@@ -503,10 +504,10 @@ theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
               exact
                 reachFrame_invokesOpaque conversation _ _ _ hc safeThis ha code part _
                   (fun _ mem => env_cells_safe caps mem) false
-  all_goals exact errors "not a function"
+  all_goals exact errors .type "not a function"
 
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
-    (errors : TypeErrorsFramed W G r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (prev : CallFramed G r R cells A (callFn n : Call W))
     (promiseRoot : A (.obj promiseProto)) (objectRoot : A (.obj objectProto))
     (arrayRoot : A (.obj arrayProto))
@@ -582,7 +583,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     | _ => rfl
   rw [regular]
   apply reachFrame_withArgumentsTag away (callFn n) prev callee this ht
-  apply reachFrame_withKeyReflection away arrayRoot outside (callFn n) prev
+  apply reachFrame_withKeyReflection away errors arrayRoot outside (callFn n) prev
   · cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons target rest => exact ha target (by simp)
@@ -917,6 +918,7 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
 
 /-- A modeled host construct preserves reachability through its prototype and stored contents. -/
 theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (allocate :
@@ -929,7 +931,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
     ReachFrame G r R cells A (SafeVal A) (constructHost other name target args : M W Val) := by
   unfold constructHost
   split
-  · exact reachFrame_constructArray arrayRoot allocate args safeArgs
+  · exact reachFrame_constructArray arrayRoot errors allocate args safeArgs
   split
   · exact reachFrame_constructRegExp regexpRoot allocate args
   split
@@ -963,6 +965,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
 
 /-- Constructor dispatch preserves reachability through allocation, argument evaluation and smaller calls. -/
 theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A)
     (iteratorRoot : A (.obj arrayIteratorProto)) (root : A (.obj objectProto))
     (collectionRoot : ∀ k, A (.obj (collectionProto k)))
     (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (regexpRoot : A (.obj regexpProto))
@@ -1010,7 +1013,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   cases callee
   case host name =>
     exact
-      reachFrame_constructHost away collectionRoot iteratorRoot arrayRoot regexpRoot allocate
+      reachFrame_constructHost away errors collectionRoot iteratorRoot arrayRoot regexpRoot allocate
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>
@@ -1069,7 +1072,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             | explicit es => exact evalArgsFrame env es he
             | conditional choice yes
               no =>
-              apply (reachFrame_readVar away env choice he).bind
+              apply (reachFrame_readVar away errors env choice he).bind
               intro branch safeBranch
               clear safeBranch
               cases branch <;> try exact reachFrame_unknown r R cells A _ _

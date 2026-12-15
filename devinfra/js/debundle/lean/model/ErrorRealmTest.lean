@@ -344,7 +344,53 @@ private def checkTypeErrors (snapshot : ErrorRealmSnapshot) (proto : Addr) : IO 
   let .unknown (.model _) _ := attempt (evalExpr 100 env fail) { state with region := state.heap.size } |
     throw (IO.userError "allocation failure became catchable")
 
+private def checkNativeThrow (snapshot : ErrorRealmSnapshot) (kind : NativeErrorKind)
+    (proto : Addr) (body : Stmt) : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some snapshot }
+  let state := { initialState w 1 [] with region := 1 }
+  let .ok env ready := declare ⟨[], .undef, none⟩
+      [("saved", ⟨some .undef, true⟩), ("side", ⟨some .undef, true⟩),
+       (kind.name, ⟨some .null, true⟩), ("array", ⟨some (.host IntrinsicName.array), true⟩)] state |
+    throw (IO.userError "could not prepare exception test")
+  let code := Stmt.tryCatch (.block [.expr (.assign (.var "side") (.bool true)), body,
+    .expr (.assign (.var "side") (.bool false))]) (some "caught") (.block [
+      .expr (.assign (.var "saved") (.var "caught")), .throw (.var "caught")])
+  let .throw (.obj a) first := execStmt 100 env code ready |
+    throw (IO.userError s!"expected a caught and rethrown {kind.name}")
+  let .ok (.obj saved) _ := readVar env "saved" first | throw (IO.userError "catch did not run")
+  let .ok (.bool true) _ := readVar env "side" first | throw (IO.userError "wrong write order")
+  let .ok (.str name) _ := getProp (callFn 100) (.obj a) (.str "name") first |
+    throw (IO.userError "missing inherited name")
+  let .ok (.str message) _ := getProp (callFn 100) (.obj a) (.str "message") first |
+    throw (IO.userError "missing message")
+  let .throw (.obj b) second := execStmt 100 env code first |
+    throw (IO.userError "second exception was lost")
+  unless a == saved && a != b && a.region == 1 && b.region == 1 && name == .text kind.name &&
+      dataIs (second.objAt a) "message" (.str message) true false true &&
+      [a, b].all (fun addr => (second.objAt addr).any (·.proto == some proto)) do
+    throw (IO.userError s!"wrong {kind.name} identity, realm or descriptor")
+  let .fuel := execStmt 0 env code ready | throw (IO.userError "fuel became catchable")
+
+private def checkAbruptBoundaries : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some .node }
+  let state := initialState w 1 []
+  let dangling : Env := ⟨[("late", ⟨state.cells.size, 0⟩)], .undef, none⟩
+  let .unknown (.model "model: missing binding cell") _ := attempt (readVar dangling "late") state |
+    throw (IO.userError "missing cell was treated as a TDZ")
+  let .unknown (.model _) _ := attempt (constructArray [.num (-1)]) { state with region := state.heap.size } |
+    throw (IO.userError "allocation stop became a RangeError")
+  for args in [[Val.num 4294967295], [.num (-0.0)], [.str "-1"], [.num (-1), .num 2]] do
+    let .ok (.obj _) _ := constructArray args state | throw (IO.userError "valid Array arguments rejected")
+  let legacy := initialState World.probe 1 []
+  let .throw (.error .range "invalid array length") _ := constructArray [.num (-1)] legacy |
+    throw (IO.userError "legacy RangeError changed")
+  let .ok env ready := declare ⟨[], .undef, none⟩ [("x", ⟨none, true⟩)] legacy |
+    throw (IO.userError "missing legacy binding")
+  let .throw (.error .reference "cannot access 'x' before initialization") _ := readVar env "x" ready |
+    throw (IO.userError "legacy ReferenceError changed")
+
 def main : IO Unit := do
+  checkAbruptBoundaries
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
   let proto := s.objAt errorProto
@@ -373,6 +419,15 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  let tdz := Stmt.block [.expr (.var "late"), .decl .let_ "late" (.num 1)]
+  let invalid := Stmt.expr (.new (.var "array") [.num 4294967296])
+  for realm in [ErrorRealmSnapshot.node, .standard, .chromium] do
+    let proto := fun kind => match realm with
+      | .node => errorFamilyProto true (some kind)
+      | .standard => errorFamilyProto false (some kind)
+      | .chromium => nativeErrorProto kind
+    checkNativeThrow realm .reference (proto .reference) tdz
+    checkNativeThrow realm .range (proto .range) invalid
   checkTypeErrors .node (errorFamilyProto true (some .type))
   checkTypeErrors .standard (errorFamilyProto false (some .type))
   checkTypeErrors .chromium (nativeErrorProto .type)

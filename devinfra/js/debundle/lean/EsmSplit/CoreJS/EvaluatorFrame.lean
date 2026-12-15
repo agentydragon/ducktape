@@ -157,7 +157,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       constructor
       · intro cells env e safe
         apply
-          evalExpr_reachFrame_step away env safe objectRoot arrayRoot intrinsic
+          evalExpr_reachFrame_step away (nativeErrorsFramed object intrinsic) env safe objectRoot arrayRoot intrinsic
             (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
               (intrinsic _) intrinsic)
             (fun e => prev.expr cells env e safe) (fun es => prev.args cells env es safe)
@@ -216,7 +216,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (typeErrorsFramed object intrinsic)
+        exact callFn_reachFrame_of_steps away (nativeErrorsFramed object intrinsic)
           (prev.call cells) (intrinsic _) objectRoot (intrinsic _)
           regexpRoot object convo
           (fun args safe => reachFrame_reflectedGetWith away (callFn n) (prev.call cells) args safe)
@@ -228,10 +228,10 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           (runBody cells)
           (fun f closed this args promise safe ht ha hp =>
             (enterCall cells f closed this args .undef safe ht ha (fun _ h => by cases h)).bind fun env henv =>
-              runAsyncBody_reachFrame away object (intrinsic _) (intrinsic _) (prev.stmts cells) hp henv f.body)
+              runAsyncBody_reachFrame away (nativeErrorsFramed object intrinsic) object (intrinsic _) (intrinsic _) (prev.stmts cells) hp henv f.body)
       · intro cells
         exact
-          constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
+          constructTarget_reachFrame_of_steps away (nativeErrorsFramed object intrinsic) (intrinsic _) objectRoot (fun _ => intrinsic _)
             (intrinsic _) intrinsic regexpRoot
             (allocate cells)
             (prev.call cells) convo (prev.fields cells) (enterCall cells) (prev.stmts cells)

@@ -44,10 +44,10 @@ theorem perform_newError (call : Call W) (construct : Val → List Val → M W V
 
 /-- An engine throw allocates in the running region and keeps every earlier
 object intact. Rethrowing this caught value does not allocate a second error. -/
-theorem raiseType_fresh (s : State W) {objs proto} (message : String)
+theorem raiseNative_fresh (kind : NativeErrorKind) (s : State W) {objs proto} (message : String)
     (row : s.heap[s.region]? = some objs)
-    (found : prototype? W.errorRealm (some .type) = some proto) :
-    ∃ a t, (raiseType message : M W Val) s = .throw (.obj a) t ∧
+    (found : prototype? W.errorRealm (some kind) = some proto) :
+    ∃ a t, (raiseNative kind message : M W Val) s = .throw (.obj a) t ∧
       a.region = s.region ∧ s.objAt a = none ∧
       t.objAt a = some (object proto (some (.text message))) ∧
       (∀ b o, s.objAt b = some o → t.objAt b = some o) ∧
@@ -57,8 +57,18 @@ theorem raiseType_fresh (s : State W) {objs proto} (message : String)
   obtain ⟨a, t, step⟩ := made
   obtain ⟨fresh, kept⟩ := alloc_ok step
   refine ⟨a, t, ?_, alloc_region step, fresh, alloc_objAt step, kept.objs, rfl⟩
-  simp only [raiseType, found, M.bind_apply, step]
+  simp only [raiseNative, found, M.bind_apply, step]
   rfl
+
+theorem raiseType_fresh (s : State W) {objs proto} (message : String)
+    (row : s.heap[s.region]? = some objs)
+    (found : prototype? W.errorRealm (some .type) = some proto) :
+    ∃ a t, (raiseType message : M W Val) s = .throw (.obj a) t ∧
+      a.region = s.region ∧ s.objAt a = none ∧
+      t.objAt a = some (object proto (some (.text message))) ∧
+      (∀ b o, s.objAt b = some o → t.objAt b = some o) ∧
+      (throwVal (.obj a) : M W Val) t = .throw (.obj a) t :=
+  raiseNative_fresh .type s message row found
 
 /-- Throwing the resolved identity exposes the live record in the existing
 throw observation, including changes made by a catch before rethrow. -/

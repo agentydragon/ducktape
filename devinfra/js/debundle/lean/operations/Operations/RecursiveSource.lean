@@ -184,7 +184,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
     rw [if_neg diff]
     exact AsyncPrefix.invokeBody_reachFrame away promiseProto (roots _) object fun promise hp =>
       enter.bind fun env henv =>
-        runAsyncBody_reachFrame away object (roots _) (roots _) (stock.stmts cells) hp henv f.body
+        runAsyncBody_reachFrame away (nativeErrorsFramed object roots) object (roots _) (roots _) (stock.stmts cells) hp henv f.body
   · unfold ordinaryCallBody
     apply enter.bind
     intro env henv
@@ -205,7 +205,7 @@ private theorem route_frame (source : Option (View p tree)) (n : Nat)
   have stock := evaluatorFramesIn W away fresh roots
   intro callee this args hc ht ha
   have regular := dispatchCall_reachFrame (W := W) (n := n) away
-    (typeErrorsFramed (fun a h => (fresh a h).1) roots) (roots _) (roots _) (roots _)
+    (nativeErrorsFramed (fun a h => (fresh a h).1) roots) (roots _) (roots _) (roots _)
     (fun a h => (fresh a h).1) (fun code inner told _ => (stock n).converse code inner told)
     (fun f => runLocalCall (if f.kind = .normal then body callSite next n else execStmts n) f)
     (local_frame away fresh roots framed n) callee this args hc ht ha

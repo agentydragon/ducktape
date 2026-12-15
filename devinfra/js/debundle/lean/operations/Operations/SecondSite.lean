@@ -71,6 +71,7 @@ def Sites.delivery (v : Sites state spec second) (p : Bool) :
   lookup := by simp [world, v.binding]
   external := v.external
   ask := by simp [world]
+  opaqueReply := rfl
   onThrow := by cases p <;> simp [world, v.expected]
 
 def Sites.atSecond (v : Sites state spec second) (d : Display) :=

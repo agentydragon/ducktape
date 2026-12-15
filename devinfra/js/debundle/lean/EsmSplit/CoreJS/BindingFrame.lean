@@ -220,7 +220,14 @@ theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessib
     intro b hb n hn
     exact hs.closed _ _ accessible (.cell hb hn)
 
-theorem reachFrame_readVar {r R cells A} (away : Away r R A) (env : Env) (x : Name)
+/-- The same allocation capability covers abrupt exits at every result type. -/
+abbrev NativeErrorsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
+    (cells : List (Option Addr)) (A : HeapNode → Prop) : Prop :=
+  ∀ {α : Type} {P : α → Prop} (kind : NativeErrorKind) (message : String),
+    ReachFrame G r R cells A P (Error.raiseNative kind message : M W α)
+
+theorem reachFrame_readVar {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) (env : Env) (x : Name)
     (safe : Env.Safe A env) :
     ReachFrame G r R cells A (SafeVal A) (readVar env x : M W Val) := by
   have reference why : ReachFrame G r R cells A (SafeVal A) (throwErr .reference why : M W Val) :=
@@ -232,15 +239,23 @@ theorem reachFrame_readVar {r R cells A} (away : Away r R A) (env : Env) (x : Na
     simp only []
     let next : Option Binding → M W Val
       | some { value := some v, .. } => pure v
-      | _ => throwErr .reference s!"cannot access '{x}' before initialization"
+      | some { value := none, .. } => Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+      | none =>
+        match W.errorRealm with
+        | none => throwErr .reference s!"cannot access '{x}' before initialization"
+        | some _ => unknown "model: missing binding cell"
     apply (reachFrame_cellAt away a (safe.lookup found)).bind_stateRead (next := next)
     intro b hb
     cases b with
-    | none => exact reference _
+    | none =>
+      simp only [next]
+      split
+      · exact reference _
+      · exact reachFrame_unknown r R cells A _ _
     | some b =>
       rcases b with ⟨value, mutable⟩
       cases value with
-      | none => exact reference _
+      | none => exact errors .reference _
       | some v =>
         exact
           reachFrame_pure r R cells A v (fun n hn => hb _ rfl n (by simpa [Binding.nodes] using hn))

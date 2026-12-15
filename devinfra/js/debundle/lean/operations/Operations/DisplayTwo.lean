@@ -80,7 +80,7 @@ theorem Registration.first (r : Registration c) (w : World) (d : Display) (st : 
     let s := r.entered w d st
     toW (.obj c.fn) (r.atHost w d st) = .ok (.handle 0) s ∧
     (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) s =
-      .ok (.threw (.error .reference (diagnostic late))) (s.assign c.cell (.bool (!c.old))) := by
+      (Exit.tdz late).report (s.assign c.cell (.bool (!c.old))) := by
   intro s
   have fresh : (r.atHost w d st).world.handed = #[] := c.fresh
   have called := invoke (s := s) c.present c.plain c.code c.capture c.live c.pending c.args c.nt n
@@ -102,6 +102,8 @@ structure Delivery (r : Registration c) (w : World) (inputs : List WVal := [])
   external : modeledRealmAddr? (.host handle) = none
   ask : w.talk (.host handle (.prim .undef) [.handle 0] false) registered =
     (.call (.handle 0) (.prim .undef) inputs, calling)
+  /-- This protocol expects an opaque error reply, not a handed object. -/
+  opaqueReply : w.errorRealm = none
   onThrow : w.talk (.threw (.error .reference (diagnostic late))) calling =
     (if propagate then .throw (.error .reference (diagnostic late)) else .done (.prim .undef), returned)
 
@@ -163,7 +165,10 @@ def Delivery.written (h : Delivery r w) (d : Display) : State w :=
 theorem Delivery.conversation (h : Delivery r w) (d : Display) (n : Nat) :
     converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
       (r.entered w d h.registered) = .ok .undef (h.written d) := by
-  exact h.conversationAfter d n _ rfl (r.first w d h.calling n).2
+  apply h.conversationAfter d n ((r.entered w d h.calling).assign c.cell (.bool (!c.old))) rfl
+  exact (r.first w d h.calling n).2.trans (by
+    simp only [Exit.report, Error.raiseNative, h.opaqueReply, Error.prototype?]
+    rfl)
 
 theorem Delivery.live (h : Delivery r w) (d : Display) :
     (h.written d).cellAt c.cell = some ⟨some (.bool (!c.old)), true⟩ := by
@@ -271,7 +276,10 @@ def LateCopy.Twice (copy : LateCopy r) (h : Delivery r w) (d : Display) (n : Nat
 
 theorem LateCopy.twice (copy : LateCopy r) (h : Delivery r w) (d : Display)
     (spelling : d.render c.key = c.key.spelling) (n : Nat) : copy.Twice h d n := by
-  refine ⟨(r.first w d h.calling n).2, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
+  · rw [(r.first w d h.calling n).2]
+    simp only [Exit.report, Error.raiseNative, h.opaqueReply, Error.prototype?]
+    rfl
   · have bit : ((r.entered w d h.calling).assign c.cell (.bool (!c.old))).cellAt c.cell =
         some ⟨some (.bool (!c.old)), true⟩ := h.live d
     simp only [readCell, M.bind_apply, getState, bit]

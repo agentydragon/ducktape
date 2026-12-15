@@ -240,7 +240,9 @@ theorem local_readVar {env : Env} {x : Name}
     refine local_getState_bind fun s t hst => ⟨by simp only [hst.cellAt (hx c hl)], ?_⟩
     split
     · exact local_pure _
-    · exact local_throwErr _ _
+    · intro _ _ _ _ _ h
+      exact (Error.raiseNative_ne_ok _ _ _ _ _ h).elim
+    · cases W.errorRealm <;> intro _ _ _ _ _ h <;> cases h
 
 theorem newCell_region {b : Binding} {s s' : State W} {a : Addr} (h : newCell b s = .ok a s') :
     a.region = s.region := by

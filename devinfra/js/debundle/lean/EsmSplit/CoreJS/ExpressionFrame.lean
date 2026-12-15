@@ -168,14 +168,15 @@ def RefSafe (A : HeapNode → Prop) : Ref → Prop
   | .superProp home parent receiver k =>
     A (.obj home) ∧ (∀ p ∈ parent, A (.obj p)) ∧ SafeVal A receiver ∧ SafeVal A k
 
-theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
+theorem reachFrame_getRef {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
     (arrayRoot : A (.obj arrayProto)) (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (env : Env)
     (safe : Env.Safe A env) (ref : Ref) (hr : RefSafe A ref) :
     ReachFrame G r R cells A (SafeVal A) (getRef call env ref) := by
   cases ref with
   | name x
-  | frozen x => exact reachFrame_readVar away env x safe
+  | frozen x => exact reachFrame_readVar away errors env x safe
   | prop o k => exact reachFrame_getProp away call framed root arrayRoot intrinsic o k hr.1
   | superProp home parent receiver k =>
     cases parent with
@@ -288,7 +289,8 @@ private theorem reachFrame_getSuperProp {r R cells A} (away : Away r R A) (call 
     | none => exact reachFrame_typeError "cannot read properties of null super base"
   · exact reachFrame_unknown r R cells A _ _
 
-theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
+theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) (env : Env)
     (safe : Env.Safe A env) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (primitive :
@@ -324,7 +326,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
           (evalExpr (n + 1) env (.derived name self base members ctor) : M W Val))
     (e : Expr) : ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env e : M W Val) := by
   have get := reachFrame_getProp away (callFn n) call root arrayRoot intrinsic
-  have getRef' := reachFrame_getRef away (callFn n) call root arrayRoot intrinsic env safe
+  have getRef' := reachFrame_getRef away errors (callFn n) call root arrayRoot intrinsic env safe
   have putRef' := reachFrame_putRef away (callFn n) call env safe
   have undef : ReachFrame G r R cells A (SafeVal A) (pure Val.undef : M W Val) :=
     reachFrame_pure r R cells A Val.undef (fun _ hn => by cases hn)
@@ -336,7 +338,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
   | num _
   | str _
   | host _ => exact reachFrame_pure r R cells A _ (fun _ hn => by cases hn)
-  | var x => exact reachFrame_readVar away env x safe
+  | var x => exact reachFrame_readVar away errors env x safe
   | this => exact reachFrame_pure r R cells A env.this safe.this
   | func f => exact make f
   | regexp
@@ -461,7 +463,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
         split
         · exact reachFrame_pure r R cells A _ (fun _ hn => by cases hn)
         · exact
-            (reachFrame_readVar away env x safe).bind fun v hv => reachFrame_unop away .typeof v hv
+            (reachFrame_readVar away errors env x safe).bind fun v hv => reachFrame_unop away .typeof v hv
       all_goals exact unary .typeof _
     all_goals exact unary _ _
   | binary op a b =>
