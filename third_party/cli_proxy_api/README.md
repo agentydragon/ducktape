@@ -1,7 +1,7 @@
 # CLIProxyAPI with management OIDC
 
-Builds the backend from our OIDC branch rebased on CLIProxyAPI v8.0.63 and the
-management UI from our OIDC fork. The OIDC changes originated in the now-closed
+Builds the backend from CLIProxyAPI v8.1.27 with our management OIDC changes
+and the management UI from our OIDC fork. The OIDC changes originated in the now-closed
 [CLIProxyAPI #6761](https://github.com/router-for-me/CLIProxyAPI/pull/6761) and
 [Management Center #505](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/pull/505).
 Exact revisions and checksums are in
@@ -18,8 +18,19 @@ bbr build @ducktape_cli_proxy_api//:image
 The image publication roster publishes `cli-proxy-api` to the Forgejo registry.
 The deployment is described in <../../cluster/k8s/cli-proxy-api/README.md>.
 
+## Codex response headers
+
+The regular Codex HTTP and WebSocket paths forward `X-Codex-Exclude` and
+`X-Codex-Exclude-Stream-Fields` since [v8.1.17](https://github.com/router-for-me/CLIProxyAPI/commit/b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00).
+The separate `use_siwc` path skips these headers by default. The image test suite
+includes upstream's HTTP and WebSocket regression tests for both cases.
+
 ## Patch ownership
 
+- `patches/management-oidc.patch` carries the Go source and tests from the
+  [original OIDC branch](https://github.com/agentydragon/CLIProxyAPI/compare/6db7d4b839d86c5b24e17bbe73bcd4db18ef1b1a...4122f254516d2acfa56f044bfc45f6a1eb44ebfd).
+  Gazelle runs before the patch, so `bazel.patch` adds the OIDC source and dependencies to
+  the generated management package. Keep the separate cookie hardening patch last.
 - `patches/bundled-panel.patch`: `MANAGEMENT_STATIC_READONLY=true` prevents panel
   downloads and replacement, including when the file is missing.
 - `patches/bazel.patch`: BUILD additions applied after Gazelle generates upstream
@@ -37,9 +48,10 @@ The deployment is described in <../../cluster/k8s/cli-proxy-api/README.md>.
   Management OIDC endpoints also expire any legacy root-scoped `__Host-` cookies they
   receive, using the original root path so browsers remove the matching entries.
 
-Both source pins track forks because upstream has not merged OIDC support. Move the
-backend and UI pins to upstream once equivalent support is available. Remove `bundled-panel.patch` when the upstream panel has an equivalent
-read-only/no-download contract or the deployment no longer requires it. Remove
+When upstream supports equivalent management OIDC, remove the OIDC patches and
+their BUILD entries and switch the UI pin to upstream. Remove `bundled-panel.patch`
+when the upstream panel has an equivalent read-only/no-download contract or the
+deployment no longer requires it. Remove
 `bazel.patch` when the pinned upstream sources provide compatible BUILD metadata. Remove
 `upstream-timing.patch` when upstream logs per-request upstream timing to stdout.
 Each removal requires the test suite and image build below to pass.
@@ -82,14 +94,16 @@ the server's process-local session store is revoked on restart.
 ## Updating upstream
 
 Update the release or UI source pin and checksum, then rebase the remaining downstream
-patches. Refresh
-`go.mod`/`go.sum` from the patched backend, retaining the build module name, and
-refresh the isolated pnpm lock with Bazel-managed pnpm when frontend dependencies
-change. Frontend unit tests run the upstream Bun suite with a checksum-pinned runtime;
-type checking and the Vite bundle still use Bazel-managed Node. **Gotcha:** `go.mod` omits modules that no package the Bazel targets reach
-imports (gin's optional `sonic` and `go_json` JSON backends and their transitive
-modules); do not restore them from upstream's `go.mod`. Keep `jsoniter` and its
-dependencies: the pinned MinIO client uses them. Recheck
+patches. Refresh `go.mod` and `go.sum` from the new backend release. Retain the build
+module name and the OIDC dependencies (`go-oidc/v3`, `go-jose/v4` and the required
+`golang.org/x/oauth2` version). Refresh the isolated pnpm lock with Bazel-managed
+pnpm when frontend dependencies change. Frontend unit tests run the upstream Bun
+suite with a checksum-pinned runtime. Type checking and the Vite bundle still use
+Bazel-managed Node.
+
+Omit gin's optional `sonic` and `go_json` backends and their transitive dependencies
+from `go.mod`. The Bazel targets never import them. Keep `jsoniter` and its dependencies
+because the pinned MinIO client uses them. Recheck
 `patches/bazel.patch` against Gazelle's generated BUILD files.
 Run the test suite and image build above. When upstream releases contain the
 features, update the source pins and remove the corresponding patches.

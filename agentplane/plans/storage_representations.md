@@ -583,10 +583,12 @@ in the wire stream, parsed terminal event, sampling
 result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
 uses `usage.total_tokens`. [Codex](https://github.com/openai/codex/blob/9596d6e4c133bab37753d10b1595fc7c8d772d38/codex-rs/core/src/client.rs#L3193-L3204)
 requests `x-codex-exclude: tools,usage.attribution` to omit echoed tools and detailed attribution.
-The pinned [CLIProxyAPI header builder](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_request.go#L513-L583)
-does not forward that header by default. Verify the upstream request and returned fields on
-each route, including that aggregate usage survives. A server that ignores exclusions must
-still work without storing the breakdown in each audit.
+The pinned [CLIProxyAPI header builder](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/runtime/executor/codex_executor_request.go#L553-L592)
+forwards that header on the regular Codex path. The optional Sign in with ChatGPT
+(`use_siwc`) path skips it by default. After rollout, compare calls with and without the
+header on each route. Check that the tool definitions and attribution disappear while
+aggregate usage survives. A server that ignores exclusions must still work without
+storing the breakdown in each audit.
 
 `FollowEvents` and History export expose the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its
@@ -606,12 +608,14 @@ route supports stored Responses end to end. Confirm the deployment permits provi
 of earlier turns before opting in.
 
 The subscription route has two constraints. The pinned CLIProxyAPI Codex
-[translator](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
-sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_stream.go#L73)
-removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
+[translator](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
+sets `store` to false and its [HTTP stream executor](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/runtime/executor/codex_executor_stream.go#L90)
+removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
 can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
-removes `Upgrade`. Verify support through ingress and LiteLLM, including authorization and usage
-attribution for each turn, before relying on that path.
+removes `Upgrade`. In a two-call test with a mock upstream, LiteLLM 1.112.1 relayed the
+incremental input but dropped the Responses Lite and exclusion headers during the WebSocket
+handshake. Verify both headers, authorization and usage attribution for each turn before
+relying on that path.
 
 Test a tool round trip using only the new items and the last response ID. Compare the input
 actually forwarded upstream, returned usage detail and retained bytes with a full replay.

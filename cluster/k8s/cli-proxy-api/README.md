@@ -104,7 +104,7 @@ to the login process in the pod.
 
 ## Patched image
 
-`@ducktape_cli_proxy_api//:image` is built from `third_party/cli_proxy_api`; its OIDC forks,
+`@ducktape_cli_proxy_api//:image` is built from `third_party/cli_proxy_api`; its OIDC integration,
 patches, tests and settings are in <../../../third_party/cli_proxy_api/README.md>. CI
 publishes `git.allegedly.works/ducktape-ci/cli-proxy-api`; Flux tracks its `devel-*` tags.
 
