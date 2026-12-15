@@ -48,7 +48,7 @@ MODEL = GPT6_LUNA_RESPONSES.id
 @dataclass(frozen=True)
 class CentralStack:
     dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
-    sampler_host: harness_host_pb2_grpc.HarnessHostAsyncStub
+    sampler_host: harness_host_pb2_grpc.HarnessHostStub
     history: HistoryServiceClient
     sandbox: str
     sandbox_uid: str
