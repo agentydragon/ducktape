@@ -2685,6 +2685,7 @@ lean_library(
         ":corejs_evaluator_frame",
         ":corejs_indep_swap",
         ":corejs_linked_pivot_check",
+        ":corejs_linked_pivot_init",
         ":corejs_linked_pivot_reads",
         ":corejs_literal_array",
         ":corejs_prefix_projection",

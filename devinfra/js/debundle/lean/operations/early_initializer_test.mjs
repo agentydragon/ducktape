@@ -23,6 +23,23 @@ test("aliasing a hoisted reader can cross a scalar or regex without invoking it"
   await checkCapture(prefix + " const item = /word/g; export { read, item };", 2);
 });
 
+test("a lexical reader can be copied after its declaration, including through a chain", async () => {
+  const prefix = "const get = () => item; ";
+  const suffix = " const item = /word/g; export { read, item };";
+  await checkCapture(prefix + "const read = get;" + suffix, 2);
+  await checkCapture(prefix + "const copy = get; const read = copy;" + suffix, 3);
+  await checkCapture(prefix + "const gap = 1; const read = get;" + suffix, 3);
+});
+
+test("calling the reader or copying the regex itself hits the temporal dead zone", async () => {
+  for (const input of ["get()", "item"]) {
+    const source = `const get = () => item; const read = ${input}; const item = /word/g; export { read, item };`;
+    const { entry, operation, out } = stageMove(source, [2]);
+    refuseStagedSchedule([entry, operation, out], "structural_moved_region_access");
+    await assert.rejects(import(pathToFileURL(entry)), ReferenceError);
+  }
+});
+
 test("an early call or write would change access to an uninitialized binding", () => {
   const eager = "function get() { return item; } const read = get(); const item = /word/g; export { read, item };";
   assert.match(refuseMove(eager, [2]).reason, /linked state already exposes the region/);
