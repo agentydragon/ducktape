@@ -4993,6 +4993,13 @@ js_test(
     },
 )
 
+js_test(
+    name = "standalone_builtins_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "standalone_builtins_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 test_runner(
     name = "writable_global_runner",
     src = "Operations/WritableGlobalTest.lean",

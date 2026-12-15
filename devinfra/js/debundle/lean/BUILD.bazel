@@ -923,6 +923,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_parents",
+        ":corejs_host_profile",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
     ],
 )
@@ -935,6 +936,7 @@ lean_proof_test(
         "CoreJS.WritableGlobal.initialIdentity",
         "CoreJS.WritableGlobal.newBeforeArguments",
         "CoreJS.WritableGlobal.objectReference",
+        "CoreJS.WritableGlobal.ordinaryInitial",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.notWorldRequest",
         "CoreJS.WritableGlobal.read",

@@ -104,15 +104,18 @@ it does not authorize arbitrary callback batches or host responses.
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check
-startup in a fresh realm with writable integer typed-array globals.
+startup in a fresh realm with selected writable ECMAScript globals.
 
 ```json
 { "version": 1, "profile": "standalone-ecmascript" }
 ```
 
-Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
-`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
-A saved constructor retains its identity and uses its own intrinsic semantics.
+Every module shares the realm's bindings of `Array`, `String`, `Math`,
+`Uint8Array`, `Uint16Array`, `Int32Array` and `Uint32Array`. A lexical binding
+shadows the global. Replacing a global changes subsequent reads, while a
+saved reference retains its identity. For example, reading `Math.PI` uses
+the current `Math` object. Calls still require a modeled implementation;
+resolving the global does not guarantee support for every method.
 Operations decodes the source and rereads the emitted files under this same
 profile. The default and Window deployments still use ambient observations.
 
