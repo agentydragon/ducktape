@@ -74,6 +74,70 @@ prefix separately. [Verifier and repacker](../sampler/internal/sessionstore/comp
 [Inventory](../sampler/internal/sessionstore/inventory_journal.go) · [Body
 pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
 
+### Sampler code audit at `e3801538ea65`
+
+- **No floor or History fallback exists at this base.** `sampler_session.cursor` is the absolute
+  logical tail. `Events` reads only `sampler_event` and `sampler_event_block`, attaches any local
+  `sampler_http_body`, and does not validate that returned cursors fill the requested interval.
+  `FollowEvents` advances to each returned cursor. With a nonzero floor, replay from zero can silently
+  start at the local suffix. Appends and live block sealing still use the absolute cursor and recent
+  local rows; keep the configured tail. Keep absolute cursors and source IDs; read floor and local
+  rows in one snapshot, reject gaps, and never treat an empty page as success when it owes reclaimed
+  entries. [Journal reads](../sampler/internal/sessionstore/event_journal.go) · [Admin stream](../sampler/internal/rpc/admin_service.go) ·
+  [Live sealing](../sampler/internal/sessionstore/live_event_block.go)
+- **Unfinished sampling recovery can still need old journal events.** `samplingReconciliation` uses
+  `dispatch_turn_id`/`dispatch_sequence` and the intent source/item projections when present; otherwise
+  it reverse-scans local entries in 256-entry pages. `RecoverSession` and code-host-loss recovery call
+  this path for a pending sampling intent. Pin such Sessions until every permitted writer has proven
+  complete projections, or recovery has settled. A dispatch pointer alone does not prove started-item
+  coverage. Other recovery state, duplicate `Admit`, `GetCommand`, and `ReadProviderRequest` comes
+  from conversation/intent/content or command rows, not old journal entries; keep those rows intact.
+  [Reconciliation](../sampler/internal/sessionstore/sampling_recovery.go) ·
+  [Recovery](../sampler/internal/sessionstore/recovery.go) · [Admission](../sampler/internal/sessionstore/admission.go) ·
+  [Provider request](../sampler/internal/sessionstore/content_request.go)
+- **Export needs an explicit floor transition.** The exporter reads `Events` from History's initial
+  ACK and advances the destination checkpoint only after a completed snapshot. That checkpoint is
+  distinct from History protection. Keep the floor at or below both proven cursors. If another
+  export completes while a stream is open and GC advances the floor past its `sent` cursor, end that
+  stream and reannounce; resume only when the receiver ACK covers the floor. `PendingSessions` and export backlog use
+  `cursor - checkpoint`, not the retained local span. [Exporter](../sampler/historyexport/exporter.go) ·
+  [Outbox](../sampler/internal/sessionstore/exporter_outbox.go)
+- **Maintenance starts at cursor 1 today.** `VerifyJournalInventory` expects coverage from 1;
+  `CompactJournalWithOptions` starts with `through=0`; `audit-journal` compares from `pageStart=1`;
+  `prune-http-bodies` scans from `next=1`, and its work estimate sums full cursors. Make each use
+  `reclaimed_through` and report the prefix separately. Inventory currently counts any gap as
+  informational, so distinguish the intentional reclaimed prefix from corruption and require no
+  gaps within the suffix. Compaction checks ordering/overlap but can accept a cursor gap; gate it on
+  retained-range verification. Remove all pending `sampler_http_body` rows before reclaiming their
+  referenced cursors. Wait for normal History handoff/removal under the existing body policy; never
+  manually drop pending rows to qualify. Inline diagnostic payloads keep their independent gate.
+  `journalstats` currently reports block bytes/counts, not the local floor or retained span. [Inventory](../sampler/internal/sessionstore/inventory_journal.go) ·
+  [Audit](../sampler/internal/sessionstore/journal_audit.go) · [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
+  [Stats](../journalstats/service.go)
+- **Prospective work is not a baseline guarantee.** Separate workers are implementing History proof
+  acquisition and a `FollowEvents` History fallback. Neither is present at the audited base. The
+  fallback must read protected original entries (the public History timeline can represent settled
+  or removed ranges), preserve fragment bytes and cursor order, and recheck Sampler authorization on
+  each page. [History read contract](../history_service/README.md#read-and-follow-one-session)
+
+Before deletion, add the floor migration (zero for existing Sessions), floor-aware runtime/export and
+maintenance readers, floor-safe rollback images, and a writer/maintenance fence for older binaries.
+Keep admission metadata and frozen request rows available after their journal entries leave the
+local prefix. Do not reset `cursor` or renumber History events.
+
+Add PostgreSQL coverage for zero/nonzero floors, absolute append cursors, exact local/History
+pagination across a moving floor, gap and missing-proof errors, successful tail reads with History
+down, retriable below-floor reads, per-page authorization, and fragment replay for blocked-session
+recovery. Cover stale exporter reannouncement and checkpoint/protection races; projected and legacy
+sampling recovery; duplicate admission/`GetCommand` after local deletion; and verify/compact/audit/body
+pruning at an aligned floor, with a pending body row and a corrupt suffix gap. Relevant suites:
+[journal reads](../sampler/internal/sessionstore/event_journal_test.go),
+[sampling recovery](../sampler/internal/sessionstore/sampling_recovery_test.go),
+[export](../sampler/historyexport/exporter_test.go), [repacking](../sampler/internal/sessionstore/eventblock_repack_test.go),
+[journal audit](../sampler/internal/sessionstore/journal_audit_test.go), and
+[body pruning](../sampler/internal/sessionstore/prune_http_bodies_test.go). Update the direct-SQL
+`testing_store.py` event reader for nonzero floors too.
+
 ## Proof of retention in History
 
 Sampler's exporter obtains durable data ACKs while the Session snapshot is still in flight.
