@@ -46,12 +46,7 @@ theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = 
     RetainedCallback.invoke (n + 5) f.slot s =
       if f.raised then .throw (.str "written") next else .ok (.value (.prim (.str "written"))) next := by
   obtain ⟨o, closed, held, ordinary, code, capture⟩ := saved
-  have get : getNonProxyObj f.addr s = .ok o s := by simp [getNonProxyObj, held.2, ordinary]
-  have dispatch : callFn (n + 5) (.obj f.addr) .undef [] s =
-      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, held.2, Option.bind_some, ordinary, get, code]
-    rfl
+  have dispatch := callFn_local held.2 ordinary code rfl rfl (n + 4) .undef []
   let inner := { closed with this := Val.undef }
   have write : execStmt (n + 3) inner (.expr (.assign (.var "live") (.bool f.bit))) s =
       .ok .normal (s.assign cell (.bool f.bit)) := by

@@ -102,13 +102,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
           pure (Val.obj a)) s := by
   let f := arrow fname param key value
   let closed := env.capture f.closes
-  have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
-      runLocalCall (callFn (n + 6)) (execStmts (n + 6)) f closed .undef [.obj a] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
-    rfl
-  rw [dispatch]
+  rw [callFn_local hf rfl rfl rfl rfl]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
     execStmts (n + 6) inner [.ret (body param key value)] >>= Flow.functionResult) s = _
   rw [enter]
@@ -163,13 +157,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   have func := (created allocatesReceiver).extendsState.objs _ _ (alloc_objAt allocated)
   let f := arrow fname param k v
   let closed := env.capture f.closes
-  have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
-      runLocalCall (callFn 5) (execStmts 5) f closed .undef [.obj a] s2 := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
-    rfl
-  rw [dispatch] at called
+  rw [callFn_local func rfl rfl rfl rfl] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
     execStmts 5 inner [.ret (body param k v)] >>= Flow.functionResult) s2 = _ at called
   obtain ⟨inner, mid, _, done_⟩ := bind_ok called

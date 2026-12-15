@@ -25,9 +25,7 @@ theorem callResult {s : State w} {a : Addr} {o : Obj} {name : DisplayName} {site
   cases n with
   | zero => rfl
   | succ n =>
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, found, Option.bind_some, plain, M.bind_apply, pure, getNonProxyObj,
-      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, code]
+    rw [callFn_local found plain code rfl rfl]
     match n with
     | 0 | 1 | 2 | _ + 3 => rfl
 

@@ -278,13 +278,7 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       dsimp only
       let closed := env.capture f.closes
       have fnAt := (alloc_ok objAlloc).2.objs _ _ (alloc_objAt fnAlloc)
-      have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
-          runLocalCall (callFn (n + 3)) (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
-        simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-          Obj.proxy, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?]
-        rfl
-      rw [dispatch]
+      rw [callFn_local fnAt rfl rfl rfl rfl]
       change ((enterFunction f closed .undef [.obj a] >>= fun inner =>
         execStmts (n + 3) inner [.ret (b.expr param)] >>= Flow.functionResult) s2) = _
       rw [enterFactory]; simp only [M.bind_apply]

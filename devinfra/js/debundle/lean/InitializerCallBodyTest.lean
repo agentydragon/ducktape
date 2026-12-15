@@ -69,6 +69,20 @@ private def normal : IO Unit := do
   require (getData t ⟨3, 1⟩ "receiver" == some (.obj ⟨1, 0⟩)) "method received the wrong this"
   require (getData t ⟨3, 1⟩ "argument" == some (.obj ⟨3, 0⟩)) "argument lost its identity"
 
+  let H := wrapped.heap[2]!
+  let some wrapper := H[0]? | throw (IO.userError "missing wrapper")
+  let some (.closure f closed fields) := wrapper.code | throw (IO.userError "expected a closure")
+  let rejected (other : Obj) :=
+    (checkPrivateUnitAt? initial 2 (H.set! 0 other) wrapped.cells[2]! (source methodInit) candidate).isNone
+  require (rejected { wrapper with kind := .proxy ⟨⟨1, 0⟩, ⟨1, 0⟩, false⟩ })
+    "accepted a proxy carrying the expected closure code"
+  let ctor := Func.mk f.display .classCtor false [] [.ret methodInit]
+  require (rejected { wrapper with code := some (.closure ctor closed fields) })
+    "accepted a class constructor with the expected body"
+  let deferred := Func.opaque f.display .arrow false 0 0 0 [] .world
+  require (rejected { wrapper with code := some (.closure deferred closed fields) })
+    "accepted a deferred arrow"
+
   let wrongScope := { inScope with vars := ("owner", ⟨4, 0⟩) :: inScope.vars }
   let some owner := initial.cellAt ⟨1, 0⟩ | throw (IO.userError "missing owner binding")
   let rebound : ProbeState := { initial with cells := initial.cells.set! 4 #[owner] }

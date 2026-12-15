@@ -39,13 +39,7 @@ theorem call_wrapper {s : State w} (opaqueCall : worldFunction "recall" = none)
     (atObj : s.objAt b = some p) (ordinary : p.proxy = none)
     (code : p.code = some (.closure wrapper closed [])) (n : Nat) :
     callFn (n + 5) (.obj b) .undef [] s = converse n hostCode [] recallMsg s := by
-  have get : getNonProxyObj b s = .ok p s := by simp [getNonProxyObj, atObj, ordinary]
-  have dispatch : callFn (n + 5) (.obj b) .undef [] s =
-      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) wrapper closed .undef [] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, atObj, Option.bind_some, ordinary, get, code]
-    rfl
-  rw [dispatch]
+  rw [callFn_local atObj ordinary code rfl rfl]
   let inner := { closed with this := Val.undef }
   have route : callFn (W := w) (n + 1) (.host "recall") .undef [] = converse n hostCode [] recallMsg := by
     funext u

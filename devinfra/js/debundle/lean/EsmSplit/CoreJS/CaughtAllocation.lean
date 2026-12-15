@@ -118,14 +118,10 @@ private theorem invoked (n : Nat) (x y : Name) (name : DisplayName) (e : Expr)
   have made : makeFunc env f f.display s = .ok (.obj a) u := by
     change (alloc (closure env f) >>= fun a => pure (Val.obj a)) s = _
     rw [M.bind_apply, created]; rfl
-  have target : proxyCallTarget (.obj a) u = .ok (.obj a) u := by
-    simp [proxyCallTarget, inspectProxy, State.proxyOf, M.bind_apply, obj, closure, pure]
-  have get : getNonProxyObj a u = .ok (closure env f) u := by
-    simp [getNonProxyObj, obj, closure]
+
   obtain ⟨v, t, ran⟩ := localCall n x y name e (env.capture f.closes) u su total allocs reads keys need
   have call : callFn (n+8) (.obj a) .undef [] u = .ok v t := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, target, get,
-      closure, Func.kind, Func.opaqueBody, f, arrow]
+    rw [callFn_local obj rfl rfl rfl rfl]
     exact ran
   refine ⟨t, ?_⟩
   change ((makeFunc env f >>= fun c => callFn (n+8) c .undef []) >>= fun _ => pure Flow.normal) s = _
