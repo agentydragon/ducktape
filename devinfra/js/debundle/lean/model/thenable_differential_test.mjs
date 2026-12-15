@@ -120,3 +120,82 @@ compare(
 test("recursive adoption consumes a job per turn", () => {
   assert.equal(model('let trace = ""; const x = { then(resolve) { resolve(x); } }; Promise.resolve(x);', 4), null);
 });
+
+compare(
+  "async return reads then synchronously and adopts nested results in FIFO order",
+  `
+  const x = {get then() {
+    note("get");
+    return function(yes, no) {
+      note(this === x);
+      yes({ then(done) { note("nested"); done(3); } });
+      no(4);
+      throw 5;
+    };
+  }};
+  async function result() { return x; }
+  Promise.resolve().then(() => note("first"));
+  result().then(v => note(v), e => note(e));
+  Promise.resolve().then(() => note("last"));
+  note("sync");
+`,
+  ["get", "sync", "first", "true", "last", "nested", "3"]
+);
+
+compare(
+  "await and return preserve a non-callable object across two distinct lookups",
+  `
+  const x = {get then() { note("get"); return 42; }};
+  async function pass() { const y = await x; note(y === x); return y; }
+  pass().then(v => note(v === x));
+  note("sync");
+`,
+  ["get", "sync", "true", "get", "true"]
+);
+
+compare(
+  "await getter failures suspend before catch; return and method failures reject",
+  `
+  const reason = {};
+  const x = {get then() { note("get"); throw reason; }};
+  async function wait() {
+    try { await x; } catch (e) { note(e === reason); }
+    try { await { then() { throw 9; } }; } catch (e) { note(e); }
+  }
+  async function fail() { return x; }
+  wait();
+  fail().catch(e => note(e === reason));
+  note("sync");
+`,
+  ["get", "get", "sync", "true", "true", "9"]
+);
+
+compare(
+  "two suspended callers keep distinct frames and share the reaction queue",
+  `
+  const x = { then(resolve) { note(this === x); resolve(1); } };
+  async function wait(n) { note(n + (await x)); }
+  wait(10);
+  Promise.resolve().then(() => note("between"));
+  wait(20);
+  note("sync");
+`,
+  ["sync", "true", "between", "true", "11", "21"]
+);
+
+compare(
+  "a resumed async return rejects its own promise",
+  `
+  async function cycle() { await 0; return p; }
+  const p = cycle();
+  p.catch(e => note(e instanceof TypeError));
+`,
+  ["true"]
+);
+
+test("recursive await adoption stays bounded", () => {
+  assert.equal(
+    model('let trace = ""; const x = { then(resolve) { resolve(x); } }; (async () => { await x; })();', 4),
+    null
+  );
+});

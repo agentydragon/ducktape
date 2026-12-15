@@ -54,10 +54,13 @@ assert.match(
   model("async function run() { if (true) { await 0; } } run();", "unknown").unknown,
   /await outside a top-level await statement needs a machine that suspends/
 );
-assert.match(
-  model("async function run() { return { then() {} }; } run();", "unknown").unknown,
-  /async object resolution requires thenable semantics/
-);
+for (const source of [
+  "async function run() { return { then() {} }; } run();",
+  "async function run() { await { then() {} }; } run();",
+  "async function run() { await { get then() { throw 3; } }; } run();",
+]) {
+  assert.deepEqual(model(source, "suspended"), { jobs: 1 });
+}
 
 // Use the exact arrow bytes from the saved memo case, with a host-free
 // caller that supplies its lexical label independently of the real cache.

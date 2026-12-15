@@ -19,9 +19,9 @@ namespace CoreJS.Machine
 variable {W : World} {n : Nat} {suspends : Bool}
 
 private theorem shared_dispatch (ih : Mono W n n .shared suspends) (callee this : Val) (args : List Val) :
-    (dispatch .shared (run .shared n) (converse .shared n) callee this args : M W Val) ⊑
-      dispatch suspends (run suspends n) (converse suspends n) callee this args := by
-  let localBody := sharedLocalCall (W := W) (run .shared n)
+    (dispatch .shared (call .shared n) (run .shared n) (converse .shared n) callee this args : M W Val) ⊑
+      dispatch suspends (call suspends n) (run suspends n) (converse suspends n) callee this args := by
+  let localBody := sharedLocalCall (W := W) (call .shared n) (run .shared n)
   have regular (body : Func → Env → Val → List Val → M W Val)
       (agree : ∀ f closed receiver argv, localBody f closed receiver argv ⊑ body f closed receiver argv) :
       dispatchCall (fun x => x) localBody (converse .shared n) callee this args ⊑
@@ -53,21 +53,23 @@ private theorem shared_dispatch (ih : Mono W n n .shared suspends) (callee this 
           | ok r u =>
             cases r <;> try exact .inl rfl
             rename_i flow
-            cases flow <;> exact .inr rfl
+            cases flow <;> first
+            | exact .inr rfl
+            | exact (AsyncPrefix.complete_approx (Call.le.approx ih.call) promise (.ok _)).le u
           | _ => exact .inr rfl
         | _ => exact .inr rfl
       · unfold ordinaryCallBody
         repeat' first | machine_mono_part ih | mono_step
     · exact M.le_outOfFuel _
   | false =>
-    have h := regular (runLocalCall fun env ss => run false n (.stmts env ss, []) >>= Ret.flow?) (by
+    have h := regular (runLocalCall (call false n) fun env ss => run false n (.stmts env ss, []) >>= Ret.flow?) (by
       intro f closed receiver argv
       simp only [localBody, sharedLocalCall, runLocalCall]
       split
       · cases splitBody : splitAwait f.body with
         | some => exact M.le_outOfFuel _
         | none =>
-          refine AsyncPrefix.invokeBody_le _ fun promise => M.le_bind (M.le_refl _) fun env => ?_
+          refine AsyncPrefix.invokeBody_le ih.call _ fun promise => M.le_bind (M.le_refl _) fun env => ?_
           simp only [runAsyncBody, splitBody, bind_assoc]
           refine M.le_bind (ih.run _) ?_
           intro ret

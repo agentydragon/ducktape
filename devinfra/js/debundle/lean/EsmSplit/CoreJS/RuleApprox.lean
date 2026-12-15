@@ -148,22 +148,6 @@ theorem withKeyReflection_approx (callee target : Val) {fallback : M W Val} {fal
 
 end helpers
 
-theorem invokeBody_approx (prototype : Addr) {body : Addr → M W (Option Val)} {body' : Nat → Addr → M W (Option Val)}
-    (h : ∀ promise, Approx (body promise) fun k => body' k promise) :
-    Approx (AsyncPrefix.invokeBody prototype body) fun k => AsyncPrefix.invokeBody prototype (body' k) := by
-  unfold AsyncPrefix.invokeBody
-  exact Approx.bind (Approx.refl _) fun promise =>
-    Approx.bind (Approx.attempt (h promise)) fun _ => Approx.refl _
-
-theorem runAsyncBody_approx {body : Env → List Stmt → M W Flow} {body' : Nat → Env → List Stmt → M W Flow}
-    (h : ∀ env stmts, Approx (body env stmts) fun k => body' k env stmts) (promise : Addr) (env : Env)
-    (stmts : List Stmt) :
-    Approx (runAsyncBody body promise env stmts) fun k => runAsyncBody (body' k) promise env stmts := by
-  unfold runAsyncBody
-  split
-  · exact Approx.bind (h _ _) fun _ => Approx.refl _
-  · exact Approx.bind (h _ _) fun _ => Approx.refl _
-
 /-- A part of a rule: one of the parts, or an operation that takes the call. -/
 syntax "rule_part " ident : tactic
 
@@ -305,14 +289,14 @@ theorem Rule.fields_approx (env : Env) (a : Addr) (fs : List (PropertyKey × Exp
 theorem Rule.call_approx (callee this : Val) (args : List Val) :
     Approx (Rule.call S callee this args) fun k => Rule.call (F k) callee this args := by
   have regular (callee : Val) :
-      Approx (dispatchCall (fun run => run) (runLocalCall S.stmts) S.converse callee this args : M W Val)
-        fun k => dispatchCall (fun run => run) (runLocalCall (F k).stmts) (F k).converse callee this args := by
+      Approx (dispatchCall (fun run => run) (runLocalCall S.call S.stmts) S.converse callee this args : M W Val)
+        fun k => dispatchCall (fun run => run) (runLocalCall (F k).call (F k).stmts) (F k).converse callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     rule_approx h
-    apply invokeBody_approx
+    apply invokeBody_approx h.call
     intro promise
     exact Approx.bind (Approx.refl _) fun env =>
-      runAsyncBody_approx (fun env stmts => h.stmts env stmts) promise env _
+      runAsyncBody_approx h.call (fun env stmts => h.stmts env stmts) promise env _
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet

@@ -32,20 +32,34 @@ def settle (promise : Addr) (reject : Bool) (value : Val) : M W Val := do
     pure (.obj promise)
   | _ => unknown "model: expected a pending promise"
 
-/-- An object-like resolution would read its `then` property and may schedule a
-job. Rejection stores the thrown value without inspecting it. -/
-def complete (promise : Addr) : Except Val Val → M W Val
+/-- An async completion or a fresh await wrapper owns its one initial
+resolution. Perform the synchronous Get here, then reuse the same settlement
+primitive and thenable job as a native resolving function. Only a JS throw
+becomes a rejection; a model stop or exhausted getter propagates. -/
+def resolveObject (call : Call W) (promise source : Addr) : M W Val := do
+  let observed ← attempt (if promise == source then
+      Error.raiseType "Chaining cycle detected for promise #<Promise>"
+    else getFrom call source (.obj source) (.str "then"))
+  match observed with
+  | .error reason => settle promise true reason
+  | .ok then_ =>
+    let _ ← prim call (.settlePromise false) [.obj promise, .obj source, then_]
+    pure (.obj promise)
+
+/-- Rejection stores the thrown value without inspecting it. -/
+def complete (call : Call W) (promise : Addr) : Except Val Val → M W Val
   | .ok value =>
     match value with
-    | .obj _ | .host _ | .error .. => unknown "async object resolution requires thenable semantics"
+    | .obj a => resolveObject call promise a
+    | .host _ | .error .. => unknown "async resolution of an opaque value requires thenable semantics"
     | _ => settle promise false value
   | .error reason => settle promise true reason
 
 /-- How the body's outcome settles the promise: `none` suspended at an `await`, which keeps it pending. -/
-def finish (promise : Addr) : Res W (Option Val) → Res W Val
+def finish (call : Call W) (promise : Addr) : Res W (Option Val) → Res W Val
   | .ok none s => .ok (.obj promise) s
-  | .ok (some value) s => complete promise (.ok value) s
-  | .throw reason s => complete promise (.error reason) s
+  | .ok (some value) s => complete call promise (.ok value) s
+  | .throw reason s => complete call promise (.error reason) s
   | .unknown why s => .unknown why s
   | .fuel => .fuel
   | .violated promise => .violated promise
@@ -53,22 +67,22 @@ def finish (promise : Addr) : Res W (Option Val) → Res W Val
 /-- Start an async invocation (AsyncFunctionStart, § 27.7.5.1). `body` gets the new promise, and is passed at the
 caller's smaller fuel, just as it is for a synchronous function call. It returns the function's result, or `none`
 when it suspended at an `await`; the caller then gets the pending promise. -/
-def invokeBody (prototype : Addr) (body : Addr → M W (Option Val)) : M W Val := do
+def invokeBody (call : Call W) (prototype : Addr) (body : Addr → M W (Option Val)) : M W Val := do
   let promise ← allocate prototype
   match ← attempt (body promise) with
   | .ok none => pure (.obj promise)
-  | .ok (some value) => complete promise (.ok value)
-  | .error reason => complete promise (.error reason)
+  | .ok (some value) => complete call promise (.ok value)
+  | .error reason => complete call promise (.error reason)
 
 /-- Allocates before running the supplied body at smaller fuel. A completed
 body returns the promise reference; it does not return the settled value. -/
-def invoke (prototype : Addr) (body : Nat → Addr → M W (Option Val)) : Nat → M W Val
+def invoke (call : Nat → Call W) (prototype : Addr) (body : Nat → Addr → M W (Option Val)) : Nat → M W Val
   | 0 => outOfFuel
-  | n + 1 => invokeBody prototype (body n)
+  | n + 1 => invokeBody (call n) prototype (body n)
 
 @[simp]
-theorem invoke_zero (prototype : Addr) (body : Nat → Addr → M W (Option Val)) (s : State W) :
-    invoke prototype body 0 s = .fuel :=
+theorem invoke_zero (call : Nat → Call W) (prototype : Addr) (body : Nat → Addr → M W (Option Val)) (s : State W) :
+    invoke call prototype body 0 s = .fuel :=
   rfl
 
 private theorem bindResult {α β : Type} (m : M W α) (next : α → M W β) (s : State W) :
@@ -81,9 +95,9 @@ private theorem bindResult {α β : Type} (m : M W α) (next : α → M W β) (s
       | .violated promise => .violated promise :=
   rfl
 
-theorem invoke_after_allocate {prototype promise : Addr} {body : Nat → Addr → M W (Option Val)} {n : Nat}
+theorem invoke_after_allocate {call : Nat → Call W} {prototype promise : Addr} {body : Nat → Addr → M W (Option Val)} {n : Nat}
     {s allocated : State W} (fresh : allocate prototype s = .ok promise allocated) :
-    invoke prototype body (n + 1) s = finish promise (body n promise allocated) := by
+    invoke call prototype body (n + 1) s = finish (call n) promise (body n promise allocated) := by
   simp only [invoke, invokeBody, bindResult, fresh, attempt]
   cases body n promise allocated with
   | ok value t => cases value <;> rfl

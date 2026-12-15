@@ -658,11 +658,11 @@ def continuation? (callee : Val) : M W (Option (List Frame × Addr × Bool)) := 
 /-- Run an activation of an async function, whose promise is `promise`, from `c` on a machine that suspends
 (`run`). Its completion settles the promise, as `AsyncPrefix.invokeBody`. A pause at an `await` (Await,
 ECMA-262 § 27.7.5.3) gives the awaited promise two handlers that resume the paused frames. -/
-def asyncActivation (run : Config → M W Ret) (promise : Addr) (c : Config) : M W Val := do
+def asyncActivation (call : Call W) (run : Config → M W Ret) (promise : Addr) (c : Config) : M W Val := do
   match ← attempt (run c) with
-  | .ok (.flow f) => AsyncPrefix.complete promise (.ok (← f.functionResult))
+  | .ok (.flow f) => AsyncPrefix.complete call promise (.ok (← f.functionResult))
   | .ok (.paused v k) =>
-    let awaited ← awaitedPromise v
+    let awaited ← awaitedPromise call v
     let handler (rejected : Bool) : Obj :=
       { proto := some functionProto, props := [], code := some (.awaitContinuation k promise rejected) }
     let onFulfilled ← alloc (handler false)
@@ -671,16 +671,16 @@ def asyncActivation (run : Config → M W Ret) (promise : Addr) (c : Config) : M
       { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
     pure (.obj promise)
   | .ok _ => mismatch
-  | .error reason => AsyncPrefix.complete promise (.error reason)
+  | .error reason => AsyncPrefix.complete call promise (.error reason)
 
 /-- `runLocalCall` on a machine that suspends (`run`): an async body is an activation that can pause anywhere. -/
-def suspendingLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
+def suspendingLocalCall (call : Call W) (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
     M W Val :=
   if f.kind.isAsync then do
     let promise ← AsyncPrefix.allocate promiseProto
     match ← attempt (enterFunction f closed this args) with
-    | .ok env => asyncActivation run promise (.stmts env f.body, [])
-    | .error reason => AsyncPrefix.complete promise (.error reason)
+    | .ok env => asyncActivation call run promise (.stmts env f.body, [])
+    | .error reason => AsyncPrefix.complete call promise (.error reason)
   else
     ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
       args
@@ -688,12 +688,12 @@ def suspendingLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (th
 /-- The two machines can enter the same async body when the prefix evaluator
 doesn't split it. Require an actual completion: a nested await is stopped by
 the shared runner, never converted into an ordinary function return. -/
-def sharedLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
+def sharedLocalCall (call : Call W) (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
     M W Val :=
   if f.kind.isAsync then
     match splitAwait f.body with
     | some _ => outOfFuel
-    | none => AsyncPrefix.invokeBody promiseProto fun _ => do
+    | none => AsyncPrefix.invokeBody call promiseProto fun _ => do
       let env ← enterFunction f closed this args
       let .flow flow ← run (.stmts env f.body, []) | outOfFuel
       pure (some (← flow.functionResult))
@@ -703,22 +703,22 @@ def sharedLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (this :
 
 /-- `dispatchCall` on the machine, given its run and conversation at the smaller bound. On a machine that `suspends`,
 an async body can pause, and an await handler resumes its paused activation. -/
-def dispatch (suspends : Mode) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
+def dispatch (suspends : Mode) (call : Call W) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
     (callee this : Val) (args : List Val) : M W Val :=
   match suspends with
   | .execute false =>
-    dispatchCall (fun run => run) (runLocalCall fun env ss => run (.stmts env ss, []) >>= Ret.flow?) converse callee
+    dispatchCall (fun run => run) (runLocalCall call fun env ss => run (.stmts env ss, []) >>= Ret.flow?) converse callee
       this args
   | .shared => do
     match ← continuation? callee with
     | some _ => outOfFuel
-    | none => dispatchCall (fun run => run) (sharedLocalCall run) converse callee this args
+    | none => dispatchCall (fun run => run) (sharedLocalCall call run) converse callee this args
   | .execute true => do
     match ← continuation? callee with
     | some (k, promise, rejected) =>
       let value := args.headD .undef
-      asyncActivation run promise (if rejected then .raise value else .ret (.val value), k)
-    | none => dispatchCall (fun run => run) (suspendingLocalCall run) converse callee this args
+      asyncActivation call run promise (if rejected then .raise value else .ret (.val value), k)
+    | none => dispatchCall (fun run => run) (suspendingLocalCall call run) converse callee this args
 
 mutual
 /-- `callFn` on the machine. -/
@@ -737,8 +737,8 @@ def call (suspends : Mode) : Nat → Val → Val → List Val → M W Val
   | n + 1, .host name, this, args =>
     withArgumentsTag (call suspends n) (.host name) this <|
       withKeyReflection (call suspends n) (.host name) (args.headD .undef)
-        (dispatch suspends (run suspends n) (converse suspends n) (.host name) this args)
-  | n + 1, callee, this, args => dispatch suspends (run suspends n) (converse suspends n) callee this args
+        (dispatch suspends (call suspends n) (run suspends n) (converse suspends n) (.host name) this args)
+  | n + 1, callee, this, args => dispatch suspends (call suspends n) (run suspends n) (converse suspends n) callee this args
 /-- `constructTarget` on the machine. -/
 def construct (suspends : Mode) : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel

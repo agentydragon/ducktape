@@ -493,6 +493,61 @@ theorem prim_approx (p : Prim) (args : List Val) : Approx (prim call p args) fun
     | unfold readRegExp
     | approx_step
 
+theorem AsyncPrefix.resolveObject_approx (promise source : Addr) :
+    Approx (resolveObject call promise source) fun n => resolveObject (F n) promise source := by
+  unfold resolveObject
+  refine Approx.bind (Approx.attempt ?_) ?_
+  · split
+    · exact Approx.refl _
+    · exact getFrom_approx h _ _ _
+  · intro observed
+    cases observed with
+    | error => exact Approx.refl _
+    | ok => exact Approx.bind (prim_approx h _ _) fun _ => Approx.refl _
+
+theorem AsyncPrefix.complete_approx (promise : Addr) (result : Except Val Val) :
+    Approx (complete call promise result) fun n => complete (F n) promise result := by
+  cases result with
+  | error => exact Approx.refl _
+  | ok v => cases v <;> first | exact Approx.refl _ | exact resolveObject_approx h _ _
+
+theorem awaitedPromise_approx (value : Val) :
+    Approx (awaitedPromise call value) fun n => awaitedPromise (F n) value := by
+  unfold awaitedPromise
+  cases value <;> try exact Approx.refl _
+  refine Approx.bind (Approx.refl _) fun obj => ?_
+  split
+  · exact Approx.refl _
+  · exact Approx.bind (Approx.refl _) fun _ =>
+      Approx.bind (AsyncPrefix.resolveObject_approx h _ _) fun _ => Approx.refl _
+
+omit h in
+theorem invokeBody_approx {call : Call W} {F : Nat → Call W} (calls : Call.approx call F)
+    (prototype : Addr) {body : Addr → M W (Option Val)} {body' : Nat → Addr → M W (Option Val)}
+    (h : ∀ promise, Approx (body promise) fun k => body' k promise) :
+    Approx (AsyncPrefix.invokeBody call prototype body) fun k => AsyncPrefix.invokeBody (F k) prototype (body' k) := by
+  unfold AsyncPrefix.invokeBody
+  exact Approx.bind (Approx.refl _) fun promise =>
+    Approx.bind (Approx.attempt (h promise)) fun
+      | .ok none => Approx.refl _
+      | .ok (some value) => AsyncPrefix.complete_approx calls promise (.ok value)
+      | .error _ => Approx.refl _
+
+omit h in
+theorem runAsyncBody_approx {call : Call W} {F : Nat → Call W} (calls : Call.approx call F)
+    {body : Env → List Stmt → M W Flow} {body' : Nat → Env → List Stmt → M W Flow}
+    (h : ∀ env stmts, Approx (body env stmts) fun k => body' k env stmts) (promise : Addr) (env : Env)
+    (stmts : List Stmt) :
+    Approx (runAsyncBody call body promise env stmts) fun k => runAsyncBody (F k) (body' k) promise env stmts := by
+  unfold runAsyncBody
+  split
+  · exact Approx.bind (h _ _) fun _ => Approx.refl _
+  · refine Approx.bind (h _ _) fun flow => ?_
+    cases flow <;> try exact Approx.refl _
+    refine Approx.bind (Approx.refl _) fun value => ?_
+    unfold awaitValue
+    exact Approx.bind (Approx.bind (awaitedPromise_approx calls value) fun _ => Approx.refl _) fun _ => Approx.refl _
+
 theorem getRef_approx (env : Env) (r : Ref) : Approx (getRef call env r) fun n => getRef (F n) env r := by
   cases r with
   | superProp home parent receiver key =>

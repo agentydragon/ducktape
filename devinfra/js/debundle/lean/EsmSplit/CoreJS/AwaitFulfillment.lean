@@ -29,7 +29,7 @@ def resume (fuel : Nat) (s : State W) : Option (Addr × Res W (Option Val)) := d
   guard o.proxy.isNone
   let some (.awaitResume rest env .discard promise false) := o.code | none
   let some (.pending _) := (s.objAt promise).bind Obj.promise | none
-  return (promise, runAsyncBody (execStmts fuel) promise env rest { s with jobs := later.toArray })
+  return (promise, runAsyncBody (callFn fuel) (execStmts fuel) promise env rest { s with jobs := later.toArray })
 
 /-- A then-handler with its own capability has a different settlement
 protocol. Even if an await follows it, do not search past this job. -/
@@ -44,7 +44,7 @@ theorem resume_head {s : State W} {handler promise : Addr} {argument : Val} {lat
     (saved : s.objAt handler = some (awaitHandler rest env .discard promise false))
     (pending : (s.objAt promise).bind Obj.promise = some (.pending reactions)) (fuel : Nat) :
     resume fuel s = some (promise,
-      runAsyncBody (execStmts fuel) promise env rest { s with jobs := later.toArray }) := by
+      runAsyncBody (callFn fuel) (execStmts fuel) promise env rest { s with jobs := later.toArray }) := by
   simp [resume, fifo, saved, awaitHandler, guard, pending]
 
 /-- A continuation that returns a variable observes the live binding.
@@ -70,7 +70,7 @@ theorem return_live {s : State W} {handler promise cell : Addr} {argument value 
       | other => pure other) t = _
     simp only [M.bind_apply, read]
     rfl
-  change some (promise, runAsyncBody (execStmts (n + 3)) promise env [.ret (.var x)] t) = _
+  change some (promise, runAsyncBody (callFn (n + 3)) (execStmts (n + 3)) promise env [.ret (.var x)] t) = _
   simp only [runAsyncBody, splitAwait, Option.map_none, M.bind_apply, body]
   rfl
 

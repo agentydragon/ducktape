@@ -80,7 +80,7 @@ private def arrow (name : DisplayName) (x y : Name) (e : Expr) : Func :=
 private theorem localCall (n : Nat) (x y : Name) (name : DisplayName) (e : Expr)
     (env : Env) (s : State w) (size : Sized s) (total : e.total = true) (allocs : e.allocOnly = true)
     (reads : e.readsNow = []) (keys : e.keyReads = []) (need : e.need ≤ n + 5) :
-    ∃ v t, runLocalCall (execStmts (n+7)) (arrow name x y e) env .undef [] s = .ok v t := by
+    ∃ v t, runLocalCall (callFn (n+7)) (execStmts (n+7)) (arrow name x y e) env .undef [] s = .ok v t := by
   obtain ⟨a, u, created, su, _⟩ := total_newCell ⟨none, true⟩ s size
   obtain ⟨v, t, ran⟩ := completes n x y e env u a (newCell_value created) su total allocs reads keys need
   have entered : enterFunction (arrow name x y e) env .undef [] .undef s =

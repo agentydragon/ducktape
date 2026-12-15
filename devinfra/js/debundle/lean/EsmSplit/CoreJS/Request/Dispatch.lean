@@ -522,20 +522,24 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
 
 private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
+    {call : Call W} (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     (value : Val) (safe : SafeVal A value) :
-    ReachFrame G r R cells A (fun a => A (.obj a)) (awaitedPromise value : M W Addr) := by
+    ReachFrame G r R cells A (fun a => A (.obj a)) (awaitedPromise call value : M W Addr) := by
   unfold awaitedPromise
   cases value
   case obj a =>
     apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
     intro o _
-    apply (reachFrame_getNonProxyObj away promiseRoot).bind
-    intro proto _
-    by_cases h : standardPromise o proto
-    · simp only [h, ↓reduceIte]
-      exact reachFrame_pure r R cells A (P := fun a => A (.obj a)) a (safeVal_obj.1 safe)
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-      exact reachFrame_unknown r R cells A _ _
+    split
+    · apply (reachFrame_getNonProxyObj away promiseRoot).bind
+      intro proto _
+      split
+      · exact reachFrame_pure r R cells A (P := fun a => A (.obj a)) a (safeVal_obj.1 safe)
+      · exact reachFrame_unknown r R cells A _ _
+    · apply (AsyncPrefix.allocate_reachFrame promiseProto promiseRoot outside).bind
+      intro wrapper hw
+      exact (framed wrapper a hw (safeVal_obj.1 safe)).bind fun _ _ =>
+        reachFrame_pure r R cells A (P := fun a => A (.obj a)) wrapper hw
   case host => exact reachFrame_unknown r R cells A _ _
   case error => exact reachFrame_unknown r R cells A _ _
   all_goals
@@ -550,12 +554,13 @@ function's scope and promise. -/
 theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
-    (functionRoot : A (.obj functionProto)) {body : Env → List Stmt → M W Flow}
+    (functionRoot : A (.obj functionProto)) {call : Call W} (framed : AsyncPrefix.ObjectFramed G r R cells A call)
+    {body : Env → List Stmt → M W Flow}
     (stmts : ∀ env ss, Env.Safe A env →
       ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v) (body env ss))
     {promise : Addr} (hp : A (.obj promise)) {env : Env} (henv : Env.Safe A env) (ss : List Stmt) :
     ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
-      (runAsyncBody body promise env ss : M W (Option Val)) := by
+      (runAsyncBody call body promise env ss : M W (Option Val)) := by
   have result (flow : Flow) (safe : ∀ v, flow = .ret v → SafeVal A v) :
       ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
         (do pure (some (← Flow.functionResult flow)) : M W (Option Val)) := by
@@ -573,7 +578,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       intro value hv
       simp only [awaitValue]
       refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A none (fun _ h => by cases h)
-      apply (reachFrame_awaitedPromise away outside promiseRoot value hv).bind
+      apply (reachFrame_awaitedPromise away outside promiseRoot framed value hv).bind
       intro awaited ha
       have handler (rejected : Bool) : ∀ node ∈ (awaitHandler rest env target promise rejected).nodes, A node := by
         intro node member

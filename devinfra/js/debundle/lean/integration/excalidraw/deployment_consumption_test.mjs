@@ -104,11 +104,11 @@ for (const update of ["listening = true;", ""]) {
   assert.deepEqual(actual.calls, expected);
 }
 
-// The first job reaches an unsupported thenable. The later continuation is
+// The first job reaches a nonstandard Promise constructor. The later continuation is
 // still queued. A synchronous-only trace would incorrectly report success.
-const stopped = trace(startup("listening = true;", "await {};"), {});
+const stopped = trace(startup("listening = true;", "const p = (async () => 1)(); p.constructor = {}; await p;"), {});
 assert.equal(stopped.end, "unknown", JSON.stringify(stopped));
-assert.match(stopped.reason, /thenable semantics/);
+assert.match(stopped.reason, /intrinsic Promise constructor/);
 assert.equal(stopped.phase, "jobs");
 assert.equal(stopped.pendingJobs, 1);
 assert.equal(stopped.ordinal, undefined);

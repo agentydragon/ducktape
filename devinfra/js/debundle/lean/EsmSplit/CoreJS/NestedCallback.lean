@@ -41,7 +41,7 @@ theorem call_wrapper {s : State w} (opaqueCall : worldFunction "recall" = none)
     callFn (n + 5) (.obj b) .undef [] s = converse n hostCode [] recallMsg s := by
   have get : getNonProxyObj b s = .ok p s := by simp [getNonProxyObj, atObj, ordinary]
   have dispatch : callFn (n + 5) (.obj b) .undef [] s =
-      runLocalCall (execStmts (n + 4)) wrapper closed .undef [] s := by
+      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) wrapper closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, atObj, Option.bind_some, ordinary, get, code]
     rfl

@@ -112,7 +112,7 @@ def invoke (v : Option (Evidence p tree key)) : Nat → Call World.probe
   | n + 1 => fun callee this args =>
     match callee with
     | .obj _ => dispatchCall (fun x => x)
-      (fun f => runLocalCall
+      (fun f => runLocalCall (callFn n)
         (if f.kind = .normal then body (dispatch v (n - 3)) n else execStmts n) f)
       (converse n) callee this args
     | _ => callFn (n + 1) callee this args

@@ -39,7 +39,7 @@ private def route (site : ReturnSite W) (source : Option (View p tree)) (n : Nat
     match callee with
     | .obj a =>
       let regular := dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body site next n else execStmts n) f)
+        (fun f => runLocalCall (callFn n) (if f.kind = .normal then body site next n else execStmts n) f)
         (converse n) callee this args
       match source, this with
       | some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
@@ -93,7 +93,7 @@ theorem call_return (view : View p tree) {s : State W} {addr o name params e sit
   let f := Func.mk name .normal false params [.ret e] site
   have get : getNonProxyObj addr s = .ok o s := by simp [getNonProxyObj, found, plain]
   have dispatch : call (some view) (n + 4) (.obj addr) .undef args s =
-      runLocalCall (body callSite (call (some view) n) (n + 3)) f closed .undef args s := by
+      runLocalCall (callFn (n + 3)) (body callSite (call (some view) n) (n + 3)) f closed .undef args s := by
     rw [step]
     simp only [route, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code, Nat.add_sub_cancel]
@@ -168,7 +168,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
     (n : Nat) (f : Func) (closed : Env) (this : Val) (args : List Val)
     (safe : Env.Safe A closed) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A)
-      (runLocalCall (if f.kind = .normal then body callSite next n else execStmts n) f closed this args) := by
+      (runLocalCall (callFn n) (if f.kind = .normal then body callSite next n else execStmts n) f closed this args) := by
   have stock := evaluatorFramesIn W away fresh roots n
   have object (a : Addr) (h : Runs G r a.region) := (fresh a h).1
   have enter : ReachFrame G r R cells A (Env.Safe A) (enterFunction f closed this args : M W Env) :=
@@ -182,9 +182,12 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
   · rename_i isAsync
     have diff : f.kind ≠ .normal := by intro eq; simp [eq, FuncKind.isAsync] at isAsync
     rw [if_neg diff]
-    exact AsyncPrefix.invokeBody_reachFrame away promiseProto (roots _) object fun promise hp =>
+    have resolve := AsyncPrefix.resolveObject_reachFrame away (nativeErrorsFramed object roots) (stock.call cells)
+      (reachFrame_prim away (callFn n) (stock.call cells) object (roots _) (roots _) (roots _) roots)
+    exact AsyncPrefix.invokeBody_reachFrame away promiseProto (roots _) object resolve fun promise hp =>
       enter.bind fun env henv =>
-        runAsyncBody_reachFrame away (nativeErrorsFramed object roots) object (roots _) (roots _) (stock.stmts cells) hp henv f.body
+        runAsyncBody_reachFrame away (nativeErrorsFramed object roots) object (roots _) (roots _)
+          resolve (stock.stmts cells) hp henv f.body
   · unfold ordinaryCallBody
     apply enter.bind
     intro env henv
@@ -207,7 +210,7 @@ private theorem route_frame (source : Option (View p tree)) (n : Nat)
   have regular := dispatchCall_reachFrame (W := W) (n := n) away
     (nativeErrorsFramed (fun a h => (fresh a h).1) roots) (roots _) (roots _) (roots _)
     (fun a h => (fresh a h).1) (fun code inner told _ => (stock n).converse code inner told)
-    (fun f => runLocalCall (if f.kind = .normal then body callSite next n else execStmts n) f)
+    (fun f => runLocalCall (callFn n) (if f.kind = .normal then body callSite next n else execStmts n) f)
     (local_frame away fresh roots framed n) callee this args hc ht ha
   have standard := (stock (n + 1)).call cells callee this args hc ht ha
   cases callee <;> try exact standard
@@ -268,24 +271,24 @@ private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤
   have h := mono (W := W) n m le
   have regular :
       (dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body callSite a n else execStmts n) f)
+        (fun f => runLocalCall (callFn n) (if f.kind = .normal then body callSite a n else execStmts n) f)
         (converse n) callee this args : M W Val) ⊑
       dispatchCall (fun x => x)
-        (fun f => runLocalCall (if f.kind = .normal then body callSite b m else execStmts m) f)
+        (fun f => runLocalCall (callFn m) (if f.kind = .normal then body callSite b m else execStmts m) f)
         (converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     repeat' first
       | exact body_le le calls _ _
       | mono_part h
-      | apply AsyncPrefix.invokeBody_le
+      | apply AsyncPrefix.invokeBody_le h.callLe
       | mono_step
     dsimp only
     split
-    · apply AsyncPrefix.invokeBody_le
+    · apply AsyncPrefix.invokeBody_le h.callLe
       intro promise
       apply M.le_bind (M.le_refl _)
       intro env
-      apply runAsyncBody_le
+      apply runAsyncBody_le h.callLe
       intro localEnv stmts
       split <;> first | exact body_le le calls _ _ | exact h.stmts _ _
     · unfold ordinaryCallBody

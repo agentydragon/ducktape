@@ -400,9 +400,9 @@ def callFn : Nat → Val → Val → List Val → M W Val
   | n + 1, .host name, this, args =>
     withArgumentsTag (callFn n) (.host name) this <|
       withKeyReflection (callFn n) (.host name) (args.headD .undef)
-        (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) this args)
+        (dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (converse n) (.host name) this args)
   | n + 1, callee, this, args =>
-    dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args
+    dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (converse n) callee this args
 
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
 def constructTarget : Nat → Val → Val → List Val → M W Val

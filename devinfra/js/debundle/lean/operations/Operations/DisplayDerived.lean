@@ -78,7 +78,7 @@ private theorem enterWriter (obj : s.objAt c.fn = some c.object)
   let t := frameValue s row arg
   have get : getNonProxyObj c.fn s = .ok c.object s := by simp [getNonProxyObj, obj, c.plain]
   have dispatch : callFn (n + 6) (.obj c.fn) .undef [arg] s =
-      runLocalCall (execStmts (n + 5)) f c.closed .undef [arg] s := by
+      runLocalCall (callFn (n + 5)) (execStmts (n + 5)) f c.closed .undef [arg] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, obj, Option.bind_some, c.plain, get, c.code]
     rfl

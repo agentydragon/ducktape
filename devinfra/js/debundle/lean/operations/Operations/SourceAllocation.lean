@@ -65,7 +65,7 @@ theorem Live.call {display x key cell v} (live : Live s a env (reader display x 
   let closed := captured env (reader display x key)
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
   have dispatch : callFn (n + 4) (.obj a) .undef [] s =
-      runLocalCall (execStmts (n + 3)) (reader display x key) closed .undef [] s := by
+      runLocalCall (callFn (n + 3)) (execStmts (n + 3)) (reader display x key) closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
     rfl
@@ -156,7 +156,7 @@ def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
             have get : getNonProxyObj fn start = .ok obj start := by
               simp [getNonProxyObj, found, plain]
             have dispatch : callFn 4 (.obj fn) .undef [arg] start =
-                runLocalCall (execStmts 3) origin.d.factory closed .undef [arg] start := by
+                runLocalCall (callFn 3) (execStmts 3) origin.d.factory closed .undef [arg] start := by
               simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
                 State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
               rfl

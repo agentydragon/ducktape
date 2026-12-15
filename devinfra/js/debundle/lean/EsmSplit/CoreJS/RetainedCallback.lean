@@ -27,7 +27,7 @@ theorem call_reader {s : State W} {a : Addr} {o : Obj} {closed : Env}
     callFn (n + 4) (.obj a) .undef [] s = readVar closed "value" s := by
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
   have dispatch : callFn (n + 4) (.obj a) .undef [] s =
-      runLocalCall (execStmts (n + 3)) reader closed .undef [] s := by
+      runLocalCall (callFn (n + 3)) (execStmts (n + 3)) reader closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, atObj, Option.bind_some, ordinary, get, code]
     rfl
