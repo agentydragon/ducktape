@@ -29,7 +29,12 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
       pure false
   | .host name =>
-    if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
+    -- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
+    -- checks the evaluated identity, before reading its prototype. These
+    -- intrinsic constructors also work through aliases. Their heap links
+    -- above still stop super construction: collection newTarget is unmodeled.
+    if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity ||
+        name == CollectionKind.map.identity || name == CollectionKind.set.identity then pure true
     else unknown "host constructor capability"
   | _ =>
     pure false
@@ -42,6 +47,8 @@ def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option
     if name == IntrinsicName.object then pure (objectConstructorLink, parent)
     else if name == DOMException.identity then pure (domExceptionConstructorLink, parent)
     else if name == Error.identity then pure (errorConstructorLink, parent)
+    else if name == CollectionKind.map.identity then pure (mapConstructorLink, parent)
+    else if name == CollectionKind.set.identity then pure (setConstructorLink, parent)
     else unknown "host superclass"
   | _ => unknown "host superclass"
 

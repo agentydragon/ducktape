@@ -9,6 +9,47 @@ namespace CoreJS
 
 variable {W : World}
 
+/-- The intrinsic constructor and its instance prototype remain distinct.
+Selecting both parents invokes no program code and leaves the heap unchanged. -/
+theorem classParents_collections (call : Call W) (s : State W) :
+    classParents call (.host CollectionKind.map.identity) s =
+      .ok (mapConstructorLink, some (collectionProto .map)) s ∧
+    prototypeValue mapConstructorLink = .host CollectionKind.map.identity ∧
+    classParents call (.host CollectionKind.set.identity) s =
+      .ok (setConstructorLink, some (collectionProto .set)) s ∧
+    prototypeValue setConstructorLink = .host CollectionKind.set.identity := by
+  have map : observedHostProperty CollectionKind.map.identity "prototype" = false := by
+    have other : CollectionKind.map.identity.startsWith "window." = false :=
+      String.startsWith_string_eq_false_iff.mpr (by decide)
+    unfold observedHostProperty
+    rw [other]
+    rfl
+  have set : observedHostProperty CollectionKind.set.identity "prototype" = false := by
+    have other : CollectionKind.set.identity.startsWith "window." = false :=
+      String.startsWith_string_eq_false_iff.mpr (by decide)
+    unfold observedHostProperty
+    rw [other]
+    rfl
+  refine ⟨?_, rfl, ?_, rfl⟩
+  · have read : getProp call (.host CollectionKind.map.identity) (.str "prototype") s =
+        .ok (.obj (collectionProto .map)) s := by
+      change hostMember _ _ s = _
+      simp only [hostMember, map, Bool.false_eq_true, ↓reduceIte]
+      rfl
+    have ctor : isConstructor (.host CollectionKind.map.identity) s = .ok true s := by rfl
+    simp only [classParents, classParentsNonNull, M.bind_apply, ctor, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, read]
+    rfl
+  · have read : getProp call (.host CollectionKind.set.identity) (.str "prototype") s =
+        .ok (.obj (collectionProto .set)) s := by
+      change hostMember _ _ s = _
+      simp only [hostMember, set, Bool.false_eq_true, ↓reduceIte]
+      rfl
+    have ctor : isConstructor (.host CollectionKind.set.identity) s = .ok true s := by rfl
+    simp only [classParents, classParentsNonNull, M.bind_apply, ctor, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, read]
+    rfl
+
 theorem State.objectCount_pos_of_objAt {s : State W} {a : Addr} {o : Obj}
     (hObj : s.objAt a = some o) : 0 < s.objectCount := by
   unfold State.objAt at hObj

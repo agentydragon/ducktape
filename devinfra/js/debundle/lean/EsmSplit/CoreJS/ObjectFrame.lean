@@ -414,13 +414,10 @@ private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A)
       cases base <;> simp only [finishClassParents]
       case obj a => exact reachFrame_pure r R cells A (a, pp) ⟨safeVal_obj.1 safe, hp⟩
       case host name =>
-        split
-        · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
-        · split
-          · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
-          · split
-            · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
-            · exact reachFrame_unknown r R cells A _ _
+        repeat' first
+          | exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
+          | exact reachFrame_unknown r R cells A _ _
+          | split
       all_goals exact reachFrame_unknown r R cells A _ _
     cases proto <;> exact parent.bind finishFrame
 

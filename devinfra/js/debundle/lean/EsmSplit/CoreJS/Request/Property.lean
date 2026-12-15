@@ -767,7 +767,9 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
                     · exact reachFrame_readInheritedHostMethod away intrinsic name key
                     · split
                       · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-                      · exact reachFrame_readObservedRef intrinsic (.property name key)
+                      · split
+                        · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+                        · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
@@ -2063,13 +2065,10 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
     | none => exact reachFrame_pure r R cells A Val.null (fun _ hn => by cases hn)
     | some p =>
       simp only [h, prototypeValue]
-      split
-      · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
-      · split
-        · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
-        · split
-          · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
-          · exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
+      repeat' split
+      all_goals first
+        | exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))
+        | exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
 
 private theorem descriptorObject_safe {A : HeapNode → Prop} (root : A (.obj objectProto))
     (p : Property) (safe : ∀ n ∈ p.nodes, A n) (shown : Val) (shownSafe : SafeVal A shown) :
