@@ -116,7 +116,7 @@ let
   sudoCommands = [
     # Hardware information - any arguments safe
     (mkPrefix "lshw")
-    (mkPrefix "dmidecode")
+    # (mkPrefix "dmidecode") # Disabled: `--dump-bin <file>` writes files as root.
     (mkPrefix "hwinfo")
     (mkPrefix "biosdecode")
     (mkPrefix "ownership")
@@ -389,13 +389,15 @@ let
 
   # Special log viewing commands - ONLY for sudoers, NOT for Claude Code/Gemini
   # Plain command strings with path wildcards that don't fit the structured format
+  # Disabled: sudoers `*` matches `/`, so `/var/log/*` also matches `/var/log/../../etc/shadow`;
+  # `less` also has a shell escape.
   logViewingCommands = [
-    "tail -f /var/log/*"
-    "head /var/log/*"
-    "cat /var/log/*"
-    "less /var/log/*"
-    "zcat /var/log/*.gz"
-    "bzcat /var/log/*.bz2"
+    # "tail -f /var/log/*"
+    # "head /var/log/*"
+    # "cat /var/log/*"
+    # "less /var/log/*"
+    # "zcat /var/log/*.gz"
+    # "bzcat /var/log/*.bz2"
   ];
 
   # Stringify structured format → simple format
