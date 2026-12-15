@@ -200,6 +200,38 @@ theorem Reached.program {c : Cut w n} (h : Reached p d c) :
     cases Machine.runUnits true (n+15) (unitsOf linked) s <;> rfl
   | _ => rfl
 
+/-- Check the evaluated request, rather than trusting a source spelling
+or a slot number in a plan. The direct-call receiver is always undefined. -/
+def Cut.expect (c : Cut w n) (callee argument : Val) :
+    Except String (PLift (c.callee = callee ∧ c.argument = argument)) := do
+  let .isTrue same := (inferInstance : Decidable (c.callee = callee ∧ c.argument = argument))
+    | throw "different evaluated request"
+  return ⟨same⟩
+
+/-- Propagating a host throw neither resets the unit region nor executes
+the suffix or drains the pending jobs. The caller may checkpoint separately. -/
+theorem Reached.thrown {c : Cut w n} {reason : Val} {t : State w} (h : Reached p d c)
+    (reply : c.production = .throw reason t) :
+    beforeJobs w d (n+15) p = .throw reason t ∧
+    Machine.runProgram true w d (n+15) p = .throw reason t := by
+  rw [h.before, h.program, reply]
+  exact ⟨rfl, rfl⟩
+
+/-- A successful call initializes only its destination before entering
+the remaining schedule with the entire queue and all callback effects. -/
+theorem Reached.returned {c : Cut w n} {v : Val} {t : State w} (h : Reached p d c)
+    (reply : c.production = .ok v t) :
+    (c.after v t).jobs = t.jobs ∧ (c.after v t).world = t.world ∧
+    (c.after v t).cellAt c.result = (t.cellAt c.result).map (fun b => { b with value := some v }) ∧
+    beforeJobs w d (n+15) p = Machine.runUnits true (n+15) c.rest (c.after v t) := by
+  rw [h.before, reply]
+  exact ⟨rfl, rfl, t.cellAt_assign_self c.result v, rfl⟩
+
+theorem Reached.exhausted {c : Cut w n} (h : Reached p d c) (stop : c.production = .fuel) :
+    beforeJobs w d (n+15) p = .fuel ∧ Machine.runProgram true w d (n+15) p = .fuel := by
+  rw [h.before, h.program, stop]
+  exact ⟨rfl, rfl⟩
+
 end EsmSplit.Approaches.Operations.MachineSites
 
 end

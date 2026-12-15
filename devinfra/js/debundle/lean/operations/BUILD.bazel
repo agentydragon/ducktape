@@ -2255,8 +2255,22 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineSites.Found.run",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.before",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.program",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.returned",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.thrown",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.exhausted",
     ],
     deps = [":operations_machine_sites"],
+)
+
+executable_test(
+    name = "machine_sites_test",
+    src = "Operations/MachineSitesTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        ":operations_machine_sites",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
