@@ -156,7 +156,7 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 		if identityUID == "" {
 			return &management.InvalidSandboxError{Reason: "acting Identity UID is required"}
 		}
-		identityName, err := s.identityName(identityUID)
+		identityName, err := access.WaitForIdentityName(ctx, identityUID)
 		if err != nil {
 			return err
 		}
