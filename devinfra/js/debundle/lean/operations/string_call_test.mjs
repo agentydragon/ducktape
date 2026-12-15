@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-function run(text, status) {
+function run(text, status, extraFlags = []) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "string-"));
   const entry = path.join(root, "entry.mjs");
   const log = path.join(root, "moves.json");
@@ -13,7 +13,7 @@ function run(text, status) {
   writeFileSync(entry, text);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "value.mjs", units: [0] }]));
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
-  const child = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+  const child = spawnSync(process.env.OPERATIONS, [...flags, ...extraFlags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
   const verdict = JSON.parse(child.stdout);
@@ -90,8 +90,8 @@ test("constructing the intrinsic TypeError does not itself throw", async () => {
 });
 
 // Node checks the observations after each unsupported operation in its own realm.
-function stopped(body, reason) {
-  const { verdict, entry } = run("const a = 2; " + body, 1);
+function stopped(body, reason, extraFlags) {
+  const { verdict, entry } = run("const a = 2; " + body, 1, extraFlags);
   const native = spawnSync(process.execPath, [fileURLToPath(entry)], { encoding: "utf8" });
   assert.ifError(native.error);
   assert.equal(native.status, 0, native.stderr);
@@ -212,13 +212,19 @@ test("unobserved stack properties cannot be mistaken for absent properties", () 
     "Object.getOwnPropertyNames(error)",
     "delete error.stack",
     "error.stack = a",
-    "Object.freeze(error)",
     "Object.seal(error)",
     "Object.isFrozen(error)",
     'Object.defineProperty(error, "stack", { value: a })',
   ]) {
     stopped(`const error = new TypeError(String(a)); ${expression};`, /unobserved own/);
   }
+});
+
+test("native freeze reaches the unobserved stack descriptor", () => {
+  stopped("const error = new TypeError(String(a)); Object.freeze(error);", /freezing unobserved own properties/, [
+    "--host-promise",
+    "native-object-freeze",
+  ]);
 });
 
 test("a local TypeError uses the replacement constructor", async () => {
