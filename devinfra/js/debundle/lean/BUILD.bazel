@@ -2810,6 +2810,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_interactive_schedule",
+    srcs = ["EsmSplit/CoreJS/InteractiveSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_interactive_path",
+        ":corejs_open_call",
+    ],
+)
+
+lean_proof_test(
+    name = "interactive_schedule_axioms_test",
+    modules = ["EsmSplit.CoreJS.InteractiveSchedule"],
+    required_theorems = [
+        "CoreJS.InteractivePath.Schedule.build_runs",
+        "CoreJS.InteractivePath.Schedule.path_runs",
+        "CoreJS.InteractivePath.Schedule.productionBranch",
+        "CoreJS.InteractivePath.Schedule.Certificate.equivalent",
+        "CoreJS.InteractivePath.Schedule.Certificate.production",
+    ],
+    deps = [":corejs_interactive_schedule"],
+)
+
+lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
     module_system = True,

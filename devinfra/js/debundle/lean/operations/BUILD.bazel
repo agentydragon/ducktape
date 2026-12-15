@@ -3929,6 +3929,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_interactive_path",
+    srcs = ["Operations/InteractivePath.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_interactive_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "interactive_path_axioms_test",
+    modules = ["Operations.InteractivePath"],
+    required_theorems = ["EsmSplit.Approaches.Operations.InteractivePath.installed"],
+    deps = [":operations_interactive_path"],
+)
+
+executable_test(
+    name = "interactive_path_test",
+    src = "Operations/InteractivePathTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_interactive_path",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_interactive_call",
     testonly = True,
     srcs = ["Operations/InteractiveCall.lean"],
