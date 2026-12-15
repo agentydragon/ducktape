@@ -76,7 +76,7 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
       throw (IO.userError "accepted matching stops or refused the wrong branch")
   else
     let ⟨both⟩ ← IO.ofExcept evidence
-    let _installed := PrefixOutcomes.installed (world := protocol) files files.installed both
+    let _installed := PrefixOutcomes.installed (world := protocol) files.certified both
     let _reverse ← IO.ofExcept (PrefixOutcomes.check (PrefixOutcomes.reverse cut) protocol d 96 4)
     if (PrefixOutcomes.check cut protocol d 0 4).isOk then
       throw (IO.userError "accepted exhaustion")
@@ -205,7 +205,7 @@ private def alternatives (mutated : Bool) (state : GraphState)
         late.cellAt request.site.result == some ⟨some (.str "no"), false⟩ && late.world.state.isEmpty do
       throw (IO.userError "guard did not preserve the public write")
     let cert ← IO.ofExcept evidence
-    let _both := cert.installed files files.installed
+    let _both := cert.installed files.certified
     let short ← IO.ofExcept (locate cut approval state.startupDisplay 0 5 spec)
     unless check short spec.allowed matches .error "reply exhausted fuel" do
       throw (IO.userError "exhaustion did not block the protocol")
@@ -244,7 +244,7 @@ private def effects (state : GraphState) {actual : Except String Program}
       throw (IO.userError "stopped continuation passed")
     return
   let ⟨all⟩ ← IO.ofExcept (inspect (handlers none))
-  let _both := installedEffects files files.installed all
+  let _both := installedEffects files.certified all
   for r in spec.allowed do
     unless inspect (handlers (some r)) matches .error "missing dispatch event" do
       throw (IO.userError "same reply without the effect passed")
@@ -339,7 +339,7 @@ private def tree (drift : Bool) : IO Unit := do
         throw (IO.userError "unrelated prefix states passed")
       return
     let ⟨covered⟩ ← IO.ofExcept (inspect ok)
-    let _both := covered.installed files files.installed
+    let _both := covered.installed files.certified
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
     let some live := cells.lookup "live" | throw (IO.userError "missing public cell")
     for p in [state.installed, state.layout.installed] do
@@ -422,7 +422,7 @@ def exercise (drift : Bool) : IO Unit := do
     let d := state.startupDisplay
     let inspect := fun h => TreePrefix.check cut h d 96 6 full cases
     let ⟨covered⟩ ← IO.ofExcept (inspect ok)
-    let _both := covered.installed files files.installed
+    let _both := covered.installed files.certified
     if drift then
       let bad := host .drift
       for route in full.routes do
@@ -433,7 +433,7 @@ def exercise (drift : Bool) : IO Unit := do
     let pending := [token, permit]
     let ⟨suspended⟩ ← IO.ofExcept (TreePrefix.check cut ok d 96 6 frontier
       [[failure], [token, denied], pending])
-    let _bothOpen := suspended.installed files files.installed
+    let _bothOpen := suspended.installed files.certified
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
     let some live := cells.lookup "live" | throw (IO.userError "missing live export")
     for p in [state.installed, state.layout.installed] do
@@ -538,7 +538,7 @@ def exercise (substitute : Bool) : IO Unit := do
             throw (IO.userError "accepted a copied binding")
           return
         let ⟨binding⟩ ← IO.ofExcept (aliases k cells)
-        let _installed := covered.installed files files.installed pair (List.mem_of_find?_eq_some found)
+        let _installed := covered.installed files.certified pair (List.mem_of_find?_eq_some found)
           resolved binding
         for arg in [false, true] do
           for p in [state.installed, state.layout.installed] do
@@ -624,7 +624,7 @@ def exercise : IO Unit := do
         let ⟨alias⟩ ← IO.ofExcept (ReentryPaths.aliases k cells)
         let inspect := fun h => ReentryTree.check cut h d 96 count k plan
         let ⟨covered⟩ ← IO.ofExcept (inspect ok)
-        let _installed := covered.installed files files.installed pair (List.mem_of_find?_eq_some found)
+        let _installed := covered.installed files.certified pair (List.mem_of_find?_eq_some found)
           resolved alias
         let bad := host true
         for route in plan.routes do
@@ -712,7 +712,7 @@ def exercise (wrong : Bool) : IO Unit := do
             throw (IO.userError "accepted a callback writing the wrong cell")
           return
         let ⟨all⟩ ← IO.ofExcept (inspect approved paths)
-        have _installed := all.installed files files.installed pair (List.mem_of_find?_eq_some found) resolved alias
+        have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
         unless inspect approved paths.tail matches .error "incomplete protocol" do
           throw (IO.userError "accepted a missing registration throw")
         unless inspect (host .unknown) paths matches .error "dispatch stopped" do
@@ -778,7 +778,7 @@ def exercise : IO Unit := do
         let inspect := fun depth binding replies =>
           CallbackSimulation.check cut world d 96 count depth "register" binding replies plan
         let ⟨all⟩ ← IO.ofExcept (inspect 8 k choices)
-        have _installed := all.installed files files.installed pair (List.mem_of_find?_eq_some found) resolved alias
+        have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
         let spec : Protocol := ⟨"register", .undef, [.obj reached.address], []⟩
         let c ← IO.ofExcept (ReplyTree.root cut world d 96 count spec)
         let sent ← IO.ofExcept (handoff k c)

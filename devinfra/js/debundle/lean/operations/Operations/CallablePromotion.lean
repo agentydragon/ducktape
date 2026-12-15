@@ -91,8 +91,7 @@ theorem Checked.exact (h : Checked plan tree entries) {unit part : Nat} {text : 
   exact e.exact
 
 theorem Checked.installed (h : Checked plan tree entries) :
-    (GraphRealization.decode plan.input plan.final tree >>=
-      (CoreJS.LinkedInput.installTemplates · plan.final.templates)) = .ok plan.final.layout.installed :=
+    reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates = .ok plan.final.layout.installed :=
   h.physical.installed
 
 /-- The integration must fix the actual derivation. A successful check of a

@@ -175,7 +175,7 @@ theorem View.installed_exact {p : CallableReceiver.Plan} (j : View p tree) {n ad
     (ok : LiveClosureSource.dispatch j (n + 1) (.obj functionToString) (.obj addr) args r.state = .ok v t) :
     runProgram World.probe p.final.startupDisplay fuel program = .ok () t ∧
     (program = p.initial.installed ∨
-      (GraphRealization.decode p.input p.final tree >>= (LinkedInput.installTemplates · p.final.templates)) =
+      reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
         .ok program) ∧
     t = r.state ∧ t.display = p.final.startupDisplay ∧
     ∃ method receiver f closed fields k text,
@@ -275,8 +275,7 @@ theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
 /-- The opt-in runner is paired: both programs get the same authenticated
 view and final presentation. The second must come from physical readback. -/
 def replay (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) : Except String (Res World.probe Unit × Res World.probe Unit) := do
-  let candidate ← GraphRealization.decode plan.input plan.final tree >>=
-    (LinkedInput.installTemplates · plan.final.templates)
+  let candidate ← reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates
   let start := run (invoke view) plan.final.startupDisplay n
   return (start plan.initial.installed, start candidate)
 

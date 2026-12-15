@@ -126,11 +126,11 @@ theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Reply}
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n spec)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output) :
+    {output : Program}
+    (files : state.CertifiedOutput actual output) :
     Nonempty (Certificate state.installed output w state.startupDisplay n spec) ∧
     Nonempty (Certificate output state.installed w state.startupDisplay n spec) := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   exact ⟨⟨cert⟩, ⟨cert.reverse⟩⟩
 
 end EsmSplit.Approaches.Operations.ProtocolBranching

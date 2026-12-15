@@ -73,18 +73,15 @@ variable {original : CoreJS.Module} {current send : String} {ids : Cells}
 
 /-- The permutation alone would not imply lookup agreement in the presence
 of duplicate keys. Transport the source namespace's uniqueness first. -/
-theorem linked (staged : Staged sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = [])
-    (read : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) = .ok output)
+theorem linked (files : Installed sources excluded attempts run failed plan tree actual output)
     (l : CheckedLink initial.installed w plan.names.state.startupDisplay)
     (r : CheckedLink output w plan.names.state.startupDisplay)
     (member : original ∈ initial.before.modules)
     (publicNames : Public l original.name current send ids) :
     Public r original.name current send ids := by
-  rw [staged.installed full] at read
-  cases read
+  obtain rfl := files.target
   obtain ⟨rows, resolved, unique, live, alias, distinct⟩ := publicNames
-  obtain ⟨published, result, same⟩ := (staged.decoded full).2.1.exports l r original member rows resolved
+  obtain ⟨published, result, same⟩ := (files.staged.decoded files.full).2.1.exports l r original member rows resolved
   have keys := (same.map Prod.fst).nodup_iff.mp unique
   have kept {name cell} (found : rows.lookup name = some cell) : published.lookup name = some cell := by
     have mem := same.mem_iff.mp (lookup_mem found)
@@ -93,17 +90,14 @@ theorem linked (staged : Staged sources excluded attempts run failed plan tree a
 
 /-- Instantiate a pre-drain proof on the actual staged decoder result.
 The equality transfers every outcome but supplies no progress on its own. -/
-theorem transfer (staged : Staged sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = [])
-    (read : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) = .ok output)
+theorem transfer (files : Installed sources excluded attempts run failed plan tree actual output)
     (same : beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
       beforeJobs w plan.names.state.startupDisplay fuel plan.names.state.layout.installed) :
     beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
       beforeJobs w plan.names.state.startupDisplay fuel output ∧
     Machine.runProgram true w plan.names.state.startupDisplay fuel initial.installed =
       Machine.runProgram true w plan.names.state.startupDisplay fuel output := by
-  rw [staged.installed full] at read
-  cases read
+  obtain rfl := files.target
   exact ⟨same, MachineCheckpoint.transfer same⟩
 
 /-- One real heap. Require the handed object itself at the callback alias
@@ -206,9 +200,7 @@ def checkPin (staged : Staged sources excluded attempts run failed plan tree act
 /-- From a single reached source checkpoint, recover both public addresses,
 the registered closure and its live capture on the actual installation.
 Only a normal return drains jobs as part of the machine run. -/
-theorem checkpoint (staged : Staged sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = [])
-    (read : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) = .ok output)
+theorem checkpoint (files : Installed sources excluded attempts run failed plan tree actual output)
     (l : CheckedLink initial.installed w plan.names.state.startupDisplay)
     (r : CheckedLink output w plan.names.state.startupDisplay)
     (member : original ∈ initial.before.modules)
@@ -226,8 +218,8 @@ theorem checkpoint (staged : Staged sources excluded attempts run failed plan tr
       match (generalizing := false) error with
       | none => Machine.drainJobs fuel fuel source.paused
       | some e => .throw e source.paused := by
-  have reached := (transfer staged full read same).1.symm.trans source.hit
-  exact ⟨(retained staged full).1, linked staged full read l r member names, v.reads, reached,
+  have reached := (transfer files same).1.symm.trans source.hit
+  exact ⟨(retained files.staged files.full).1, linked files l r member names, v.reads, reached,
     MachineCheckpoint.production reached⟩
 
 end EsmSplit.Approaches.Operations.SelectorBindings

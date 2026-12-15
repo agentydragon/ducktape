@@ -36,7 +36,7 @@ theorem integrated
     (v : Validated state spec) (read : state.Readback false actual) :
     PlacementIntent.Verified initial.before input.widths
       ([Operation.move move, .rename rename].flatMap Operation.moveOps) actual ∧
-    ∃ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate ∧
+    ∃ candidate, reinstall actual state.templates = .ok candidate ∧
       Pair v initial.installed candidate := by
   let e := v.evidence
   let c := e.checked
@@ -84,7 +84,7 @@ def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
     ∃ initial, GraphState.init ps entry input = .ok initial ∧
       applyAll (·.apply · existing) initial requests = .ok state ∧
       PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
-      ∃ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate ∧
+      ∃ candidate, reinstall actual state.templates = .ok candidate ∧
         Pair v initial.installed candidate
 
 theorem Accepted.published {requests keepGoing}

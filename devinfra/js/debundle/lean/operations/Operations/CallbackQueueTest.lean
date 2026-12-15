@@ -121,7 +121,7 @@ public def main : IO Unit := do
             @CallbackQueue.check _ _ cut w (inferInstanceAs (DecidableEq Unit)) d 96 count 5
               "register" binding e protocol [(0, "decide")]
           let ⟨all⟩ ← IO.ofExcept (inspect k expected replies)
-          have _installed := all.installed files files.installed pair (List.mem_of_find?_eq_some found) resolved alias
+          have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
           match decision, Machine.runProgram true w d 100 state.layout.installed with
           | .accept, .ok () s =>
             let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)

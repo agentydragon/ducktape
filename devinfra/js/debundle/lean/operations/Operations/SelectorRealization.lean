@@ -274,11 +274,27 @@ including in deployment mode, after an arbitrary subset of rename refusals. -/
 theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
     (staged : Staged sources excluded attempts run failed plan tree actual)
     (full : input.standIns = []) :
-    (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) =
+    reinstall actual plan.names.state.templates =
       .ok plan.names.state.layout.installed := by
   obtain ⟨same, proof, _⟩ := staged.decoded full
   rw [same]
   exact proof.physical.installed
+
+/-- Selector coverage and restoration for the concrete output. Unlike
+a strict graph readback this certifies the files only: startup needs
+separate execution evidence. A preview cannot supply the full input. -/
+structure Installed (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
+    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    (tree : Readback) (actual : Except String Program) (output : Program) : Prop where
+  staged : Staged sources excluded attempts run failed plan tree actual
+  full : input.standIns = []
+  read : reinstall actual plan.names.state.templates = .ok output
+
+theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual output}
+    (files : Installed sources excluded attempts run failed plan tree actual output) :
+    output = plan.names.state.layout.installed :=
+  Except.ok.inj (files.read.symm.trans (files.staged.installed files.full))
 
 /-- No two occurrences of a file unit, even under different owners, are possible. -/
 theorem Sound.once (proof : Sound sources excluded attempts run failed edits tree) :
@@ -290,8 +306,7 @@ theorem Sound.once (proof : Sound sources excluded attempts run failed edits tre
 public name still denotes the same live address, not just an equal value. -/
 theorem Sound.liveCell (proof : Sound sources excluded attempts run failed edits tree)
     {output : Program}
-    (read : (GraphRealization.decode input edits.state tree >>=
-      (LinkedInput.installTemplates · edits.state.templates)) = .ok output)
+    (read : reinstall (GraphRealization.decode input edits.state tree) edits.state.templates = .ok output)
     {w : World} {display : Display} (before : LinkedBehavior.CheckedLink initial.installed w display)
     (after : LinkedBehavior.CheckedLink output w display)
     {original : CoreJS.Module} (member : original ∈ initial.before.modules)

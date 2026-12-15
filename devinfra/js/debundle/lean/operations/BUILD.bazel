@@ -363,7 +363,7 @@ lean_library(
 lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
-    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.Readback.registrationWrite"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite"],
     deps = [":operations_registration_readback"],
 )
 

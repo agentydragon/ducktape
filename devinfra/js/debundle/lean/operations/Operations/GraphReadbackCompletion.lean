@@ -162,7 +162,7 @@ theorem staged_eq {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
     (cells : ThenRejection.Cells) (sourceRun : beforeJobs w display fuel source = .ok () final)
-    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (installation : reinstall actual templates = .ok installed)
     (readback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final))
     (next : M w (Result w)) :

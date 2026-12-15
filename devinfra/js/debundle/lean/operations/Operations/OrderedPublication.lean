@@ -29,7 +29,7 @@ theorem GraphState.orderedPublication {state : GraphState} {deployment startup a
     (published : startup.Verified actual)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] ∧
-    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed ∧
+    reinstall actual state.templates = .ok state.layout.installed ∧
     ∀ {w : World} {display : Display} (before : CheckedLink state.installed w display)
       (m : CoreJS.Module), m ∈ state.before.modules →
       ∀ names, EntryExports.resolve m.name before.linked = .ok names →

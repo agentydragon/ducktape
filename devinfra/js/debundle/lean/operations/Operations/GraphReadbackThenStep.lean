@@ -163,7 +163,7 @@ def runDecodedStartupThenHead (w : World)
     (validHandlerFor : State w → Addr → Bool)
     (display : Display) (fuel : Nat) {actual : Except String Program}
     (templates : List LinkedInput.TemplateSite) : Option (Res w (Addr × Val)) :=
-  match actual >>= (LinkedInput.installTemplates · templates) with
+  match reinstall actual templates with
   | .error _ => none
   | .ok installed => some (runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel installed)
 
@@ -177,7 +177,7 @@ theorem runDecodedStartupThenHead_eq_of_traceReadback
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool)
     (sourceRun : beforeJobs w display fuel source = .ok () final)
-    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (installation : reinstall actual templates = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cell final (.ok ()) (readCell cell final)) :
     some (runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel source) =

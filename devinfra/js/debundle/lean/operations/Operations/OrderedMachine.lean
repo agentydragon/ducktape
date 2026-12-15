@@ -248,7 +248,7 @@ theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Op
     (l : CheckedLink state.installed w next.startupDisplay)
     (r : CheckedLink next.layout.installed w next.startupDisplay)
     (ok : compatible (active l) (active r) = true) :
-    (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed ∧
+    reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
     Evidence state.installed next.layout.installed (level l r) ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
@@ -270,7 +270,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (l : CheckedLink state.installed w next.startupDisplay)
     (r : CheckedLink next.layout.installed w next.startupDisplay)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
-    (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed ∧
+    reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
     Machine.runProgram true w next.startupDisplay (n+8) state.installed =
       Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed ∧

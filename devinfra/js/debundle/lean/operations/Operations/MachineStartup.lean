@@ -51,8 +51,7 @@ def carry (src : Evidence ps p w d fuel) (target : CheckedLink q w d)
 structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.ModuleFiles.Readback)
     (src : Evidence ps p w next.startupDisplay fuel) where
   decoded : GraphRealization.decode input next tree = .ok next.checked.program
-  installed : (GraphRealization.decode input next tree >>=
-    (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed
+  installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed
   exactLayout : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p next.layout.installed
   target : Evidence ps next.layout.installed w next.startupDisplay fuel
   sameUnits : target.evaluated = src.evaluated
@@ -79,8 +78,7 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
     next.checked.program
   let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
     | throw "expected all-outcomes layout"
-  have installed : (GraphRealization.decode input next tree >>=
-      (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed := by
+  have installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed := by
     rw [decoded]
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
   have holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed := by

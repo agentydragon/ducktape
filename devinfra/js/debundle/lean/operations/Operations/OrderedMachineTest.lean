@@ -185,7 +185,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               let run ← checkRun (c.pair.before.forWorld world next.startupDisplay) m.name reject
               have transfer := SuspendExchange.staged (n := 248) initialized log strength decoded c
                 (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
-              match installed : actual >>= (LinkedInput.installTemplates · next.templates) with
+              match installed : reinstall actual next.templates with
               | .error why => throw (IO.userError why)
               | .ok candidate =>
                 have same := Except.ok.inj (installed.symm.trans transfer.1)
@@ -204,7 +204,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 (OrderedMachine.compatible (OrderedMachine.active left) (OrderedMachine.active right) = true))
               | throw (IO.userError "unsupported change to a machine scope")
             have transfer := OrderedMachine.staged initialized log ordered decoded left right ok 248
-            match installed : actual >>= (LinkedInput.installTemplates · next.templates) with
+            match installed : reinstall actual next.templates with
             | .error why => throw (IO.userError why)
             | .ok candidate =>
               have same := Except.ok.inj (installed.symm.trans transfer.1)

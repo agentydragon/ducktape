@@ -94,9 +94,8 @@ from the source cut alone. A propagated host failure ends at the reply
 state; only a return resumes the suffix containing confirmation. -/
 theorem Checked.replies {state : GraphState} {actual : Except String Program}
     (proof : Checked state.installed state.layout.installed)
-    (readback : state.Readback false actual)
     {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    (readback : state.CertifiedOutput actual output)
     {w : World} {n : Nat} {site : TerminalCall} {rest : List LinkedUnit}
     {s : State w} {host : String} {a : Addr} {o : Obj}
     (outside : site.id ∉ proof.left.map LinkedUnit.id)
@@ -106,7 +105,7 @@ theorem Checked.replies {state : GraphState} {actual : Except String Program}
     (route : hostFallback s host a) (allocated : s.objAt a = some o) :
     RetainedReplyTransfer (source := state.installed) (candidate := output)
       state.startupDisplay n site rest s host a o := by
-  rw [Except.ok.inj (installed.symm.trans readback.installed)]
+  rw [readback.target]
   exact matchedReaches_retainedReplies hit (proof.reaches outside hit) (same rest)
     callee arg route allocated
 

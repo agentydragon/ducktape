@@ -23,18 +23,16 @@ def RegistrationWrite {w : World} (program : Program) (display : Display) (fuel 
 /-- Transfer a public write through the reinstalled files even when the
 schedule changed. Requires exact placement, not just normal equivalence.
 The admitted world need not be the successful startup witness. -/
-theorem GraphState.Readback.registrationWrite {state : GraphState}
-    {actual : Except String Program} (checked : state.Readback false actual)
+theorem GraphState.CertifiedOutput.registrationWrite {state : GraphState}
+    {actual : Except String Program} {candidate : Program} (checked : state.CertifiedOutput actual candidate)
     (exactPlacement : state.layout.strength = .allOutcomes)
-    {candidate : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate)
     (after : CheckedLink candidate World.probe [])
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {w : World} (admitted : HostPromise.Worlds state.promises w)
     {display fuel name cell value outcome} {final : State w}
     (source : RegistrationWrite state.installed display fuel original.name name cell value outcome final) :
     RegistrationWrite candidate display fuel original.name name cell value outcome final := by
-  have same := Except.ok.inj (installed.symm.trans checked.installed)
+  have same := checked.target
   subst candidate
   obtain ⟨⟨before, cells, resolved, found⟩, run, read⟩ := source
   obtain ⟨published, target, perm⟩ :=

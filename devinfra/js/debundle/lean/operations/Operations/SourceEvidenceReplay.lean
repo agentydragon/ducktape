@@ -119,7 +119,7 @@ def Checked.privateCall? (c : Checked p tree fuel) (s : State World.probe)
 installations before the staging callback could return success. -/
 theorem Checked.normal (c : Checked p tree fuel) :
     InputSlices.required p p.final.startupDisplay = some c.view.input.entries ∧
-    (GraphRealization.decode p.input p.final tree >>= (LinkedInput.installTemplates · p.final.templates)) =
+    reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
       .ok p.final.layout.installed ∧
     ∀ program ∈ [p.initial.installed, p.final.layout.installed],
       LiveClosureSource.run (invoke c.view) p.final.startupDisplay fuel program =

@@ -34,8 +34,8 @@ private abbrev host (answer : Request) : World where
 
 private def exercise {initial existing mode input sources excluded attempts}
     {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
-    {tree actual} (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = [])
+    {tree actual output}
+    (files : Installed (input := input) sources excluded attempts run failed plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed)
     (answer : Request) (refused : Bool) (expected : Float) :
     Except String Unit := do
@@ -43,7 +43,6 @@ private def exercise {initial existing mode input sources excluded attempts}
   let w := host answer
   let [⟨original, member⟩] := initial.before.modules.attach | throw "expected one original"
   let l := (← checkLink initial.installed).forWorld w d
-  let ⟨output, read⟩ ← DisplayMove.result (actual >>= (LinkedInput.installTemplates · plan.names.state.templates))
   let out := (← checkLink output).forWorld w d
   let ⟨ids, names⟩ ← SelectorBindings.resolve l original.name "current" "send"
   let ⟨published, resolved⟩ ← SelectorBindings.resolve out original.name "current" "send"
@@ -56,15 +55,15 @@ private def exercise {initial existing mode input sources excluded attempts}
   let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := s.jobs.toList | throw "missing await"
   let some (.awaitContinuation _ _ false) := (s.objAt handler).bind Obj.code | throw "wrong job"
   let v ← SelectorBindings.inspect s d ids "live" slot
-  have _identity : ids = published := (linked staged full read l out member names).unique resolved
+  have _identity : ids = published := (linked files l out member names).unique resolved
   let [source] := sources.attach | throw "expected one selector source"
   let some pin := (SelectorResolution.pins source.val.modules).attach.find? (·.val.binding == "receive")
     | throw "missing callback pin"
   let [values, cell] := run.moves.attach | throw "expected both owners"
-  let ⟨_name⟩ ← checkPin staged full v source pin cell
-  if (checkPin staged full v source pin values).isOk then throw "accepted wrong callback owner"
+  let ⟨_name⟩ ← checkPin files.staged files.full v source pin cell
+  if (checkPin files.staged files.full v source pin values).isOk then throw "accepted wrong callback owner"
   have same := family.before w d 248
-  have _proof := SelectorBindings.checkpoint staged full read l out member names same sourceExit v
+  have _proof := SelectorBindings.checkpoint files l out member names same sourceExit v
   unless published == ids && v.value == .num expected do throw "changed export"
   let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
     | throw "missing accepted name"
@@ -134,13 +133,15 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
     let ⟨physical⟩ ← GraphRealization.check input initial final tree
     let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded
     let family ← MachineFamily.check initial.installed final.layout.installed
+    let ⟨output, read⟩ ← DisplayMove.result (reinstall (GraphRealization.decode input final tree) final.templates)
+    have files : Installed [chosen] [] (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run)
+        plan tree _ output := ⟨staged, full, read⟩
     if direct then
-      let read := staged.installed full
-      let ⟨_all⟩ ← DecisionSequence.check staged full read family
+      let ⟨_all⟩ ← DecisionSequence.check files family
       pure ()
-    exercise staged full family (.done (.prim (.bool true))) false 7
-    exercise staged full family (.done (.prim (.bool false))) false 2
-    exercise staged full family (.throw (.prim (.str "refused"))) true 7)
+    exercise files family (.done (.prim (.bool true))) false 7
+    exercise files family (.done (.prim (.bool false))) false 2
+    exercise files family (.throw (.prim (.str "refused"))) true 7)
 
 public def main (args : List String) : IO Unit := do
   let [root, out] := args | throw (IO.userError "expected fixture and output roots")

@@ -167,18 +167,15 @@ structure Checked (p : Plan) (tree : Readback) (key : SourcePresentation.Key) (f
 def check (p : Plan) (tree : Readback) (key : SourcePresentation.Key) (fuel : Nat) :
     Except String (Checked p tree key fuel) := do
   let v ← prepare p tree key
-  match hd : GraphRealization.decode p.input p.final tree >>=
-      (LinkedInput.installTemplates · p.final.templates) with
-  | .error why => throw why
-  | .ok program =>
-    let execute := run (invoke (W := World.probe) (some v)) p.final.startupDisplay fuel
-    let ⟨state, left, right⟩ ← SourceEvidenceReplay.agree (execute p.initial.installed) (execute program)
-    return ⟨v, state, left, by rw [Except.ok.inj (v.realized.installed.symm.trans hd)]; exact right⟩
+  let ⟨program, _, same⟩ ← v.realized.output
+  let execute := run (invoke (W := World.probe) (some v)) p.final.startupDisplay fuel
+  let ⟨state, left, right⟩ ← SourceEvidenceReplay.agree (execute p.initial.installed) (execute program)
+  return ⟨v, state, left, by rw [← same]; exact right⟩
 
 /-- Finite probe equality, conditional on this physical readback. It is
 neither arbitrary-world preservation nor a claim that every run reads. -/
 theorem Checked.normal {fuel} (c : Checked p tree key fuel) :
-    (GraphRealization.decode p.input p.final tree >>= (LinkedInput.installTemplates · p.final.templates)) =
+    reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
       .ok p.final.layout.installed ∧
     SourcePresentation.expected? p .final key = some c.evidence.text ∧
     ∀ program ∈ [p.initial.installed, p.final.layout.installed],

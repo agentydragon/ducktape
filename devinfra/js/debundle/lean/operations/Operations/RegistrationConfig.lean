@@ -91,7 +91,7 @@ def Checked.Output (v : Checked state config) (actual : Except String Program) :
   match v with
   | .one _ single => single.Output actual
   | .pair _ _ witness =>
-    ∃ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate ∧
+    ∃ candidate, reinstall actual state.templates = .ok candidate ∧
       ∀ d n, witness.Observed candidate d n
 
 theorem Checked.readback (v : Checked state config) {actual} (read : state.Readback false actual) :
@@ -174,7 +174,7 @@ def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :
 structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option (List Nat))
     (plan : Plan run scan enabled) (config : Config) (actual : Except String Program) : Prop where
   pinned : expected = if keepGoing then some (acceptedIds index run plan) else none
-  installed : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) =
+  installed : reinstall actual plan.names.state.templates =
     .ok plan.names.state.layout.installed
   startup : MatchedStartup plan.names.state.promises plan.names.state.installed
     plan.names.state.layout.installed plan.names.state.startupDisplay

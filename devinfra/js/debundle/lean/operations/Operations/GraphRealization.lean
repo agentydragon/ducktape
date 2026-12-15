@@ -155,8 +155,19 @@ structure Realized (input : GraphInput) (initial final : GraphState) (accepted :
     (tree : Readback) : Prop extends Checked input initial final tree where
   placement : PlacementIntent.Realizes initial.before input.widths
     (accepted.flatMap Operation.moveOps) final.checked.program
-  installed : (decode input final tree >>= (LinkedInput.installTemplates · final.templates)) =
+  installed : reinstall (decode input final tree) final.templates =
     .ok final.layout.installed
+
+/-- Run the decoder and reinstallation used by the realization proof.
+Replay the resulting program, with its equality to the checked layout
+available for transporting observations back to that layout. -/
+def Realized.output {input initial final ops tree}
+    (proof : Realized input initial final ops tree) :
+    Except String { candidate // reinstall (decode input final tree) final.templates = .ok candidate ∧
+      candidate = final.layout.installed } :=
+  match read : reinstall (decode input final tree) final.templates with
+  | .error why => .error why
+  | .ok candidate => .ok ⟨candidate, rfl, Except.ok.inj (read.symm.trans proof.installed)⟩
 
 theorem Checked.strict {ps entry input initial final ops existing tree}
     (physical : Checked input initial final tree)

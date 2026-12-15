@@ -123,7 +123,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (saved : waiting paused result promise reject = true)
     (done : observed cells live result promise value answer
       (Machine.drainJobs (n+8) (n+8) paused) = true) :
-    (GraphRealization.decode input next tree >>= (LinkedInput.installTemplates · next.templates)) =
+    reinstall (GraphRealization.decode input next tree) next.templates =
       .ok next.layout.installed ∧
     Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed ∧
     startup (c.pair.after.forWorld w next.startupDisplay) (n+8) = .ok () paused ∧

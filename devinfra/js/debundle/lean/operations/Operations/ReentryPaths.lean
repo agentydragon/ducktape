@@ -296,8 +296,8 @@ def Published (p : Program) (owner : String) (k : Contract) : Prop :=
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program}
     (all : Covered state.installed state.layout.installed h state.startupDisplay n k)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (files : state.CertifiedOutput actual output)
     (pair : CheckedProbePair state.installed state.layout.installed)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
@@ -315,7 +315,7 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program}
              some (RetainedAlias.later k.slot k.live budget args t)) ∧
       ∀ a ∈ answers, TreePrefix.Correspond state.installed output (h.world (pathFor arg false a))
         state.startupDisplay n (k.route a).frontier := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   obtain ⟨table, right, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
   refine ⟨⟨pair.before, cells, resolved, same⟩, ⟨pair.after, table, right,

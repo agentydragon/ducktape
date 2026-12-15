@@ -16,7 +16,7 @@ abbrev DecodedRetainedReplyTransfer {source : Program} (state : GraphState)
     (rest : List LinkedUnit) (s : State w) (name : String) (a : Addr) (o : Obj) : Prop :=
   ∃ output : Program,
     actual = .ok state.checked.program ∧
-    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output ∧
+    reinstall actual state.templates = .ok output ∧
     MatchedStartup state.promises source output state.startupDisplay ∧
     OrderedLinks source output ∧
     SameExports source output ∧

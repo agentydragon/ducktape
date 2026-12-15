@@ -126,7 +126,7 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
           have source : RegistrationWrite state.installed display 100 original.name "live" live
               (.bool true) outcome final := ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
-          let _write := checked.registrationWrite strength checked.installed pair.after member allowed source
+          let _write := checked.certified.registrationWrite strength pair.after member allowed source
           pure ()
         else throw (IO.userError "missing live write")
       match run : runProgram world display 100 state.installed with

@@ -20,7 +20,7 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private structure StagedGraphReadback (state : GraphState) where
   actual : Except String Program
   decoded : actual = .ok state.checked.program
-  installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
+  installed : reinstall actual state.templates = .ok state.layout.installed
 
 private structure GraphPublication (state : GraphState) where
   staged : StagedGraphReadback state
@@ -62,7 +62,7 @@ private def checkStagedThenStep
     {module : String} {progressAddr decoyAddr : Addr} {final : State world}
     (validCapabilityFor : State world → Addr → PromiseCapability → Bool)
     (sourceRun : beforeJobs world display fuel source = .ok () final)
-    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (installation : reinstall actual templates = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       progressAddr final (.ok ()) (readCell progressAddr final)) : IO Unit := do
   let [job] := final.jobs.toList
@@ -284,7 +284,7 @@ private def checkStagedRejection
     (cells : ThenRejection.Cells) (waitingCell observed : Addr)
     (bound : State world → BoundFunctions.State) (retained : Option DeliveryCells)
     (sourceRun : beforeJobs world display fuel source = .ok () final)
-    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (installation : reinstall actual templates = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
   let [.reaction .fulfill (some cap) (some (.obj thrower)) (.num 2), waiting] := final.jobs.toList
