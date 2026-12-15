@@ -15,11 +15,9 @@ task history.
    `session_logs` to find the current parent transcript. If the session-id helper
    finds multiple candidates, follow `session_logs`'s disambiguation procedure;
    never guess from recency alone when the candidates are ambiguous.
-2. Run the `session_logs` analysis and conversation recovery commands. Read the
-   complete conversation output, including every user window before and after every
-   compaction marker. For large transcripts, read sequential chunks and verify the
-   final actual user-message number; do not use `head`, `tail`, or a truncating pager
-   as the recovery pass.
+2. Run the `session_logs` analysis and full conversation recovery (`conversation.py`)
+   and read all of it as that skill prescribes, before and after every compaction
+   marker.
 3. Reconstruct the full task tree from that history: original objectives, pivots,
    explicit requests, completed work, promises, unresolved threads, blockers, and
    decisions. Preserve threads that disappeared from the current context after

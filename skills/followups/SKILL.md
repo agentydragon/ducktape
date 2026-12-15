@@ -56,21 +56,14 @@ Answering rules:
 
 ## Check whether transcript recovery is needed
 
-Before generating followups, read the `session_logs` skill and follow its
-`/followups` procedure; `analyze_session.py` prints the replay decision. First
-check the current context: if this agent already recovered the complete
-transcript in this context window and no later compaction has hidden it, reuse
-that recovery. Record the session ID/path, compaction count, malformed-record
-count, and whether the transcript was replayed or skipped after a clean
-zero-compaction scan. After a replay, also retain its final visible user-message
-number. Later followups-loop passes reuse that state. New turns are already
-visible in the live conversation; do not replay or re-analyze the transcript
-unless a later compaction occurred or the earlier recovery evidence is no longer
-in context.
-
-Use the analyzer for this agent's own harness. Do not choose the other harness
-just because its directory also exists: Claude agents use `~/.claude`, and Codex
-agents use `~/.codex`.
+Before generating followups, follow the `session_logs` skill's `/followups`
+procedure (it decides whether to reuse, skip or replay the transcript) for this
+agent's own harness, even if the other harness's directory also exists. Record
+the session ID/path, compaction count, malformed-record count, and whether the
+transcript was replayed or skipped; after a replay, also its final visible
+user-message number. Later followups-loop passes reuse that state: new turns are
+already visible, so do not re-analyze unless a later compaction occurred or the
+recovery evidence has left context.
 
 Use the recovered transcript as an explicit input to loose-thread collection:
 reconstruct the original problem, all user pivots and requests, unanswered
