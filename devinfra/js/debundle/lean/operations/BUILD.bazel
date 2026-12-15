@@ -2240,6 +2240,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_sites",
+    testonly = False,
+    srcs = ["Operations/MachineSites.lean"],
+    module_system = True,
+    deps = [":operations_reference"],
+)
+
+lean_proof_test(
+    name = "machine_sites_axioms_test",
+    modules = ["Operations.MachineSites"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSites.initializer",
+        "EsmSplit.Approaches.Operations.MachineSites.Found.run",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.before",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.program",
+    ],
+    deps = [":operations_machine_sites"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
