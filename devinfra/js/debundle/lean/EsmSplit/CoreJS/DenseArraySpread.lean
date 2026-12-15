@@ -49,9 +49,12 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
   | some p, some q =>
     match hm : p.props.lookup arrayIteratorKey, hn : q.props.lookup (.str "next") with
     | some (.data (.host "Array.prototype.values") true false true),
-        some (.data arrayIteratorNextValue true false true) =>
-      if ordinary : p.proxy = none ∧ q.proxy = none then
-        some ⟨⟨⟨p, hp, ordinary.1, hm⟩, ⟨q, hq, ordinary.2, hn⟩⟩⟩
+        some (.data (.obj next) true false true) =>
+      if hNext : next = arrayIteratorNextAddr then
+        if ordinary : p.proxy = none ∧ q.proxy = none then
+          some ⟨⟨⟨p, hp, ordinary.1, hm⟩,
+            ⟨q, hq, ordinary.2, by simpa [arrayIteratorNextValue, hNext] using hn⟩⟩⟩
+        else none
       else none
     | _, _ => none
   | _, _ => none

@@ -534,8 +534,9 @@ indices, length and the intrinsic array-values iterator. Only its iterator's nex
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
   match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
-  | some (.data arrayIteratorNextValue ..) =>
-    pure args
+  | some (.data (.obj address) ..) =>
+    if address == arrayIteratorNextAddr then pure args
+    else unknown "arguments spread uses a modified array iterator"
   | _ =>
     unknown "arguments spread uses a modified array iterator"
 
