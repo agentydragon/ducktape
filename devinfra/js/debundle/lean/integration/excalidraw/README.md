@@ -204,7 +204,10 @@ for clock readings, random draws, number formatting and sort order.
 The page test runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
-The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures.
+The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures
+on the suspending machine. It drains promise jobs after the last unit
+returns. A stop during the drain reports `phase: "jobs"` without a source
+ordinal. A throw or model stop also reports the remaining job count.
 `deployment_consumption_test` checks the completed prefix and rejects missing
 or unused inputs. `editor_init_runner_certificate_test` also invokes Operations
 with a `startup` section, which requires replay of the original and candidate

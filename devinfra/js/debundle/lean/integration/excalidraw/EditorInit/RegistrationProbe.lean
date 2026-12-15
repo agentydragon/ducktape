@@ -62,7 +62,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let original ← IO.ofExcept graph.originalLink
   let baseline := original.link.forWorld basic []
   let schedule := unitsOf baseline.linked
-  let stopped := traceUnits referenceFuel 0 schedule baseline.ready
+  let stopped := machineTrace referenceFuel 0 schedule baseline.ready
   let report ← IO.ofExcept (graph.reportTrace schedule stopped)
   unless report.completed.all (·.templatePart.isSome) do
     throw (IO.userError "capture must occur in the first executed source unit")
@@ -79,21 +79,23 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let units := unitsOf link.linked
   let .ok () ready := prepare link.ready | throw (IO.userError "could not initialize capture world")
   let count := setup + 1
-  let prefixTrace := traceUnits referenceFuel 0 (units.take count) ready
+  let prefixTrace := machineTrace referenceFuel 0 (units.take count) ready
   let .normal _ initialized := prefixTrace | do
     let why := match prefixTrace with
       | .stopped _ _ _ (.unknown reason) => reason.message
       | _ => "abrupt completion or exhausted fuel"
     throw (IO.userError s!"registration stopped: {why}")
   let attached ← IO.ofExcept (registry initialized)
-  let traced := traceUnits referenceFuel count (units.drop count) initialized
+  let traced := machineTrace referenceFuel count (units.drop count) initialized
   let report ← IO.ofExcept (graph.reportTrace units traced)
-  let ending := match traced with
-    | .normal .. => "normal"
-    | .stopped _ _ _ (.unknown why) => why.message
-    | .stopped _ _ _ (.threw _) => "throw"
-    | .stopped _ _ _ .fuel => "fuel"
-    | .stopped _ _ _ (.violated why) => s!"violated {why}"
+  -- Only the complete schedule reaches the job checkpoint. In particular
+  -- the registration inspection above must not run a pending callback.
+  let ending := match traced.finish referenceFuel with
+    | .ok .. => "normal"
+    | .unknown why _ => why.message
+    | .throw .. => "throw"
+    | .fuel => "fuel"
+    | .violated why => s!"violated {why}"
   return Json.mkObj [("registration", attached), ("module", .str source.module),
     ("ordinal", Lean.toJson source.ordinal.toNat), ("syntheticSetupUnits", Lean.toJson setup),
     ("completedSourceUnits", Lean.toJson (report.completed.filter (·.templatePart.isNone)).size),
