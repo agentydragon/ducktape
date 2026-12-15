@@ -55,12 +55,8 @@ with an ad hoc script.
 - Never discard uncommitted changes on your own. Reverting (`git checkout`/`restore`,
   `git clean`, `worktree remove --force`) is destructive and requires explicit user
   approval each time — surface the finding and propose it, but let the user decide.
-- Prefer the `workspace-gc` **binary already on PATH** — it is released via Nix and
-  installed as part of `ducktape`, so it is present on your machines. Run it directly
-  (`workspace-gc …`). Check with `command -v workspace-gc` first; only if it is absent
-  (e.g. a bare Ducktape source checkout without the package installed) do you fall back
-  to building and running it under Bazel. From the Ducktape checkout, load the devshell
-  and run `bb run //devinfra/gc/native -- worktrees --repo "$PWD"`.
+- Run the Nix-installed `workspace-gc` on PATH. Only if `command -v workspace-gc` finds
+  nothing, run it from the Ducktape devshell: `bb run //devinfra/gc/native -- <args>`.
 
 ## Inventory First
 
