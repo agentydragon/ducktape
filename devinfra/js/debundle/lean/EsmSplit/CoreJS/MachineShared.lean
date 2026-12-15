@@ -7,8 +7,8 @@ public import EsmSplit.CoreJS.MachineSound
 /-!
 # A common prefix of the two machine semantics
 
-The shared runner stops before a pause, a resume, or entry to an async
-body. It uses the same steps as the suspending machine everywhere else.
+The shared runner stops before a pause, a resume, or an async body
+that the prefix evaluator splits. It admits synchronous async completions.
 This is a sufficient check, including for calls through the host. It lets
 existing synchronous exchange proofs justify the state at the beginning
 of the drain. It never decides the outcome of a job.
@@ -21,10 +21,7 @@ variable {W : World} {n : Nat} {suspends : Bool}
 private theorem shared_dispatch (ih : Mono W n n .shared suspends) (callee this : Val) (args : List Val) :
     (dispatch .shared (run .shared n) (converse .shared n) callee this args : M W Val) ⊑
       dispatch suspends (run suspends n) (converse suspends n) callee this args := by
-  let localBody (f : Func) (closed : Env) (receiver : Val) (argv : List Val) : M W Val :=
-    if f.kind.isAsync then outOfFuel else
-      ordinaryCallBody (m := M W) (fun x => x)
-        (fun env ss => run .shared n (.stmts env ss, []) >>= Ret.flow?) f closed receiver argv
+  let localBody := sharedLocalCall (W := W) (run .shared n)
   have regular (body : Func → Env → Val → List Val → M W Val)
       (agree : ∀ f closed receiver argv, localBody f closed receiver argv ⊑ body f closed receiver argv) :
       dispatchCall (fun x => x) localBody (converse .shared n) callee this args ⊑
@@ -37,18 +34,44 @@ private theorem shared_dispatch (ih : Mono W n n .shared suspends) (callee this 
     rintro (_ | p)
     · apply regular
       intro f closed receiver argv
-      simp only [localBody, suspendingLocalCall]
+      simp only [localBody, sharedLocalCall, suspendingLocalCall]
       split
-      · exact M.le_outOfFuel _
+      · split
+        · exact M.le_outOfFuel _
+        unfold AsyncPrefix.invokeBody
+        refine M.le_bind (M.le_refl _) fun promise => ?_
+        intro s
+        simp only [attempt, M.bind_apply]
+        cases enterFunction f closed receiver argv .undef s with
+        | ok env t =>
+          simp only [asyncActivation, attempt, M.bind_apply]
+          rcases ih.run (.stmts env f.body, []) t with stop | same
+          · rw [stop]
+            exact .inl rfl
+          rw [same]
+          cases run true n (.stmts env f.body, []) t with
+          | ok r u =>
+            cases r <;> try exact .inl rfl
+            rename_i flow
+            cases flow <;> exact .inr rfl
+          | _ => exact .inr rfl
+        | _ => exact .inr rfl
       · unfold ordinaryCallBody
         repeat' first | machine_mono_part ih | mono_step
     · exact M.le_outOfFuel _
   | false =>
     have h := regular (runLocalCall fun env ss => run false n (.stmts env ss, []) >>= Ret.flow?) (by
       intro f closed receiver argv
-      simp only [localBody, runLocalCall]
+      simp only [localBody, sharedLocalCall, runLocalCall]
       split
-      · exact M.le_outOfFuel _
+      · cases splitBody : splitAwait f.body with
+        | some => exact M.le_outOfFuel _
+        | none =>
+          refine AsyncPrefix.invokeBody_le _ fun promise => M.le_bind (M.le_refl _) fun env => ?_
+          simp only [runAsyncBody, splitBody, bind_assoc]
+          refine M.le_bind (ih.run _) ?_
+          intro ret
+          cases ret <;> first | exact M.le_outOfFuel _ | exact M.le_refl _
       · unfold ordinaryCallBody
         repeat' first | machine_mono_part ih | mono_step)
     have pureCheck (s : State W) : ∃ reply, continuation? callee s = .ok reply s := by

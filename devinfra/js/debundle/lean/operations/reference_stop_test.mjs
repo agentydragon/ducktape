@@ -401,8 +401,7 @@ test("an untouched dependency is a stand-in the reference world does not run", (
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
 
-// Fuel bounds each loop's turns and the call depth, so endless loops and
-// recursion stop with cause `fuel` in about 0.1 s each.
+// Endless loops and recursion should hit the machine bound before the default timer.
 for (const [label, body] of [
   ["an endless loop", "function spin() { while (true) {} } spin();"],
   ["nested endless loops", "function spin() { while (true) { while (true) {} } } spin();"],
@@ -418,7 +417,7 @@ for (const [label, body] of [
   });
 }
 
-// Fuel does not bound the total work of nested finite loops; the wall-clock budget does.
+// A smaller wall-clock budget can interrupt a finite loop before it runs out of steps.
 const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
@@ -482,8 +481,14 @@ test("a finite loop nest within the budget runs to the end", () => {
 });
 
 test("a loop nest beyond the budget is given up", () => {
+  // Keep each activation below the step bound, so a fast runner cannot
+  // exhaust fuel before the timer. Nested calls borrow their caller's
+  // remaining fuel without consuming its steps on return.
+  const work = `function sum() { let s = 0; for (let i = 0; i < 1000; i++) s += i; return s; }
+    function repeat() { for (let i = 0; i < 1000; i++) sum(); }
+    function heavy() { for (let i = 0; i < 1000; i++) repeat(); } heavy();`;
   const verdict = split(
-    { "entry.mjs": `const early = { k: 1 }; ${nest(1000)} export const result = early;` },
+    { "entry.mjs": `const early = { k: 1 }; ${work} export const result = early;` },
     [0],
     ["--placement-only", "--reference-budget-ms", "300"]
   );

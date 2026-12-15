@@ -78,9 +78,11 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) (displ
   units : Nat
   certificate : Except String (PLift (StartupCompletes promises original display world fuel))
 
+/-- Machine transitions per unit/activation, including the frames for
+expressions and loop iterations. The timer separately limits total work. -/
 @[expose]
 def referenceFuel : Nat :=
-  100000
+  1_000_000
 
 /-- Enforce the two heap seals required by the native iteration premise. -/
 theorem nativeIteration_sealed (base : World) :
@@ -182,9 +184,8 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
     | .violated promise => stopped (.violated promise)
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
-milliseconds. Fuel bounds each loop's turns and the call depth, but not the
-total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
-the wall-clock budget keeps an initialization-time loop from hanging the CLI.
+milliseconds. Fuel bounds machine steps, but the cost of a step varies
+and nested calls and subsequent units run with their own bounds.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)

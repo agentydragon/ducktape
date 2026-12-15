@@ -681,6 +681,22 @@ def suspendingLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (th
     ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
       args
 
+/-- The two machines can enter the same async body when the prefix evaluator
+doesn't split it. Require an actual completion: a nested await is stopped by
+the shared runner, never converted into an ordinary function return. -/
+def sharedLocalCall (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
+    M W Val :=
+  if f.kind.isAsync then
+    match splitAwait f.body with
+    | some _ => outOfFuel
+    | none => AsyncPrefix.invokeBody promiseProto fun _ => do
+      let env ← enterFunction f closed this args
+      let .flow flow ← run (.stmts env f.body, []) | outOfFuel
+      pure (some (← flow.functionResult))
+  else
+    ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
+      args
+
 /-- `dispatchCall` on the machine, given its run and conversation at the smaller bound. On a machine that `suspends`,
 an async body can pause, and an await handler resumes its paused activation. -/
 def dispatch (suspends : Mode) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
@@ -692,12 +708,7 @@ def dispatch (suspends : Mode) (run : Config → M W Ret) (converse : Nat → Li
   | .shared => do
     match ← continuation? callee with
     | some _ => outOfFuel
-    | none =>
-      dispatchCall (fun run => run) (fun f closed receiver argv =>
-        if f.kind.isAsync then outOfFuel else
-          ordinaryCallBody (m := M W) (fun run => run)
-            (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed receiver argv)
-        converse callee this args
+    | none => dispatchCall (fun run => run) (sharedLocalCall run) converse callee this args
   | .execute true => do
     match ← continuation? callee with
     | some (k, promise, rejected) =>
