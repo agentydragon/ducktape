@@ -1,0 +1,11 @@
+source_matches:
+  - match: "function Step(ctx,t) { this._context = ctx, this._t = t; }"
+    bindings: [Step]
+  - match: "Step.prototype = EXPR;"
+    claim_statement: true
+  - match: "function curveStep(ctx) { return new Step(ctx, .5); }"
+    bindings: [curveStep]
+  - match: "function curveStepBefore(ctx) { return new Step(ctx, 0); }"
+    bindings: [curveStepBefore]
+  - match: "function curveStepAfter(ctx) { return new Step(ctx, 1); }"
+    bindings: [curveStepAfter]
