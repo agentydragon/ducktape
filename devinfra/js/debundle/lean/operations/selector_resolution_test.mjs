@@ -134,6 +134,46 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+test("interleaved owners keep a checked exchange when exact startup order is impossible", async () => {
+  const source = "const a = 2; const b = 3; const c = 9; export const result = a + b + c;";
+  const pair = `members:
+  - name: first
+    selector: {binding: {name: a, kind: variable_declarator}}
+  - name: last
+    selector: {binding: {name: c, kind: variable_declarator}}
+`;
+  const { entry, out, status, verdict } = await runSpec(
+    "interleaved",
+    source,
+    [["pair", pair], pin(["middle", "b", "second"])],
+    []
+  );
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const selections = verdict.moves.map(({ target, units }) => ({ target, units }));
+  assert.deepEqual(selections, [
+    { target: "main/pair.mjs", units: [0, 2] },
+    { target: "main/middle.mjs", units: [1] },
+  ]);
+  const read = async (file) => ({ ...(await import(pathToFileURL(path.join(out, file)))) });
+  assert.deepEqual(await read("main.mjs"), { result: 14 });
+  assert.deepEqual(await read("main/pair.mjs"), { first: 2, last: 9 });
+  assert.deepEqual(await read("main/middle.mjs"), { second: 3 });
+
+  // The same ownership has no exact order. Do not split the pair or silently
+  // relax the constraint to the legal exchange used by the selector batch.
+  const log = path.join(path.dirname(entry), "exact.json");
+  const fixed = path.join(path.dirname(entry), "exact");
+  writeFileSync(log, JSON.stringify([{ op: "phases", source: "main.mjs", phases: selections }]));
+  const result = spawnSync(process.env.OPERATIONS, [entry, log, fixed], { encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  rejected(
+    { out: fixed, status: result.status, verdict: JSON.parse(result.stdout) },
+    /phases change startup order at position 1: expected main\.mjs unit 1, found main\.mjs unit 2/
+  );
+});
+
 test("a strict alias collision must not report refused or unattempted renames", async () => {
   const result = await run("alias-collision", "const b = 9, a = 5; export const result = a + b;", [
     ["left", "a", "shared"],

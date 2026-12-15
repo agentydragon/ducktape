@@ -826,7 +826,7 @@ def test : IO Unit := do
             acceptedOps[1]?.map Operation.modules == some ["callback.mjs"] do
           throw (IO.userError "keep-going did not retain exactly its accepted batch and rename")
         match acceptedShape : acceptedOps with
-        | [.batch moves imports, .rename renamed] =>
+        | [.batch moves imports .checked, .rename renamed] =>
           unless renamed == acceptedRename do
             throw (IO.userError "keep-going retained a different callback rename")
           have kept : acceptedOperations keepGoingOps refused = [] ++ .batch moves imports :: [.rename renamed] := by

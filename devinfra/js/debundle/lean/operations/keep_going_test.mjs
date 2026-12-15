@@ -141,8 +141,16 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
     [2, 3].map((operation) => ({ operation, level: "all-outcomes", coverage: "covered" }))
   );
 
+  assert.deepEqual(verdict.checks, [
+    { operation: 2, ids: [2], request: seed },
+    { operation: 3, ids: [3], request: producer },
+  ]);
   const strict = path.join(tmp, "retry-strict");
-  const replay = operations([input, writeLog("retry-accepted", [seed, producer]), strict], { certified: true });
+  const accepted = writeLog(
+    "retry-accepted",
+    verdict.checks.map((check) => check.request)
+  );
+  const replay = operations([input, accepted, strict], { certified: true });
   assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
   assert.deepEqual(tree(out), tree(strict));
 

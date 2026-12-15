@@ -235,13 +235,14 @@ keep the required interval together or explain the conflict. Reorder only
 when the checker proves the exchange. Use source evidence to decide whether
 A and B belong in different files.
 
-Compare the existing `phases` planner with a single batch planner that
-infers dependency edges and checks the resulting schedule. Use a module
-whose middle declaration reads `import.meta.url` and two static importers.
-Require both importers to see the original URL and effect order. The
-[continuation](https://github.com/agentydragon/ducktape/pull/24226) and
-[ownership inference](https://github.com/agentydragon/ducktape/pull/24227)
-drafts exercise this case. Their interface is still under review.
+The [batch planner](Operations/Graph.lean) infers binding and effect edges
+from selected units. The CLI spelling `phases` requires exact current order.
+[Selector inference](Operations/Resolved.lean) prefers that order but keeps a
+checked exchange when [interleaved owners](selector_resolution_test.mjs)
+cannot preserve it. The [continuation test](batch_move_test.mjs) keeps
+`import.meta.url` at its original module and routes both static importers
+through the final effect. A continuation still needs a reachable static
+importer with a request list the planner can extend.
 
 ## Small specs
 

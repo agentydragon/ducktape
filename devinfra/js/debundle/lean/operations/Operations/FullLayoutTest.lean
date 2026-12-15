@@ -27,7 +27,8 @@ private def retainedLog : IO Unit := do
   -- The phases can reuse c.mjs only if the failed batch leaves it free.
   let rewrite := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩]
     [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])]
-  let phases := Operation.phases entry [⟨"c.mjs", [3]⟩, ⟨"d.mjs", [4]⟩]
+  let phases := Operation.batch [{ source := entry, target := "c.mjs", units := [3] },
+    { source := entry, target := "d.mjs", units := [4] }] [] .preserve
   let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
   match run : applyKeepGoing step (initial, #[]) [batch, rewrite, phases] with
   | ((next, levels), [bad]) =>

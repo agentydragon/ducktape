@@ -356,7 +356,7 @@ def Step.batch (steps : List Step) : Operation :=
   let targets := moves.map (·.target)
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
 
-/-- Ask the phase planner for an exact schedule using the existing physical
+/-- Ask the batch planner for a source-order proposal using the existing physical
 owners. In particular, never split an owner, move an unclaimed interval, or
 drop a selected unit to make a schedule fit. Only import lists are inferred.
 The caller checks the resulting batch again, including its selector readback. -/
@@ -365,16 +365,11 @@ def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List 
   guard (chunks.all fun c => c.placement.imports.isEmpty && c.placement.chunkImports.isNone)
   let moves := steps.flatMap (·.moves)
   guard (!moves.isEmpty)
-  let mut state := initial
-  for source in (moves.map (·.operation.source)).eraseDups do
-    let phases := moves.filterMap fun m =>
-      if m.operation.source == source then
-        some ({ target := m.operation.target, units := m.operation.units } : StartupPhase)
-      else none
-    let sorted := phases.mergeSort fun a b => a.units.headD 0 ≤ b.units.headD 0
-    let next ← (state.extractPhases existing source sorted).toOption
-    state := next.val
-  let lists := state.parts.toList.flatMap (·.declared.toList)
+  -- Discard only derived lists. The proposal is optional and owns no
+  -- placement decisions; the final check runs on the original owner order.
+  guard (moves.all (!·.authored))
+  let requests := moves.map fun move => { move.operation with importOrder := .exact [] }
+  let lists ← (initial.inferredImports existing requests).toOption
   let orders := Std.HashMap.ofList lists
   let targets := Std.HashSet.ofList (moves.map (·.operation.target))
   let planned ← moves.mapM fun move => do
