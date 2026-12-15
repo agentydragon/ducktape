@@ -13,15 +13,30 @@ import (
 
 type pruneHTTPBodyOptions struct {
 	maintenanceOptions
-	guard maintenance.Guard
+	guard               maintenance.Guard
+	legacySamplerWriter *storage.ServiceAccountWriter
 }
 
 func parsePruneHTTPBodyOptions(args []string) (pruneHTTPBodyOptions, error) {
 	var options pruneHTTPBodyOptions
 	flags := flag.NewFlagSet("prune-http-bodies", flag.ContinueOnError)
+	legacySamplerWriter := flags.String("legacy-sampler-writer", "", "limit the scan to one historical ServiceAccount writer (namespace/name/uid)")
 	options.guard.Flags(flags)
 	if err := options.parse(flags, args, storage.DefaultRepackLockWait); err != nil {
 		return pruneHTTPBodyOptions{}, err
+	}
+	legacySamplerWriterProvided := false
+	flags.Visit(func(flag *flag.Flag) {
+		if flag.Name == "legacy-sampler-writer" {
+			legacySamplerWriterProvided = true
+		}
+	})
+	if legacySamplerWriterProvided {
+		writer, err := storage.ParseLegacySamplerWriter(*legacySamplerWriter)
+		if err != nil {
+			return pruneHTTPBodyOptions{}, err
+		}
+		options.legacySamplerWriter = &writer
 	}
 	return options, options.guard.Validate(options.apply)
 }
@@ -55,8 +70,12 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 		EventPackers: packers, RepackLockWait: options.lockWait,
 		HTTPBodyRetention: &policy, SamplerServiceActor: config.Ingress.SamplerServiceActor,
 	})
-	result, err := history.PruneLegacyHTTPBodies(ctx, options.session, options.apply, options.guard.BeforeBatch)
+	result, err := history.PruneLegacyHTTPBodies(ctx, options.session, options.legacySamplerWriter, options.apply, options.guard.BeforeBatch)
+	writerScope := "configured_sampler_service"
+	if options.legacySamplerWriter != nil {
+		writerScope = "pinned_legacy_sampler_service_account"
+	}
 	slog.InfoContext(ctx, "History inline HTTP body scan ended", "session_id", options.session, "all_sessions", options.all,
-		"apply", options.apply, "after_size_estimated", !options.apply, "result", result)
+		"writer_scope", writerScope, "apply", options.apply, "after_size_estimated", !options.apply, "result", result)
 	return err
 }

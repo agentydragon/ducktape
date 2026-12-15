@@ -22,6 +22,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/storage",
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/eventblock",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/api/ingress/journalproof",
@@ -34,6 +35,7 @@ go_library(
         "//agentplane/proto:session_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
+        "@io_k8s_apimachinery//pkg/util/validation",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
         "@org_golang_google_protobuf//encoding/protowire",

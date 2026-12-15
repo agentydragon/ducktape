@@ -173,7 +173,7 @@ func TestProtectPrefixRefusesSealAndInlineDiagnostics(t *testing.T) {
 		t.Fatalf("inline diagnostic protected: %+v, verified %d, err %v", p, verified, err)
 	}
 	pruner := newPruneHTTPBodyTestStore(t, store, "none")
-	if result, err := pruner.PruneLegacyHTTPBodies(ctx, j.SessionID, true, allowPruneHTTPBodyBatch); err != nil || result.Bodies != 1 {
+	if result, err := pruner.PruneLegacyHTTPBodies(ctx, j.SessionID, nil, true, allowPruneHTTPBodyBatch); err != nil || result.Bodies != 1 {
 		t.Fatalf("prune = %+v, err %v", result, err)
 	}
 	reference, err := canonicalHTTPBodyEntry(diagnostic)
@@ -258,7 +258,7 @@ func TestHTTPPruneRechecksProtectionAfterPreparingBatch(t *testing.T) {
 		}
 		before := logicalFrames(t, store.db, j.SessionID)
 		pruner := newPruneHTTPBodyTestStore(t, store, "none")
-		result, err := pruner.PruneLegacyHTTPBodies(t.Context(), j.SessionID, true, func(ctx context.Context, _ int64) error {
+		result, err := pruner.PruneLegacyHTTPBodies(t.Context(), j.SessionID, nil, true, func(ctx context.Context, _ int64) error {
 			// Simulate a future proof version accepting an inline body after
 			// the pruner planned its replacement but before it took the lock.
 			_, err := store.db.ExecContext(ctx, "UPDATE session_history SET protected_through=1 WHERE id=$1", j.SessionID)

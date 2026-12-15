@@ -190,6 +190,24 @@ history-service prune-http-bodies --session "$SESSION_ID" --apply \
   --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
 ```
 
+For an old central Sampler journal whose retained writer is a ServiceAccount, add the exact
+`--legacy-sampler-writer=namespace/name/uid` pin to either `--session` or `--all`. Supply the
+original writer UID recorded in History in canonical lowercase UUID form. Do not substitute the
+ServiceAccount's current UID. A pinned scan selects only rows with that exact writer namespace,
+name and UID. Service writers, Identity writers and other ServiceAccount UIDs are skipped. The
+`--all` estimate and progress totals include only the pinned writer's Sessions and cursors. This
+reads retained writer provenance and does not require an execution Identity or change a journal
+binding. Malformed pins, including a nil or noncanonical UID, fail before the database scan starts.
+Before applying, verify any corresponding Sampler copies. History expiry can remove the body bytes
+needed to compare against those copies.
+
+```sh
+history-service prune-http-bodies --all --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --dry-run
+history-service prune-http-bodies --session "$SESSION_ID" \
+  --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --apply \
+  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
+```
+
 Use `--all` in place of `--session` to include inactive Sessions. The [maintenance guard](../httpbody/maintenance/README.md)
 describes the health file and pause thresholds. Apply checks the guard before acquiring the Session
 writer lock. A transaction updates at most 64 ordinary rows totaling 8 MiB of input or one APB
