@@ -286,7 +286,7 @@ func requireCode(t *testing.T, err error, want codes.Code) {
 	}
 }
 
-func actionsSource(requestID uuid.UUID, afterSequence int32) *notificationspb.Source {
+func actionsSource(requestID uuid.UUID, afterSequence int64) *notificationspb.Source {
 	return &notificationspb.Source{Provider: &notificationspb.Source_Actions{
 		Actions: &notificationspb.ActionsSource{RequestId: requestID.String(), AfterSequence: afterSequence},
 	}}

@@ -150,9 +150,9 @@ message Source {
 message ActionsSource {
   // UUID of an Action request the caller owns.
   string request_id = 1;
-  // Replay starts after this event sequence, 0 to 2147483647; 0 replays from the first. It is the request's own
-  // sequence, not a mailbox cursor.
-  int32 after_sequence = 2;
+  // Replay starts after this event sequence, from 0; 0 replays from the first. It is the request's own sequence,
+  // not a mailbox cursor.
+  int64 after_sequence = 2;
 }
 
 // Activity on one GitHub subject. Webhook events are delivered from the service's GitHub App; generated

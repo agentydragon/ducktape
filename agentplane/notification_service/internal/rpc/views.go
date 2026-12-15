@@ -126,10 +126,9 @@ func subjectKeyView(key githubstate.SubjectKey) (*notificationspb.GitHubSubject,
 func sourceView(source sourceadapter.Source) (*notificationspb.Source, error) {
 	switch source := source.(type) {
 	case sourceadapter.ActionsSource:
-		afterSequence, err := toInt32("after_sequence", source.AfterSequence)
 		return &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{
-			RequestId: source.RequestID.String(), AfterSequence: afterSequence,
-		}}}, err
+			RequestId: source.RequestID.String(), AfterSequence: source.AfterSequence,
+		}}}, nil
 	case sourceadapter.GitHubSource:
 		subject, err := subjectView(source.Subject)
 		if err != nil {

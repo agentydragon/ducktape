@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -503,7 +502,7 @@ func (t *tools) cancelActionRequest(ctx context.Context, input cancelActionReque
 
 type eventPage struct {
 	Events            []event `json:"events"`
-	NextAfterSequence *int32  `json:"next_after_sequence,omitempty"`
+	NextAfterSequence *int64  `json:"next_after_sequence,omitempty"`
 }
 
 func (t *tools) listActionRequestEvents(ctx context.Context, input listActionRequestEventsInput) (*mcp.CallToolResult, error) {
@@ -511,12 +510,11 @@ func (t *tools) listActionRequestEvents(ctx context.Context, input listActionReq
 	if err != nil {
 		return nil, err
 	}
-	// One more than the page shows whether another follows. No event's sequence exceeds the int32 range, so a
-	// larger cursor reads the same empty page as its largest value.
+	// One more than the page shows whether another follows.
 	extra := int32(input.Limit + 1)
 	response, err := t.core.ListActionRequestEvents(ctx, &pb.ListActionRequestEventsRequest{
 		RequestId:     requestID,
-		AfterSequence: int32(min(input.AfterSequence, math.MaxInt32)),
+		AfterSequence: input.AfterSequence,
 		Limit:         &extra,
 	})
 	if err != nil {

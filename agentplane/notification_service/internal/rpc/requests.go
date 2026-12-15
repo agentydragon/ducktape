@@ -60,7 +60,7 @@ func sourceBody(source *notificationspb.Source) (sourceadapter.Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID, AfterSequence: int64(provider.Actions.GetAfterSequence())}), nil
+		return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID, AfterSequence: provider.Actions.GetAfterSequence()}), nil
 	case *notificationspb.Source_Github:
 		github, err := sourcecodec.GitHub(provider.Github)
 		if err != nil {

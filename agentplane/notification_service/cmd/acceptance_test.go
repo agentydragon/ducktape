@@ -66,9 +66,9 @@ func (a ownedActions) ListActionRequestEvents(_ context.Context, request *action
 		actionpb.ActionState_ACTION_STATE_DENIED,
 	} {
 		sequence++
-		if int32(sequence) > request.GetAfterSequence() && int32(len(response.Events)) < request.GetLimit() {
+		if int64(sequence) > request.GetAfterSequence() && int32(len(response.Events)) < request.GetLimit() {
 			response.Events = append(response.Events, &actionpb.ActionEvent{
-				Sequence: int32(sequence), State: state, At: timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+				Sequence: int64(sequence), State: state, At: timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 			})
 		}
 	}
@@ -195,7 +195,7 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	}
 	subscription := at(t, created, "subscription").(map[string]any)
 	if subscription["idempotencyKey"] != "listen" || at(t, subscription, "source", "actions", "requestId") != mine ||
-		at(t, subscription, "source", "actions", "afterSequence") != float64(0) {
+		at(t, subscription, "source", "actions", "afterSequence") != "0" {
 		t.Errorf("subscription = %v", subscription)
 	}
 	// A subscription without GitHub observations says so, rather than leaving the key out.

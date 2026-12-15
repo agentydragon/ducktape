@@ -147,7 +147,7 @@ func (s *Service) ListActionRequestEvents(ctx context.Context, request *action_s
 	if request.GetAfterSequence() < 0 {
 		return nil, invalidRequest("after_sequence must not be negative")
 	}
-	filter := store.EventsFilter{AfterSequence: int64(request.GetAfterSequence())}
+	filter := store.EventsFilter{AfterSequence: request.GetAfterSequence()}
 	if filter.Limit, err = limit("limit", request.Limit, maxListLimit); err != nil {
 		return nil, err
 	}

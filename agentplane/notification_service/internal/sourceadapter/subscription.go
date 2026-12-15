@@ -44,8 +44,8 @@ func (s Subscribe) Validate() error {
 	}
 	switch source := s.Source.(type) {
 	case ActionsSource:
-		if source.AfterSequence < 0 || source.AfterSequence > 1<<31-1 {
-			return model.Invalid("after_sequence must be 0 to 2147483647")
+		if source.AfterSequence < 0 {
+			return model.Invalid("after_sequence must not be negative")
 		}
 		return nil
 	case GitHubSource:

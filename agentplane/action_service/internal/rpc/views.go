@@ -3,7 +3,6 @@ package rpc
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
@@ -196,10 +195,7 @@ func eventView(event store.Event) (*action_servicepb.ActionEvent, error) {
 	if !actionstate.Valid(event.State) {
 		return nil, fmt.Errorf("%w: event state %q", errStoredRequest, event.State)
 	}
-	if event.Sequence > math.MaxInt32 {
-		return nil, fmt.Errorf("%w: event sequence %d", errStoredRequest, event.Sequence)
-	}
-	view := &action_servicepb.ActionEvent{Sequence: int32(event.Sequence), State: event.State, At: timestamppb.New(event.At)}
+	view := &action_servicepb.ActionEvent{Sequence: event.Sequence, State: event.State, At: timestamppb.New(event.At)}
 	err := validateActionActor(event.Actor)
 	if err != nil {
 		return nil, fmt.Errorf("%w: event actor: %w", errStoredRequest, err)
