@@ -13,7 +13,6 @@ eslint_test(
     srcs = [
         ":lint_sources",
         "//devinfra/js/debundle/lean/effects/debug/general_known_gaps:cases",
-        "//devinfra/js/debundle/lean/effects/debug/p1_known_gaps:cases",
     ],
 )
 
@@ -53,7 +52,6 @@ js_test(
     args = ["--known-gaps"],
     data = _RUNNER_DATA + [
         "//devinfra/js/debundle/lean/effects/debug/general_known_gaps:cases",
-        "//devinfra/js/debundle/lean/effects/debug/p1_known_gaps:cases",
         "//devinfra/js/debundle/lean/translation/debug/generator_findings:cases",
     ],
     entry_point = "run.mjs",

@@ -132,18 +132,27 @@ partial def unwrap : Expr → Expr
   | .chain e => unwrap e
   | e => e
 
-/-- The name a non-computed member access spells, a private name without its `#`. -/
-def memberName : MemberProperty → Option String
+def litStr : Expr → Option String
+  | .literal l => l.string?
+  | _ => none
+
+/-- The constant key of a member access (`computed` false: the name; otherwise a string literal). -/
+def memberKey (m : MemberExpression) : Option String :=
+  match m.property with
+  | .computed p => litStr p
+  | .privateName n => some ("#" ++ n)
   | .identifier id => some id.name
-  | .privateName n => some n
-  | .computed _ => none
 
 /-- The root and the member names of a chain `a.b.c` (`*` for a computed name), or `none` for anything else. -/
 partial def memberChain : Expr → Option (String × List String)
   | .identifier id => some (id.name, [])
   | .chain e => memberChain e
-  | .member m => (memberChain m.object).map fun (r, ks) => (r, ks ++ [(memberName m.property).getD "*"])
+  | .member m => (memberChain m.object).map fun (r, ks) => (r, ks ++ [(memberKey m).getD "*"])
   | _ => none
+
+private def patchNamespace (root : String) := root == "Object" || root == "Reflect"
+
+private def globalObjectName (r : String) := ["globalThis", "window", "self"].contains r
 
 /-- What a change of `r.ks…` is, by name: a member of an intrinsic (`Math.max`, which a read can name), a prototype or
 anything deeper (a read can reach it without naming it), or a global that names an intrinsic. `key` is the member
@@ -153,7 +162,7 @@ def patchByName (r : String) (ks : List String) (key : Option String) :
   if intrinsicGlobals.contains r then
     if ks.isEmpty then some (r, key) else some (r ++ ".prototype", none)
   else
-    if ["globalThis", "window", "self"].contains r && ks.isEmpty then
+    if globalObjectName r && ks.isEmpty then
       match key with
       | some k => if intrinsicGlobals.contains k then some ("global", some k) else none
       | none => none
@@ -190,7 +199,7 @@ a local copy (as opposed to writing a property) does not patch its source. -/
 private def targetPatches (aliases : Copies) (t : Expr) : Patches :=
   match unwrap t with
   | .identifier id => if intrinsicGlobals.contains id.name then #[("global", some id.name)] else #[]
-  | .member m => namedTargets aliases m.object (memberName m.property)
+  | .member m => namedTargets aliases m.object (memberKey m)
   | _ => #[]
 
 private def patternPatches (aliases : Copies) : Pattern → Patches
@@ -198,10 +207,35 @@ private def patternPatches (aliases : Copies) : Pattern → Patches
   | .member m => targetPatches aliases (.member m)
   | _ => #[]
 
-/-- The functions that change their first argument, called as `Object.f(…)` or `Reflect.f(…)`. -/
-def mutatorNames : List String :=
-  ["defineProperty", "defineProperties", "setPrototypeOf", "assign", "freeze", "seal",
-    "preventExtensions", "set", "deleteProperty"]
+/-- Both scans use the same mutating positions as applySummary (receiver
+zero, first argument one). An unknown member might select any such row. -/
+def patchingMethod (path : String) : Bool :=
+  match path.splitOn "." with
+  | [root, name] =>
+    patchNamespace root && (name == "*" || table[path]?.any (·.muts.contains 1))
+  | _ => false
+
+/-- Only a literal before the first spread has a fixed position in the call. -/
+private def secondLiteral (arguments : Array Element) : Option String :=
+  match (arguments[0]? : Option Element), (arguments[1]? : Option Element) with
+  | some (.expr _), some (.expr key) => litStr key
+  | _, _ => none
+
+/-- [Object.defineProperty](https://tc39.es/ecma262/#sec-object.defineproperty) and
+[Reflect.defineProperty](https://tc39.es/ecma262/#sec-reflect.defineproperty)
+both apply ToPropertyKey before inspecting the descriptor. A string literal
+needs no conversion. This only records a possible write, even if conversion or
+definition throws; it does not evaluate operands or skip descriptor effects. -/
+def callPatch (method target : String) (literal : Option String) :
+    Option (String × Option String) :=
+  if (target.dropPrefix? "env:").any (fun r => globalObjectName r.toString) then
+    if table[method]?.any (·.define) then
+      match literal with
+      | some k => patchByName "globalThis" [] (some k)
+      | none => some ("global", none)
+    else some ("global", none)
+  else if target.startsWith "env:" || target.startsWith "vendor" then none
+  else some (target, none)
 
 /-- The intrinsics a piece of code patches by name, read off its text: a store, an update, a `delete`, a call of
 `Object.defineProperty` and its kin on `Object.prototype`, `Math`, `globalThis.Array`, or a bare assignment to an
@@ -214,15 +248,22 @@ private partial def scanPatches (aliases : Copies) (n : Node) : Patches :=
     | .expr (.unary .delete argument) => targetPatches aliases argument
     | .expr (.call callee arguments _) =>
       match unwrap callee with
-      | .member { object, property, .. } =>
-        let m := (memberName property).getD ""
-        let receiver := match unwrap object with | .identifier id => id.name | _ => ""
-        if mutatorNames.contains m && ["Object", "Reflect"].contains receiver then
+      | .member m =>
+        let method := (memberKey m).getD "*"
+        let receiver := match unwrap m.object with | .identifier id => id.name | _ => ""
+        let path := receiver ++ "." ++ method
+        if patchingMethod path then
           match (arguments[0]? : Option Element) with
-          | some (.expr first) => namedTargets aliases first none
+          | some (.expr first) =>
+            match memberChain first with
+            | some (name, []) =>
+              if globalObjectName name then
+                (callPatch path ("env:" ++ name) (secondLiteral arguments)).toArray
+              else namedTargets aliases first none
+            | _ => namedTargets aliases first none
           | _ => #[]
-        else if m == "__defineGetter__" || m == "__defineSetter__" then
-          namedTargets aliases object none
+        else if table["Object.prototype." ++ method]?.any (!·.accessors.isEmpty) then
+          namedTargets aliases m.object none
         else #[]
       | _ => #[]
     | _ => #[]
@@ -323,32 +364,6 @@ def noteChange (v : AV) (what : String) : M Unit := do
         if let .builtin p := (← get).objs[c - 1]!.kind then
           patchIntrinsic p none s!"{what} {p}"
 
-/-- The first argument of these Object/Reflect methods can be a write target.
-An unknown member retains that possibility even if the function is copied.
-Only a definite defineProperty call can use its second argument as a key. -/
-def patchingMethod (path : String) : Bool :=
-  match path.splitOn "." with
-  | [namespaceName, method] =>
-    (namespaceName == "Object" || namespaceName == "Reflect") &&
-      (method == "*" || mutatorNames.contains method)
-  | _ => false
-
-/-- [Object.defineProperty](https://tc39.es/ecma262/#sec-object.defineproperty) and
-[Reflect.defineProperty](https://tc39.es/ecma262/#sec-reflect.defineproperty)
-both apply ToPropertyKey before inspecting the descriptor. A string literal
-needs no conversion. This only records a possible write, even if conversion or
-definition throws; it does not evaluate operands or skip descriptor effects. -/
-def callPatch (method target : String) (literal : Option String) :
-    Option (String × Option String) :=
-  if ["env:globalThis", "env:self", "env:window"].contains target then
-    if method == "Object.defineProperty" || method == "Reflect.defineProperty" then
-      match literal with
-      | some k => patchByName "globalThis" [] (some k)
-      | none => some ("global", none)
-    else some ("global", none)
-  else if target.startsWith "env:" || target.startsWith "vendor" then none
-  else some (target, none)
-
 /-- Possible patch targets in a single abstract argument. -/
 def callPatches (heap : Array Obj) (method : String) (first : AV) (literal : Option String) :
     List (String × Option String) :=
@@ -389,6 +404,11 @@ def noteCallPatches (callee : AV) (args : List AV) (literal : Option String) : M
     unless patchingMethod path do continue
     for (root, k) in callPatches (← get).objs path first literal do
       patchIntrinsic root k s!"{path} on {root}"
+
+/-- A private access marker, carried with the ordinary per-unit reads so
+memoized calls preserve it. No JS binding starts with %, and built-in
+member reads include a dot. -/
+def matchAttempt := "%[[RegExpMatch]]"
 
 /-- A read of a member of an intrinsic (`Symbol.dispose`), or of all of them: `footprints` compares what a unit read with
 what the bundle patches. The names start with `%`, which no variable does. -/
@@ -646,17 +666,6 @@ def giveUp (why : String) (n : Node) : M Unit := do
 
 /-! ## Reading and writing properties -/
 
-def litStr : Expr → Option String
-  | .literal l => l.string?
-  | _ => none
-
-/-- The constant key of a member access (`computed` false: the name; otherwise a string literal). -/
-def memberKey (m : MemberExpression) : Option String :=
-  match m.property with
-  | .computed p => litStr p
-  | .privateName n => some ("#" ++ n)
-  | .identifier id => some id.name
-
 /-- The constant key of a property of an object literal, a class or a pattern. -/
 def propKey : PropertyKey → Option String
   | .computed k => litStr k
@@ -858,7 +867,7 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
     | none =>
       -- Keep the world alternative. The extra unknown builtin follows copies
       -- of a computed member and lets noteCallPatches see its possible targets.
-      if path == "Object" || path == "Reflect" then
+      if patchNamespace path then
         return AV.top.join (AV.ofObj (← builtinObj (path ++ ".*")))
       return AV.top
     | some k =>
@@ -884,7 +893,7 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
       -- a standard function is a function: it has `call`, `apply` and `bind`
       else if
         (k == "call" || k == "apply" || k == "bind") && !path.endsWith ".prototype" &&
-          !["Math", "JSON", "Reflect", "Atomics", "Intl"].contains path then
+          !namespaces.contains path then
         return AV.ofObj (← builtinObj ("Function.prototype." ++ k))
       -- a constructor's prototype and a prototype's constructor are intrinsic objects, which a store can patch
       else if k == "prototype" && members.contains child then
@@ -1468,6 +1477,8 @@ partial def applySummary (s : Summary) (thisV : AV) (args : List AV) (fr : Fr) (
   recBuiltinsRead all
   if let some constructors ← arrayConstructor s.arrayConstruction thisV then
     return ← worldCall (constructors :: thisV :: args)
+  if s.matchAttempt then
+    modify fun st => { st with reads := st.reads.insert matchAttempt }
   if s.world then
     setTrace ("call of " ++ (← get).callLabel)
   for p in s.convertsContents do
@@ -2175,11 +2186,7 @@ partial def evalCall (fr : Fr) (node : Node) (callee : Expr) (arguments : Array 
   let args ← evalArgs fr arguments
   let label ← calleeLabel fr callee
   modify fun s => { s with callLabel := label }
-  -- The source position names the actual key only before the first spread.
-  let literal := match (arguments[0]? : Option Element), (arguments[1]? : Option Element) with
-    | some (.expr _), some (.expr key) => litStr key
-    | _, _ => none
-  callAll calleeV thisV args isNew fr site literal
+  callAll calleeV thisV args isNew fr site (secondLiteral arguments)
 /-- Assign `v` to an identifier or a pattern. -/
 partial def assignTo (fr : Fr) (t : Pattern) (v : AV) : M Unit := do
   match t with
@@ -2615,6 +2622,41 @@ private def independentLiteral (hidden : Std.HashSet String) : ModuleItem → Bo
     | _, _ => false
   | _ => false
 
+/-- [RegExpBuiltinExec](https://tc39.es/ecma262/#sec-regexpbuiltinexec)
+can update Node's realm-local legacy RegExp statics on a successful match
+(https://tc39.es/proposal-regexp-legacy-features/). On this host a whole
+object read or a read of any capture/context alias may observe that change.
+Keep every potential writer, including failed attempts, in source order
+with observers; no prediction of the match, or change to receiver lookup,
+argument conversion, custom exec, replacement callbacks or throw handling.
+The guard is over the whole input, including reads *before* the first match. -/
+def legacyMatchRead (e : UnitEff) : Bool :=
+  e.reads.any fun name =>
+    name.startsWith "%RegExp.$" ||
+      ["%RegExp.*", "%RegExp.input", "%RegExp.lastMatch", "%RegExp.lastParen",
+        "%RegExp.leftContext", "%RegExp.rightContext"].contains name
+
+def legacyMatchAccess (observed : Bool) (e : UnitEff) : Bool :=
+  legacyMatchRead e || (e.reads.contains matchAttempt && observed)
+
+/-- Once the interpreter has recorded the two accesses, their relative
+position in the input cannot hide the dependency. -/
+theorem legacyMatch_pair {units : Array UnitEff} {reader writer : UnitEff}
+    (present : reader ∈ units) (reads : legacyMatchRead reader = true)
+    (writes : writer.reads.contains matchAttempt = true) :
+    legacyMatchAccess (units.any legacyMatchRead) reader = true ∧
+      legacyMatchAccess (units.any legacyMatchRead) writer = true := by
+  have observed : units.any legacyMatchRead = true := by
+    cases h : units.any legacyMatchRead with
+    | true => rfl
+    | false =>
+      obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp present
+      have miss := (Array.any_eq_false.mp h) i hi
+      simp [reads] at miss
+  unfold legacyMatchAccess
+  rw [reads, writes, observed]
+  simp
+
 /-- What the checker needs from each statement. Reads are the names it mentions (`Lower`) and the names the run read
 through functions it called (`deps`); a unit that touches the world also counts what its own closures mention. Writes
 come from the run, and a unit that runs code the analysis cannot see writes every name that can reach an object the
@@ -2637,11 +2679,12 @@ def footprints (units : Array ModuleItem) (imports : Std.HashMap String (String 
       tops.foldl (fun names t => t.rawLazy.foldl (·.insert ·) names)
         (Std.HashSet.ofList exported.toList)
     else {}
+  let matchObserved := r.units.any legacyMatchRead
   let fps := (units.zip (tops.zip r.units)).map fun (unit, t, e) =>
     -- P1 does not hold when the bundle changes an intrinsic: a unit that reads what it changed may read either value
     let patched := !t.hoisted && ((wide && !independentLiteral hidden unit) ||
       e.reads.any fun rd => rd.startsWith "%" && (named.contains rd || any.contains rd))
-    let world := e.world || patched
+    let world := e.world || patched || legacyMatchAccess matchObserved e
     -- the member it read may now be a function of the program, which the analysis did not run here: any code may have run
     let unk := e.unk || patched
     let eager := if world then (dedupeArr (t.rawEager ++ t.rawLazy)).toList else (dedupeArr t.rawEager).toList
