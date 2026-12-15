@@ -431,6 +431,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
         waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
         assert waiting.placement.environment_hosted.environment.uid == uid
+        assert created.session.placement_generation == waiting.placement_generation == 1
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
@@ -503,6 +504,8 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
         assert session_status.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+        assert session_status.session.placement_generation == waiting.placement_generation
+        assert session_status.session.placement == waiting.placement
         observed = await session_until(stub, session, lambda row: row.status.activity.WhichOneof("kind") == "observed")
         assert observed.status.activity.observed.session_id == session
         assert observed.status.activity.observed.WhichOneof("host") == "environment_hosted"
