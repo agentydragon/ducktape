@@ -42,7 +42,8 @@ from agentplane.app.action_federation_settings import ExchangeFederationSettings
 from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
-from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
+from agentplane.llm_ingress import config_pb2
+from agentplane.llm_ingress.models import VerifiedClaim
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -951,15 +952,15 @@ def environment() -> Environment:
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
-            attribution=AttributionConfig(
+            attribution=config_pb2.Attribution(
                 json_headers=[
-                    AttributionJsonHeader(
+                    config_pb2.JsonHeader(
                         name="x-litellm-spend-logs-metadata",
-                        fields=[AttributionField(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
+                        fields=[config_pb2.Field(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
                     )
                 ],
                 baggage=[
-                    AttributionField(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
+                    config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
                     for key, source in _SPEND_LOGS_FIELDS.items()
                 ],
             ),

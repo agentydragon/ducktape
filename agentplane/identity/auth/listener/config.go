@@ -56,6 +56,9 @@ func (a *SPIFFEAuth) UnmarshalMapstructure(input any) error {
 	return nil
 }
 
+// CLEANUP(added 2026-12-15): Drop the mapstructure decoding (tags, UnmarshalMapstructure) once every service
+// decodes its settings file through agentplane/protosettings (schema: agentplane/identity/auth/listener.proto);
+// FromConfig is then the only source.
 type Config struct {
 	ListenAddress string        `mapstructure:"listen_address"`
 	TLS           *TLS          `mapstructure:"tls"`

@@ -1,25 +1,45 @@
+"""config.proto's attribution and policy-service rules hold under protovalidate-py, which checks what cdk8s renders."""
+
+import protovalidate
+import pytest
 import pytest_bazel
 
-from agentplane.llm_ingress.models import (
-    AttributionConfig,
-    AttributionField,
-    AttributionJsonHeader,
-    VerifiedClaim,
-    default_attribution,
+from agentplane.llm_ingress import config_pb2
+from agentplane.llm_ingress.models import VerifiedClaim, default_attribution
+
+_IDENTITY = config_pb2.Field(key="identity", source=VerifiedClaim.IDENTITY)
+_NAMESPACE = config_pb2.Field(key="namespace", source=VerifiedClaim.NAMESPACE)
+_HEADER = config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY])
+
+
+@pytest.mark.parametrize(
+    "attribution",
+    [
+        pytest.param(default_attribution(), id="default"),
+        pytest.param(config_pb2.Attribution(json_headers=[_HEADER], baggage=[_IDENTITY]), id="both outputs"),
+        pytest.param(config_pb2.Attribution(baggage=[_NAMESPACE, _IDENTITY]), id="baggage only"),
+    ],
 )
-
-_IDENTITY = AttributionField(key="identity", source=VerifiedClaim.IDENTITY)
-_NAMESPACE = AttributionField(key="namespace", source=VerifiedClaim.NAMESPACE)
-
-
-def test_default_attribution_names_identity():
-    assert default_attribution().names_identity()
+def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Attribution) -> None:
+    protovalidate.validate(attribution)
 
 
-def test_every_output_must_name_identity():
-    header = AttributionJsonHeader(name="x-verified", fields=[_IDENTITY])
-    assert AttributionConfig(json_headers=[header], baggage=[_IDENTITY]).names_identity()
-    assert not AttributionConfig(json_headers=[header], baggage=[_NAMESPACE]).names_identity()
+@pytest.mark.parametrize(
+    "attribution",
+    [
+        pytest.param(config_pb2.Attribution(), id="no output"),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[_HEADER], baggage=[_NAMESPACE]), id="baggage without identity"
+        ),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="x-verified", fields=[_NAMESPACE])]),
+            id="header without identity",
+        ),
+    ],
+)
+def test_attribution_must_name_identity_in_every_output(attribution: config_pb2.Attribution) -> None:
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(attribution)
 
 
 if __name__ == "__main__":

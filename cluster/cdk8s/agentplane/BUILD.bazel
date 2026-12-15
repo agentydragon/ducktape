@@ -462,7 +462,7 @@ py_library(
         ":policy_controller",
         ":service_workload",
         ":workload_tls",
-        "//agentplane/llm_ingress:settings",
+        "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:config_format",
@@ -477,6 +477,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -850,6 +851,7 @@ py_library(
         "//agentplane/env:config",
         "//agentplane/eventblock:settings",
         "//agentplane/identity/operator:settings",
+        "//agentplane/llm_ingress:config_pb2",
         "//agentplane/llm_ingress:models",
         "//agentplane/notification_service:settings",
         "//agentplane/sampler:settings",
@@ -861,6 +863,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -1002,6 +1005,7 @@ py_library(
         "//agentplane/egress:settings",
         "//agentplane/env:config",
         "//agentplane/identity/operator:settings",
+        "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/notification_service:settings",
         "//agentplane/policy_controller:settings",
@@ -1047,6 +1051,7 @@ py_library(
         "//model_catalog:catalog",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -1062,13 +1067,13 @@ py_library(
     testonly = True,
     srcs = ["mounted_settings.py"],
     deps = [
+        ":llm_ingress",
         ":mcp_edge",
         "//agentplane/action_service:settings",
         "//agentplane/app:settings",
         "//agentplane/egress:settings",
         "//agentplane/environments:settings",
         "//agentplane/history_service:settings",
-        "//agentplane/llm_ingress:settings",
         "//agentplane/notification_service:settings",
         "//agentplane/policy_controller:settings",
         "//agentplane/sampler:settings",
@@ -1762,9 +1767,10 @@ py_library(
         "//cluster/cdk8s:__pkg__",
     ],
     deps = [
-        "//agentplane/llm_ingress:models",
+        "//agentplane/llm_ingress:config_pb2",
         "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

@@ -2,11 +2,15 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "listener",
-    srcs = ["config.go"],
+    srcs = [
+        "config.go",
+        "settings.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/identity/auth/listener",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/configfile",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
         "@org_golang_google_grpc//credentials",
     ],

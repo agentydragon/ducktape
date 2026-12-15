@@ -9,11 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"go.opentelemetry.io/otel/baggage"
 )
 
@@ -35,18 +36,18 @@ const (
 )
 
 type attributionField struct {
-	Key    string        `mapstructure:"key"`
-	Source verifiedClaim `mapstructure:"source"`
+	Key    string
+	Source verifiedClaim
 }
 
 type attributionJSONHeader struct {
-	Name   string             `mapstructure:"name"`
-	Fields []attributionField `mapstructure:"fields"`
+	Name   string
+	Fields []attributionField
 }
 
 type attributionConfig struct {
-	JSONHeaders []attributionJSONHeader `mapstructure:"json_headers"`
-	Baggage     []attributionField      `mapstructure:"baggage"`
+	JSONHeaders []attributionJSONHeader
+	Baggage     []attributionField
 }
 
 func defaultAttribution() attributionConfig {
@@ -64,32 +65,28 @@ func defaultAttribution() attributionConfig {
 }
 
 type modelConfig struct {
-	Model                    string `json:"model" mapstructure:"model"`
-	TotalContextBudgetTokens int    `json:"total_context_budget_tokens" mapstructure:"total_context_budget_tokens"`
+	Model                    string `json:"model"`
+	TotalContextBudgetTokens int    `json:"total_context_budget_tokens"`
 }
 
+// config is the ingress's runtime settings: the settings file (config.proto) in runtime types, plus the LiteLLM key,
+// which is supplied separately from a Secret.
 type config struct {
-	ModelConfigServiceCallers []string `mapstructure:"model_config_service_callers"`
-	CentralSamplerServices    []string `mapstructure:"central_sampler_services"`
+	ModelConfigServiceCallers []string
+	CentralSamplerServices    []string
 	// CentralSamplerIdentityCallers enables the exact service actors to call for a live Identity.
-	CentralSamplerIdentityCallers   bool     `mapstructure:"central_sampler_identity_callers"`
-	AllowedServiceAccountNamespaces []string `mapstructure:"allowed_service_account_namespaces"`
+	CentralSamplerIdentityCallers   bool
+	AllowedServiceAccountNamespaces []string
 	// PolicyService supplies Identities through PolicyService.WatchIdentities.
-	PolicyService         identitycache.Peer `mapstructure:"policy_service"`
-	LogLLMRequests        bool               `mapstructure:"log_llm_requests"`
-	Models                []modelConfig      `mapstructure:"models"`
-	Attribution           attributionConfig  `mapstructure:"attribution"`
-	CodexModelCatalogFile string             `mapstructure:"codex_model_catalog_file"`
-	LiteLLMURL            string             `mapstructure:"litellm_url"`
-	LiteLLMKey            string             `mapstructure:"-"`
-	LogLevels             map[string]string  `mapstructure:"log_levels"`
-	RPC                   listener.Config    `mapstructure:"rpc"`
-}
-
-func defaultConfig() config {
-	return config{
-		Attribution: defaultAttribution(), LogLevels: map[string]string{},
-	}
+	PolicyService         identitycache.Peer
+	LogLLMRequests        bool
+	Models                []modelConfig
+	Attribution           attributionConfig
+	CodexModelCatalogFile string
+	LiteLLMURL            string
+	LiteLLMKey            string
+	LogLevels             map[string]string
+	RPC                   listener.Config
 }
 
 func loadConfig() (config, error) {
@@ -97,14 +94,43 @@ func loadConfig() (config, error) {
 	if !ok || strings.TrimSpace(path) == "" {
 		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
-	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
-		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "kubeconfig", "litellm_key"},
-		ExactFieldNames: true,
-	}); err != nil {
+	var settings llmingressconfig.Settings
+	if err := protosettings.Load(path, &settings); err != nil {
 		return config{}, fmt.Errorf("decode LLM ingress settings file: %w", err)
 	}
-	c.LiteLLMKey = os.Getenv(liteLLMKeyEnv)
+	c := config{
+		ModelConfigServiceCallers:       settings.GetModelConfigServiceCallers(),
+		CentralSamplerServices:          settings.GetCentralSamplerServices(),
+		CentralSamplerIdentityCallers:   settings.GetCentralSamplerIdentityCallers(),
+		AllowedServiceAccountNamespaces: settings.GetAllowedServiceAccountNamespaces(),
+		PolicyService:                   identitycache.PeerFromConfig(settings.GetPolicyService()),
+		LogLLMRequests:                  settings.GetLogLlmRequests(),
+		Attribution:                     defaultAttribution(),
+		CodexModelCatalogFile:           settings.GetCodexModelCatalogFile(),
+		LiteLLMURL:                      settings.GetLitellmUrl(),
+		LiteLLMKey:                      os.Getenv(liteLLMKeyEnv),
+		LogLevels:                       settings.GetLogLevels(),
+		RPC:                             listener.FromConfig(settings.GetRpc()),
+	}
+	if c.LogLevels == nil {
+		c.LogLevels = map[string]string{}
+	}
+	for _, model := range settings.GetModels() {
+		c.Models = append(c.Models, modelConfig{Model: model.GetModel(), TotalContextBudgetTokens: int(model.GetTotalContextBudgetTokens())})
+	}
+	if attribution := settings.GetAttribution(); attribution != nil {
+		fields := func(fields []*llmingressconfig.Field) []attributionField {
+			converted := make([]attributionField, 0, len(fields))
+			for _, field := range fields {
+				converted = append(converted, attributionField{Key: field.GetKey(), Source: verifiedClaim(field.GetSource())})
+			}
+			return converted
+		}
+		c.Attribution = attributionConfig{Baggage: fields(attribution.GetBaggage())}
+		for _, header := range attribution.GetJsonHeaders() {
+			c.Attribution.JSONHeaders = append(c.Attribution.JSONHeaders, attributionJSONHeader{Name: header.GetName(), Fields: fields(header.GetFields())})
+		}
+	}
 	if err := validateConfig(&c); err != nil {
 		return config{}, err
 	}

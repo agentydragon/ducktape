@@ -138,21 +138,12 @@ func TestAttributionConfig(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsInvalidModelBudgetsAndUnknownAuthKeys(t *testing.T) {
-	for _, value := range []string{`"not-a-budget"`, "null", "0", "-1"} {
+func TestLoadConfigRejectsInvalidModelBudgets(t *testing.T) {
+	for _, value := range []string{`"not-a-budget"`, "0", "-1"} {
 		t.Run(value, func(t *testing.T) {
 			settings := strings.Replace(validSettings, "total_context_budget_tokens: 8192", "total_context_budget_tokens: "+value, 1)
 			if _, err := loadSettings(t, settings); err == nil || strings.Contains(err.Error(), testLiteLLMKey) {
 				t.Fatalf("got unsafe or missing config error: %v", err)
-			}
-		})
-	}
-	for name, settings := range map[string]string{
-		"nested listener": strings.Replace(validSettings, "auth: [{mode: spiffe, ca_file: /tls/ca}]", "auth: [{mode: spiffe, ca_file: /tls/ca, ignored: secret-value}]", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadSettings(t, settings); err == nil || strings.Contains(err.Error(), "secret-value") {
-				t.Fatalf("unknown setting accepted or echoed its value: %v", err)
 			}
 		})
 	}

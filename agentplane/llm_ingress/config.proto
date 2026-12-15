@@ -1,0 +1,145 @@
+// The LLM ingress settings file. The LiteLLM key comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.llm_ingress;
+
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the LLM ingress's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/llm-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.central_sampler_delegation"
+    message: "central_sampler_services and central_sampler_identity_callers require each other"
+    expression: "(size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
+  };
+  // Retired settings stay rejected rather than ignored, so a file still carrying them fails loudly.
+  option (buf.validate.message).cel = {
+    id: "settings.retired_resolve_workloads_via_policy_service"
+    message: "resolve_workloads_via_policy_service is retired"
+    expression: "!has(this.resolve_workloads_via_policy_service)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.retired_kubeconfig"
+    message: "kubeconfig is retired"
+    expression: "!has(this.kubeconfig)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.litellm_key_from_secret"
+    message: "litellm_key comes from its Secret, never the settings file"
+    expression: "!has(this.litellm_key)"
+  };
+
+  // Namespaces containing accepted live workload credentials.
+  repeated string allowed_service_account_namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
+  // Supplies Identities through PolicyService.WatchIdentities.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 2 [(buf.validate.field).required = true];
+  // Exact service SPIFFE IDs admitted to GetModelConfig.
+  repeated string model_config_service_callers = 3 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to delegate Session inference.
+  repeated string central_sampler_services = 4 [(buf.validate.field).repeated.unique = true];
+  // Whether trusted central samplers may act as delegating actors for an Identity.
+  bool central_sampler_identity_callers = 5;
+  // Log full LLM request bodies and streamed response chunks. These logs can contain prompts, reasoning, generated
+  // text, and tool arguments.
+  bool log_llm_requests = 6;
+  // Per-route client configuration exposed to authenticated workloads.
+  repeated Model models = 7;
+  // Literal JSON-header and W3C baggage keys mapped to verified caller fields. Absent means the ingress default.
+  Attribution attribution = 8;
+  // JSON file with a `models` list, served to Codex at `/agentplane/codex/models`; its hash is sent as
+  // `X-Models-Etag` on every Responses reply, so a running Codex refetches an edited catalog.
+  string codex_model_catalog_file = 9;
+  // Internal LiteLLM base URL. URL rules live in the ingress's Go validation.
+  string litellm_url = 10 [(buf.validate.field).required = true];
+  // Logger name to level, `root` for the root logger; loggers not named stay at `INFO`.
+  map<string, string> log_levels = 11 [(buf.validate.field).map.values.string = {
+    in: [
+      "DEBUG",
+      "INFO",
+      "WARNING",
+      "ERROR"
+    ]
+  }];
+  agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
+
+  bool resolve_workloads_via_policy_service = 13;
+  string kubeconfig = 14;
+  string litellm_key = 15;
+}
+
+// Agentplane client policy for an exposed route, not verified provider capacity.
+message Model {
+  // Exposed model route ID, not the backend's model slug.
+  string model = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Configured total context budget for the harness: input and output share this budget. Not an independent input
+  // limit, output limit, or verified provider capacity. Harness-specific reserves and compaction behavior still apply.
+  int32 total_context_budget_tokens = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+}
+
+// Header-name, duplicate-key and baggage-key rules live in the ingress's Go validation.
+message Attribution {
+  option (buf.validate.message).cel = {
+    id: "attribution.output"
+    message: "attribution must configure at least one output"
+    expression: "size(this.json_headers) + size(this.baggage) > 0"
+  };
+  // An Identity caller has no namespace or service_account claim, so only this field attributes it.
+  option (buf.validate.message).cel = {
+    id: "attribution.identity"
+    message: "every attribution output must carry the identity claim"
+    expression: "this.json_headers.all(header, header.fields.exists(field, field.source == 'identity')) && (size(this.baggage) == 0 || this.baggage.exists(field, field.source == 'identity'))"
+  };
+
+  repeated JsonHeader json_headers = 1;
+  repeated Field baggage = 2;
+}
+
+message JsonHeader {
+  // HTTP header name receiving a JSON object.
+  string name = 1 [(buf.validate.field).required = true];
+  repeated Field fields = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message Field {
+  // Literal JSON member or W3C baggage key.
+  string key = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Verified caller field supplying the value. A ServiceAccount caller has no identity claims and an Identity caller
+  // no namespace or service_account claim; a field whose claim the caller lacks is omitted.
+  string source = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "namespace",
+        "service_account",
+        "pod_name",
+        "pod_uid",
+        "identity",
+        "identity_uid"
+      ]
+    }
+  ];
+}

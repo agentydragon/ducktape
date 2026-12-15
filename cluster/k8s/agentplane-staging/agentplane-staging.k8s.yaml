@@ -4075,7 +4075,6 @@ data:
       - spiffe://agentplane/central-sampler
     central_sampler_identity_callers: true
     log_llm_requests: false
-    models: []
     attribution:
       json_headers:
         - name: x-litellm-spend-logs-metadata
@@ -4107,7 +4106,6 @@ data:
           source: identity_uid
     codex_model_catalog_file: /etc/agentplane-llm-ingress-codex/codex_models.json
     litellm_url: http://litellm.litellm.svc.cluster.local:4000/
-    log_levels: {}
     rpc:
       listen_address: 0.0.0.0:8080
       tls:
