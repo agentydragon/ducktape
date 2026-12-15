@@ -335,6 +335,6 @@ def chart(app: App) -> Chart:
     # claude-sandbox, haku-sandbox, or agentplane-staging directly: unlike google-access-token,
     # which an egress proxy may present on a sandbox's reads, this token can send mail and mutate
     # Gmail/Calendar, so it must never reach a namespace the agent's own execution can read from
-    # directly. See plans/personal_agents/personal_data_agent.md and docs/personal_agents/verdicts.md.
+    # directly. See docs/personal_agents/verdicts.md § Credentials.
     _mirror(chart, "google-write-access-token", ["google-mcp"])
     return chart
