@@ -184,6 +184,62 @@ After the trial I stopped the temporary server and reloaded
 window, Q8 cache, three draft modules, completed warmup, accepted draft
 tokens, prefix cache on disk, healthy endpoint and one ready replica.
 
+## Choosing a server for Wyrm2
+
+### Tested on this machine
+
+With both Q5 shards staged on the model NVMe, I ran the
+[proposed GPU router](https://github.com/agentydragon/ducktape/pull/24857)
+in an isolated container with both 5090s and the pod's 48 GiB RAM limit.
+It serialized requests through the last streaming chunk. Switching from
+stock Flash-Next to Qwen4 took 46.6 s and switching back took 57.8 s,
+including a short answer each way. A two-turn lookup on Qwen4 returned
+the requested arguments and exact tool result. The million-token run
+above used the same llama.cpp build and quant directly. Neither run
+went through Agentplane.
+
+TabbyAPI uses EXL3 on Wyrm2. The tested Qwen4 weights are GGUF.
+A single TabbyAPI server would need a separate Qwen4 EXL3 checkpoint.
+[ExLlamaV3 1.7.0](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.0)
+introduced Qwen4 support. [1.7.4](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.4)
+corrected multi-GPU sparse cache offload. The
+[5.13 bpw EXL3 checkpoint](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3/tree/34fe0e015c89c25f80704ef724f48934e90dca70)
+has 42.1 GiB of weight files. About 18 GiB remained on the NVMe after
+staging Q5. File size alone cannot establish the context that fits.
+
+I rebased the three constrained tool-call commits onto upstream
+[9c60108](https://github.com/theroyallab/tabbyAPI/commit/9c601088440e225979cc217473a767878beb024b).
+The [v4 branch](https://github.com/agentydragon/tabbyAPI/tree/418ca5b61ff5e1cd393fc8bd9208cc3f66959659)
+ran with upstream's Linux amd64 CUDA 12 image
+`ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3`
+and ExLlamaV3 1.7.4. All 582 tests passed, including one interface test
+run separately on a Docker bridge. For each checkpoint I set
+`TABBY_TEST_MODEL_DIR` to its tokenizer and configuration directory.
+Both the stock Flash-Next and Qwen4 tokenizers selected the Qwen3-Coder
+parser and passed 146 tool and grammar tests, including EOS masking.
+On the GPUs, stock Flash-Next with MTP completed a two-turn lookup and
+streamed the string `00123` with its leading zeroes. Qwen4 EXL3 generation,
+cache fit at 1M and throughput remain untested. I restored the deployed
+Flash-Next model and kept the deployment on v3.
+
+### Other candidates
+
+These are published results under different conditions. They are useful
+for choosing a trial. They do not rank quality or predict Wyrm2 throughput.
+
+- [Basalt](https://github.com/jesdga95/basalt/blob/main/docs/models/qwen4-35b-a3b.md)
+  supports both model families and lists a 1M option for Qwen4. On one
+  400 W RTX 5090 at 262K configured context, its authors report 313 tok/s
+  on conversation prompts with drafting off, 392 with MTP and 445 with
+  DFlash 2. Its own model packs and tool constraints need separate checks.
+- [QEngine](https://github.com/bpx03/QEngine/blob/main/docs/models/qwen4-35b-a3b.md)
+  reports retrieving a marker from 1,040,380 tokens with a 123 s prefill
+  and 236 tok/s decode on two RTX 3090s with GPU peer access.
+- [Paralon's FP8 vLLM run](https://paraloncloud.com/resources/qwen4-35b-a3b-h200-rtx-5090-vllm-benchmark)
+  on two RTX 5090s reached 259 tok/s after 120K input tokens. Its reported
+  cache capacity was about 629K tokens on this pair. The longer prompt
+  measurements used an H200.
+
 ## DeepSeek feasibility on the same machine
 
 [DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)
