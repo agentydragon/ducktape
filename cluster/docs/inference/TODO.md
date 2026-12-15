@@ -11,13 +11,22 @@ freely as we run things and learn what surprises us.
 
 ## Wyrm2 serving follow-up
 
-### How many simultaneous Qwen4 requests should Basalt admit?
+### Does Qwen4 NVFP4 stay on track on the original Agentplane failure?
 
-Use the [two-GPU smoke](runs/2026-12-15_basalt_pool/README.md) as a starting point.
-Compare 2×4 against 1×4 and 2×8 on the same mix of short tool calls,
-long prefills and follow-up turns. Check time to first token, aggregate
-throughput, prefix reuse, peak host RAM and VRAM, and queuing or disk reads
-under load. Include a display workload on GPU 0.
+Replay [prefix B](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)
+on Basalt with the same high effort, sampling settings, 1,536-token cap per
+draw and two-minute budget. Keep tool calls inert and retain only aggregates.
+Report drift among nonempty reasoning samples, empty samples, distinct draws
+and finish reasons alongside the EXL3 baseline. This tests one failure case.
+
+### Would more slots help independent agents while the desktop is busy?
+
+The [slot comparison](runs/2026-12-15_basalt_slots/README.md) used unrelated
+tasks only on 2×6. Repeat the same bursts on 2×4, 2×6 and 2×8 with distinct
+prompt openings. Verify cached input counts and per-GPU placement. Compare
+throughput, queueing and worst time to first token at equal concurrency.
+Repeat with a controlled display workload on GPU 0 and record desktop frame
+times, minimum free VRAM per card and peak host RAM.
 
 ## P0 — high signal, low cost, hits the main use case
 
