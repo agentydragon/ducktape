@@ -2674,6 +2674,9 @@ flowchart TD
     SAMPLER_JOURNAL_AUDIT[Verify exported journal prefixes]
     HTTP_BODY_MIGRATION[In progress: guarded HTTP body cleanup]
     JOURNAL_WAL_MONITORING[Track WAL and export backlog]
+    SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
+    HTTP_BODY_MIGRATION -->|collect a clean control| SAMPLER_EXPORT_COALESCING_TRIAL
+    JOURNAL_WAL_MONITORING -->|compare WAL and backlog| SAMPLER_EXPORT_COALESCING_TRIAL
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
@@ -2719,6 +2722,18 @@ Follow the [migration checklist](storage_representations.md#complete-the-histori
 Use the [staging samples](storage_representations.md#staging-results-for-larger-batches-and-wal-compression)
 as the starting point. Track WAL by writer, full-page images, archive growth and export
 backlog continuously. Check that missing samples remain distinguishable from zero activity.
+
+### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
+
+Leave collection disabled. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
+found too few total or fresh entries in 77% of packing attempts. After the HTTP cleanup, collect
+a fresh zero-window control and run the [Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
+with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
+packing thresholds and workload mix fixed. Compare append sizes, ordinary inserts and deletes
+per cursor, WAL per cursor, backlog and time from outbox commit to History and Thread visibility
+for quiet and busy Sessions, including first and terminal events. Check immediate catch-up,
+ordered replay, HTTP handoff and commit-before-ACK. Restore the zero window and record the
+results and rollout decision here before changing defaults.
 
 ### `JOURNAL_STORAGE_DESIGN` — choose how to store retained event values
 
