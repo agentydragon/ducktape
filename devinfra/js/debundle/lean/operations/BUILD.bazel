@@ -3694,6 +3694,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reentry_confirm",
+    testonly = True,
+    srcs = ["Operations/ReentryConfirm.lean"],
+    module_system = True,
+    deps = [":operations_reentry_tree"],
+)
+
+lean_proof_test(
+    name = "reentry_confirm_axioms_test",
+    modules = ["Operations.ReentryConfirm"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReentryConfirm.agree",
+        "EsmSplit.Approaches.Operations.ReentryConfirm.runRoute",
+        "EsmSplit.Approaches.Operations.ReentryConfirm.check",
+        "EsmSplit.Approaches.Operations.ReentryConfirm.Covered.installed",
+    ],
+    deps = [":operations_reentry_confirm"],
+)
+
+lean_library(
     name = "operations_reentry_tree",
     testonly = True,
     srcs = ["Operations/ReentryTree.lean"],
@@ -3838,6 +3858,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_prefix_outcomes",
         ":operations_protocol_branching",
+        ":operations_reentry_confirm",
         ":operations_reentry_paths",
         ":operations_reentry_tree",
         ":operations_registration_cut",
