@@ -113,12 +113,11 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
       throw s!"unlinked imported name {x}"
     return .var x
   | some .global =>
-    -- [Object Environment Records](https://tc39.es/ecma262/#sec-object-environment-records).
-    -- These own properties exist at startup. No global object alias or unqualified
-    -- delete is available to remove them. GetValue and PutValue still run at the
-    -- point of use, and an identifier call keeps its undefined receiver.
+    -- The standalone profile resolves the modeled typed-array bindings from
+    -- the realm's ordinary global object. Keep the property read at the point
+    -- of use so a saved value and a later global lookup can differ.
     if let some kind := profile.writableIntegerView? x then
-      return .get (.prim .integerViewGlobals []) (.str kind.name)
+      return .get (.prim .globalObject []) (.str kind.name)
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
@@ -546,8 +545,8 @@ private structure LinkedExprScope where
 private def linkedIdentifierTarget (cx : Lowering) (scope : LinkedExprScope) (id : ESTree.Identifier) :
     Except LoweringError Target := do
   let ref ← reference cx.imports (scope.inFunction || scope.allowClassLocals) id cx.profile
-  if let .get (.prim .integerViewGlobals []) key := ref then
-    return .member (.prim .integerViewGlobals []) key
+  if let .get (.prim .globalObject []) key := ref then
+    return .member (.prim .globalObject []) key
   let .var name := ref | throw "expected a binding in linked assignment"
   -- Glue imports keep the original module reference annotation. Local references shadow imports.
   if id.binding != some .nested && cx.imports.contains name then
@@ -893,7 +892,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let targetName :=
       match target, left with
       | .var name, .identifier id | .frozen name, .identifier id => cx.bindingName id name
-      | .member (.prim .integerViewGlobals []) _, .identifier id => .fixed id.name
+      | .member (.prim .globalObject []) _, .identifier id => .fixed id.name
       | _, _ => .fixed ""
     let named := linkedExprScoped cx scope targetName
     match op with

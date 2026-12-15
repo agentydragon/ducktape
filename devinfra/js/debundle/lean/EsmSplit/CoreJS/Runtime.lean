@@ -209,7 +209,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .isConcatSpreadable => concatSpreadable call (arg 0)
   | .globalTypeof name =>
     observeGlobalTypeof name
-  | .integerViewGlobals => pure (.obj integerViewGlobals)
+  | .globalObject => pure (.obj globalObject)
   | .globalRef name =>
     readObservedRef (.binding name)
   | .importMeta key =>

@@ -618,8 +618,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | isConcatSpreadable =>
     exact reachFrame_concatSpreadable away call hf root arrayRoot intrinsic _ (safe_arg safe 0)
   | globalTypeof name => exact reachFrame_observeGlobalTypeof r R cells A name
-  | integerViewGlobals =>
-    exact reachFrame_pure r R cells A (P := SafeVal A) (.obj CoreJS.integerViewGlobals)
+  | globalObject =>
+    exact reachFrame_pure r R cells A (P := SafeVal A) (.obj CoreJS.globalObject)
       (safeVal_obj.2 (intrinsic _))
   | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
