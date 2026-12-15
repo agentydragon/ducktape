@@ -113,7 +113,7 @@ pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
   [Audit](../sampler/internal/sessionstore/journal_audit.go) · [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
   [Stats](../journalstats/service.go)
 
-Before deletion, add the floor migration (zero for existing Sessions), floor-aware runtime/export and
+Before deletion, add floor-aware runtime/export and
 maintenance readers, floor-safe rollback images, and a writer/maintenance fence for older binaries.
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
@@ -162,8 +162,11 @@ original frames from Sampler before extending the rollout.
 
 ## Reclaim a local prefix
 
-Add a per-Session `reclaimed_through` cursor, initialized to zero, with the destination binding
-that owns any reclaimed data. Every cursor after it through `sampler_session.cursor` must have
+[Migration 0051](../sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
+store UUID, verified cursor and reclamation floor. A missing row means the entire journal
+is local. [`protect-journal`](../sampler/README.md#protect-a-journal-prefix-in-history)
+pins one verified page at a time and leaves `reclaimed_through` at zero.
+Every cursor after the floor through `sampler_session.cursor` must have
 one local entry. Keep the fixed source ID and origin sequences so source references into the
 prefix still resolve in History. Reclamation advances no logical cursor and emits no event.
 
@@ -207,7 +210,7 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-1. **Ship readers and an additive migration with deletion disabled.** Update Sampler exporters,
+1. **Ship floor-aware readers with deletion disabled.** Update Sampler exporters,
    recovery, maintenance and compatible rollback images. Demonstrate old/new
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.
