@@ -2627,6 +2627,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_literal_array",
+    srcs = ["EsmSplit/CoreJS/LiteralArray.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_move_local",
+        ":corejs_ready_completion",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_literal_array_axioms_test",
+    modules = ["EsmSplit.CoreJS.LiteralArray"],
+    required_theorems = [
+        "CoreJS.ExactProjectedSwap.LiteralElements.evalArray",
+        "CoreJS.ExactProjectedSwap.LiteralElements.localDecl",
+    ],
+    deps = [":corejs_literal_array"],
+)
+
+lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
     module_system = True,
@@ -2638,6 +2658,7 @@ lean_library(
         ":corejs_indep_swap",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_reads",
+        ":corejs_literal_array",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",
         ":corejs_string_append_swap",

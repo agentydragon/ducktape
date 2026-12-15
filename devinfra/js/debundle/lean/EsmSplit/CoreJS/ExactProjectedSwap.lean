@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.LiteralArray
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.StringAppendSwap
@@ -873,99 +874,14 @@ private theorem LiteralFields.evalRecord {w : World} {props names}
       simp only [completes, ite_false, evalExpr, M.bind_apply, allocated, run]
       exact ⟨.obj a, u, rfl, sizedU⟩
 
-/-- Dense arrays of primitive literals, including the unary minus retained by lowering. -/
-private inductive LiteralElement : Expr → Prop where
-  | primitive {e} : e.isLiteral = true → LiteralElement e
-  | neg (n : Float) : LiteralElement (.unary .neg (.num n))
-
-private inductive LiteralElements : List Expr → Prop where
-  | nil : LiteralElements []
-  | cons {e es} : LiteralElement e → LiteralElements es → LiteralElements (e :: es)
-
-private def literalElement? : (e : Expr) → Option (PLift (LiteralElement e))
-  | .unary .neg (.num n) => some ⟨.neg n⟩
-  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
-
-private def literalElements? : (es : List Expr) → Option (PLift (LiteralElements es))
-  | [] => some ⟨.nil⟩
-  | e :: es => do
-    let ⟨element⟩ ← literalElement? e
-    let ⟨rest⟩ ← literalElements? es
-    return ⟨.cons element rest⟩
-
-private theorem LiteralElement.allocOnly {e} (checked : LiteralElement e) : e.allocOnly = true := by
-  cases checked with
-  | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
-  | neg => rfl
-
-private theorem LiteralElements.allocOnly {es} (checked : LiteralElements es) :
-    (Expr.arr es).allocOnly = true := by
-  induction checked with
-  | nil => rfl
-  | cons element _ rest => simpa [Expr.allocOnly, allocOnlyAll, element.allocOnly] using rest
-
-/-- The bound is exact on primitive literals and their numeric negations. -/
-private theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
-    (w : World) (fuel : Nat) (env : Env) :
-    ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
-  cases checked with
-  | primitive literal =>
-    cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
-    all_goals exact ⟨_, by cases fuel <;> rfl⟩
-  | neg n =>
-    refine ⟨.num (-n), ?_⟩
-    cases fuel with
-    | zero => rfl
-    | succ remaining => cases remaining <;> rfl
-
-/-- The argument evaluator does not invoke an iterator on any admitted element.
-It consumes one level of fuel for each cons and the empty tail. -/
-private theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
-    (w : World) (fuel : Nat) (env : Env) :
-    ∃ vs, evalArgs (W := w) fuel env es = if fuel < needAll es then outOfFuel else pure vs := by
-  induction checked generalizing fuel with
-  | nil => exact ⟨[], by cases fuel <;> rfl⟩
-  | @cons e es element _ ih =>
-    cases fuel with
-    | zero => exact ⟨[], by simp [evalArgs, needAll]⟩
-    | succ fuel =>
-      obtain ⟨v, first⟩ := element.evaluate w fuel env
-      obtain ⟨vs, rest⟩ := ih fuel
-      refine ⟨v :: vs, ?_⟩
-      have compare : fuel < max e.need (needAll es) ↔ fuel < e.need ∨ fuel < needAll es := by omega
-      simp only [evalArgs, Expr.argument_of_allocOnly element.allocOnly, Bool.false_eq_true,
-        ↓reduceIte, first, rest, needAll, Nat.succ_lt_succ_iff, compare]
-      by_cases headFuel : fuel < e.need <;> by_cases tailFuel : fuel < needAll es <;>
-        simp [headFuel, tailFuel] <;> rfl
-
-private theorem LiteralElements.evalArray {w : World} {es}
-    (checked : LiteralElements es) (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
-    if fuel ≤ needAll es then evalExpr fuel env (.arr es) s = .fuel
-    else ∃ v t, evalExpr fuel env (.arr es) s = .ok v t ∧ Sized t := by
-  cases fuel with
-  | zero => rfl
-  | succ fuel =>
-    obtain ⟨vs, evaluated⟩ := checked.evaluate w fuel env
-    by_cases insufficient : fuel < needAll es
-    · have stopped : fuel + 1 ≤ needAll es := insufficient
-      simp only [stopped, ite_true, evalExpr, evaluated, insufficient, M.bind_apply]
-      rfl
-    · have completes : ¬ fuel + 1 ≤ needAll es := insufficient
-      obtain ⟨a, t, allocated, sizedT, _⟩ := total_alloc (arrayObject vs) s sized
-      simp only [completes, ite_false]
-      refine ⟨.obj a, t, ?_, sizedT⟩
-      simp only [evalExpr, evaluated, insufficient, ite_false]
-      rw [pure_bind, M.bind_apply, allocated]
-      rfl
-
 private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {name : Name} {env : Env} {cell : Addr} {e : Expr}
     (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
     (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
-    (allocOnly : e.allocOnly = true) (bound : Nat)
+    (bound : Nat)
     (evaluate : ∀ (w : World) fuel (s : State w), Sized s →
       if fuel ≤ bound then evalExpr fuel env e s = .fuel
-      else ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t) :
+      else ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t ∧ Extends s t) :
     Uniform ready (id, .decl kind name e, env) := by
   intro w n
   match n with
@@ -983,11 +899,7 @@ private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : Decl
       intro display pre s run
       have eval := evaluate w n _ (sizedAfterPrefix rows.1 rows.2 run)
       simp only [h, ite_false] at eval
-      obtain ⟨v, t, evaluated, sizedT⟩ := eval
-      let active : State w := { s with region := id + 1 }
-      have keep := (allocOnly_keeps n).1 env e active active
-        allocOnly (Extends.refl active)
-      rw [evaluated] at keep
+      obtain ⟨v, t, evaluated, sizedT, keep⟩ := eval
       have initial : kind = .var → Writable (linkState w display ready) cell := writable
       have own : DeclReady env kind name { s with region := id + 1 } :=
         ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
@@ -1036,8 +948,16 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
           if distinct : names.Nodup then
             return ⟨by
               subst e
-              exact uniformAlloc linked writable rows checked.allocOnly (needProps props)
-                (fun _ => checked.evalRecord distinct env)⟩
+              apply uniformAlloc linked writable rows (needProps props)
+              intro w fuel s sized
+              have step := checked.evalRecord distinct env fuel s sized
+              split <;> rename_i h
+              · simpa only [h, ite_true] using step
+              · simp only [h, ite_false] at step
+                obtain ⟨v, t, run, size⟩ := step
+                have keep := allocOnly_extends checked.allocOnly fuel env s
+                rw [run] at keep
+                exact ⟨v, t, run, size, keep⟩⟩
           else none
         else none
       | .arr elems => do
@@ -1045,8 +965,16 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
         if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
           return ⟨by
             subst e
-            exact uniformAlloc linked writable rows checked.allocOnly (needAll elems)
-              (fun _ => checked.evalArray env)⟩
+            exact uniformAlloc linked writable rows (needAll elems)
+              (fun _ => checked.evalArray env none)⟩
+        else none
+      | .prim (.sparseArray holes) elems => do
+        let ⟨checked⟩ ← literalElements? elems
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            exact uniformAlloc linked writable rows (needAll elems)
+              (fun _ => checked.evalArray env (some holes))⟩
         else none
       | _ =>
         let closed ← checkClosed e
@@ -1104,8 +1032,22 @@ private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
 
 private def literalAllocationUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
-  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _) => true
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _)
+  | .decl _ _ (.prim (.sparseArray _) _) => true
   | _ => false
+
+private def allocationLocal? (u : LinkedUnit) :
+    Option (PLift (∀ (w : World) n, Local (u.id + 1) (fun _ => False) (execStmt (W := w) n u.env u.stmt))) := do
+  if ok : localPivotOk u then return ⟨fun _ => localPivotOk_sound ok⟩
+  match shape : u with
+  | (id, .decl kind name (.prim (.sparseArray holes) es), env) =>
+    let ⟨checked⟩ ← literalElements? es
+    if own : LinkedBehavior.inRegion (id + 1) env name then
+      return ⟨by
+        rw [shape]
+        exact fun _ => checked.localDecl env (some holes) _ kind name (fun _ h => inRegion_owns own h)⟩
+    else none
+  | _ => none
 
 /-- If either side allocates, try the local proof even when its partner is a
 scalar. Both units still need independent regions and uniform bounded runs.
@@ -1113,12 +1055,13 @@ Capturing a live cell does not read it. -/
 private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   guard (closureUnit a || closureUnit b || literalAllocationUnit a || literalAllocationUnit b)
-  if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
+  if different : a.id ≠ b.id then
+    let ⟨left⟩ ← allocationLocal? a
+    let ⟨right⟩ ← allocationLocal? b
     let ⟨first⟩ ← uniform? ready a
     let ⟨second⟩ ← uniform? ready b
-    return ⟨swapUniform pre first second fun _ n =>
-      local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
-        (localPivotOk_sound valid.2.2 n) nofun nofun⟩
+    return ⟨swapUniform pre first second fun w n =>
+      local_units_commute different (left w n) (right w n) nofun nofun⟩
   else none
 
 /-- States a successful linked prefix reaches at bound `n`. -/
