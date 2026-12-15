@@ -1518,6 +1518,44 @@ filegroup(
     srcs = glob(["fixtures/resolved/**/*.yaml"]),
 )
 
+lean_library(
+    name = "operations_await_delivery",
+    testonly = True,
+    srcs = ["Operations/AwaitDelivery.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_machine_job",
+    ],
+)
+
+lean_proof_test(
+    name = "await_delivery_axioms_test",
+    modules = ["Operations.AwaitDelivery"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.AwaitDelivery.saved",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.linkedIds",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.invoke",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.checkAt",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.Delivered.machine",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.check",
+        "EsmSplit.Approaches.Operations.AwaitDelivery.checkPair",
+    ],
+    deps = [":operations_await_delivery"],
+)
+
+executable_test(
+    name = "await_delivery_test",
+    src = "Operations/AwaitDeliveryTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_await_delivery",
+        ":operations_graph",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 test_runner(
     name = "d1_denial_runner",
     src = "Operations/D1DenialTest.lean",
