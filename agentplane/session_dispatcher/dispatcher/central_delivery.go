@@ -39,6 +39,9 @@ type SessionDeliveryRouter struct {
 }
 
 func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) error {
+	if session.PlacementGeneration != sandbox.PlacementGeneration {
+		return status.Error(codes.FailedPrecondition, "session placement generation changed")
+	}
 	if session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
 		return status.Error(codes.FailedPrecondition, "session executor identity changed")
 	}

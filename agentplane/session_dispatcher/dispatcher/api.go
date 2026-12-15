@@ -65,6 +65,8 @@ func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
 }
 
 type SandboxSnapshot struct {
+	// PlacementGeneration is set by the delivery worker for its leased Session.
+	PlacementGeneration  int64
 	Name, Namespace, UID string
 	// Blocker is the current dispatch reason, empty only when the Runtime is Ready.
 	Blocker        string
