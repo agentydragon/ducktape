@@ -2452,7 +2452,11 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineSites.lean"],
     module_system = True,
-    deps = [":operations_machine_checkpoint"],
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_machine_exchange",
+        ":operations_ordered_machine",
+    ],
 )
 
 lean_proof_test(
