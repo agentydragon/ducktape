@@ -92,8 +92,7 @@ The tests run the complete move requests through Operations, require certified
 startup and exercise the emitted entry against the original. They parse a snippet
 with [Acorn](acorn_strict_layout_test.mjs), check ranges with
 [SemVer](operations_ladder/semver.mjs), and draw a line with
-[D3 Shape](operations_ladder/d3_shape.mjs) using both authored and source-map
-derived moves. They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
+[D3 Shape](operations_ladder/d3_shape.mjs) using the [minified YAML spec](d3_shape/). They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
 for layout measurements. The results below are historical checkpoints.
 
 ## Operations CLI on two full package entries
@@ -243,30 +242,10 @@ All 12 outputs passed the separate Node ownership and behavior checks.
 
 ## D3 Shape 1.3.7
 
-The [52 moves](operations_ladder/d3_shape.json) recover **all 52 upstream
-D3 Shape source paths** from a single 55,775-byte ESM bundle. esbuild 0.28.2
-bundles the published `src/index.js` together with d3-path 1.0.9. There are
-151 top-level statements before the public export list. The CLI puts each
-one back in the file that supplied it. For example, `src/curve/linear.mjs`
-gets the `Linear` constructor, its prototype assignment, and the curve
-factory. `src/point.mjs` gets both coordinate accessors.
-
-The 53 emitted modules comprise 51 D3 Shape implementation files, its public
-`src/index.mjs` with all 51 export names, and `d3-path/src/path.mjs`.
-The dependency's `src/index.js` only re-exports `path` and contributes no
-statement to the bundle. The split retains the bundle's internal binding names
-and generates imports and exports between the recovered files.
-
-The earlier CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
-on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
-read the bundle, checked the moves, and published all 53 modules to a fresh
-directory. To reproduce the split and keep the files, run:
-
-```sh
-p=//devinfra/js/debundle/lean/integration/library_splits
-bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
-# Public entry: d3-ladder-output/d3_shape/split/src/index.mjs
-```
+The [hand-written YAML](d3_shape/) groups the minified package by upstream
+file. The [runner](operations_ladder/d3_shape.mjs) bundles the complete entry
+with D3 Path, calls Operations and exercises the public API. See the
+[ownership comparison and replay instructions](d3_shape/README.md).
 
 ## Excalidraw v0.18.1
 

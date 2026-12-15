@@ -18,11 +18,12 @@ export async function replay(
   {
     flags,
     load = nodeEntry,
+    spec,
     outputEntry = "entry.mjs",
     operations = fileURLToPath(new URL(name + ".json", import.meta.url)),
   }
 ) {
-  // A bundle change requires reviewing the ordinal-to-upstream-file mapping.
+  // Revisit the spec and the ownership measurement when the input changes.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
   const dir = path.join(output, name);
   mkdirSync(dir);
@@ -31,7 +32,19 @@ export async function replay(
   const input = await load(entry);
   const original = observe(input.api);
   const out = path.join(dir, "split");
-  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
+  const request = spec
+    ? [
+        "--renames=on",
+        "--spec-config",
+        path.join(spec, "config.yaml"),
+        "--modules-root",
+        path.join(spec, "modules"),
+        "--chunk",
+        "main=entry.mjs",
+        entry,
+      ]
+    : [entry, operations];
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...request, out], { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   if (verdict.status === "rejected") {
@@ -53,5 +66,5 @@ export async function replay(
   console.log(name, verdict.modules.length, "modules");
   const graph = await load(path.join(out, outputEntry));
   assert.deepEqual(observe(graph.api), original);
-  return { verdict, out };
+  return { verdict, out, graph };
 }

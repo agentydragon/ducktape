@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function stackOrderInsideOut(series) { STMT_LIST; return bottom.reverse().concat(top); }"
+    bindings: [stackOrderInsideOut]

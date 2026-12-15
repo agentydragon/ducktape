@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function stackOrderReverse(series) { return stackOrderNone(series).reverse(); }"
+    bindings: [stackOrderReverse]

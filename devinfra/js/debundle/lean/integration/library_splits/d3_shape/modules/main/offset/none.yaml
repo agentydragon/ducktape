@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function stackOffsetNone(series, order) {
+        if (EXPR) for (var DECLARATORS; EXPR; EXPR) for (EXPR; EXPR; EXPR)
+          current[j][1] += current[j][0] = isNaN(EXPR) ? EXPR : EXPR;
+      }
+    bindings: [stackOffsetNone]
