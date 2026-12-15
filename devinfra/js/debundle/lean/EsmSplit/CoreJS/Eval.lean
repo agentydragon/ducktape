@@ -646,6 +646,22 @@ def loop : Nat → Env → List Name → Expr → Expr → Stmt → Bool → M W
           loop n env fresh test update body postTest
 end
 
+/-- A direct call of a non-proxy closure spends one tick on dispatch.
+Class constructors reject calls before body selection, and opaque code
+can refuse, suspend, or enter a world conversation. Leave receiver binding,
+argument setup and async execution to the actual local evaluator. -/
+theorem callFn_local {s : State W} {a : Addr} {o : Obj} {f : Func} {closed : Env} {fields}
+    (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
+    (code : o.code = some (.closure f closed fields))
+    (callable : (f.kind == .classCtor) = false) (source : f.opaqueBody = none)
+    (n : Nat) (this : Val) (args : List Val) :
+    callFn (n + 1) (.obj a) this args s =
+      runLocalCall (callFn n) (execStmts n) f closed this args s := by
+  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
+  simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
+    State.proxyOf, pure, M.bind_apply, atObj, Option.bind_some, ordinary, get, code,
+    callable, Bool.false_eq_true, ↓reduceIte, source]
+
 /-! ## Stable interfaces for abrupt statement completion -/
 
 /-- `tryCatch` is the evaluator bind of `attempt` and its thrown-value response.

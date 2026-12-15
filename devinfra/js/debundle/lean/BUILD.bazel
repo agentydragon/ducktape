@@ -5012,6 +5012,7 @@ lean_proof_test(
         "CoreJS.allocOnly_derivedClass_rejected",
         "CoreJS.decl_allocOnly",
         "CoreJS.binop_ne_strings",
+        "CoreJS.callFn_local",
         "CoreJS.evalExpr_cond",
         "CoreJS.fuel_mono",
         "CoreJS.observations_iff_of_agree_above",

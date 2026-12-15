@@ -25,13 +25,7 @@ theorem call_reader {s : State W} {a : Addr} {o : Obj} {closed : Env}
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure reader closed [])) (n : Nat) :
     callFn (n + 4) (.obj a) .undef [] s = readVar closed "value" s := by
-  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
-  have dispatch : callFn (n + 4) (.obj a) .undef [] s =
-      runLocalCall (callFn (n + 3)) (execStmts (n + 3)) reader closed .undef [] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, atObj, Option.bind_some, ordinary, get, code]
-    rfl
-  rw [dispatch]
+  rw [callFn_local atObj ordinary code rfl rfl]
   let inner := { closed with this := Val.undef }
   change (((readVar inner "value" >>= fun x => pure (Flow.ret x)) >>= fun flow =>
     match flow with
