@@ -92,7 +92,7 @@ function intrinsicPatches(pick, score) {
       program(
         `computed ${namespace} mutator of ${target}`,
         "computed_intrinsic",
-        "P1",
+        undefined,
         ['const method = "defineProperty";'],
         `${namespace}[method](${target}, ${key}, ${descriptor});`,
         read
@@ -100,7 +100,7 @@ function intrinsicPatches(pick, score) {
       program(
         `spread forwarding of ${namespace} mutator to ${target}`,
         "spread_intrinsic",
-        "P1",
+        undefined,
         ["const apply = (fn, ...args) => fn(...args);"],
         `apply(${namespace}.defineProperty, ${target}, ${key}, ${descriptor});`,
         read
@@ -108,7 +108,7 @@ function intrinsicPatches(pick, score) {
       program(
         `generator patches ${target} through an alias`,
         "intrinsic_alias",
-        "P1",
+        undefined,
         [`function* install() { ${aliasedAssignment} yield 1; }`],
         "install().next();",
         read
@@ -121,7 +121,7 @@ function intrinsicPatches(pick, score) {
     return program(
       `global descriptor for ${name}`,
       "global_descriptor",
-      "P1",
+      undefined,
       [],
       `Object.defineProperty(globalThis, ${JSON.stringify(name)}, { value: ${replacement}, configurable: true });`,
       `const seen = ${query}(${args});`
