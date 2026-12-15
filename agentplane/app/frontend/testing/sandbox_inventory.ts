@@ -17,9 +17,8 @@ function visualSandbox(
   ready = false
 ): EnvironmentDescriptor {
   const result = create(EnvironmentDescriptorSchema, init);
-  const target = result.target;
-  if (!target?.namespace || !target.name || !target.uid) throw new Error("Visual Environment needs an exact target");
-  const base = testSandbox(target.name, target.uid, target.namespace);
+  if (!result.name || !result.uid) throw new Error("Visual Environment needs an exact target");
+  const base = testSandbox(result.name, result.uid, "agentplane-visual");
   if (result.executionAccount && !result.executionAccount.uid) result.executionAccount.uid = base.executionAccount!.uid;
   result.observedState!.readiness ??= create(ReadinessSchema, {
     state: ready ? ReadinessState.READY : ReadinessState.NOT_READY,
@@ -46,7 +45,8 @@ export function runningContainerStatus(name: string): {
 export const SANDBOXES: EnvironmentDescriptor[] = [
   visualSandbox(
     {
-      target: { name: "ready-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2", namespace: "agentplane-visual" },
+      name: "ready-sandbox",
+      uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
       observedState: {
         createdAt: timestampFromDate(new Date(ago(3 * HOUR))),
         operatingMode: OperatingMode.RUNNING,
@@ -92,7 +92,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     true
   ),
   visualSandbox({
-    target: { name: "pending-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000c3d4", namespace: "agentplane-visual" },
+    name: "pending-sandbox",
+    uid: "0f9c1d2e-0000-4000-8000-00000000c3d4",
     observedState: {
       readiness: {
         state: ReadinessState.NOT_READY,
@@ -181,7 +182,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     },
   }),
   visualSandbox({
-    target: { name: "suspended-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000e5f6", namespace: "agentplane-visual" },
+    name: "suspended-sandbox",
+    uid: "0f9c1d2e-0000-4000-8000-00000000e5f6",
     observedState: {
       createdAt: timestampFromDate(new Date(ago(48 * HOUR))),
       operatingMode: OperatingMode.SUSPENDED,
@@ -202,11 +204,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
 export function addSuspendedSandboxes(): void {
   SANDBOXES.push(
     visualSandbox({
-      target: {
-        name: "idle-suspended-sandbox",
-        uid: "0f9c1d2e-0000-4000-8000-00000000b7c8",
-        namespace: "agentplane-visual",
-      },
+      name: "idle-suspended-sandbox",
+      uid: "0f9c1d2e-0000-4000-8000-00000000b7c8",
       observedState: {
         createdAt: timestampFromDate(new Date(ago(30 * HOUR))),
         operatingMode: OperatingMode.SUSPENDED,
@@ -218,11 +217,8 @@ export function addSuspendedSandboxes(): void {
       kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
     }),
     visualSandbox({
-      target: {
-        name: "requested-suspended-sandbox",
-        uid: "0f9c1d2e-0000-4000-8000-00000000d9e0",
-        namespace: "agentplane-visual",
-      },
+      name: "requested-suspended-sandbox",
+      uid: "0f9c1d2e-0000-4000-8000-00000000d9e0",
       observedState: {
         createdAt: timestampFromDate(new Date(ago(26 * HOUR))),
         operatingMode: OperatingMode.SUSPENDED,
@@ -239,11 +235,8 @@ export function addSuspendedSandboxes(): void {
 export function addProvisioningSandbox(): void {
   SANDBOXES.push(
     visualSandbox({
-      target: {
-        name: "test-provisioning",
-        uid: "0f9c1d2e-0000-4000-8000-000000000007",
-        namespace: "agentplane-visual",
-      },
+      name: "test-provisioning",
+      uid: "0f9c1d2e-0000-4000-8000-000000000007",
       observedState: {
         createdAt: timestampFromDate(new Date(ago(30_000))),
         operatingMode: OperatingMode.RUNNING,
@@ -256,7 +249,7 @@ export function addProvisioningSandbox(): void {
   );
 }
 export function visualNativeSpec(harness: Harness, sandboxName: string): SessionSpec {
-  const target = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName)?.target;
+  const target = SANDBOXES.find((candidate) => candidate.name === sandboxName);
   if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
   return create(SessionSpecSchema, {
     placement: {

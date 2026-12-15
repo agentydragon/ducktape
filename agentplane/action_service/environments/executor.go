@@ -57,7 +57,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, err
 		}
 		resume := &environmentpb.ResumeEnvironmentRequest{ResumeToken: args.ResumeToken}
-		if args.Target.Name != "" || args.Target.Namespace != "" {
+		if args.Target.Name != "" {
 			if _, err := Descriptor(ctx, peers, args.Target); err != nil {
 				return nil, err
 			}
@@ -83,9 +83,8 @@ func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contrac
 	if err != nil {
 		return nil, serviceexec.ReadFailure("Environment Service", err)
 	}
-	if p.Service || target.Name != "" || target.Namespace != "" {
-		confirmed := response.GetTarget()
-		if confirmed.GetNamespace() == "" || confirmed.GetName() == "" || target.Namespace != "" && confirmed.GetNamespace() != target.Namespace || target.Name != "" && confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
+	if p.Service || target.Name != "" {
+		if response.GetName() == "" || target.Name != "" && response.GetName() != target.Name || response.GetUid() != target.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
 		}
 	}

@@ -362,7 +362,10 @@ it("shows existing wake policy and updates the displayed Sandbox incarnation", a
   const patch = vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
   await act(async () => checkbox.click());
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, false);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    false
+  );
   expect(checkbox.checked).toBe(false);
 });
 
@@ -433,7 +436,10 @@ it("shows a Sandbox's idle suspension time and saves an edit to the incarnation 
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, 2700);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    2700
+  );
 });
 
 it("turns idle suspension off when the time is cleared", async () => {
@@ -446,7 +452,10 @@ it("turns idle suspension off when the time is cleared", async () => {
   await type(idleInput(container), "");
   await press(idleInput(container), "Enter");
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, null);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    null
+  );
 });
 
 it("puts back the stored idle suspension time and reports a refused edit", async () => {

@@ -199,7 +199,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.mu.Lock()
 	inventory.identityMissing = true
 	inventory.environment = &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Name: sandbox.Name, Uid: sandbox.UID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 	}
 	inventory.mu.Unlock()
@@ -220,7 +220,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.identityMissing = false
 	inventory.identity = ownerIdentity
 	inventory.environment = &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Name: sandbox.Name, Uid: sandbox.UID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: false},
 		IdentityName:  new(ownerIdentity.GetName()),
 		IdentityUid:   new(ownerIdentity.GetUid()),

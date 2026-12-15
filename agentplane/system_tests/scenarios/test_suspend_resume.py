@@ -23,7 +23,8 @@ async def test_idle_suspend_waits_for_stopped_stage(intermediate_stage: str) -> 
 
     def descriptor(stage: str) -> environment_service_pb2.EnvironmentDescriptor:
         return environment_service_pb2.EnvironmentDescriptor(
-            target=target,
+            name=target.name,
+            uid=target.uid,
             observed_state=environment_service_pb2.EnvironmentObservedState(
                 operating_mode=environment_service_pb2.OPERATING_MODE_SUSPENDED, suspended_by="Idle", stop_stage=stage
             ),

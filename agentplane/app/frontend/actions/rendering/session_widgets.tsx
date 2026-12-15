@@ -22,11 +22,8 @@ export function SessionLink({ id, label = "Open Session" }: { id: string; label?
 
 export function EnvironmentName({ value }: { value: z.infer<typeof target> }): ReactNode {
   return (
-    <Text size="sm">
-      <Text span fw={600}>
-        {value.name}
-      </Text>{" "}
-      in {value.namespace}
+    <Text size="sm" fw={600}>
+      {value.name ?? `UID ${value.uid}`}
     </Text>
   );
 }

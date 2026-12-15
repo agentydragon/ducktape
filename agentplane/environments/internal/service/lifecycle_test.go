@@ -355,7 +355,7 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 		delegatedContextFor(t, caller), request,
 	)
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
-		response.GetTarget().GetNamespace() != testNamespace ||
+		response.GetEnvironmentUid() != testSandboxUID ||
 		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
 		t.Fatalf("granted foreign resume = %+v, %v", response, err)
 	}

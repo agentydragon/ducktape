@@ -35,7 +35,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	request := requestFor("create", map[string]any{
-		"target":                  map[string]string{"namespace": serviceexectest.CallerNamespace, "name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
+		"target":                  map[string]string{"name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
 		"session_id":              serviceexectest.SessionID,
 		"spec":                    map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace/{session_id}"},
 		"additional_instructions": "Investigate the child task.",
@@ -78,7 +78,7 @@ func TestOpenUnknownOutcomeIsNotRetried(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, OpenErr: status.Error(codes.Unavailable, "private backend detail")}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	_, err := executor.Attempt(t.Context(), requestFor("create", map[string]any{
-		"target":     map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"target":     map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
 		"session_id": serviceexectest.SessionID,
 		"spec":       map[string]any{"harness": "HARNESS_CLAUDE", "model": "model", "cwd": "/workspace"},
 	}))
@@ -231,7 +231,7 @@ func (p *liveIdentityReader) GetIdentity(_ context.Context, request *policypb.Ge
 
 func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	const executionName, executionUID = "target-identity", "target-identity-uid"
-	target := envcontract.TargetRef{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
+	target := envcontract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
 	for _, test := range []struct {
 		name     string
 		identity *policypb.Identity

@@ -16,7 +16,6 @@ import (
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -73,7 +72,7 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.GotList.GetPageToken())
 	}
 	getOutcome, err := executor.Attempt(t.Context(), requestFor("get", map[string]any{
-		"target": map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"target": map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
 	}))
 	if err != nil || getOutcome.State != store.ExecutionSucceeded {
 		t.Fatalf("get outcome=%+v error=%v", getOutcome, err)
@@ -85,12 +84,12 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 
 func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, ResumeResponse: &environmentpb.ResumeEnvironmentResponse{
-		Target:  &identitypb.EnvironmentTarget{Namespace: serviceexectest.CallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"},
-		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
+		EnvironmentUid: "sandbox-uid-1",
+		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 	outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
-		"target":       map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"target":       map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
 		"resume_token": "opaque-generation-bound-token",
 	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
@@ -158,7 +157,7 @@ func TestResumeFailureKeepsTheBackendsLifecycleDetailsAndMapsToAnErrorKind(t *te
 			backend := &serviceexectest.RecordingBackend{T: t, ResumeErr: resumeStatus.Err()}
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 			outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
-				"target":       map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+				"target":       map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
 				"resume_token": "opaque-generation-bound-token",
 			}))
 			if err != nil || outcome.State != test.state || backend.ResumeCalls != 1 {
@@ -176,7 +175,7 @@ func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, nil, false)
 	request := requestFor(envcontract.ActionResumeEnvironment, map[string]any{
-		"target": envcontract.TargetRef{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}, "resume_token": "persisted-token",
+		"target": envcontract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}, "resume_token": "persisted-token",
 	})
 	request.Action.Group = envcontract.GroupEnvironments
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}

@@ -47,8 +47,7 @@ func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, r
 	})
 	switch {
 	case err == nil:
-		target := environment.GetTarget()
-		if target.GetUid() == string(ref.UID) && target.GetNamespace() == e.binding.Namespace && (ref.Name == "" || target.GetName() == ref.Name) {
+		if environment.GetUid() == string(ref.UID) && (ref.Name == "" || environment.GetName() == ref.Name) {
 			return environment, nil
 		}
 	case status.Code(err) != codes.NotFound:
@@ -59,7 +58,7 @@ func (e *Executor) requireSandbox(ctx context.Context, backend backendClients, r
 	}
 	// GetEnvironment does not tell a same-name replacement from no Sandbox at all.
 	replaced, err := e.anyEnvironmentFrom(ctx, backend.environment, func(environment *environmentpb.EnvironmentDescriptor) bool {
-		return environment.GetTarget().GetName() == ref.Name
+		return environment.GetName() == ref.Name
 	})
 	switch {
 	case err != nil:

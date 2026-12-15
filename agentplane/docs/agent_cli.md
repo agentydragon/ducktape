@@ -54,8 +54,8 @@ group, so another service joins as one more group under them.
 | `history get-session-summary SESSION_ID`                                                                                                                                                                  | `HistoryService.GetSessionSummary`                                   |
 | `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                     | `HistoryService.ReadSessionEvents`                                   |
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                |
-| `environments get {NAME \| --uid UID \| [NAMESPACE] NAME UID}`                                                                                                                                            | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
-| `environments resume [[NAMESPACE] NAME] UID --resume-token TOKEN`                                                                                                                                         | `EnvironmentService.ResumeEnvironment`                               |
+| `environments get {NAME \| --uid UID \| NAME UID}`                                                                                                                                                        | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
+| `environments resume [NAME] UID --resume-token TOKEN`                                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                               |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `Notifications.CreateSubscription`                                   |
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `Notifications.CreateSubscription`                                   |
 | `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `Notifications.CreateSubscription`                                   |
@@ -78,7 +78,7 @@ Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--
 `get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get --uid UID`
 to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
 `resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
-`resume UID --resume-token TOKEN`. Both commands also accept `[NAMESPACE] NAME UID` to check the name. The token
+`resume UID --resume-token TOKEN`. Both commands also accept `NAME UID` to check the name. The token
 checks the observed generation, and the backend independently checks current caller policy.
 `REQUESTED` means desired running state was accepted, not
 readiness. Follow with another `get` to refresh observed readiness before issuing new work. The CLI

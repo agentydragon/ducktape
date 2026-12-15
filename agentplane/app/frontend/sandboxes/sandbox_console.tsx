@@ -4,10 +4,10 @@ import { type JSX, useEffect, useRef, useState } from "react";
 
 import { consoleText } from "./console_text";
 import { followStream } from "../transport/live_stream";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
+import type { EnvironmentRef } from "./client";
 
-export function SandboxConsole({ target }: { target: EnvironmentTarget }): JSX.Element {
-  const { namespace, name, uid } = target;
+export function SandboxConsole({ target }: { target: EnvironmentRef }): JSX.Element {
+  const { name, uid } = target;
   const [text, setText] = useState("");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -30,7 +30,7 @@ export function SandboxConsole({ target }: { target: EnvironmentTarget }): JSX.E
       onConnection: () => undefined,
     });
     return stop;
-  }, [namespace, name, uid]);
+  }, [name, uid]);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end" });
   }, [text]);

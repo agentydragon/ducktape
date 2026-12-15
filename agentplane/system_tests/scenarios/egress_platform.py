@@ -125,7 +125,7 @@ async def create_kubernetes_probe(
     """Create a private ConfigMap and grant its exact get permission through the Sandbox Identity."""
     assert view.identity_name
     suffix = secrets.token_hex(4)
-    name = f"{view.target.name}-kubernetes-probe"
+    name = f"{view.name}-kubernetes-probe"
     policy_set = f"k8s-probe-{suffix}"
     account_namespace = kubernetes_accounts_namespace(cluster.namespace)
     account = f"probe-{suffix}"

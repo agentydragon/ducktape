@@ -7,7 +7,6 @@ import (
 	"time"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -89,8 +88,7 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 	if uid == "" || sandbox.uid != uid {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: key.Namespace, Name: key.Name, Uid: uid}
-	descriptor := &environmentpb.EnvironmentDescriptor{Target: target, ObservedState: &environmentpb.EnvironmentObservedState{}}
+	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
 	if sandbox.identity != "" {
 		descriptor.IdentityName = proto.String(sandbox.identity)
 	}

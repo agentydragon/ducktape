@@ -297,10 +297,7 @@ function ConversationBody({
   const inventoryFresh = sandboxInventoryFresh(sandboxesLive);
   const currentSandbox = sandboxesLive.snapshot?.find(
     (candidate) =>
-      !thread.historical &&
-      Boolean(sandboxUID) &&
-      candidate.target?.name === sandboxName &&
-      candidate.target.uid === sandboxUID
+      !thread.historical && Boolean(sandboxUID) && candidate.name === sandboxName && candidate.uid === sandboxUID
   );
   const status = threadStatusFromSnapshot(snapshotThread, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";

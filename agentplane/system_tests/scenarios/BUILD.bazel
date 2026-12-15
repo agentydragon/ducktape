@@ -217,8 +217,8 @@ py_library(
     deps = [
         ":runner_identity",
         "//agentplane/app/testing:client",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests/driver:agent",
@@ -290,6 +290,7 @@ py_library(
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/native/codex/testing:responses_sse",
@@ -467,8 +468,8 @@ py_library(
     name = "workload_trust",
     srcs = ["workload_trust.py"],
     deps = [
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",
         "//agentplane/system_tests/driver:environment_transport",

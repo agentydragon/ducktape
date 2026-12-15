@@ -33,7 +33,8 @@ def _environment(
     pod_uid: str | None = None,
 ) -> environment_service_pb2.EnvironmentDescriptor:
     view = environment_service_pb2.EnvironmentDescriptor(
-        target=identity_pb2.EnvironmentTarget(namespace=namespace, name=name, uid=uid),
+        name=name,
+        uid=uid,
         execution_account=identity_pb2.ServiceAccountIdentity(
             account=identity_pb2.ServiceAccount(namespace="test", name="runner")
         ),
@@ -122,7 +123,7 @@ async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory
 
     client.sandbox_snapshots.return_value = snapshots()
 
-    assert await app_sandbox.wait_until_running(client, view.target) is view
+    assert await app_sandbox.wait_until_running(client, view) is view
 
     client.sandbox_snapshots.assert_called_once_with()
     assert closed
@@ -144,7 +145,7 @@ async def test_readiness_waits_for_a_later_ready_snapshot() -> None:
         [ready],
     )
 
-    assert await app_sandbox.wait_until_running(client, ready.target) is ready
+    assert await app_sandbox.wait_until_running(client, ready) is ready
 
 
 async def test_readiness_propagates_a_lost_inventory_source() -> None:
@@ -188,7 +189,7 @@ async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatc
     client.sandbox_snapshots.return_value = snapshots()
 
     with pytest.raises(SandboxNotReadyError) as raised:
-        await app_sandbox.wait_until_running(client, view.target)
+        await app_sandbox.wait_until_running(client, view)
 
     assert isinstance(raised.value.__cause__, TimeoutError)
     assert raised.value.last_view is view
@@ -201,7 +202,7 @@ async def test_readiness_reports_last_view_when_inventory_ends_before_ready() ->
     client.sandbox_snapshots.return_value = _inventory([], [view])
 
     with pytest.raises(SandboxNotReadyError, match="inventory stream ended") as raised:
-        await app_sandbox.wait_until_running(client, view.target)
+        await app_sandbox.wait_until_running(client, view)
 
     assert raised.value.last_view is view
 
@@ -611,7 +612,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
     captures: list[str] = []
 
     def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
-        captures.append(view.target.uid)
+        captures.append(view.uid)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
         return
@@ -627,7 +628,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
 
     readiness.assert_awaited_once_with(client, created)
     assert raised.value is readiness_error
-    assert replacement.target.uid != created.uid
+    assert replacement.uid != created.uid
     assert captures == []
 
 
@@ -651,7 +652,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
         return ready_vm
 
     def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
-        captures.append(view.target.name)
+        captures.append(view.name)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
         return

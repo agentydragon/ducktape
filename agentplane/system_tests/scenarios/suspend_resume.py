@@ -18,6 +18,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing import responses_sse
@@ -96,7 +97,7 @@ def _assert_prefix(before: list[event_log_pb2.EventEntry], after: list[event_log
     ], "archived events, cursors or origins changed across suspension"
 
 
-async def _wait_until_suspended_without_pod(client: Client, target: identity_pb2.EnvironmentTarget) -> None:
+async def _wait_until_suspended_without_pod(client: Client, target: EnvironmentRef) -> None:
     """Wait for the old Pod to disappear before the same Sandbox is resumed."""
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(POD_TRANSITION_SECONDS),
@@ -115,7 +116,7 @@ async def _wait_until_suspended_without_pod(client: Client, target: identity_pb2
 
 
 async def _wait_until_idle_suspended_without_pod(
-    client: Client, target: identity_pb2.EnvironmentTarget
+    client: Client, target: EnvironmentRef
 ) -> environment_service_pb2.EnvironmentDescriptor:
     """Wait for the controller's idle suspension, distinguishing it from an operator stop."""
     async for attempt in AsyncRetrying(
@@ -147,7 +148,7 @@ async def _environment_grant(
     cluster: Cluster,
     *,
     name: str,
-    target: identity_pb2.EnvironmentTarget,
+    target: EnvironmentRef,
     identity_name: str,
     operation: str,
     create_uid: str | None = None,
@@ -190,7 +191,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     assert view.identity_name
     assert not view.HasField("execution_account")
     old_pod = view.kubernetes_diagnostics.pod
-    target = view.target
+    target = view
 
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
@@ -202,17 +203,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     # cannot give this authenticated Identity permission to control the Environment lifecycle.
     assert view.actions.resume_token
     resume_command = shlex.join(
-        [
-            CLI,
-            "--json",
-            "environments",
-            "resume",
-            target.namespace,
-            target.name,
-            target.uid,
-            "--resume-token",
-            view.actions.resume_token,
-        ]
+        [CLI, "--json", "environments", "resume", target.name, target.uid, "--resume-token", view.actions.resume_token]
     )
     denied_turn = await model.run_shell(agent.run, resume_command + " || true")
     denied_output = "\n".join(denied_turn.tool_outputs)
@@ -255,7 +246,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
 
     async with asyncio.timeout(POD_TRANSITION_SECONDS + 120):
         suspended = await _wait_until_idle_suspended_without_pod(client, target)
-    assert suspended.target.uid == target.uid
+    assert suspended.uid == target.uid
 
     resume = await client.resume_sandbox(target)
     assert resume.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED, resume
@@ -327,7 +318,7 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     view = await sandbox(f"systest-bind-session-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     assert view.identity_name
     assert view.kubernetes_diagnostics.HasField("pod")
-    target = view.target
+    target = view
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
@@ -449,7 +440,7 @@ class _ResumeRun:
             view=view,
             template=template,
             original_incarnation=view.kubernetes_diagnostics.pod.uid,
-            storage_volumes=_storage_volumes(cluster, view.target.uid),
+            storage_volumes=_storage_volumes(cluster, view.uid),
         )
         run.save()
         return run
@@ -471,7 +462,7 @@ class _ResumeRun:
             cwd=cwd,
             instructions=instructions,
         )
-        snapshot = await self.client.runtime_diagnostics(self.view.target)
+        snapshot = await self.client.runtime_diagnostics(self.view)
         self.initial_boot_id = snapshot.environment_runtime_boot_id
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
@@ -483,7 +474,7 @@ class _ResumeRun:
                 assert reserved is not None, "Dispatcher accepted a Session before the Runtime reserved it"
                 assert reserved.WhichOneof("host") == "environment_hosted"
                 assert reserved.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_ATTACHED
-                diagnostics = await self.client.runtime_diagnostics(self.view.target)
+                diagnostics = await self.client.runtime_diagnostics(self.view)
                 assert not any(
                     str(agent.thread_id) in process.assigned_session_ids for process in diagnostics.processes
                 ), "CreateSession unexpectedly started a native harness"
@@ -495,7 +486,7 @@ class _ResumeRun:
         assert seed.input_confirmed, f"{session_pb2.Harness.Name(harness)} did not confirm the seed input"
         agent = self.agents[harness]
         self.seeded_history[harness] = await history_through_turn(self.client, agent.thread_id, completed_turns=1)
-        snapshot = await self.client.runtime_diagnostics(self.view.target)
+        snapshot = await self.client.runtime_diagnostics(self.view)
         ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.thread_id))
         assert ready.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
         assert not ready.active_turn_id
@@ -506,12 +497,12 @@ class _ResumeRun:
         """Suspend until the old Pod is gone, resume, and check what the new runner holds."""
         with tracer.start_as_current_span(
             "system_test.sandbox.suspend_resume",
-            attributes={"sandbox.name": self.view.target.name, "sandbox.uid": str(self.view.target.uid)},
+            attributes={"sandbox.name": self.view.name, "sandbox.uid": str(self.view.uid)},
         ):
             assert len({agent.thread_id for agent in self.agents.values()}) == len(self.agents)
-            await self.client.suspend_sandbox(self.view.target)
-            await _wait_until_suspended_without_pod(self.client, self.view.target)
-            assert _storage_volumes(self.cluster, self.view.target.uid) == self.storage_volumes
+            await self.client.suspend_sandbox(self.view)
+            await _wait_until_suspended_without_pod(self.client, self.view)
+            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             for harness, agent in self.agents.items():
                 self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
                 _assert_prefix(self.seeded_history[harness], self.suspended_history[harness])
@@ -530,19 +521,19 @@ class _ResumeRun:
                 ]
             )
             self.save()
-            await self.client.resume_sandbox(self.view.target)
+            await self.client.resume_sandbox(self.view)
 
-            resumed = await wait_until_running(self.client, self.view.target)
-            assert resumed.target.uid == self.view.target.uid
+            resumed = await wait_until_running(self.client, self.view)
+            assert resumed.uid == self.view.uid
             assert resumed.kubernetes_diagnostics.HasField("pod")
             assert resumed.kubernetes_diagnostics.pod.uid != self.original_incarnation
-            assert _storage_volumes(self.cluster, self.view.target.uid) == self.storage_volumes
+            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             self.view = resumed
             self.resumed_incarnation = resumed.kubernetes_diagnostics.pod.uid
             self.checks.append("same_sandbox_new_incarnation_same_volumes")
             async for attempt in environment_runtime_startup_retries():
                 with attempt:
-                    snapshot = await self.client.runtime_diagnostics(self.view.target)
+                    snapshot = await self.client.runtime_diagnostics(self.view)
             assert snapshot.environment_runtime_boot_id != self.initial_boot_id
             sessions = await self._host_sessions()
             assert {row.session_id for row in sessions} == {str(agent.thread_id) for agent in self.agents.values()}
@@ -560,8 +551,12 @@ class _ResumeRun:
     async def _host_sessions(self) -> list[harness_host_pb2.Session]:
         assert self.view.kubernetes_diagnostics.HasField("pod")
         destination = identity_pb2.SandboxDestination(
-            owner=identity_pb2.ServiceAccount(namespace=self.view.target.namespace, name=self.view.target.name),
-            target=self.view.target,
+            owner=identity_pb2.ServiceAccount(
+                namespace=self.view.kubernetes_diagnostics.pod.namespace, name=self.view.name
+            ),
+            target=identity_pb2.EnvironmentTarget(
+                namespace=self.view.kubernetes_diagnostics.pod.namespace, name=self.view.name, uid=self.view.uid
+            ),
         )
         return await self.control.runner(destination).list_sessions(
             expected_incarnation_uid=self.view.kubernetes_diagnostics.pod.uid
@@ -601,7 +596,7 @@ class _ResumeRun:
 
     def save(self) -> None:
         evidence = {
-            "sandbox": self.view.target.name,
+            "sandbox": self.view.name,
             "template": self.template,
             "storage_volumes": self.storage_volumes,
             "old_incarnation": self.original_incarnation,

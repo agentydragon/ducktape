@@ -145,7 +145,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
             namespace=cluster.namespace, name=target["name"], uid=target["uid"]
         )
         view = await wait_until_running(client, environment_target)
-        assert view.target.uid == target["uid"]
+        assert view.uid == target["uid"]
         assert view.identity_name == name
         assert view.kubernetes_diagnostics.HasField("pod")
         await policy_objects.wait_ready(f"{name}.launcher", "EnvironmentReady")
@@ -274,7 +274,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert dispatch["session_id"] == session_id
         assert dispatch["state"] == "DELIVERY_STATE_RUNNER_ADMITTED"
 
-        await suspend_and_delete(cluster, client, name, view.target.uid)
+        await suspend_and_delete(cluster, client, name, view.uid)
         deleted = True
         # Retained History is independent of Sandbox deletion. Wait for the
         # History policy reader to observe withdrawal of the launcher grant.

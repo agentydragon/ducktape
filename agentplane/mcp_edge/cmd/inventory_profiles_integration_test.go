@@ -15,7 +15,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T) {
@@ -94,7 +93,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 			t.Fatalf("inventory for %s: %v, want %v", id, &inventory, want)
 		}
 		for i, target := range want {
-			if !proto.Equal(inventory.GetItems()[i].GetTarget(), target) {
+			if item := inventory.GetItems()[i]; item.GetName() != target.GetName() || item.GetUid() != target.GetUid() {
 				t.Fatalf("inventory item %d: %v, want %v", i, inventory.GetItems()[i], target)
 			}
 		}

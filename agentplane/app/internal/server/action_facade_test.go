@@ -57,7 +57,7 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.created = request
-	return &environmentpb.CreateEnvironmentResponse{Namespace: "agentplane", Name: request.GetName(), Uid: "sandbox-uid"}, nil
+	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
@@ -135,9 +135,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 
 func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t *testing.T) {
 	observedAt := time.Date(2026, time.November, 16, 12, 34, 56, 0, time.UTC)
-	target := &identitypb.EnvironmentTarget{Namespace: "team-a", Name: "sandbox-1", Uid: "sandbox-uid"}
+	const environmentUID = "sandbox-uid"
 	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{
-		Target: target, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
+		EnvironmentUid: environmentUID, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
 		Status: &sessionpb.EnvironmentRuntimeStatus{
 			EnvironmentRuntimeBootId: "boot-id",
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
@@ -168,7 +168,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	if !proto.Equal(got, service.diagnosticsResponse) {
 		t.Fatalf("diagnostics facade response = %v, want full envelope %v", got, service.diagnosticsResponse)
 	}
-	if service.diagnosticsTarget != target.GetUid() {
+	if service.diagnosticsTarget != environmentUID {
 		t.Fatalf("diagnostics target = %v", service.diagnosticsTarget)
 	}
 	if service.diagnosticsPeer != peertls.AppURI || len(service.diagnosticsAuth) != 0 || len(service.diagnosticsCookie) != 0 {

@@ -17,7 +17,6 @@ from agentplane import sandbox_resource
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
-from agentplane.proto import identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import make_ca
 from util.net import listen_tcp
@@ -69,11 +68,11 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
                 environments.extend(frame.snapshot.environments)
             elif frame.WhichOneof("frame") == "snapshot_complete":
                 break
-    (target,) = [row.target for row in environments if row.target.name == "test-runner"]
-    environment_response = await http.get(f"/upstream/environments/v1/environment-uids/{target.uid}")
+    (listed,) = [row for row in environments if row.name == "test-runner"]
+    environment_response = await http.get(f"/upstream/environments/v1/environment-uids/{listed.uid}")
     assert environment_response.status_code == 200, environment_response.text
     environment = ParseDict(environment_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert environment.target == target
+    assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
@@ -109,12 +108,12 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
     assert response.json()["uid"]
-    target = ParseDict(response.json(), identity_pb2.EnvironmentTarget())
+    target = ParseDict(response.json(), environment_service_pb2.CreateEnvironmentResponse())
     route = f"/upstream/environments/v1/environment-uids/{target.uid}"
     created_response = await http.get(route)
     assert created_response.status_code == 200, created_response.text
     created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert created.target == target
+    assert (created.name, created.uid) == (target.name, target.uid)
     assert created.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_UNSPECIFIED
     assert not created.kubernetes_diagnostics.HasField("pod")
     assert created.configuration.wake_on_send is False
@@ -150,15 +149,15 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     suspended = await http.post(f"{route}:suspend", json={})
     assert suspended.status_code == 200, suspended.text
     await sandbox.records.patch_status(
-        target.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
+        sandbox.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
     )
     deleted = await http.delete(route)
     assert deleted.status_code == 200, deleted.text
-    deleting = await sandbox.records.get(target.namespace, target.name)
+    deleting = await sandbox.records.get(sandbox.namespace, target.name)
     assert deleting is not None
     assert deleting["metadata"]["deletionTimestamp"]
     # The Sandbox Controller removes the record once teardown ends.
-    await sandbox.records.remove(target.namespace, target.name, target.uid)
+    await sandbox.records.remove(sandbox.namespace, target.name, target.uid)
     assert (await http.get(route)).status_code == 404
 
     invalid = await http.post(

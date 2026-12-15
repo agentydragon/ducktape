@@ -115,7 +115,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 			}
 			return
 		}
-		if err != nil || view.GetTarget().GetUid() != target.Uid || view.GetActions().GetResumeToken() != "" || view.GetExecutionAccount() != nil {
+		if err != nil || view.GetUid() != target.Uid || view.GetActions().GetResumeToken() != "" || view.GetExecutionAccount() != nil {
 			t.Fatalf("read-only get: %v %v", view, err)
 		}
 	}

@@ -92,7 +92,7 @@ class Agent:
         is the proto's own default and creates the session the runner would create without the field.
         """
         # Keep the same placement and identity on every retry, even if the descriptor changes.
-        name, sandbox_uid, identity_uid = sandbox.target.name, sandbox.target.uid, sandbox.identity_uid
+        name, sandbox_uid, identity_uid = sandbox.name, sandbox.uid, sandbox.identity_uid
         if not sandbox_uid:
             raise ValueError("Sandbox UID must be nonempty")
         with tracer.start_as_current_span(

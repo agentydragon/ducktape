@@ -59,17 +59,11 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         first_id = uuid4()
         session = await client.create_session(
-            first_id,
-            sandbox_uid=view.target.uid,
-            identity_uid=view.identity_uid,
-            overrides={"instructions": INSTRUCTIONS},
+            first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
         assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
         retried = await client.create_session(
-            first_id,
-            sandbox_uid=view.target.uid,
-            identity_uid=view.identity_uid,
-            overrides={"instructions": INSTRUCTIONS},
+            first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
         assert (retried.session_id, retried.placement.environment_hosted.environment.name, retried.created_at) == (
             session.session_id,
@@ -116,18 +110,16 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     with tracer.start_as_current_span(
         "system_test.launch_preset.suspend_queue", record_exception=False, set_status_on_exception=False
     ):
-        await client.suspend_sandbox(view.target)
+        await client.suspend_sandbox(view)
         async for attempt in _polling(SANDBOX_READY_SECONDS):
             with attempt:
-                suspended = await client.get_environment(view.target)
+                suspended = await client.get_environment(view)
                 assert suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
-                assert not suspended.kubernetes_diagnostics.HasField("pod"), (
-                    f"Sandbox {view.target.name} still has a Pod"
-                )
+                assert not suspended.kubernetes_diagnostics.HasField("pod"), f"Sandbox {view.name} still has a Pod"
 
         suspended_id = uuid4()
         suspended_session = await client.create_session(
-            suspended_id, sandbox_uid=view.target.uid, identity_uid=view.identity_uid
+            suspended_id, sandbox_uid=view.uid, identity_uid=view.identity_uid
         )
         assert (
             suspended_session.status.materialization
@@ -151,16 +143,16 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
                 )
                 assert status.wake_assessment.state == environment_lifecycle_pb2.WAKE_STATE_DENIED
                 assert status.wake_assessment.reason == environment_lifecycle_pb2.WAKE_REASON_OPERATOR_REQUESTED_STOP
-        still_suspended = await client.get_environment(view.target)
+        still_suspended = await client.get_environment(view)
         assert still_suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
         assert not still_suspended.kubernetes_diagnostics.HasField("pod")
 
     with tracer.start_as_current_span(
         "system_test.launch_preset.resume_and_accept", record_exception=False, set_status_on_exception=False
     ):
-        await client.resume_sandbox(view.target)
-        resumed = await wait_until_running(client, view.target)
-        assert resumed.target.uid == view.target.uid
+        await client.resume_sandbox(view)
+        resumed = await wait_until_running(client, view)
+        assert resumed.uid == view.uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
         await client.wait_for_session_acceptance(
@@ -173,7 +165,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         inherited_id = uuid4()
         await client.create_session_and_wait(
-            inherited_id, dispatcher=dispatcher, sandbox_uid=view.target.uid, identity_uid=view.identity_uid
+            inherited_id, dispatcher=dispatcher, sandbox_uid=view.uid, identity_uid=view.identity_uid
         )
         inherited = await client.wait_for_thread_feed(inherited_id, timeout_s=RUNNER_ANSWERS_SECONDS)
         local_model = "systest-local-model-override"
@@ -181,7 +173,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         await client.create_session_and_wait(
             local_id,
             dispatcher=dispatcher,
-            sandbox_uid=view.target.uid,
+            sandbox_uid=view.uid,
             identity_uid=view.identity_uid,
             overrides={"model": local_model},
         )

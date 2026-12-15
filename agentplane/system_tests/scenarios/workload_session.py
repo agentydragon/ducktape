@@ -70,7 +70,7 @@ async def live_workload_session(
     id_before = await credential_id()
 
     spec = environment_session_spec(
-        view.target.name, view.target.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/work"
+        view.name, view.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/work"
     )
     session = await Session.create(
         platform.dispatcher, platform.history, session_id=uuid4(), identity=subject, spec=spec
@@ -121,19 +121,17 @@ async def live_workload_session(
                 return await read_after_roll(*args, timeout_s=_ENVIRONMENT_READ_RECONNECT_TIMEOUT)
             return await cli(*args)
 
-        target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
+        target = {"name": view.name, "uid": view.uid}
         async with asyncio.TaskGroup() as reads:
             page_read = reads.create_task(read_environment("environments", "list"))
-            current_read = reads.create_task(
-                read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
-            )
+            current_read = reads.create_task(read_environment("environments", "get", target["name"], target["uid"]))
             credential_read = reads.create_task(credential_id())
         page = page_read.result()
         assert isinstance(page, dict)
-        assert [row["target"] for row in page["items"]] == [target]
+        assert [{"name": row["name"], "uid": row["uid"]} for row in page["items"]] == [target]
         current = current_read.result()
         assert isinstance(current, dict)
-        assert current["target"] == target
+        assert {"name": current["name"], "uid": current["uid"]} == target
         assert current["identity_name"] == subject.name
         assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
         assert credential_read.result() == id_before
@@ -211,7 +209,7 @@ async def live_workload_session(
             assert terminal["event"]["turnCompleted"]["status"] == "TURN_STATUS_COMPLETED"
         command_ids.append(command_id)
 
-    yield LiveWorkloadSession(view.target.name, pod.name, session.session_id, check_next_turn)
+    yield LiveWorkloadSession(view.name, pod.name, session.session_id, check_next_turn)
 
     await check_incarnation(after_roll=True)
     retained = await platform.history.read_session_events(str(session.session_id), limit=1000)

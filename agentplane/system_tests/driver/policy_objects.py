@@ -142,7 +142,7 @@ class PolicyObjects:
         if not names:
             names = [
                 await self.create_binding(
-                    f"{sandbox.target.name}-delegation-basic", sandbox=sandbox, policy_sets=["basic-identity"]
+                    f"{sandbox.name}-delegation-basic", sandbox=sandbox, policy_sets=["basic-identity"]
                 )
             ]
         return names
@@ -154,7 +154,7 @@ class PolicyObjects:
         suffix = uuid4().hex[:8]
         set_name = await self.create_policy_set(f"systest-{name}-{suffix}", auto_approve)
         binding_name = await self.create_binding(
-            f"{sandbox.target.name}-{name}-{suffix}", sandbox=sandbox, policy_sets=[set_name]
+            f"{sandbox.name}-{name}-{suffix}", sandbox=sandbox, policy_sets=[set_name]
         )
         return set_name, binding_name
 

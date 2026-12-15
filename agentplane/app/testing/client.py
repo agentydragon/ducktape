@@ -25,6 +25,7 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_f
 from agentplane.app import app_service_pb2
 from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
@@ -120,29 +121,27 @@ class Client:
         self, spec: environment_service_pb2.CreateEnvironmentRequest
     ) -> identity_pb2.EnvironmentTarget:
         """Create once and return the exact incarnation acknowledged by the app."""
-        target = ParseDict(
+        created = ParseDict(
             await self._json("POST", "/upstream/environments/v1/environments", json=MessageToDict(spec)),
-            identity_pb2.EnvironmentTarget(),
+            environment_service_pb2.CreateEnvironmentResponse(),
         )
-        if not target.namespace or target.name != spec.name or not target.uid:
+        if created.name != spec.name or not created.uid:
             raise RuntimeError("EnvironmentService returned an invalid created target")
-        self.opened_sandbox_uids.add(target.uid)
-        return target
+        self.opened_sandbox_uids.add(created.uid)
+        return identity_pb2.EnvironmentTarget(name=created.name, uid=created.uid)
 
-    async def get_environment(
-        self, target: identity_pb2.EnvironmentTarget
-    ) -> environment_service_pb2.EnvironmentDescriptor:
+    async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         """Read one authorized Sandbox target, fenced by its UID."""
         response = await self._json("GET", self._environment_path(target))
         return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
 
-    async def runtime_diagnostics(self, target: identity_pb2.EnvironmentTarget) -> session_pb2.EnvironmentRuntimeStatus:
+    async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.EnvironmentRuntimeStatus:
         response = ParseDict(
             await self._json("GET", f"{self._environment_path(target)}:runtime-diagnostics"),
             environment_service_pb2.GetRuntimeDiagnosticsResponse(),
         )
         if (
-            response.target != target
+            response.environment_uid != target.uid
             or not response.incarnation_uid
             or not response.HasField("observed_at")
             or not response.status.environment_runtime_boot_id
@@ -179,28 +178,26 @@ class Client:
                 raise RuntimeError("the Sandbox inventory stream ended")
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
-    async def suspend_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
+    async def suspend_sandbox(self, target: EnvironmentRef) -> None:
         await self._json("POST", f"{self._environment_path(target)}:suspend", json={})
 
-    async def resume_sandbox(
-        self, target: identity_pb2.EnvironmentTarget
-    ) -> environment_service_pb2.ResumeEnvironmentResponse:
+    async def resume_sandbox(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
         data = await self._json("POST", f"{self._environment_path(target)}:resume", json={})
         response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
-        if response.target != target or response.outcome not in (
+        if response.environment_uid != target.uid or response.outcome not in (
             environment_service_pb2.RESUME_OUTCOME_REQUESTED,
             environment_service_pb2.RESUME_OUTCOME_ALREADY_RUNNING,
         ):
             raise RuntimeError(f"Environment resume was not accepted: {response}")
         return response
 
-    async def delete_sandbox(self, target: identity_pb2.EnvironmentTarget) -> None:
+    async def delete_sandbox(self, target: EnvironmentRef) -> None:
         await self._json("DELETE", self._environment_path(target))
 
     @staticmethod
-    def _environment_path(target: identity_pb2.EnvironmentTarget) -> str:
-        if not target.namespace or not target.name or not target.uid:
-            raise ValueError("complete EnvironmentService target handle is required")
+    def _environment_path(target: EnvironmentRef) -> str:
+        if not target.uid:
+            raise ValueError("an Environment UID is required")
         return f"/upstream/environments/v1/environment-uids/{quote(target.uid, safe='')}"
 
     async def create_session_and_wait(

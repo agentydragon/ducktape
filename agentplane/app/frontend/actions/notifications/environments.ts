@@ -12,7 +12,7 @@ const scopes = {
   list: environmentListArgs.transform(
     ({ limit, page_token }) => `Up to ${limit} environments${page_token ? " · next page" : ""}`
   ),
-  get: environmentGetArgs.transform(({ target }) => `${target.namespace}/${target.name} · UID ${target.uid}`),
+  get: environmentGetArgs.transform(({ target }) => `${target.name ? `${target.name} · ` : ""}UID ${target.uid}`),
 };
 
 export function environmentReadDecision(name: string, input: unknown): ActionReadDecision {

@@ -195,11 +195,7 @@ async def preserves_live_guest(
         session_id=uuid4(),
         identity=identity,
         spec=environment_session_spec(
-            view.target.name,
-            view.target.uid,
-            harness=harness,
-            model=LOCAL_MODEL_MODELS[harness].id,
-            cwd=VM_WORKING_DIRECTORY,
+            view.name, view.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd=VM_WORKING_DIRECTORY
         ),
     )
     output = undeclared_outputs_dir() / "firecracker"
@@ -214,7 +210,7 @@ async def preserves_live_guest(
             shell_command=_probe(
                 start=number == 1,
                 session_id=str(session.session_id),
-                environment=(view.target.namespace, view.target.name, view.target.uid),
+                environment=(view.kubernetes_diagnostics.pod.namespace, view.name, view.uid),
             ),
             shell_call_id=f"guest-proof-{number}",
             response="Guest proof observed.",
@@ -268,7 +264,7 @@ async def preserves_live_guest(
                     samples.write(json.dumps(sample) + "\n")
                 assert sample["limit_bytes"] == memory_limit, sample
                 assert sample["oom_kill"] == 0, sample
-                suspended = await environment.get_environment(view.target)
+                suspended = await environment.get_environment(view)
                 assert suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
                 assert suspended.observed_state.stop_stage == "Stopped", suspended.observed_state
                 assert suspended.kubernetes_diagnostics.pod.uid == pod.uid
@@ -300,7 +296,7 @@ async def preserves_live_guest(
     }.items():
         assert mounts[mount] == filesystem, before
     credential_id = pod_json["metadata"]["labels"]["agentplane.allegedly.works/environment-runtime-credential"]
-    record = await live_registration(cluster, view.target.name)
+    record = await live_registration(cluster, view.name)
     assert record["status"]["credentialID"] == credential_id, record["status"]
     secret_name = record["status"]["secretName"]
     running_credential = await _renew_credentials(cluster, secret_name)
@@ -309,9 +305,9 @@ async def preserves_live_guest(
     async def runtime_diagnostics() -> session_pb2.EnvironmentRuntimeStatus:
         response: environment_service_pb2.GetRuntimeDiagnosticsResponse = await environment.unary(
             environment.stub.GetRuntimeDiagnostics,
-            environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=view.target.uid),
+            environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=view.uid),
         )
-        assert response.target == view.target
+        assert response.environment_uid == view.uid
         assert response.incarnation_uid == pod.uid
         return response.status
 
@@ -321,9 +317,9 @@ async def preserves_live_guest(
     assert initial.environment_runtime_boot_id
     # Exercise the conditional idle admission barrier as well as the VM primitive.
     # The live background child remains eligible for RAM-preserving autosuspend.
-    await environment.set_environment_idle_suspend(view.target, timedelta(minutes=1))
+    await environment.set_environment_idle_suspend(view, timedelta(minutes=1))
     status = await wait_for_checkpoint(1)
-    stopped = await environment.get_environment(view.target)
+    stopped = await environment.get_environment(view)
     assert stopped.observed_state.suspended_by == "Idle", stopped.observed_state
     stopped_status = record_status(stopped)
     assert stopped_status["firecrackerSuspension"]["phase"] == "Checkpointing", stopped_status
@@ -331,12 +327,12 @@ async def preserves_live_guest(
     assert pod_json["metadata"]["uid"] == pod.uid
     assert all(row.get("restartCount", 0) == 0 for row in pod_json["status"]["containerStatuses"])
     thaw_credential = await _renew_credentials(cluster, secret_name)
-    await environment.set_environment_idle_suspend(view.target, None)
-    await environment.resume_environment(view.target)
-    resumed = await wait_until_running(environment, view.target)
+    await environment.set_environment_idle_suspend(view, None)
+    await environment.resume_environment(view)
+    resumed = await wait_until_running(environment, view)
     await _wait_for_served_certificate(cluster, pod.name, thaw_credential)
     assert resumed.kubernetes_diagnostics.pod.uid == pod.uid
-    resumed_status = record_status(await environment.get_environment(view.target))
+    resumed_status = record_status(await environment.get_environment(view))
     assert resumed_status["firecrackerSuspension"]["phase"] == "Released", resumed_status
     restored: session_pb2.EnvironmentRuntimeStatus = await AsyncRetrying(
         stop=stop_after_delay(RUNNER_READY_SECONDS),
@@ -354,10 +350,10 @@ async def preserves_live_guest(
 
     # Exercise full capture from a restored, actively used memory mapping. A
     # cold capture alone never observes the overlapping restore and dump buffers.
-    await environment.suspend_environment(view.target)
+    await environment.suspend_environment(view)
     await wait_for_checkpoint(2)
-    await environment.resume_environment(view.target)
-    resumed_again = await wait_until_running(environment, view.target)
+    await environment.resume_environment(view)
+    resumed_again = await wait_until_running(environment, view)
     assert resumed_again.kubernetes_diagnostics.pod.uid == pod.uid
     after_second = await probe(3)
     for key in ("boot_id", "pid", "start_ticks", "marker", "cgroup", "working_set_bytes"):
@@ -366,7 +362,7 @@ async def preserves_live_guest(
     (output / "continuation.json").write_text(
         json.dumps(
             {
-                "sandbox_uid": view.target.uid,
+                "sandbox_uid": view.uid,
                 "pod_uid": pod.uid,
                 "runtime_boot_id": initial.environment_runtime_boot_id,
                 "suspended_launcher": status,

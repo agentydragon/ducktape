@@ -34,7 +34,6 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -168,6 +167,7 @@ ts_library(
     srcs = ["sandbox_console.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":client",
         ":console_text",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -338,7 +338,6 @@ ts_library(
         "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/app/frontend/transport:watch_value",
         "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:identity_pb",
     ],
 )
 
@@ -373,6 +372,7 @@ agentplane_vitest_test(
     name = "live_test",
     srcs = ["live.test.tsx"],
     deps = [
+        ":client",
         ":live",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
@@ -436,6 +436,5 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:time_ago",
         "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:identity_pb",
     ],
 )

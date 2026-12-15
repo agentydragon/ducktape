@@ -222,6 +222,7 @@ py_library(
         ":models",
         "//agentplane/app:app_service_pb2",
         "//agentplane/environments/testing:environment_inventory",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",

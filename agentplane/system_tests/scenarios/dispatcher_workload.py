@@ -37,18 +37,16 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
 
     session_id = str(uuid4())
     existing_session_id = str(agent.thread_id)
-    spec = environment_session_spec(
-        view.target.name, view.target.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY
-    )
+    spec = environment_session_spec(view.name, view.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY)
     identity = await sandbox_identity(cluster, view)
     create = json_command(
         "session-dispatcher",
         "create",
         session_id,
         "--sandbox",
-        view.target.name,
+        view.name,
         "--sandbox-uid",
-        view.target.uid,
+        view.uid,
         "--identity",
         identity.name,
         "--identity-uid",

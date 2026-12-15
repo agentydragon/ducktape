@@ -95,11 +95,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) =>
-      thread !== null &&
-      Boolean(target?.uid) &&
-      candidate.target !== undefined &&
-      candidate.target.name === target?.name &&
-      candidate.target.uid === target?.uid
+      thread !== null && Boolean(target?.uid) && candidate.name === target?.name && candidate.uid === target?.uid
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
   const [error, setError] = useState<string | null>(null);
@@ -273,8 +269,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               composerPlaceholder={composerPlaceholder}
               onOpenDeliveryHistory={openDeliveryHistory}
               onResumeSandbox={() => {
-                if (canResumeSandbox && thread && sandbox?.target) {
-                  void resumeSandbox(sandbox.target).catch((reason: unknown) => setError(displayableError(reason)));
+                if (canResumeSandbox && thread && sandbox) {
+                  void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
                 }
               }}
               traceSearch={traceSearch}

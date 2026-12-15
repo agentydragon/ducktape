@@ -1,9 +1,8 @@
 import { Accordion, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
-import { create, toJson } from "@bufbuild/protobuf";
+import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   EnvironmentDescriptorSchema,
   OperatingMode,
@@ -13,7 +12,7 @@ import {
 
 import { displayableError } from "../transport/client";
 import { SandboxResources } from "./resources";
-import { getRuntimeDiagnostics } from "./client";
+import { type EnvironmentRef, getRuntimeDiagnostics } from "./client";
 import { harnessLabel } from "../sessions/model_catalog";
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -473,14 +472,11 @@ function EnvironmentRuntimeDiagnostics({
   active: boolean;
 }): JSX.Element {
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID } = sandbox.target!;
-  const target = useMemo(
-    () => create(EnvironmentTargetSchema, { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID }),
-    [sandboxNamespace, sandboxName, sandboxUID]
-  );
+  const { name: sandboxName, uid: sandboxUID } = sandbox;
+  const target = useMemo<EnvironmentRef>(() => ({ name: sandboxName, uid: sandboxUID }), [sandboxName, sandboxUID]);
   // A re-read leaves the last outcome for this target on screen until its own outcome replaces it.
   const [outcome, setOutcome] = useState<{
-    target: EnvironmentTarget;
+    target: EnvironmentRef;
     state: EnvironmentRuntimeDiagnosticsState;
   } | null>(null);
   const [reading, setReading] = useState(false);
@@ -609,7 +605,7 @@ export function StatusView({
         <JsonView value={toJson(EnvironmentDescriptorSchema, sandbox)} />
       ) : (
         <>
-          {sandbox.target && active && <SandboxResources target={sandbox.target} active={active} />}
+          {active && <SandboxResources target={sandbox} active={active} />}
           <SandboxDetails sandbox={sandbox} onError={onError} />
           <KubernetesStatus sandbox={sandbox} />
         </>

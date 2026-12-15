@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { HttpError } from "../transport/client";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { Harness, SessionSpecSchema } from "../../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
@@ -14,7 +13,7 @@ import {
 } from "./session_client";
 
 const id = "b351b316-fdc4-4f50-a642-758992ae3323";
-const target = create(EnvironmentTargetSchema, { namespace: "team", name: "test", uid: "uid" });
+const target = { name: "test", uid: "uid" };
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([undefined, null, "", "setup"])(

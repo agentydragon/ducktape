@@ -43,7 +43,8 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
             environment_service_pb2.EnvironmentDescriptor(
-                target=target,
+                name=target.name,
+                uid=target.uid,
                 observed_state=environment_service_pb2.EnvironmentObservedState(
                     operating_mode=environment_service_pb2.OPERATING_MODE_RUNNING,
                     readiness=environment_service_pb2.Readiness(
@@ -92,7 +93,8 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
             environment_service_pb2.EnvironmentDescriptor(
-                target=target,
+                name=target.name,
+                uid=target.uid,
                 observed_state=environment_service_pb2.EnvironmentObservedState(
                     operating_mode=environment_service_pb2.OPERATING_MODE_RUNNING,
                     readiness=environment_service_pb2.Readiness(state=environment_service_pb2.READINESS_STATE_READY),

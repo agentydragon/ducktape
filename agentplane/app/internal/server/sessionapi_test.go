@@ -13,7 +13,6 @@ import (
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"google.golang.org/grpc"
 
@@ -71,16 +70,14 @@ type sessionTestPeer struct {
 
 func sessionTestSandbox() *environmentpb.EnvironmentDescriptor {
 	return &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Namespace: "test-sandboxes", Name: "demo", Uid: "uid"},
+		Name: "demo", Uid: "uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 		IdentityName:  proto.String("demo-identity"), IdentityUid: proto.String("identity-uid"),
 	}
 }
 
 func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
-	target := request.GetEnvironmentUid()
-	identity := p.sandbox.GetTarget()
-	if identity == nil || target != identity.GetUid() {
+	if request.GetEnvironmentUid() != p.sandbox.GetUid() {
 		return nil, status.Error(codes.NotFound, "requested Environment target was replaced or removed")
 	}
 	return proto.CloneOf(p.sandbox), nil
@@ -132,8 +129,8 @@ func sessionTestGateway(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	}
 	server := newHTTPServer(authentication)
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
+		SandboxPresets: config.SandboxPresets,
+		ThreadPresets:  config.ThreadPresets, Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
 	})
 	if err := handler.RegisterRoutes(server); err != nil {
 		t.Fatal(err)

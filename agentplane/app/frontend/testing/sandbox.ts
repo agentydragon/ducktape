@@ -17,7 +17,8 @@ import {
 /** A fresh Sandbox with a fixed creation time, identity, and execution account. */
 export function testSandbox(name: string, uid: string, namespace = "agentplane-test"): EnvironmentDescriptor {
   return create(EnvironmentDescriptorSchema, {
-    target: { name, uid, namespace },
+    uid,
+    name,
     executionAccount: { account: { namespace, name }, uid: `${uid}-account` },
     configuration: {},
     observedState: {
@@ -37,7 +38,7 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   sandbox.kubernetesDiagnostics!.recordStatus = { conditions: [{ type: "Ready", status: "True" }] };
   sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
-    namespace: sandbox.target!.namespace,
+    namespace: sandbox.executionAccount!.account!.namespace,
     uid: `${uid}-pod`,
     nodeName: "test-node",
     ownerReferences: [

@@ -66,16 +66,16 @@ async def vm_sandbox_turn(
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     execution_identity = await sandbox_identity(cluster, view)
     session = await session_setup_is_supervised(
-        platform, view.target.name, view.target.uid, execution_identity, harness, LOCAL_MODEL_MODELS[harness].id
+        platform, view.name, view.uid, execution_identity, harness, LOCAL_MODEL_MODELS[harness].id
     )
     with (
         tracer.start_as_current_span("system_test.turn"),
-        observe_active_turn(undeclared_outputs_dir() / "vm-artifacts", view.target.name, view.target.uid),
+        observe_active_turn(undeclared_outputs_dir() / "vm-artifacts", view.name, view.uid),
     ):
         turn, _ = await drive_scripted_turn(
             session,
             model=model,
-            command_id=f"vm-{view.target.uid}",
+            command_id=f"vm-{view.uid}",
             prompt=PING,
             shell_command=VM_SUPERVISION_PROBE,
             shell_call_id="vm-supervision",
@@ -115,7 +115,7 @@ async def vm_sandbox_turn(
     assert "SESSIONS_GRPC_OK" in platform_output, platform_turn.transcript
     assert "ENVIRONMENTS_GRPC_OK" in platform_output, platform_turn.transcript
     await runner_identity.assert_vm_runner_identity_unchanged(cluster, view.kubernetes_diagnostics.pod.name, identity)
-    uid = view.target.uid
+    uid = view.uid
     assert isinstance(uid, str)
     assert uid
     return uid

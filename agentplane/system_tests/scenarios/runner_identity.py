@@ -66,7 +66,7 @@ async def check_vm_runner_certificate(
     assert view.kubernetes_diagnostics.HasField("pod")
     identity_value = await identity(cluster, view.kubernetes_diagnostics.pod.name)
     _, credential_id = identity_value
-    await assert_certificate_issued(cluster, view.target.name, credential_id, view.target.namespace)
+    await assert_certificate_issued(cluster, view.name, credential_id, cluster.namespace)
     return identity_value
 
 

@@ -67,7 +67,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if args.IdleSuspendAfterSeconds != nil {
 		request.IdleSuspendAfter = durationpb.New(time.Duration(*args.IdleSuspendAfterSeconds) * time.Second)
 	}
-	response, err := e.environment.CreateEnvironment(ctx, request)
+	target, err := e.environment.CreateEnvironment(ctx, request)
 	if err != nil {
 		failure := launchError(err)
 		var refused *serviceexec.Refusal
@@ -78,13 +78,12 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		}
 		return Launched{}, failure
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: response.GetNamespace(), Name: response.GetName(), Uid: response.GetUid()}
-	if target.GetNamespace() != e.binding.Namespace || target.GetName() != args.Name || target.GetUid() == "" {
+	if target.GetName() != args.Name || target.GetUid() == "" {
 		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
 	}
 	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
 	switch {
-	case status.Code(err) == codes.NotFound || err == nil && (deleting(created) || created.GetTarget().GetUid() != target.GetUid() || created.GetTarget().GetName() != target.GetName() || created.GetTarget().GetNamespace() != target.GetNamespace()):
+	case status.Code(err) == codes.NotFound || err == nil && (deleting(created) || created.GetUid() != target.GetUid() || created.GetName() != target.GetName()):
 		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)
 	case err != nil:
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
@@ -234,7 +233,7 @@ func launchError(err error) error {
 
 // The Sandbox owns both records. The caller UID also pins the binding to the
 // launcher incarnation so deleting the Identity revokes its grant.
-func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, target *identitypb.EnvironmentTarget, executionUID string, grants []string) error {
+func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, target *environmentpb.CreateEnvironmentResponse, executionUID string, grants []string) error {
 	if len(grants) == 0 {
 		return nil
 	}

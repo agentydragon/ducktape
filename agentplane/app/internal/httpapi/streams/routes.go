@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -308,13 +309,12 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		sandboxHTTPErrorToRaw(w, err)
 		return
 	}
-	target := sandbox.GetTarget()
-	if target.GetUid() != uid || target.GetNamespace() != r.deps.SandboxNamespace || target.GetName() == "" {
+	if sandbox.GetUid() != uid || sandbox.GetName() == "" {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return
 	}
 	startSSE(w)
-	console, err := r.deps.Console.Open(ctx, target)
+	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: sandbox.GetName(), Uid: uid})
 	if err != nil {
 		r.consoleError(w, ctx, "Sandbox console stream failed", err)
 		return

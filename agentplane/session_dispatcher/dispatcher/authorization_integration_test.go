@@ -84,7 +84,7 @@ func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSn
 		return proto.CloneOf(i.environment), true, nil
 	}
 	environment := &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Namespace: i.sandbox.Namespace, Name: i.sandbox.Name, Uid: i.sandbox.UID},
+		Name: i.sandbox.Name, Uid: i.sandbox.UID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 	}
 	identity := i.identity

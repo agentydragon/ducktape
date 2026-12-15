@@ -214,7 +214,7 @@ func (p *orchestrationProfilePeer) count(suffix string) int {
 func (p *orchestrationProfilePeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	p.mu.Lock()
 	env := p.environments[request.GetEnvironmentUid()]
-	rejected := env.GetTarget().GetName() == p.rejectEnvironmentName
+	rejected := env.GetName() == p.rejectEnvironmentName
 	p.mu.Unlock()
 	if rejected {
 		return nil, status.Error(codes.PermissionDenied, "caller cannot read this Sandbox")

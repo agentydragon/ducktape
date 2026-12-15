@@ -23,8 +23,8 @@ from uuid import uuid4
 
 from google.protobuf.json_format import MessageToDict
 
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.environment_transport import is_ready
@@ -131,7 +131,7 @@ async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
     # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
-    record = await live_registration(cluster, view.target.name)
+    record = await live_registration(cluster, view.name)
     credential, uri = record["status"]["secretName"], record["status"]["uri"]
 
     impostor = await _cluster_ca_leaf(cluster, uri)
@@ -221,7 +221,7 @@ async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
             f"a cluster-internal-ca leaf naming {_RUNTIME_PROXY_URI} authenticated to a runner's control listener"
         )
     # The Controller's independent Runtime observation still reports the Sandbox Ready.
-    await _wait_ready(cluster, view.target)
+    await _wait_ready(cluster, view)
 
 
 # Where the impostor Sandbox's Runtime reads its serving certificate: a Secret volume, which kubelet
@@ -231,7 +231,7 @@ _RUNTIME_CONFIG_VOLUME = "environment-runtime-config"
 _RUNTIME_CONFIG_KEY = "environment-runtime.json"
 
 
-async def _wait_ready(cluster: Cluster, target: identity_pb2.EnvironmentTarget) -> None:
+async def _wait_ready(cluster: Cluster, target: EnvironmentRef) -> None:
     async with native_environment_client(cluster) as environment:
         await environment.wait_for_environment(target, is_ready, timeout_s=READY_SECONDS)
 
@@ -346,4 +346,4 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         await _put_tls_secret(cluster, name, *own)
         await environment.wait_for_environment(target, is_ready, timeout_s=IMPOSTOR_READY_SECONDS)
     # The Controller's independent observer still sees the healthy Runtime.
-    await _wait_ready(cluster, view.target)
+    await _wait_ready(cluster, view)

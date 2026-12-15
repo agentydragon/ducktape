@@ -219,10 +219,10 @@ export function IdentityPage({
             )}
             {sandboxInventoryFresh(inventory) && sandboxes?.length === 0 && <Text size="sm">None</Text>}
             {sandboxes?.map(
-              ({ target }) =>
-                target && (
-                  <Anchor size="sm" key={target.uid} href={`/#/sandboxes/${encodeURIComponent(target.name)}`}>
-                    {target.name}
+              ({ name, uid }) =>
+                name && (
+                  <Anchor size="sm" key={uid} href={`/#/sandboxes/${encodeURIComponent(name)}`}>
+                    {name}
                   </Anchor>
                 )
             )}

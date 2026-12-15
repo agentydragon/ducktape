@@ -76,7 +76,7 @@ func (a *commands) createEnvironmentCommand() *cobra.Command {
 		if a.JSON() {
 			return a.writeProtoJSON(target)
 		}
-		_, err = fmt.Fprintf(a.Stdout(), "%s/%s uid=%s\n", target.Namespace, target.Name, target.Uid)
+		_, err = fmt.Fprintf(a.Stdout(), "%s uid=%s\n", target.Name, target.Uid)
 		return err
 	})}
 	cmd.Flags().StringVar(&r.Template, "template", "", "runtime template")

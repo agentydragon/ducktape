@@ -640,7 +640,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
-		if err == nil && (descriptor.GetTarget().GetUid() != target.GetUid() ||
+		if err == nil && (descriptor.GetUid() != target.GetUid() ||
 			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
 			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)
 		}

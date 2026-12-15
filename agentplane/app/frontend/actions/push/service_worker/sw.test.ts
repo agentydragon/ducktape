@@ -453,7 +453,7 @@ describe("service worker notifications", () => {
       title: "Change a Session setting",
       description: "Apply a setting to future turns.",
       arguments: {
-        target: { name: "review-box", namespace: "agentplane", uid: "sandbox-uid" },
+        target: { name: "review-box", uid: "sandbox-uid" },
         session_id: "81000000-0000-4000-8000-000000000001",
         command_id: "81000000-0000-4000-8000-000000000002",
         ...change,

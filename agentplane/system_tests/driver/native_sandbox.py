@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from types import TracebackType
 
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -27,16 +28,16 @@ from agentplane.system_tests.driver.tracing import tracer
 
 
 async def wait_until_running(
-    environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget
+    environment: EnvironmentServiceClient, target: EnvironmentRef
 ) -> environment_service_pb2.EnvironmentDescriptor:
-    if not target.namespace or not target.name or not target.uid:
-        raise ValueError("complete EnvironmentService target handle is required")
+    if not target.name or not target.uid:
+        raise ValueError("an Environment name and UID are required")
     async with asyncio.timeout(SANDBOX_READY_SECONDS), aclosing(environment.environment_snapshots()) as snapshots:
         async for snapshot in snapshots:
             for view in snapshot:
-                if view.target.namespace != target.namespace or view.target.name != target.name:
+                if view.name != target.name:
                     continue
-                if view.target.uid != target.uid:
+                if view.uid != target.uid:
                     raise RuntimeError(f"Sandbox {target.name} was replaced before Ready")
                 if (
                     view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING

@@ -181,8 +181,8 @@ func Run(ctx context.Context, config settings.Config) error {
 
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
+		SandboxPresets: config.SandboxPresets,
+		ThreadPresets:  config.ThreadPresets, Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
