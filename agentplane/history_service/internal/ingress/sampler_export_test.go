@@ -534,7 +534,7 @@ func testLegacyHTTPPruning(t *testing.T, retire bool) {
 		SamplerServiceActor: transport.CentralSamplerURI, HTTPBodyRetention: &storage.HTTPBodyRetentionPolicy{},
 		EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: packer},
 	})
-	result, err := pruner.PruneLegacyHTTPBodies(ctx, uuid.MustParse(id), true, func(context.Context, int64) error { return nil })
+	result, err := pruner.PruneLegacyHTTPBodies(ctx, uuid.MustParse(id), nil, true, func(context.Context, int64) error { return nil })
 	if err != nil || result.Bodies != 2 {
 		t.Fatalf("History cleanup = %+v, %v", result, err)
 	}
