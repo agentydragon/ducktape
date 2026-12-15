@@ -23,6 +23,18 @@ function source(writes, reverse = false) {
     export function mark(value) { live = value; return value; }`;
 }
 
+function aliasSource(kind) {
+  return `
+    export async function start() {
+      const delta = await Promise.resolve(2);
+      return alias + delta;
+    }
+    export const result = start();
+    export ${kind} seed = 32;
+    export const spare = 5;
+    export const alias = seed;`;
+}
+
 async function observe(file, expected) {
   const api = await import(pathToFileURL(file));
   assert.equal(api.alias, 5);
@@ -63,3 +75,53 @@ for (const writes of [false, true]) {
     }
   });
 }
+
+test("exchange an initialized alias after suspension", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-alias-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(entry, aliasSource("var"));
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2, 4], importOrder: [] }])
+  );
+  const original = await import(pathToFileURL(entry));
+  assert.equal(original.alias, 32);
+  assert.equal(await original.result, 34);
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "alias"]);
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+  const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  assert.equal(candidate.alias, 32);
+  assert.equal(await candidate.result, 34);
+});
+
+test("refuse moving the alias ahead of its lexical source", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-tdz-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(entry, aliasSource("const"));
+  const original = await import(pathToFileURL(entry));
+  assert.equal(await original.result, 34);
+  // With seed first, the reached-state proof still works for a lexical source.
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "lexical"]);
+  // Leave seed behind: the alias now reads an uninitialized binding.
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 4], importOrder: ["entry.mjs"] }])
+  );
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).status, "rejected");
+  assert.equal(existsSync(out), false);
+});
