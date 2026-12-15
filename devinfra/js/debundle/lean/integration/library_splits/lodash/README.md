@@ -1,7 +1,7 @@
 # Strict lodash-es startup boundary
 
 `//devinfra/js/debundle/lean/integration/library_splits:lodash_split_test`
-requests the `arrayMap` and `baseSlice` move on the entire pinned bundle.
+applies the [hand-written spec](config.yaml) to the complete minified bundle.
 The **strict run** currently checks a refusal. The move proves all outcomes, but the
 reference world stops at `Function.prototype.toString`. Builtin source text
 is implementation-defined. The strict run produces no startup certificate or files.
@@ -14,10 +14,17 @@ at entry and exit, then compares public API results with the ordinary import.
 These samples do not establish continued absence or supply source text to
 the checker.
 
-A **placement-only preview** uses the same input and move in a separate
+A **placement-only preview** uses the same input and spec in a separate
 directory. The test loads its entry, requires multiple modules in the graph
 and compares `chunk` and `groupBy` results with the original in Node.
 It checks that the preview has no startup certificate.
+
+The preview recovers 103 of 470 named functions. A separate comparison
+against the [source map](https://app.buildbuddy.io/invocation/566bb557-b9db-4731-8b55-67fbd267c64d)
+matched all 103 to their upstream root files, including the leading underscores
+on private helpers. Emitted paths use lowercase names. This is partial recovery:
+the bundle draws on 602 sources. Eager initialization, aliases, prototype
+assignments and closures that need private entry bindings remain in the entry.
 
 A normal run requires support for the source inspection in that same
 realm. Later obstacles, including clock reads, remain untested on this

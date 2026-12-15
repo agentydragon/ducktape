@@ -1,1 +1,1 @@
-lodash.mjs
+lodash.min.mjs

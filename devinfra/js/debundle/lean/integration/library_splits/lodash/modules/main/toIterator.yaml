@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      function toIterator() { return this; }
+    bindings: [toIterator]
