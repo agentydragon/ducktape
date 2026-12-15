@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CallbackHandle
 public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Definition
 public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
@@ -76,6 +77,24 @@ theorem thrown_view {s : State W} {a : Addr} {o : Obj} (atObj : s.objAt a = some
     (Val.obj a).engineError = false ∧ View s (.obj a) (.obj a) = some (.inl o) := by
   have exposed : Exposed s (.obj a) (.obj a) := .thrown (by simp [Val.nodes])
   exact ⟨rfl, by simp [View, exposed, content, atObj]⟩
+
+/-- A primitive descriptor fails before any field access, for every choice
+of getter evaluator. The thrown value exposes a fresh object with the realm's
+TypeError prototype. Existing objects, including that prototype, survive. -/
+theorem toDesc_primitive_fresh (call : Call W) (value : Primitive) (s : State W) {objs proto}
+    (row : s.heap[s.region]? = some objs)
+    (found : prototype? W.errorRealm (some .type) = some proto) :
+    ∃ a t, toDesc call value.val s = .throw (.obj a) t ∧
+      a.region = s.region ∧ s.objAt a = none ∧
+      View t (.obj a) (.obj a) = some (.inl (descriptorFailure proto)) ∧
+      ∀ b o, s.objAt b = some o → t.objAt b = some o := by
+  have made : ∃ a t, alloc (descriptorFailure proto) s = .ok a t := by simp [alloc, row]
+  obtain ⟨a, t, step⟩ := made
+  obtain ⟨fresh, kept⟩ := alloc_ok step
+  refine ⟨a, t, ?_, alloc_region step, fresh, (thrown_view (alloc_objAt step)).2, kept.objs⟩
+  have input : descriptorInput value.val s = .throw (.obj a) t := by
+    cases value <;> simp only [Primitive.val, descriptorInput, rejectDescriptor, found, M.bind_apply, step] <;> rfl
+  rw [toDesc, M.bind_apply, input]
 
 end CoreJS.Error
 

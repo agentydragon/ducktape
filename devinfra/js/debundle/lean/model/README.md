@@ -271,11 +271,11 @@ branches, and it is not general Test262 coverage.
 
 The shared runner executes each selected case as strict code with
 `corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
-world, which runs the modeled built-ins and rejects recordings. Node runs the
-strict and sloppy controls separately. [`ast_ecmascript_test`](BUILD.bazel)
-checks that only the ordinary `--ast` replay can satisfy a deliberately incorrect
-assertion using a recorded result, and that missing entropy stops execution
-even inside a catch clause.
+world with the standard error realm. It runs the modeled built-ins and rejects
+recordings. Node runs the strict and sloppy controls separately.
+[`ast_ecmascript_test`](BUILD.bazel) checks that only the ordinary `--ast`
+replay can satisfy a deliberately incorrect assertion using a recorded
+result, and that missing entropy stops execution even inside a catch clause.
 
 [`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
 `String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
@@ -292,12 +292,21 @@ the runner reports a `genuine mismatch`. The
 [`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
 
 [`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
-archive, parser, and minimal harness for four unmodified ordinary-object cases.
-They check configurable data-to-accessor and accessor-to-data changes, including
-the resulting default attributes, plus the permitted `set: undefined` and
-`get: undefined` updates on non-configurable accessors. Rejections that require
-Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
-model still treats these descriptor failures as opaque diagnostics.
+archive, parser and minimal harness for 25 unmodified cases. Four check changes
+between data and accessor properties, default attributes and permitted updates
+on non-configurable accessors. The other 21 check that
+[`ToPropertyDescriptor`](https://tc39.es/ecma262/#sec-topropertydescriptor)
+throws a `TypeError` for primitive descriptors, descriptors mixing data and
+accessor fields, and accessors that are neither callable nor `undefined`.
+
+With a native error realm, each such rejection allocates a fresh object that
+inherits from the live `TypeError.prototype`.
+[The standalone runner test](ast_ecmascript_test.mjs) compares identity,
+rethrow and getter order with Node. An invalid `get` prevents the `set` read.
+If reading `set` throws, that exception takes precedence over the final
+data/accessor conflict. Reading the engine-specific `message` or `stack` stops
+evaluation. Worlds without a native error snapshot and failures when applying
+a converted descriptor still use opaque diagnostics.
 
 [`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and

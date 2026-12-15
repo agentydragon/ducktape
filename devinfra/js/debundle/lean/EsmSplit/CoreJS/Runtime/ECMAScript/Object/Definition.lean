@@ -10,9 +10,35 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- `ToPropertyDescriptor`: the fields are read in the specified order, and reading one may run a getter. -/
+/-- [NativeError instances](https://tc39.es/ecma262/#sec-properties-of-nativeerror-instances)
+inherit from the realm prototype. Neither the engine's message nor a stack
+trace is specified here. Stop on either observation, including own reads. -/
+def Error.descriptorFailure (proto : Addr) : Obj :=
+  let err := Error.object proto none
+  { err with props := ("message", .unobserved) :: err.props }
+
+/-- [Throw an exception](https://tc39.es/ecma262/#sec-throw-an-exception).
+Allocate once at the failing step, without looking up or calling the current
+TypeError binding. A world without a native prototype keeps its diagnostic. -/
+def rejectDescriptor {α : Type} (diagnostic : String) : M W α :=
+  match Error.prototype? W.errorRealm (some .type) with
+  | none => throwErr .type diagnostic
+  | some proto => do
+    let address ← alloc (Error.descriptorFailure proto)
+    throwVal (.obj address)
+
+def descriptorInput (v : Val) : M W Addr :=
+  match v with
+  | .obj .. | .error .. | .host .. => requireObj "property description" v
+  | _ => rejectDescriptor "property description is not an object"
+
+/-- [ToPropertyDescriptor](https://tc39.es/ecma262/#sec-topropertydescriptor).
+For modeled descriptors, read each present field in order, including inherited
+getters. Reject a bad getter before looking for a setter. Check for a mixture
+of data and accessor fields only after both reads. Opaque host values and
+unsupported lookups stop before a rejection can be inferred. -/
 def toDesc (call : Call W) (v : Val) : M W Desc := do
-  let a ← requireObj "property description" v
+  let a ← descriptorInput v
   let field (k : String) : M W (Option Val) := do
     if (← lookupProp a k).isSome then
       some <$> getProp call v (.str k)
@@ -28,13 +54,15 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
     match ← field k with
     | some (.host name) =>
       unknown s!"host value {name} is inspected"
+    | some (.error ..) =>
+      unknown "an engine error is inspected"
     | some .undef =>
       pure (some .undef)
     | some f =>
       if isCallable (← getState) f then
         pure (some f)
       else
-        throwErr .type s!"{k}ter must be a function"
+        rejectDescriptor s!"{k}ter must be a function"
     | none =>
       pure none
   let enumerable ← flag "enumerable"
@@ -44,7 +72,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let get ← callable "get"
   let set ← callable "set"
   if (get.isSome || set.isSome) && (value.isSome || writable.isSome) then
-    throwErr .type "a property descriptor has both accessors and a value"
+    rejectDescriptor "a property descriptor has both accessors and a value"
   else
     pure { value, writable, get, set, enumerable, configurable }
 
