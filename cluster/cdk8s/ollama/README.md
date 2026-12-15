@@ -2,15 +2,17 @@
 
 ## TabbyAPI
 
-TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68-bit and can switch to the
-self-calibrated 3.18-bit or abliterated 2.50-bit checkpoint by request. All three use the two 5090s, a configured
-262,144-token context, and one generation slot. TabbyAPI switches checkpoints
+TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68 bpw. The same server
+can load the 3.18 bpw or abliterated 2.50 bpw Flash-Next checkpoint, or
+Qwen4-35B-A3B EXL3 5.13 bpw. Flash-Next uses 262,144 tokens. Qwen4 uses
+1,048,576 tokens including generation. All four share one generation slot
+and the same two 5090s. TabbyAPI switches checkpoints
 by reloading weights from NVMe. Its model-loading lock does not cover the whole
 interval between preparing a request and starting its generation, so concurrent
 requests for different checkpoints can race with a switch. Matching prompt
 prefixes can be restored from the NVMe cache after the switch.
 
-Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v3)
+Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v4)
 as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
 `/app`. The serving container uses the upstream parent commit’s CUDA 12 image for Python,
 PyTorch and ExLlamaV3. When updating the fork, check its runtime requirements against that image.
@@ -25,6 +27,17 @@ retains those files across pod replacement. Keep its directory accessible
 only to the host owner and TabbyAPI's UID 0. See the
 [211K-prefix measurements](../../docs/inference/runs/2026-11-19_tabby_prefix_cache/README.md)
 and [directory setup](prefix-cache-probe.md#prepare-the-gitops-rollout).
+
+### Qwen4
+
+Send Chat Completions with model `qwen4-exl3-513` through the same
+`tabbyapi-model-switching.ollama.svc:5000` Service as Flash-Next.
+Qwen4 uses its native template and defaults to high reasoning. It also
+accepts `low` and `xhigh`. Agentplane sends top_p 0.95 and top_k 20 per request.
+Other clients should supply these values explicitly. Qwen4's 19.4 GiB
+n-gram table loads into system RAM.
+
+### Flash-Next
 
 With the original 28/30 GiB loader budgets, a 137K-token prefill ran out of
 memory with about 200 MiB free on GPU 0 and 11.3 GiB free on GPU 1. The
@@ -51,15 +64,15 @@ On wyrm2, rugged, iguana and atlas, Home Manager exposes these routes to OpenCod
 opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
 ```
 
-Each machine has its own `atlas-inference-<machine>` virtual key permitting only the three
-TabbyAPI routes. Flux and that machine read its SOPS Secret; OpenCode reads the decrypted
-file at runtime.
+Each machine has its own `atlas-inference-<machine>` virtual key for the three
+Flash-Next routes. The Qwen4 grant is specific to Wyrm2. Flux and each
+machine read its SOPS Secret. OpenCode reads the decrypted file at runtime.
 For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
 The routes share a generation slot, and switching checkpoints reloads weights and can
 disrupt concurrent requests.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
-on the wyrm2 NVMe read-only. The ConfigMap overlays a chat template that supports
+on the wyrm2 NVMe read-only. For Flash-Next only, the ConfigMap overlays a chat template that supports
 mid-conversation system messages and maps the established `high` effort to
 Qwen's `xhigh`.
 
@@ -94,6 +107,13 @@ and renames it before Flux rolls Tabby. Follow the download with
 The candidate uses a 26/30 GiB GPU split to accommodate the larger weights.
 A [261K-token cold prefill](../../docs/inference/runs/2026-12-04_tabby_318/README.md#cold-prefix-and-gpu-headroom)
 left at least 2,010/1,708 MiB free on GPUs 0/1 at one-second sampling intervals.
+
+The `stage-qwen4-34fe0e01` Job uses the same verification and rename procedure
+for the [Qwen4 5.13 bpw snapshot](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3/tree/34fe0e015c89c25f80704ef724f48934e90dca70)
+under `tabbyapi-checkpoints/qwen4-exl3-513`. Allow 43 GiB for a new copy.
+On a fork upgrade, check both the TabbyAPI Image workflow and the init
+container tag in `cluster/k8s/ollama/image-pins/kustomization.yaml`.
+The source image and CUDA runtime have independent pins.
 
 The abliterated model quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
 The ablation is in the model weights. The download includes the MTP weights and

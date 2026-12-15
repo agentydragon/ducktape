@@ -1,4 +1,4 @@
-"""TabbyAPI serving the staged EXL3 Flash-Next checkpoints on wyrm2."""
+"""TabbyAPI serving the staged Qwen3.8 and Qwen4 EXL3 checkpoints on wyrm2."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
@@ -21,20 +21,26 @@ from model_catalog.catalog import TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED
 
 _NODE = "wyrm2"
 _SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
-# CUDA 12 image published for 4d49d47, the fork's upstream parent.
-_CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
+# CUDA 12 image for 9c60108, the fork's upstream parent. Includes ExLlamaV3 1.7.4.
+_CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3"
+# Keep the download tools pinned independently. Changing the serving runtime should
+# not force Flux to recreate completed checkpoint Jobs and rehash their weights.
+_STAGING_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
 assert TABBYAPI_QWEN_318.upstream_model is not None
 _MODEL_318 = TABBYAPI_QWEN_318.upstream_model
 _REVISION_318 = "2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c"
+_QWEN4 = "qwen4-exl3-513"
+_QWEN4_REVISION = "34fe0e015c89c25f80704ef724f48934e90dca70"
 STAGING_NAMESPACE = "tabbyapi-checkpoints"
 _MODELS_ROOT = "/games/llm-models"
-_CHECKPOINTS = (
+_FLASH_NEXT = (
     ("weights", MODEL_NAME, "tabbyapi-flash-next", "100Gi"),
     ("weights-318", _MODEL_318, "tabbyapi-flash-next-318", "100Gi"),
     ("abliterated-weights", _ABLITERATED_MODEL, "tabbyapi-flash-next-abliterated", "61Gi"),
 )
+_CHECKPOINTS = (*_FLASH_NEXT, ("weights-qwen4", _QWEN4, "tabbyapi-qwen4-513", "43Gi"))
 _PREFIX_CACHE = "tabbyapi-prefix-cache"
 _PREFIX_CACHE_PATH = "/prefix-cache"
 _HOSTNAME_LABEL = "kubernetes.io/hostname"
@@ -90,12 +96,39 @@ def checkpoint_chart(app: App) -> Chart:
     namespaces.namespace(chart, "namespace", name=STAGING_NAMESPACE, vpa=namespaces.Vpa.DISABLED)
     claim = "checkpoint-staging"
     _local_claim(chart, _MODELS_ROOT, claim, "100Gi", STAGING_NAMESPACE)
+    _stage(
+        chart,
+        claim,
+        name="stage-318",
+        model=_MODEL_318,
+        repo="turboderp/Qwen3.8-Flash-Next-exl3",
+        revision=_REVISION_318,
+        # Leave desktop headroom on GPU 0 while placing the larger experts.
+        config="model:\n  gpu_split: [26, 30]\n",
+    )
+    _stage(
+        chart,
+        claim,
+        name="stage-qwen4",
+        model=_QWEN4,
+        repo="turboderp/Qwen4-35B-A3B-exl3",
+        revision=_QWEN4_REVISION,
+        config="""model:
+  max_seq_len: 1048576
+  cache_size: 1056768
+  ngram_ram: true
+""",
+    )
+    return chart
+
+
+def _stage(chart: Chart, claim: str, *, name: str, model: str, repo: str, revision: str, config: str) -> None:
     script = (Runfiles.CreateOrRaise().root() / _SOURCE_DIR / "stage_tabbyapi_checkpoint.sh").read_text()
     k8s.KubeJob(
         chart,
-        "stage-318",
+        name,
         metadata=k8s.ObjectMeta(
-            name=f"stage-318-{_REVISION_318[:8]}",
+            name=f"{name}-{revision[:8]}",
             namespace=STAGING_NAMESPACE,
             annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"},
         ),
@@ -110,21 +143,11 @@ def checkpoint_chart(app: App) -> Chart:
                     containers=[
                         k8s.Container(
                             name="download",
-                            image=_CUDA_IMAGE,
-                            command=[
-                                "bash",
-                                "-c",
-                                script,
-                                "stage",
-                                "/staging",
-                                _MODEL_318,
-                                "turboderp/Qwen3.8-Flash-Next-exl3",
-                                _REVISION_318,
-                            ],
+                            image=_STAGING_IMAGE,
+                            command=["bash", "-c", script, "stage", "/staging", model, repo, revision],
                             env=[
                                 k8s.EnvVar(name="HF_HOME", value="/tmp/huggingface"),
-                                # Leave desktop headroom on GPU 0 while placing the larger experts.
-                                k8s.EnvVar(name="TABBY_MODEL_CONFIG", value="model:\n  gpu_split: [26, 30]\n"),
+                                k8s.EnvVar(name="TABBY_MODEL_CONFIG", value=config),
                             ],
                             resources=k8s.ResourceRequirements(
                                 requests=quantities({"cpu": "100m", "memory": "512Mi"}),
@@ -150,7 +173,6 @@ def checkpoint_chart(app: App) -> Chart:
             ),
         ),
     )
-    return chart
 
 
 def _deploy(scope: Construct, config: ConfigMap) -> None:
@@ -222,7 +244,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                                         sub_path="chat_template.jinja",
                                         read_only=True,
                                     )
-                                    for _, name, _, _ in _CHECKPOINTS
+                                    for _, name, _, _ in _FLASH_NEXT
                                 ],
                                 k8s.VolumeMount(name=_PREFIX_CACHE, mount_path=_PREFIX_CACHE_PATH),
                                 k8s.VolumeMount(name="shm", mount_path="/dev/shm"),
@@ -271,7 +293,7 @@ def add_tabbyapi(scope: Construct) -> None:
         },
     )
     for _, name, claim, capacity in _CHECKPOINTS:
-        root = f"{_MODELS_ROOT}/{STAGING_NAMESPACE}" if name == _MODEL_318 else _MODELS_ROOT
+        root = f"{_MODELS_ROOT}/{STAGING_NAMESPACE}" if name in {_MODEL_318, _QWEN4} else _MODELS_ROOT
         _local_claim(scope, f"{root}/{name}", claim, capacity)
     _local_claim(scope, "/games/tabbyapi-prefix-cache", _PREFIX_CACHE, "16Gi")
     _deploy(scope, config)
