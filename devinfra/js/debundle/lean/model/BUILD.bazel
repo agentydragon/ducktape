@@ -501,7 +501,9 @@ executable_test(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
 

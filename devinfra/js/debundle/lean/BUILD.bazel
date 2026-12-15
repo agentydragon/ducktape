@@ -1487,7 +1487,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_native_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/NativeCalls.lean"],
     module_system = True,
-    deps = [":corejs_world"],
+    deps = [
+        ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_world",
+    ],
 )
 
 lean_library(
