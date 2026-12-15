@@ -453,6 +453,9 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[strin
 		if len(option.ReasoningEfforts) != len(uniqueStrings(option.ReasoningEfforts)) {
 			return fmt.Errorf("model %q has duplicate reasoning efforts", option.Model)
 		}
+		if option.DefaultReasoningEffort != nil && !slices.Contains(option.ReasoningEfforts, *option.DefaultReasoningEffort) {
+			return fmt.Errorf("model %q default reasoning effort %q is not supported", option.Model, *option.DefaultReasoningEffort)
+		}
 		known[option.Model] = option
 	}
 	_, hasClaude := catalog.Harnesses["HARNESS_CLAUDE"]

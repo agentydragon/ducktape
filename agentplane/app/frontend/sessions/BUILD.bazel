@@ -40,6 +40,15 @@ ts_library(
     ],
 )
 
+agentplane_vitest_test(
+    name = "model_catalog_test",
+    srcs = ["model_catalog.test.ts"],
+    deps = [
+        ":model_catalog",
+        "//:node_modules/vitest",
+    ],
+)
+
 ts_library(
     name = "chronological_debug",
     srcs = ["chronological_debug.tsx"],

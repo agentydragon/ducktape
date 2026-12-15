@@ -165,6 +165,21 @@ data:
         model_info:
           mode: chat
           supports_function_calling: true
+      - model_name: llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+        litellm_params:
+          model: openai/qwen4
+          api_base: http://qwen4.ollama.svc:5000/v1
+          api_key: llamacpp
+          timeout: 900
+          stream_timeout: 900
+          allowed_openai_params:
+            - reasoning_effort
+        model_info:
+          mode: chat
+          supports_function_calling: true
+          max_input_tokens: 1015808
+          max_output_tokens: 32768
+          max_tokens: 32768
       - model_name: rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
         litellm_params:
           model: openai/rugged-qwen3-4b-instruct-2507-q4_K_M

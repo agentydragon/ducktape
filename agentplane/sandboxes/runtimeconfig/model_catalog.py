@@ -23,6 +23,9 @@ class ModelOption(BaseModel):
     reasoning_efforts: list[str] = Field(
         description="Reasoning effort values configured for this model; empty means unsupported."
     )
+    default_reasoning_effort: str | None = Field(
+        default=None, description="The initial reasoning effort selected for a new thread, when supported."
+    )
 
 
 class ModelCatalog(BaseModel):
@@ -42,6 +45,14 @@ class ModelCatalog(BaseModel):
         for option in self.models:
             if len(option.reasoning_efforts) != len(set(option.reasoning_efforts)):
                 raise ValueError(f"Model {option.model!r} has duplicate reasoning efforts")
+            if (
+                option.default_reasoning_effort is not None
+                and option.default_reasoning_effort not in option.reasoning_efforts
+            ):
+                raise ValueError(
+                    f"Model {option.model!r} default reasoning effort {option.default_reasoning_effort!r} "
+                    f"is not in reasoning_efforts {option.reasoning_efforts}"
+                )
         for harness, referenced in self.harnesses.items():
             if unknown := [model for model in referenced if model not in known]:
                 raise ValueError(f"{harness} references models outside ModelCatalog.models: {unknown}")

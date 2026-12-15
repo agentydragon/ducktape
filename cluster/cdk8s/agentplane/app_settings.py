@@ -81,6 +81,7 @@ _PICKER_PROVIDER_NAMES = {
     Provider.ANTIGRAVITY: "Google Antigravity",
     Provider.OLLAMA: "cluster Ollama",
     Provider.TABBYAPI: "TabbyAPI",
+    Provider.LLAMACPP: "llama.cpp",
 }
 
 
@@ -100,7 +101,10 @@ def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
 def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> ModelCatalog:
     options = {
         route.id: ModelOption(
-            model=route.id, display_name=_picker_model_name(route), reasoning_efforts=_reasoning_efforts(route, models)
+            model=route.id,
+            display_name=_picker_model_name(route),
+            reasoning_efforts=_reasoning_efforts(route, models),
+            default_reasoning_effort=route.default_reasoning_effort,
         )
         for route in models.all
     }
@@ -117,6 +121,7 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
                     model=model_id,
                     display_name=f"{_picker_model_name(route)} Chat Completions",
                     reasoning_efforts=list(route.reasoning_efforts),
+                    default_reasoning_effort=route.default_reasoning_effort,
                 )
             sampler_ids.append(model_id)
         harnesses[Harness.CENTRAL_SAMPLER] = sampler_ids

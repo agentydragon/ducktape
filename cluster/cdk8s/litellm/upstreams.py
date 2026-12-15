@@ -13,6 +13,7 @@ from model_catalog.catalog import (
     GOOGLE_GENERATE,
     GROQ_CHAT,
     GROQ_TRANSCRIBE,
+    LLAMACPP_CHAT,
     MISTRAL_CHAT,
     OLLAMA_EMBED,
     OLLAMA_NATIVE,
@@ -56,6 +57,7 @@ UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
         api_base="https://app.tana.inc/functions", api_key="os.environ/TANA_FIREBASE_REFRESH_TOKEN"
     ),
     TABBYAPI_CHAT: UpstreamBinding(api_base=tabby_endpoint.SWITCHING_API_BASE, api_key="tabbyapi"),
+    LLAMACPP_CHAT: UpstreamBinding(api_base=tabby_endpoint.QWEN4_API_BASE, api_key="llamacpp"),
     OLLAMA_NATIVE: UpstreamBinding(api_base=_OLLAMA_BASE, api_key=None),
     OLLAMA_OPENAI: UpstreamBinding(api_base=f"{_OLLAMA_BASE}/v1", api_key="ollama"),
     RUGGED_LOCAL_OPENAI: UpstreamBinding(

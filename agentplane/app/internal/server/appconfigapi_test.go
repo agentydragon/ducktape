@@ -24,7 +24,9 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	// Nil slices (HARNESS_CLAUDE models, the preset's PolicySets) must reach the browser as [], not null.
 	config := settings.Config{
 		Models: runtimeconfig.ModelCatalog{
-			Models: []runtimeconfig.ModelOption{{Model: "model-a", DisplayName: "Model A", ReasoningEfforts: []string{"low", "high"}}},
+			Models: []runtimeconfig.ModelOption{{
+				Model: "model-a", DisplayName: "Model A", ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: new("high"),
+			}},
 			Harnesses: map[string][]string{
 				"HARNESS_CODEX":  {"model-a"},
 				"HARNESS_CLAUDE": nil,
@@ -74,7 +76,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}{
 		{
 			path: "/upstream/app-config/v1/models",
-			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"]}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
+			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{
 			path: "/upstream/app-config/v1/presets",

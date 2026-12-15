@@ -43,7 +43,7 @@ from cluster.cdk8s.agentplane.model_selections import (
     chat_completions_id,
 )
 from cluster.cdk8s.testing.manifests import find_resource
-from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
+from model_catalog.catalog import OPENAI_API_ROUTES, QWEN4_35B_A3B, Provider, TokenLimits
 
 
 def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
@@ -119,7 +119,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
     qwen_chat_ids = {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+        for route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, QWEN4_35B_A3B)
     }
     assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == qwen_chat_ids
     assert all(
@@ -346,6 +347,21 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
             assert set(option.reasoning_efforts) <= sampler[option.model].reasoning_efforts
 
 
+def test_qwen4_chat_picker_and_context() -> None:
+    assert staging.ENV.app is not None
+    assert staging.ENV.central_sampler is not None
+    catalog = staging.ENV.app.config.models
+    name = QWEN4_35B_A3B.id
+    assert {harness for harness, choices in catalog.harnesses.items() if name in choices} == {Harness.CENTRAL_SAMPLER}
+    [option] = [entry for entry in catalog.models if entry.model == name]
+    assert option.default_reasoning_effort == "high"
+    assert set(option.reasoning_efforts) == {"low", "high", "xhigh"}
+    model = staging.ENV.central_sampler.models[name]
+    assert model.response_header_timeout_seconds == 900
+    assert model.auto_compact_tokens == 1_048_576 - 65_536
+    assert "medium" not in model.reasoning_efforts
+
+
 def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     assert staging.ENV.central_sampler is not None
     models = staging.ENV.central_sampler.models
@@ -356,12 +372,13 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
-        if route in TABBY_FLASH_NEXT_CHAT_ROUTES:
+        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, QWEN4_35B_A3B):
             assert model.chat_sampling == ChatSamplingConfig(top_p=0.95, top_k=20)
         else:
             assert model.chat_sampling is None
     qwen_chat_ids = {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+        for route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, QWEN4_35B_A3B)
     }
     assert {model_id for model_id, model in models.items() if model.chat_sampling is not None} == qwen_chat_ids
     for route in STAGING_APP_MODELS.central_sampler:

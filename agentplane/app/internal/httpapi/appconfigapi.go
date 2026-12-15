@@ -76,7 +76,7 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 	for _, model := range h.config.Models.Models {
 		response.Models = append(response.Models, &apppb.ModelOption{
 			Model: model.Model, DisplayName: model.DisplayName,
-			ReasoningEfforts: model.ReasoningEfforts,
+			ReasoningEfforts: model.ReasoningEfforts, DefaultReasoningEffort: model.DefaultReasoningEffort,
 		})
 	}
 

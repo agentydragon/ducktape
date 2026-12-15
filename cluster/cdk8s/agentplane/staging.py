@@ -149,6 +149,7 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
 from cluster.cdk8s.agentplane.model_selections import (
+    QWEN4_CHAT_ROUTES,
     STAGING_APP_MODELS,
     TABBY_FLASH_NEXT_CHAT_ROUTES,
     chat_completions_id,
@@ -188,6 +189,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     GPT6_3_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
+    QWEN4_AUTO_COMPACT_TOKENS,
     TABBYAPI_QWEN_STOCK,
     Provider,
     Route,
@@ -849,11 +851,17 @@ def environment() -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
+                    response_header_timeout_seconds=(
+                        900
+                        if route in QWEN4_CHAT_ROUTES
+                        else 360
+                        if route.upstream.provider == Provider.TABBYAPI
+                        else None
+                    ),
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
-                    auto_compact_tokens=192 * 1024,
+                    auto_compact_tokens=QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024,
                     chat_compaction=ChatCompactionConfig(
                         max_tokens=8_192,
                         keep_recent_tokens=16_000,
@@ -873,10 +881,12 @@ def environment() -> Environment:
                             role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
                         ),
                     ),
-                    # Qwen's model card recommends top_p=.95 and top_k=20 for thinking mode;
-                    # omit neutral defaults. https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+                    # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
+                    # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
                     chat_sampling=(
-                        ChatSamplingConfig(top_p=0.95, top_k=20) if route in TABBY_FLASH_NEXT_CHAT_ROUTES else None
+                        ChatSamplingConfig(top_p=0.95, top_k=20)
+                        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
+                        else None
                     ),
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat

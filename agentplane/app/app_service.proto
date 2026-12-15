@@ -119,6 +119,7 @@ message ModelOption {
   string model = 1;
   string display_name = 2;
   repeated string reasoning_efforts = 3;
+  optional string default_reasoning_effort = 4;
 }
 
 message HarnessModelOffers {

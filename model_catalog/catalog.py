@@ -61,6 +61,7 @@ class Provider(StrEnum):
     MISTRAL = "mistral"
     OLLAMA = "ollama"
     TABBYAPI = "tabbyapi"
+    LLAMACPP = "llamacpp"
     RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
@@ -181,9 +182,8 @@ class Route:
     # A route may narrow/override its adapter's generic function-calling capability
     # when model-level evidence differs; None inherits the upstream declaration.
     supports_function_calling: bool | None = None
-    # LiteLLM request default, separate from the chooser's supported-effort list.
-    # For OpenAI-compatible local models, config emits this through extra_body so
-    # LiteLLM does not filter it as unsupported for an unrecognized model slug.
+    # Chooser default, separate from the supported-effort list. LiteLLM may also need
+    # to supply this through extra_body when an adapter filters the request parameter.
     default_reasoning_effort: str | None = None
     # Optional per-deployment LiteLLM request budgets, in seconds. Streaming uses
     # its own timeout because LiteLLM resolves that independently from timeout.
@@ -563,6 +563,31 @@ TABBYAPI_QWEN_ABLITERATED = Route(
     upstream_model="qwen38-exl3-250-abliterated",
     reasoning_efforts=_QWEN_EFFORTS,
 )
+
+# Qwen's official model card declares a native 1,048,576-token context:
+# https://huggingface.co/Qwen/Qwen4-35B-A3B#model-overview
+QWEN4_CONTEXT_TOKENS = 1_048_576
+# Reserve 32,768 tokens for generation so input and output budgets sum to the model's
+# context size while still admitting the measured 1,004,870-token input.
+QWEN4_OUTPUT_TOKENS = 32_768
+QWEN4_INPUT_TOKENS = QWEN4_CONTEXT_TOKENS - QWEN4_OUTPUT_TOKENS
+QWEN4_AUTO_COMPACT_TOKENS = 983_040
+LLAMACPP_CHAT = Upstream(Provider.LLAMACPP, "openai", "chat", supports_function_calling=True)
+QWEN4_35B_A3B = Route(
+    Model(
+        "qwen4-35b-a3b-ud-q5-k-xl-1m",
+        display_name="Qwen4 35B-A3B UD Q5_K_XL (1M)",
+        limits=TokenLimits(max_input_tokens=QWEN4_INPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS),
+        reasoning=True,
+    ),
+    LLAMACPP_CHAT,
+    upstream_model="qwen4",
+    reasoning_efforts=("low", "high", "xhigh"),
+    default_reasoning_effort="high",
+    publish_limits=True,
+    timeout=900,
+    stream_timeout=900,
+)
 _GPT_OSS_20B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, 128 * 1024))
 OLLAMA_GPT_OSS_20B_128K = _GPT_OSS_20B_128K.openai
 _GPT_OSS_120B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_120B, 128 * 1024))
@@ -816,6 +841,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     TABBYAPI_QWEN_STOCK,
     TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
+    QWEN4_35B_A3B,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,
