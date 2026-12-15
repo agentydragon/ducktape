@@ -29,7 +29,7 @@ def main : IO Unit := do
   match scenario state with
   | .ok checks _ =>
     checks.forM IO.println
-  | .throw err _ => throw (IO.userError s!"Array Iterator identity regression threw: {err}")
+  | .throw _ _ => throw (IO.userError "Array Iterator identity regression threw")
   | .unknown why _ => throw (IO.userError s!"Array Iterator identity regression was unknown: {why.message}")
   | .fuel => throw (IO.userError "Array Iterator identity regression ran out of fuel")
   | .violated promise => throw (IO.userError s!"Array Iterator identity regression violated {promise}")
