@@ -260,3 +260,32 @@ func TestSessionCreationRequiresExactPlacement(t *testing.T) {
 		t.Fatal("accepted placement for a same-name replacement")
 	}
 }
+
+func TestPlacementChangeFencesLiveLease(t *testing.T) {
+	s := testStore(t, 3)
+	ctx := t.Context()
+	row, err := enqueueWithSession(t, s, ctx, "placement-change", "original", sandboxUID, input("pending", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claimSessionOwner(t, s, row.SessionID)
+	if _, err := s.DB.ExecContext(ctx, "UPDATE session_placement SET generation=generation+1 WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenewSessionLease(ctx, owner); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("stale lease renewed: %v", err)
+	}
+	if claimed, err := s.Settle(ctx, row.CommandID, owner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed != nil {
+		t.Fatalf("stale generation claimed work: %v %v", claimed, err)
+	}
+	if err := s.ReleaseSessionLease(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	successor := claimSessionOwner(t, s, row.SessionID)
+	if successor.PlacementGeneration != 2 {
+		t.Fatalf("successor generation = %d", successor.PlacementGeneration)
+	}
+	if claimed, err := s.Settle(ctx, row.CommandID, successor, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed == nil {
+		t.Fatalf("new generation lost queued work: %v %v", claimed, err)
+	}
+}
