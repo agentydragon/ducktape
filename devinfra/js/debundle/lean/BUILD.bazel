@@ -4240,6 +4240,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_call_dispatch",
+    srcs = ["EsmSplit/CoreJS/CallDispatch.lean"],
+    module_system = True,
+    deps = [":corejs_runtime"],
+)
+
+lean_library(
     name = "corejs_eval",
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
     module_system = True,
@@ -4250,6 +4257,7 @@ lean_library(
     ],
     deps = [
         ":corejs_async_prefix",
+        ":corejs_call_dispatch",
         ":corejs_iterator",
         ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_error_calls",
