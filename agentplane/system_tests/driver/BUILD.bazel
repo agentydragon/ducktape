@@ -610,7 +610,6 @@ py_library(
         "//agentplane/egress/api/admin:egress_admin_pb2",
         "//agentplane/egress/api/admin:egress_admin_pb2_grpc",
         "//agentplane/grpc:calls",
-        "//agentplane/proto:identity_pb2",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//types_grpcio",

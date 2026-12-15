@@ -296,7 +296,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
   remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
-  unauthenticated requests, or `exact_identity` with the authenticated name and UID. Exact queries
+  unauthenticated requests, or `identity_uid` with the authenticated UID. Exact queries
   exclude decisions without a recorded UID; legacy attribution stays unknown and is never inferred
   from a same-named Identity. `at` is decision time.
 - `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event

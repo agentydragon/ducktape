@@ -46,9 +46,7 @@ async def decision_for(
                 stop=stop_after_delay(DECISION_SECONDS), wait=wait_fixed(1), reraise=True
             ):
                 with attempt:
-                    decisions = await egress_decisions.snapshot_exact_identity(
-                        stub, sandbox.identity_name, sandbox.identity_uid
-                    )
+                    decisions = await egress_decisions.snapshot_exact_identity(stub, sandbox.identity_uid)
                     for decision in reversed(decisions):
                         if decision.host == host and (after is None or decision.at.ToDatetime(tzinfo=UTC) > after):
                             return decision

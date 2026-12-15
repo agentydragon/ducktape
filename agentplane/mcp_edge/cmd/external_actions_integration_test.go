@@ -664,7 +664,7 @@ func authorizationFetcher(
 		decision, err := connectionClient.DecideConnectionEnrollment(operatorCtx, &connection_servicepb.DecideConnectionEnrollmentRequest{
 			Handle: handle, ExpectedVersion: preview.GetVersion(), Decision: &connection_servicepb.DecideConnectionEnrollmentRequest_Allow{
 				Allow: &connection_servicepb.EnrollmentAllow{
-					Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
+					IdentityUid: &identity.UID,
 					Connection: &connection_servicepb.EnrollmentAllow_NewConnection{
 						NewConnection: &connection_servicepb.NewConnection{DisplayName: "external MCP test Connection"},
 					},
