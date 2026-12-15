@@ -10,6 +10,11 @@ import {
   EnvironmentResourcesSchema,
   type EnvironmentResources,
   type EnvironmentResourceSummary,
+  CreateVolumeRequestSchema,
+  ListVolumesResponseSchema,
+  VolumeSchema,
+  type Volume,
+  type CreateVolumeRequest,
   CreateEnvironmentRequestSchema,
   type CreateEnvironmentRequest,
   EnvironmentMutationRequestSchema,
@@ -222,5 +227,27 @@ export async function setEnvironmentIdleSuspend(target: EnvironmentTarget, secon
   await environmentJSON(
     `${environmentPath(target)}:idle-suspend`,
     environmentPost("PATCH", toJsonString(SetEnvironmentIdleSuspendRequestSchema, request))
+  );
+}
+
+const volumesPath = "/upstream/environments/v1/volumes";
+export async function listVolumes(): Promise<Volume[]> {
+  const volumes: Volume[] = [];
+  let after = "";
+  do {
+    const page = fromJson(
+      ListVolumesResponseSchema,
+      await environmentJSON(volumesPath + (after ? "?after_uid=" + encodeURIComponent(after) : ""))
+    );
+    volumes.push(...page.volumes);
+    after = page.nextAfterUid;
+  } while (after);
+  return volumes;
+}
+
+export async function createVolume(request: CreateVolumeRequest): Promise<Volume> {
+  return fromJson(
+    VolumeSchema,
+    await environmentJSON(volumesPath, environmentPost("POST", toJsonString(CreateVolumeRequestSchema, request)))
   );
 }

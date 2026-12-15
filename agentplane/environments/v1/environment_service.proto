@@ -120,6 +120,17 @@ service EnvironmentService {
       additional_bindings {patch: "/v1/environment-uids/{environment_uid}:identity" body: "*"}
     };
   }
+  // Direct Environment managers only. Each Volume has its own storage request.
+  rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
+    option (google.api.http) = {post: "/v1/volumes" body: "*"};
+  }
+  rpc GetVolume(GetVolumeRequest) returns (Volume) {
+    option (google.api.http) = {get: "/v1/volumes/{uid}"};
+  }
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option (google.api.http) = {get: "/v1/volumes"};
+  }
+  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty);
   // The template CRUD is for template writers only: the services named in `template_writers`.
   rpc GetEnvironmentTemplate(GetEnvironmentTemplateRequest) returns (GetEnvironmentTemplateResponse);
   rpc CreateEnvironmentTemplate(CreateEnvironmentTemplateRequest) returns (CreateEnvironmentTemplateResponse);
@@ -155,6 +166,9 @@ message CreateEnvironmentRequest {
   // the Action Service separately owns the launcher policy grants.
   EnvironmentLaunchOrigin launch_origin = 13;
   string acting_identity_uid = 17;
+  // Direct managers can attach independent storage at creation. Empty selects template defaults.
+  string workspace_volume_uid = 18;
+  string harness_store_uid = 19;
 }
 
 message EnvironmentLaunchOrigin {
@@ -638,3 +652,31 @@ message DeleteEnvironmentTemplateRequest {
   string uid = 2;
 }
 message DeleteEnvironmentTemplateResponse {}
+
+// Retry with the same UUID and identical request. The claim name is derived from the UUID.
+message CreateVolumeRequest {
+  string uid = 1;
+  string purpose = 2; // Workspace or HarnessStore
+  string layout = 3; // DirectoryTree, RawDiskImage or BlockFilesystem
+  string storage_class = 4;
+  int64 capacity_bytes = 5;
+}
+
+message Volume {
+  CreateVolumeRequest request = 1;
+  string namespace = 2;
+  string claim_name = 3;
+  string claim_uid = 4;
+  string backing_state = 5;
+  string environment_uid = 6;
+  string environment_name = 7;
+  bool deleting = 8;
+}
+
+message GetVolumeRequest { string uid = 1; }
+message ListVolumesRequest { string after_uid = 1; }
+message ListVolumesResponse {
+  repeated Volume volumes = 1;
+  string next_after_uid = 2;
+}
+message DeleteVolumeRequest { string uid = 1; }

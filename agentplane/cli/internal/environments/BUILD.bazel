@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "doc.go",
         "environments.go",
+        "volumes.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/cli/internal/environments",
     visibility = ["//agentplane/cli:__subpackages__"],

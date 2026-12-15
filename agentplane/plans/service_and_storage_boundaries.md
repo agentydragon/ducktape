@@ -848,8 +848,8 @@ referenced PVC still exists. Extend the [current claim UID and layout checks](..
 to independently managed Volumes. Show the last observation and its age separately
 from the operator's intent to keep or delete the Volume.
 
-- Before the first binding, report provisioning. Once bound, check the claim by cluster,
-  namespace, name and UID. Even a matching PVC can be pending, terminating or lost.
+- Before the first binding, report provisioning. Once bound, check the claim in the service's
+  configured cluster by namespace, name and UID. Even a matching PVC can be pending, terminating or lost.
   A bound claim alone cannot establish that a harness can read its database.
 - If Kubernetes confirms the pinned claim is missing or a different UID occupies the
   name, report that the original backing is unavailable. Preserve the reference for

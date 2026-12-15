@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -81,6 +82,24 @@ func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
 	transportCredentials := credentials.TransportCredentials(insecure.NewCredentials())
 	if parsed.Scheme == "https" {
 		transportCredentials = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname()})
+	}
+	if group == "ENVIRONMENTS" {
+		config := peertls.ClientTLS{
+			ServerURI: peertls.SandboxControllerURI,
+			CAFile:    a.getenv("AGENTPLANE_ENVIRONMENTS_CA_FILE"),
+			CertFile:  a.getenv("AGENTPLANE_ENVIRONMENTS_CERT_FILE"),
+			KeyFile:   a.getenv("AGENTPLANE_ENVIRONMENTS_KEY_FILE"),
+			ClientURI: a.getenv("AGENTPLANE_ENVIRONMENTS_CLIENT_URI"),
+		}
+		if config.UsesSVID() || config.CAFile != "" {
+			if parsed.Scheme != "https" || credential != "" || !config.UsesSVID() {
+				return nil, UsageFailure("Environment manager TLS requires https, a service SVID and no bearer credential")
+			}
+			transportCredentials, err = config.Credentials()
+			if err != nil {
+				return nil, UsageFailure("Environment manager TLS: %v", err)
+			}
+		}
 	}
 	options := []grpc.DialOption{
 		grpc.WithTransportCredentials(transportCredentials),

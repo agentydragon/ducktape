@@ -173,6 +173,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		sandbox.Status.Volumes.State != nil && sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage {
 		return r.updateStatus(ctx, &sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
+	if changed, err := r.bindDefaults(ctx, &sandbox); changed || err != nil {
+		return ctrl.Result{}, err
+	}
 	// Nothing may start without a live Identity, so nothing needs a credential.
 	identityGate, err := r.identityGate(ctx, &sandbox, w)
 	if err != nil {
@@ -274,6 +277,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		return w, nil, err
 	}
 	own := pvc != nil && ownedBy(pvc, sandbox)
+	if sandbox.Spec.HarnessStoreUID != "" {
+		// A retained store is not labelled as a Sandbox child. A previously
+		// published incarnation still has to seal before the reservation is released.
+		own = true
+	}
 	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
 	needsQuiesce := own && !sandboxSessionsQuiesced(sandbox)
@@ -283,6 +291,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		needsQuiesce = runtimeUID != ""
 	}
 	if needsQuiesce {
+		if sandbox.Spec.HarnessStoreUID != "" {
+			if blocked, err := r.ensureStateVolume(ctx, sandbox); blocked != nil || err != nil {
+				return w, blocked, err
+			}
+		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Runner Gateway
 		// refuses every new Session and command for a deleting Sandbox.
 		w, credentialGate, err := r.ensureRuntimeCredential(ctx, sandbox, w, true)
@@ -467,7 +480,7 @@ func (r *Reconciler) deleteIfLive(ctx context.Context, obj client.Object) error 
 }
 
 func (r *Reconciler) stateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.PersistentVolumeClaim, error) {
-	return r.claim(ctx, sandbox, StateVolumeName(sandbox.Name))
+	return r.claim(ctx, sandbox, stateClaimName(sandbox))
 }
 
 // claim is the PVC of that name in the Sandbox's namespace, or nil.
@@ -679,14 +692,14 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
 		Name: volume,
 		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: StateVolumeName(sandbox.Name),
+			ClaimName: stateClaimName(sandbox),
 		}},
 	})
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
 		spec.Volumes = append(spec.Volumes, corev1.Volume{
 			Name: workspace.Name,
 			VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: WorkspaceVolumeName(sandbox.Name),
+				ClaimName: workspaceClaimName(sandbox),
 			}},
 		})
 	}

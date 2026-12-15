@@ -116,7 +116,8 @@ func New(
 		Claims: claims, Records: records, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
-		TemplateWriters: sets.New(c.TemplateWriters...),
+		IndependentVolumeDefaults: c.IndependentVolumeDefaults,
+		TemplateWriters:           sets.New(c.TemplateWriters...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

@@ -74,7 +74,7 @@ func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.San
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
 			child := item.(client.Object)
-			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && replacedClaim(sandbox.Status.Volumes, pvc) {
+			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && skipClaim(sandbox, pvc) {
 				return nil
 			}
 			if blocked == nil {
@@ -93,15 +93,16 @@ func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.San
 
 // The UID precondition on Delete only protects against replacement after the list.
 // Check the durable binding too, in case the original was already gone.
-func replacedClaim(volumes *sandboxapi.SandboxVolumes, pvc *corev1.PersistentVolumeClaim) bool {
+func skipClaim(sb *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
+	volumes := sb.Status.Volumes
 	if volumes == nil {
 		return false
 	}
 	if state := volumes.State; state != nil && state.Name == pvc.Name {
-		return state.UID != string(pvc.UID)
+		return sb.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
 	}
 	workspace := volumes.Workspace
-	return workspace != nil && workspace.Name == pvc.Name && workspace.UID != string(pvc.UID)
+	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }
 
 func deleting(kind, name string) *unready {

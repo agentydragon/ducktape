@@ -222,7 +222,21 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	lifecycleState := injectedState
 	var lifecycleStore io.Closer
 	if lifecycleState == nil {
-		lifecycleState, lifecycleStore, err = cosistate.Open(config.StateDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+		// A retained store can move between Environments. Each needs its own
+		// bootstrap selection, session admission records and quiescence seal.
+		// Preserve the original path for existing and in-place migrated hosts.
+		lifecycleDir := config.StateDir
+		if config.Launch.ScopeRuntimeState {
+			id, err := uuid.Parse(config.Launch.Sandbox.UID)
+			if err != nil || id == uuid.Nil {
+				return nil, errors.New("scoped runtime state requires a Sandbox UUID")
+			}
+			lifecycleDir = filepath.Join(lifecycleDir, "environments", id.String())
+			if err := retained.EnsureDirectory(lifecycleDir); err != nil {
+				return nil, err
+			}
+		}
+		lifecycleState, lifecycleStore, err = cosistate.Open(lifecycleDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
 		if err != nil {
 			return nil, fmt.Errorf("open Runtime COSI state: %w", err)
 		}

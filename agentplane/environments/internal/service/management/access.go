@@ -420,6 +420,7 @@ func sandboxForCreate(
 			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
 		},
 		Spec: sandboxapi.SandboxSpec{
+			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags, Bootstrap: request.GetBootstrap(),
 		},

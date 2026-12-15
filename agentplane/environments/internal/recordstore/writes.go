@@ -38,6 +38,10 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	return s.create(ctx, sandbox, false)
+}
+
+func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool) error {
 	if err := validateIdentityPin(sandbox); err != nil {
 		return err
 	}
@@ -74,6 +78,9 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 			return err
 		}
 		created.Spec.TemplateUID = templateUID.String
+		if err := attachVolumes(ctx, tx, created, defaults); err != nil {
+			return err
+		}
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
@@ -135,6 +142,9 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
+		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
+			return ErrVolumeConflict
+		}
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)

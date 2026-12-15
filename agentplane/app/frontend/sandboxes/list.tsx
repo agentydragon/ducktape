@@ -1,7 +1,11 @@
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
-import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
+import {
+  CreateEnvironmentRequestSchema,
+  CreateVolumeRequestSchema,
+  type Volume,
+} from "../../../environments/v1/environment_service_pb";
 import { clone, create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
@@ -40,6 +44,8 @@ import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure
 import { useIdentities } from "../policy/watch";
 import {
   createEnvironment,
+  createVolume,
+  listVolumes,
   launchEnvironment,
   listEnvironmentTemplates,
   resumeSandbox,
@@ -87,6 +93,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   });
   const [presets, setPresets] = useState<SandboxPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  const [store, setStore] = useState<string | null>(null);
   const [templates, setTemplates] = useState<string[]>([]);
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
@@ -192,6 +200,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       name: sandboxName,
       actingIdentityUid: selectedIdentityUid,
       template: form.template,
+      workspaceVolumeUid: workspace ?? "",
+      harnessStoreUid: store ?? "",
       inboxTags: form.inbox_tags,
       bootstrap: form.bootstrap,
       wakeOnSend: form.wake_on_send,
@@ -212,6 +222,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       params.delete(PRESET_PARAM);
       setSearchParams(params, { replace: true });
       setError(null);
+      setWorkspace(null);
+      setStore(null);
       onOpen(data.name);
     } catch (failure) {
       setError(displayableError(failure));
@@ -274,6 +286,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               style={{ flex: "1 1 14rem" }}
             />
           </Group>
+          <Storage workspace={workspace} store={store} setWorkspace={setWorkspace} setStore={setStore} />
           <TagsInput
             label="Inbox tags"
             description="Groups a send grant can name this sandbox by"
@@ -440,6 +453,146 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         </Table.Tbody>
       </Table>
       {live.snapshot === null && <Text c="dimmed">Waiting for the first update…</Text>}
+    </Stack>
+  );
+}
+
+function Storage({
+  workspace,
+  store,
+  setWorkspace,
+  setStore,
+}: {
+  workspace: string | null;
+  store: string | null;
+  setWorkspace: (id: string | null) => void;
+  setStore: (id: string | null) => void;
+}): JSX.Element {
+  const [items, setItems] = useState<Volume[]>([]);
+  const [purpose, setPurpose] = useState("Workspace");
+  const [layout, setLayout] = useState("DirectoryTree");
+  const [storageClass, setStorageClass] = useState("");
+  const [size, setSize] = useState("10");
+  const [uid, setUid] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valid = /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && storageClass.trim() !== "";
+  async function refresh(allocate: boolean): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      if (allocate) {
+        const id = uid || crypto.randomUUID();
+        setUid(id);
+        await createVolume(
+          createProto(CreateVolumeRequestSchema, {
+            uid: id,
+            purpose,
+            layout,
+            storageClass: storageClass.trim(),
+            capacityBytes: BigInt(size) << 30n,
+          })
+        );
+        setUid("");
+      }
+      setItems(await listVolumes());
+    } catch (e) {
+      setError(displayableError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function choices(slot: string) {
+    return items.flatMap((v) =>
+      v.request?.purpose === slot &&
+      !v.environmentUid &&
+      !v.deleting &&
+      v.claimUid &&
+      ["Pending", "Bound"].includes(v.backingState)
+        ? [{ value: v.request.uid, label: [v.request.storageClass, v.request.layout, v.request.uid].join(" · ") }]
+        : []
+    );
+  }
+  return (
+    <Stack gap="xs">
+      <Group align="end">
+        <Select
+          label="Workspace volume"
+          searchable
+          clearable
+          placeholder="Template default"
+          data={choices("Workspace")}
+          value={workspace}
+          onChange={setWorkspace}
+          style={{ flex: "1 1 14rem" }}
+        />
+        <Select
+          label="Harness store"
+          searchable
+          clearable
+          placeholder="Template default"
+          data={choices("HarnessStore")}
+          value={store}
+          onChange={setStore}
+          style={{ flex: "1 1 14rem" }}
+        />
+        <Button variant="light" loading={busy} onClick={() => void refresh(false)}>
+          Load volumes
+        </Button>
+      </Group>
+      {error && <Text c="red">{error}</Text>}
+      <details>
+        <summary>Inspect or create retained volumes</summary>
+        <Stack gap="xs">
+          {items.map((v) => (
+            <Text key={v.request?.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
+              {v.request?.purpose} · {v.request?.uid} · {v.request?.storageClass} ·{" "}
+              {v.request?.capacityBytes.toString()} bytes · {v.request?.layout} · {v.backingState} ·{" "}
+              {v.deleting
+                ? "Deleting"
+                : v.environmentUid
+                  ? v.environmentName + " (" + v.environmentUid + ")"
+                  : "Unattached"}{" "}
+              · {v.claimName} {v.claimUid}
+            </Text>
+          ))}
+          <Group align="end">
+            <Select
+              label="Purpose"
+              allowDeselect={false}
+              data={["Workspace", "HarnessStore"]}
+              value={purpose}
+              onChange={(v) => {
+                if (v) setPurpose(v);
+              }}
+            />
+            <Select
+              label="Layout"
+              allowDeselect={false}
+              data={["DirectoryTree", "RawDiskImage", "BlockFilesystem"]}
+              value={layout}
+              onChange={(v) => {
+                if (v) setLayout(v);
+              }}
+            />
+            <TextInput
+              label="Storage class"
+              value={storageClass}
+              onChange={(e) => setStorageClass(e.currentTarget.value)}
+            />
+            <TextInput
+              label="Capacity (GiB)"
+              inputMode="numeric"
+              value={size}
+              onChange={(e) => setSize(e.currentTarget.value)}
+            />
+            <Button disabled={!valid || busy} onClick={() => void refresh(true)}>
+              {uid ? "Retry creation" : "Create volume"}
+            </Button>
+          </Group>
+          {uid && <Text size="sm">Retry UID: {uid}</Text>}
+        </Stack>
+      </details>
     </Stack>
   );
 }

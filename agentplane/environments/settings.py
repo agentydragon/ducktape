@@ -64,6 +64,7 @@ class EnvironmentService(BaseModel):
     runtime_proxy: RuntimeProxy | None = Field(default=None, exclude_if=lambda value: value is None)
     resource_metrics: ResourceMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     runtime_catalog: Catalog | None = None
+    independent_volume_defaults: bool = Field(default=False, exclude_if=lambda value: not value)
     template_writers: tuple[ServiceSPIFFEID, ...] = Field(
         default=(),
         exclude_if=lambda value: not value,

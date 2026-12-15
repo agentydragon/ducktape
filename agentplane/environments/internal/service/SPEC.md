@@ -86,6 +86,66 @@ current `spec.identity` name and UID checks as direct Identity calls. The dispat
 identity at Session admission. Discovery is not an authorization lease and is not a substitute for
 mutation-time checks.
 
+## Independent Volumes
+
+Direct service managers can create, get, list and delete Volumes without a Sandbox.
+Operators can load the inventory on the App's Sandboxes page. A reservation
+shows the Environment name and UID even while it is suspended. The launch
+form offers unattached Bound and Pending claims; creation checks the requested
+slot and layout again. The App requires operator login for Volume routes.
+
+The CLI uses `agentplane environments volumes list` (continue with `--after`),
+`get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.
+Use an authorized manager SVID as described by `agentplane environments --help`.
+Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
+`agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
+Each new Environment keeps its own bootstrap and Runtime lifecycle records
+on the harness store, keyed by Environment UID. A replacement can use its own
+`--bootstrap` script. An in-place staging migration keeps the existing path.
+Upgrade Runtime images before attaching independent harness stores.
+
+Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
+and positive capacity in bytes. For example, a workspace can request HDD storage
+and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
+block mode; DirectoryTree and RawDiskImage use filesystem mode.
+
+Retry the same UUID and request after a lost response. The service serializes
+attempts and records a random provisioning ID before creating the PVC. Until the
+PVC UID is pinned, a retry can recover a matching claim with that provisioning
+annotation. A name alone never establishes ownership. Unconfirmed creates from
+before this migration still require operator investigation. Once pinned, even
+a missing claim cannot be recreated by retrying. Get and List check pinned
+claims against Kubernetes; Bound does not verify the data inside the volume.
+
+TODO: Join the disk usage metrics we already collect in Mimir to Volume objects
+and report usage alongside requested capacity. Match samples to the pinned PVC
+identity so a replacement claim cannot inherit the previous claim's usage.
+
+Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
+Once the PVC is confirmed absent the service retires the UUID, so a delayed create
+cannot recreate the storage. Existing Sandbox-owned claims are outside this API.
+
+Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
+`CreateEnvironment` after every service and controller replica supports these fields.
+Each supplied Volume must have a pinned claim in the managed namespace and match
+the purpose and layout of its template slot. Its own storage class and size apply.
+With `environment_service.independent_volume_defaults` enabled, each omitted
+slot declared by the template gets a new retained Volume. The insert snapshots
+its layout, class and capacity. Templates must request dynamically provisioned
+ReadWriteOnce claims with an explicit class and positive byte size. The controller
+provisions and pins them before launch. If deletion interrupts provisioning,
+a manager can retry CreateVolume with the request returned by GetVolume.
+
+Enable this option only after upgrading every replica. It defaults off, leaving
+omitted slots on the existing template claim lifecycle. Changing it does not
+migrate existing Environments. For staging, see the
+[one-time adoption procedure](../../cmd/adoptstaging/README.md).
+
+The Sandbox insert reserves both requested Volumes atomically. Reservations are
+exclusive and immutable through suspension and teardown. Removing the Sandbox row
+releases them without deleting the claims. A Volume deletion reserves the Volume
+before calling Kubernetes so no new attachment can race the delete.
+
 ## Runtime diagnostics
 
 `GetRuntimeDiagnostics` is the App-only live diagnostic read described in the
