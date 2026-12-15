@@ -36,6 +36,7 @@ def chart(app: App) -> Chart:
                 (),
             ),
             ("forgejo-images-secrets", "forgejo-images", ("forgejo-images-creds",), ()),
+            ("gitlab-images-secrets", "gitlab", ("ducktape-images-gitlab-ci",), ()),
             (
                 "attic-ci-token",
                 ci_token.WRITER.namespace,
