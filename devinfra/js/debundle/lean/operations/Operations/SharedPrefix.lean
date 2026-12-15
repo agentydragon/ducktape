@@ -40,6 +40,32 @@ private theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
+/-- The suspending machine itself performs just this initialization, even
+with jobs pending. The proof inspects the live callee at the call site. -/
+theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
+    {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
+    (linked : env.vars.lookup f = some src)
+    (cell : s.cellAt src = some ⟨some (.obj a), mutable⟩)
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+    (x : Name) (n : Nat) :
+    Machine.execStmt true (n+16) env (.decl .const x (.call (.var f) [])) s =
+      (initVar env x (.num value) >>= fun _ => pure .normal) s := by
+  have read : readVar env f s = .ok (.obj a) s := by
+    simp only [readVar, linked, M.bind_apply, getState, cell]
+    rfl
+  have called := constant found plain code n
+  let stack := [Frame.declStmt env .const x]
+  change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
+    Machine.run true (n+13) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, value_ok read]
+  change ((Next.over stack <$> guarded (do give (.val (← Machine.call true (n+10) (.obj a) .undef [])))) >>=
+    Machine.run true (n+10) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, value_ok called]
+  have done := congrFun (finish (w := w) env x (.num value) (n+7)) s
+  simp only [M.bind_apply] at done
+  exact done
+
 theorem direct {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
     {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
     (linked : env.vars.lookup f = some src)
@@ -52,18 +78,8 @@ theorem direct {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
   have read : readVar env f s = .ok (.obj a) s := by
     simp only [readVar, linked, M.bind_apply, getState, cell]
     rfl
-  have called := constant found plain code n
   have ordinary := ConstantCallSwap.callResult found plain code 4
-  let stack := [Frame.declStmt env .const x]
-  change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+13) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok read]
-  change ((Next.over stack <$> guarded (do give (.val (← Machine.call true (n+10) (.obj a) .undef [])))) >>=
-    Machine.run true (n+10) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok called]
-  have done := congrFun (finish (w := w) env x (.num value) (n+7)) s
-  simp only [M.bind_apply] at done
-  rw [done]
+  rw [constantInitializer linked cell found plain code x n]
   simp only [CoreJS.execStmt, evalExpr, directExprCall, evalArgs, M.bind_apply, read,
     pure_bind, ordinary]
   rfl

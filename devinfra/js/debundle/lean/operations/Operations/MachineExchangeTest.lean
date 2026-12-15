@@ -58,6 +58,52 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "constant" then
+    let [start, seed, spare, alias, marker, call] := us
+      | throw (IO.userError "unexpected constant-call schedule")
+    let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5, 7], .exact []⟩
+    let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let right ← IO.ofExcept (checked next.layout.installed)
+    let vs := OrderedMachine.active right
+    let moved := [start, seed, alias, call, spare, marker]
+    unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
+      throw (IO.userError "expected an exact mixed call and alias exchange")
+    if (SuspendExchange.check graph.installed next.layout.installed 6 248).isOk then
+      throw (IO.userError "suspending prefix unexpectedly accepted by the static proof")
+    let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
+      | throw (IO.userError "missing mixed call exchange")
+    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
+      | throw (IO.userError "missing reverse mixed call exchange")
+    let some _ := transferSchedule [.ecmascript] left right 248
+      | throw (IO.userError "startup transfer did not use the reached call")
+    deliveryAlias left us 42
+    deliveryAlias right vs 42
+
+    let some source := call.env.vars.lookup "make" | throw (IO.userError "missing callee")
+    let some dest := call.env.vars.lookup "answer" | throw (IO.userError "missing result")
+    let some other := call.env.vars.lookup "seed" | throw (IO.userError "missing decoy")
+    let rebind := fun (u : LinkedUnit) (name : Name) (cell : Addr) =>
+      show LinkedUnit from (u.id, u.stmt, { u.env with vars := (name, cell) :: u.env.vars.filter (·.1 != name) })
+    for cell in [source, dest] do
+      let conflict := rebind marker "marker" cell
+      if (MachineExchange.checkSchedule? [call, conflict] [conflict, call] 248 left.ready).isSome then
+        throw (IO.userError "accepted a literal overwriting the callee or result")
+    let changed := rebind call "make" other
+    if (MachineExchange.checkSchedule? us [start, seed, alias, changed, spare, marker] 248 left.ready).isSome then
+      throw (IO.userError "accepted a changed call capture")
+    let some unready := alias.env.vars.lookup "alias" | throw (IO.userError "missing alias")
+    let some ⟨none, _⟩ := left.ready.cellAt unready | throw (IO.userError "expected alias in TDZ")
+    let tdz := rebind call "make" unready
+    if (MachineExchange.checkSchedule? [tdz, marker] [marker, tdz] 248 left.ready).isSome then
+      throw (IO.userError "called an uninitialized binding")
+    -- A callee that was a suitable function at link time need not still
+    -- be one at the exchange site.
+    let overwrite := rebind spare "spare" source
+    if (MachineExchange.checkSchedule? [overwrite, call, marker] [overwrite, marker, call] 248 left.ready).isSome then
+      throw (IO.userError "used the link-time closure after a prefix write")
+    if (MachineExchange.checkSchedule? [call, marker] [marker, call] 7 left.ready).isSome then
+      throw (IO.userError "insufficient call bound")
+    return
   if mode == "mixed" then
     let [start, seed, spare, alias, extra] := us
       | throw (IO.userError "unexpected mixed alias schedule")

@@ -39,10 +39,9 @@ theorem sharedStartup {strength : Strength}
   have eq : s = t := (Res.ok.inj same).2
   simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, hl, hr, eq]
 
-/-- A reached-state exchange is a fallback for a single adjacent alias/literal
-swap when the universal static rule cannot apply. It checks the original and
-candidate links in the probe world, then runs only the common prefix from the
-actual linked start in this world and display. -/
+/-- A reached-state script can mix literal, alias and constant-call exchanges.
+Check the links in the probe world, then establish each conditional pair at
+the end of its current prefix in the selected world and display. -/
 def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
@@ -63,7 +62,7 @@ def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
     exact runs⟩
 
 /-- Try a world-independent rule through the last reordered unit first.
-A conditional alias exchange instead needs the state reached in this world. -/
+Conditional reads and calls instead need the state reached in this world. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =

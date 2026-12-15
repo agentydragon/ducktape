@@ -1,6 +1,7 @@
 module
 
 public import Operations.OrderedMachine
+public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -49,18 +50,6 @@ private def write? : (u : LinkedUnit) → Option (Write u)
       | _, _ => none
     else none
   | _ => none
-
-/-- A declaration that copies one already initialized lexical cell into
-another. Its step is conditional on the source cell being live at the
-reached state; unlike `Write`, it is not a total operation on arbitrary
-machine states. -/
-private structure AliasRead (u : LinkedUnit) where
-  cell : Addr
-  source : Addr
-  step : ∀ (w : World) n (s : State w) v,
-    (s.cellAt source).bind Binding.value = some v →
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
-      .ok .normal {s.assign cell v with region := 0}
 
 private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
     (lexical : kind ≠ .var) (destLookup : env.vars.lookup x = some dest)
@@ -124,54 +113,92 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simp only [initVar, destLookup]
     rfl
 
-private def aliasRead? : (u : LinkedUnit) → Option (AliasRead u)
+/-- Both aliases and constant calls depend on one live binding. A call also
+depends on the closure in the reached heap. An independent literal write
+changes neither fact. -/
+structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
+  cell : Addr
+  source : Addr
+  value : Val
+  step : ∀ (t : State w), t.cellAt source = s.cellAt source → t.heap = s.heap →
+    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+      .ok .normal {t.assign cell value with region := 0}
+
+/-- The linked call must still target an ordinary non-proxy closure, with
+no parameters or allocations, whose entire body returns a number. -/
+private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
   | (id, .decl kind x (.var source), env) => do
     if lexical : kind ≠ .var then
       match destLookup : env.vars.lookup x, sourceLookup : env.vars.lookup source with
       | some dest, some src =>
-        return ⟨dest, src, by
-          intro w n s v initialized
-          exact aliasStep lexical destLookup sourceLookup n s v initialized⟩
+        match live : (s.cellAt src).bind Binding.value with
+        | some v =>
+          return ⟨dest, src, v, fun t same _ =>
+            aliasStep lexical destLookup sourceLookup n t v (by rw [same, live])⟩
+        | none => none
       | _, _ => none
+    else none
+  | (id, .decl .const x (.call (.var f) []), env) => do
+    let some src := env.vars.lookup f | none
+    let some dest := env.vars.lookup x | none
+    if linked : env.vars.lookup f = some src ∧ env.vars.lookup x = some dest ∧ dest ≠ src then
+      match cell : s.cellAt src with
+      | some ⟨some (.obj a), mutable⟩ =>
+        match found : s.objAt a with
+        | some o =>
+          match plain : o.proxy, code : o.code with
+          | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
+            if enough : 8 ≤ n then
+              return ⟨dest, src, .num value, by
+                intro t same heap
+                let localState := { t with region := id + 1 }
+                have live : localState.cellAt src = some ⟨some (.obj a), mutable⟩ := same.trans cell
+                have obj : localState.objAt a = some o := by
+                  simp only [localState, State.objAt, heap]
+                  exact found
+                have call := SharedPrefix.constantInitializer linked.1 live obj plain code x (n-8)
+                rw [show n-8+16 = n+8 by omega] at call
+                unfold CoreJS.inRegion
+                simp only [M.bind_apply, modifyState, LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env]
+                rw [call]
+                simp only [initVar, linked.2.1, M.bind_apply]
+                rfl⟩
+            else none
+          | _, _ => none
+        | none => none
+      | _ => none
     else none
   | _ => none
 
-private theorem commuteAliasAt {a b : LinkedUnit} (x : AliasRead a) (y : Write b)
-    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell)
-    (n : Nat) (s : State w) (v : Val)
-    (initialized : (s.cellAt x.source).bind Binding.value = some v) :
+theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
+    (x : ReachedWrite a n s) (y : Write b)
+    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
     (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
       Machine.runUnits true (n+8) [b, a] s := by
-  have one := x.step w n s v initialized
+  have one := x.step s rfl rfl
   have two := y.step w n s
-  have twoAfter := y.step w n {s.assign x.cell v with region := 0}
-  have liveAfter : (({s.assign y.cell y.value with region := 0} : State w).cellAt x.source).bind Binding.value =
-      some v := by
-    change ((s.assign y.cell y.value).cellAt x.source).bind Binding.value = some v
-    rw [State.cellAt_assign_other s y.cell y.value x.source sourceDifferent]
-    exact initialized
-  have oneAfter := x.step w n {s.assign y.cell y.value with region := 0} v liveAfter
+  have twoAfter := y.step w n {s.assign x.cell x.value with region := 0}
+  have oneAfter := x.step {s.assign y.cell y.value with region := 0}
+    (State.cellAt_assign_other s y.cell y.value x.source sourceDifferent) rfl
   obtain ⟨i, stmtA, envA⟩ := a
   obtain ⟨j, stmtB, envB⟩ := b
   simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at one two twoAfter oneAfter
   have states :
-      {({s.assign x.cell v with region := 0}).assign y.cell y.value with region := 0} =
-        {({s.assign y.cell y.value with region := 0}).assign x.cell v with region := 0} := by
+      {({s.assign x.cell x.value with region := 0}).assign y.cell y.value with region := 0} =
+        {({s.assign y.cell y.value with region := 0}).assign x.cell x.value with region := 0} := by
     simpa only [State.assign] using
       congrArg (fun t : State w => {t with region := 0})
-        (s.assign_comm x.cell y.cell v y.value destDifferent)
+        (s.assign_comm x.cell y.cell x.value y.value destDifferent)
   simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
   rw [states]
 
-private def aliasFirst? (a b : LinkedUnit) (n : Nat) (s : State w) :
+private def reachedFirst? (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let alias ← aliasRead? a
   let literal ← write? b
-  if distinct : alias.cell ≠ literal.cell ∧ alias.source ≠ literal.cell then
-    match initialized : (s.cellAt alias.source).bind Binding.value with
-    | none => none
-    | some v => return ⟨commuteAliasAt alias literal distinct.1 distinct.2 n s v initialized⟩
+  let read ← reachedWrite? n s a
+  if distinct : read.cell ≠ literal.cell ∧ read.source ≠ literal.cell then
+    return ⟨commuteReached read literal distinct.1 distinct.2⟩
   else none
 
 /-- Only the two exchanged units have to be total. The surrounding
@@ -267,8 +294,8 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
         (do
           match ran : Machine.runUnits true (n+8) pre initial with
           | .ok () reached =>
-            let ⟨pair⟩ ← aliasFirst? a b n reached <|>
-              (aliasFirst? b a n reached).map (fun ⟨reverse⟩ => ⟨reverse.symm⟩)
+            let ⟨pair⟩ ← reachedFirst? a b n reached <|>
+              (reachedFirst? b a n reached).map (fun ⟨reverse⟩ => ⟨reverse.symm⟩)
             have left : us = pre ++ ([a, b] ++ tail) := by
               have cut := List.take_append_drop index us
               rw [split] at cut
@@ -281,8 +308,8 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
       return ⟨out, ⟨step.trans more⟩⟩
     | _ => none
 /-- Replay adjacent exchanges at one concrete start state. Literal writes
-commute for every state. An alias/literal pair is accepted only after the
-current schedule's own prefix reaches a state with an initialized source.
+commute for every state. An alias or constant call can cross a literal only
+after the current prefix establishes its live binding and any required code.
 Each checked step is composed with the rest of the script before the final
 capture and scope checks are applied. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
@@ -298,7 +325,7 @@ def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
   checkSchedule? us vs n initial
 
 /-- Universal literal exchange script, checked against final captures and
-suffix scopes. Conditional aliases use `checkSchedule?` instead. -/
+suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
   let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
   let ⟨out, ⟨steps⟩⟩ ← replay us script

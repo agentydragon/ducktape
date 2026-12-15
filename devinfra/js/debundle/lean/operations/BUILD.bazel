@@ -2198,6 +2198,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_ordered_machine",
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
@@ -2210,6 +2211,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
@@ -2233,6 +2235,7 @@ lean_proof_test(
     name = "operations_shared_prefix_axioms_test",
     modules = ["Operations.SharedPrefix"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.direct",
         "EsmSplit.Approaches.Operations.SharedPrefix.check?",
     ],
