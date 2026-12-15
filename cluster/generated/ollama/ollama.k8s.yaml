@@ -1512,3 +1512,20 @@ spec:
       app.kubernetes.io/name: basalt
   policyTypes:
     - Ingress
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: basalt
+  namespace: ollama
+spec:
+  podMetricsEndpoints:
+    - interval: 15s
+      params:
+        format:
+          - prometheus
+      path: /metrics
+      port: http
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: basalt

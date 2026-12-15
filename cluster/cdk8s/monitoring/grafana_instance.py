@@ -342,6 +342,7 @@ _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
     LocalDashboard("agentplane-postgres", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-services", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("authentik", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("basalt", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("buildbuddy-executor-pool", "CI", (("DS_MIMIR", "mimir"),)),
     LocalDashboard(
         "zot-cache-image-pulls", "Cluster & Platform", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))
