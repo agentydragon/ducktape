@@ -9,6 +9,10 @@ allowed-tools: Bash, Read, Grep, Glob, WebFetch, Task
 Operate the production props deployment at `https://props.allegedly.works` using
 evaluator credentials retrieved from the cluster.
 
+**Gotcha:** the deployment (`props/deploy/flux-kustomization.yaml`) has been
+suspended since 2026-08-20 (`cluster/docs/decisions.md`). Check `spec.suspend` and
+`/health` before assuming the API is up.
+
 ## Credentials
 
 The evaluator password lives in a k8s secret scoped to the `props` namespace:
@@ -34,7 +38,7 @@ Health check: `GET /health` → `{"status":"ok"}`
 
 ## API Reference
 
-@props/docs/backend_api.md
+Read `props/docs/backend_api.md` (endpoints, auth schemes, access control).
 
 ### Access by caller role
 
