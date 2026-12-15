@@ -108,6 +108,7 @@ const report = {
     coverage: verdict.guarantees?.[i]?.coverage,
   })),
   guarantee: verdict.guarantee,
+  allOutcomesFailure: verdict.allOutcomesFailure,
   reference: verdict.reference,
   // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused
