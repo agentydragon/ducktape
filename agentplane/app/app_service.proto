@@ -173,12 +173,19 @@ message GetFrontendConfigResponse {
 message FrontendConfig {
   TraceSearchSettings trace_search = 1;
   LangfuseSearchSettings langfuse_search = 2;
+  HeadlampSettings headlamp = 3;
 }
 
 message TraceSearchSettings {
   string grafana_base_url = 1;
   string tempo_datasource_uid = 2;
   string deployment_environment = 3;
+}
+
+message HeadlampSettings {
+  string base_url = 1;
+  // Headlamp's name for the cluster, the `/c/<name>` path segment.
+  string cluster_name = 2;
 }
 
 message LangfuseSearchSettings {

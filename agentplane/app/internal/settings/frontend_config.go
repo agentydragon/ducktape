@@ -9,6 +9,12 @@ import (
 type FrontendConfig struct {
 	TraceSearch    *TraceSearchSettings    `mapstructure:"trace_search"`
 	LangfuseSearch *LangfuseSearchSettings `mapstructure:"langfuse_search"`
+	Headlamp       *HeadlampSettings       `mapstructure:"headlamp"`
+}
+
+type HeadlampSettings struct {
+	BaseURL     string `mapstructure:"base_url"`
+	ClusterName string `mapstructure:"cluster_name"`
 }
 
 type TraceSearchSettings struct {
@@ -49,6 +55,12 @@ func (c FrontendConfig) validate() error {
 			required["frontend_config.langfuse_search.sandbox_identity_metadata_key"] = langfuse.SandboxIdentityMetadataKey
 			required["frontend_config.langfuse_search.sandbox_identity_uid_metadata_key"] = langfuse.SandboxIdentityUIDMetadataKey
 		}
+	}
+	if headlamp := c.Headlamp; headlamp != nil {
+		if err := validateHTTPSURL("frontend_config.headlamp.base_url", headlamp.BaseURL); err != nil {
+			return err
+		}
+		required["frontend_config.headlamp.cluster_name"] = headlamp.ClusterName
 	}
 	for name, value := range required {
 		if value == "" {

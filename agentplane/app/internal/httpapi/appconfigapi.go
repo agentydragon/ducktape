@@ -136,5 +136,8 @@ func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontend
 			SandboxIdentityUidMetadataKey: settings.SandboxIdentityUIDMetadataKey,
 		}
 	}
+	if settings := h.config.FrontendConfig.Headlamp; settings != nil {
+		config.Headlamp = &apppb.HeadlampSettings{BaseUrl: settings.BaseURL, ClusterName: settings.ClusterName}
+	}
 	return &apppb.GetFrontendConfigResponse{FrontendConfig: config}, nil
 }

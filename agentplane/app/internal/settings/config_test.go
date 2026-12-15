@@ -636,6 +636,25 @@ func TestLangfuseIdentityMetadataKeysMustBeConfiguredTogether(t *testing.T) {
 	}
 }
 
+func TestHeadlampSettingsRequireHTTPSURLAndClusterName(t *testing.T) {
+	for name, headlamp := range map[string]HeadlampSettings{
+		"plain http":        {BaseURL: "http://headlamp.example.test/", ClusterName: "fixture"},
+		"missing cluster":   {BaseURL: "https://headlamp.example.test/"},
+		"missing base URL":  {ClusterName: "fixture"},
+		"query in base URL": {BaseURL: "https://headlamp.example.test/?x=1", ClusterName: "fixture"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := (FrontendConfig{Headlamp: &headlamp}).validate(); err == nil {
+				t.Fatalf("accepted %#v", headlamp)
+			}
+		})
+	}
+	valid := HeadlampSettings{BaseURL: "https://headlamp.example.test/", ClusterName: "fixture"}
+	if err := (FrontendConfig{Headlamp: &valid}).validate(); err != nil {
+		t.Fatalf("complete Headlamp settings rejected: %v", err)
+	}
+}
+
 func TestSettingsIgnoreAdditions(t *testing.T) {
 	writeConfig(t, validSettingsYAML+"future_setting: {mode: future}\n")
 	if _, err := Load(); err != nil {

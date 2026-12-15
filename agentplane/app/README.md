@@ -264,6 +264,10 @@ instances. Central Thread links instead filter by the public Session ID, using `
 requires an explicitly trusted sampler, LLM ingress and LiteLLM metadata promotion. The configured
 keys must match the producer's exported attributes; links alone do not create trace attribution.
 
+`frontend_config.headlamp` is null unless the app configures a Headlamp base URL and the cluster's
+Headlamp name. When configured, the Sandbox page links its Kubernetes objects into Headlamp; the
+links work for operators who can log in to Headlamp.
+
 The app copies no runner events and folds none. Each runner pushes its Sessions' events to the
 History Service's ingress, and the History Service folds them under per-Session leases
 ([History Service](../history_service/README.md)); the app reads both through the History Service.
