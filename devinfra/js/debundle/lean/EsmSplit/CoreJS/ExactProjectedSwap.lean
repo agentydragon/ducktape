@@ -1313,6 +1313,19 @@ private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
 
+/-- Two aliases may share a source. Each source must already be initialized
+at link time and lie outside the other declaration's write region. Retain
+the uniform bound proof, including exhaustion before either write. -/
+def checkAliasPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let x ← alias? ready a
+  let y ← alias? ready b
+  if disjoint : a.id ≠ b.id ∧ x.source.region ≠ b.id + 1 ∧ y.source.region ≠ a.id + 1 then
+    return ⟨swapUniform pre x.uniform y.uniform fun w n =>
+      local_units_commute disjoint.1 (x.frames w n) (y.frames w n)
+        (fun _ equal => equal ▸ disjoint.2.1) (fun _ equal => equal ▸ disjoint.2.2)⟩
+  else none
+
 /-- A computed record may cross a literal write if the suppliers give
 the same projected keys on both sides. The independent-unit check still
 requires disjoint regions, writable targets and completion or exhaustion. -/
@@ -1378,6 +1391,7 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    checkAliasPair ready pre a b <|>
     checkAliasSwap ready pre a b <|>
     ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkKeyedWrite ready pre a b <|>

@@ -2212,6 +2212,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
+        "EsmSplit.Approaches.Operations.MachineExchange.effect?",
         "EsmSplit.Approaches.Operations.MachineExchange.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",

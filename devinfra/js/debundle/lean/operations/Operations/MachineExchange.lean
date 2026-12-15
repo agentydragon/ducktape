@@ -28,6 +28,7 @@ invoke code, enqueue a job or inspect an earlier suspended activation. -/
 structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
+  primitive : ∀ a, value ≠ .obj a
   step : ∀ (w : World) n (s : State w),
     CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
@@ -37,7 +38,10 @@ private def write? : (u : LinkedUnit) → Option (Write u)
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with
       | some v, some a =>
-        return ⟨a, v, by
+        have primitive : ∀ obj, v ≠ .obj obj := by
+          cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+            subst v <;> simp
+        return ⟨a, v, primitive, by
           intro w n s
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
           cases kind with
@@ -120,6 +124,7 @@ structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
   value : Val
+  origin : ∀ a, value = .obj a → (s.cellAt source).bind Binding.value = some (.obj a)
   step : ∀ (t : State w), t.cellAt source = s.cellAt source → t.heap = s.heap →
     inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
@@ -133,7 +138,7 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
       | some dest, some src =>
         match live : (s.cellAt src).bind Binding.value with
         | some v =>
-          return ⟨dest, src, v, fun t same _ =>
+          return ⟨dest, src, v, fun _ eq => eq ▸ live, fun t same _ =>
             aliasStep lexical destLookup sourceLookup n t v (by rw [same, live])⟩
         | none => none
       | _, _ => none
@@ -149,7 +154,7 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
           match plain : o.proxy, code : o.code with
           | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
             if enough : 8 ≤ n then
-              return ⟨dest, src, .num value, by
+              return ⟨dest, src, .num value, by simp, by
                 intro t same heap
                 let localState := { t with region := id + 1 }
                 have live : localState.cellAt src = some ⟨some (.obj a), mutable⟩ := same.trans cell
@@ -170,16 +175,37 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
     else none
   | _ => none
 
-theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
-    (x : ReachedWrite a n s) (y : Write b)
-    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
-    (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
-      Machine.runUnits true (n+8) [b, a] s := by
-  have one := x.step s rfl rfl
-  have two := y.step w n s
-  have twoAfter := y.step w n {s.assign x.cell x.value with region := 0}
-  have oneAfter := x.step {s.assign y.cell y.value with region := 0}
-    (State.cellAt_assign_other s y.cell y.value x.source sourceDifferent) rfl
+/-- A reached initializer may read the listed live bindings and inspect
+the existing heap. Its only effect is one cell assignment and the normal
+region reset: no allocation, host action, new job or change to a saved
+activation. An object reference can only be copied from a declared read. -/
+structure LocalEffect (u : LinkedUnit) (n : Nat) (s : State w) where
+  reads : List Addr
+  cell : Addr
+  value : Val
+  escape : ∀ a, value = .obj a →
+    ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
+  step : ∀ (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
+    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+      .ok .normal {t.assign cell value with region := 0}
+
+variable {a b : LinkedUnit} {n : Nat} {s : State w}
+
+/-- Read/read sharing is harmless, including two aliases of one object. -/
+abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
+  x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads
+
+theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
+    (safe : Independent x y) :
+    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s := by
+  have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
+      CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
+    intro addr member
+    exact State.cellAt_assign_other s cell value addr (fun h => free (h ▸ member))
+  have one := x.step s (.refl _ _) rfl
+  have two := y.step s (.refl _ _) rfl
+  have twoAfter := y.step _ (kept _ _ x.value safe.2.2) rfl
+  have oneAfter := x.step _ (kept _ _ y.value safe.2.1) rfl
   obtain ⟨i, stmtA, envA⟩ := a
   obtain ⟨j, stmtB, envB⟩ := b
   simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at one two twoAfter oneAfter
@@ -188,17 +214,35 @@ theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
         {({s.assign y.cell y.value with region := 0}).assign x.cell x.value with region := 0} := by
     simpa only [State.assign] using
       congrArg (fun t : State w => {t with region := 0})
-        (s.assign_comm x.cell y.cell x.value y.value destDifferent)
+        (s.assign_comm x.cell y.cell x.value y.value safe.1)
   simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
   rw [states]
 
-private def reachedFirst? (a b : LinkedUnit) (n : Nat) (s : State w) :
+def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
+  ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
+
+def ReachedWrite.effect (x : ReachedWrite a n s) : LocalEffect a n s :=
+  ⟨[x.source], x.cell, x.value, fun a h => ⟨x.source, by simp, x.origin a h⟩,
+    fun t agree => x.step t (agree _ (by simp))⟩
+
+theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
+    (x : ReachedWrite a n s) (y : Write b)
+    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
+    (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
+      Machine.runUnits true (n+8) [b, a] s := by
+  apply commuteIndependent x.effect (y.effect n s)
+  exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
+    by simp [Write.effect]⟩
+
+def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
+  ((write? u).map (·.effect n s)) <|> ((reachedWrite? n s u).map (·.effect))
+
+private def independent? (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let literal ← write? b
-  let read ← reachedWrite? n s a
-  if distinct : read.cell ≠ literal.cell ∧ read.source ≠ literal.cell then
-    return ⟨commuteReached read literal distinct.1 distinct.2⟩
+  let x ← effect? n s a
+  let y ← effect? n s b
+  if safe : Independent x y then return ⟨commuteIndependent x y safe⟩
   else none
 
 /-- Only the two exchanged units have to be total. The surrounding
@@ -211,14 +255,11 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
   apply M.bind_congr rfl
   intro _
   funext s
-  obtain ⟨i, first, left⟩ := a
-  obtain ⟨j, second, right⟩ := b
-  have one := x.step w n
-  have two := y.step w n
-  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at one two
-  simp only [Machine.runUnits, M.bind_apply, one, two]
-  exact congrArg (Machine.runUnits true (n+8) tail)
-    (congrArg (fun t : State w => {t with region := 0}) (s.assign_comm _ _ _ _ different))
+  change Machine.runUnits true (n+8) ([a, b] ++ tail) s =
+    Machine.runUnits true (n+8) ([b, a] ++ tail) s
+  have same := commuteIndependent (x.effect n s) (y.effect n s)
+    ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
+  simp only [append, M.bind_apply, same]
 
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
@@ -294,8 +335,7 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
         (do
           match ran : Machine.runUnits true (n+8) pre initial with
           | .ok () reached =>
-            let ⟨pair⟩ ← reachedFirst? a b n reached <|>
-              (reachedFirst? b a n reached).map (fun ⟨reverse⟩ => ⟨reverse.symm⟩)
+            let ⟨pair⟩ ← independent? a b n reached
             have left : us = pre ++ ([a, b] ++ tail) := by
               have cut := List.take_append_drop index us
               rw [split] at cut
@@ -308,8 +348,8 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
       return ⟨out, ⟨step.trans more⟩⟩
     | _ => none
 /-- Replay adjacent exchanges at one concrete start state. Literal writes
-commute for every state. An alias or constant call can cross a literal only
-after the current prefix establishes its live binding and any required code.
+commute for every state. Conditional steps check both effects in the state
+reached by the current prefix, including the live inputs and any required code.
 Each checked step is composed with the rest of the script before the final
 capture and scope checks are applied. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
