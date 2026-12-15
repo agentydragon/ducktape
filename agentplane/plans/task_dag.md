@@ -4090,6 +4090,8 @@ candidate rules:
 - **Attribution:** never block, never cascade; keep the UID.
 - **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
   checks.
+- **TODO: Environment deletion.** Consider an unchecked "Also delete Volumes" option in
+  the App. Keep independent Volumes by default. [Review the storage choices](service_and_storage_boundaries.md#what-is-an-environment-across-backends).
 - **Retention (operator preference, 2026-12-13):** prioritize [purging bulky History and sampler content](service_and_storage_boundaries.md#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete).
   Either delete the Session entirely or retain a stub. Soft deletion is acceptable by default for small
   records where simpler. Apply name uniqueness only to live records. Coordinate purge triggers
