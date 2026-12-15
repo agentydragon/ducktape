@@ -434,11 +434,63 @@ bounds. It saved WAL for short appends but repeated the shared prefix in many mo
 At 64 entries it increased both ordinary inserts and WAL. Retained bytes include estimated
 row and index overhead. The fixture excludes delta settlement.
 
-Keep homogeneous blocks and the current thresholds. Count append sizes by writer and
-partial seal outcomes by kind before tuning. First test a bounded wait for small Sampler
-backlogs. Keep catch-up immediate, avoid occupying an export worker while waiting, and
-measure time to first and final observations for quiet Sessions. Preserve ordered replay,
-HTTP handoff and acknowledgement after commit.
+#### History packing before export coalescing
+
+**Staging, 2026-12-15 00:43:35–01:13:35 UTC.** The Sampler export page cap was 512 entries,
+with four pages per turn and no collection window. The median Sampler append contained about
+four new entries. History then split each append by kind. Too few entries explained most
+unsuccessful packing attempts.
+
+| Writer  | Appends | New cursors | Mean entries | Median / p95 entries | Mean wire bytes | Median / p95 wire bytes |
+| ------- | ------: | ----------: | -----------: | -------------------: | --------------: | ----------------------: |
+| Sampler |   8,846 |     161,933 |         18.3 |           4.4 / 59.1 |        45.4 KiB |         4.0 / 217.1 KiB |
+| Runner  |   5,735 |      20,928 |          3.6 |                    — |         2.8 KiB |                       — |
+
+Across both writers, about 104,187 fresh entries went straight into blocks and 78,339 became
+ordinary rows (42.9% of those two outcomes). Packing also deleted 75,138 earlier ordinary rows.
+Settlement rewrote another 1,881 survivors. These counts measure operations in the window.
+They cannot tell us how long an individual row stayed unpacked.
+
+| Packing decision                                              | Attempts | Share |
+| ------------------------------------------------------------- | -------: | ----: |
+| Below half the entry target                                   |   16,663 | 48.0% |
+| Fewer than eight fresh entries after reaching half the target |   10,038 | 28.9% |
+| Full block sealed                                             |    3,630 | 10.4% |
+| Partial block sealed                                          |    3,245 |  9.3% |
+| Old bytes exceeded fresh bytes                                |      964 |  2.8% |
+| Encoded partial block too large                               |      151 |  0.4% |
+| Partial input over the byte limit                             |       53 |  0.2% |
+
+The [packer](../history_service/internal/storage/pack.go) records the first failed check.
+Only about 0.4% of attempts reached and failed the partial block's encoded-size test.
+Relaxing that test alone would leave the two dominant causes untouched.
+
+| Event kind           | Mean fresh / old entries per attempt | Fresh packed | Ordinary inserts |
+| -------------------- | -----------------------------------: | -----------: | ---------------: |
+| Boundary record      |                            6.0 / 9.9 |       35,986 |           22,793 |
+| Execution progress   |                            6.1 / 9.8 |       36,731 |           22,010 |
+| Native               |                           2.0 / 13.6 |        1,167 |           10,685 |
+| Tool arguments delta |                           11.4 / 7.3 |       27,021 |           12,121 |
+| Text delta           |                           5.9 / 11.1 |        3,086 |            5,795 |
+
+Boundary records and execution progress accounted for 57% of ordinary inserts. An old entry
+can be reconsidered many times. Old input size describes candidate rows, including rows
+whose payloads History never fetched. The export backlog peaked at 575 entries and three
+Sessions, measured independently.
+
+Cluster WAL averaged 1.56 MiB/s. Statement attribution averaged 628 KiB/s for
+`central_sampler` and 328 KiB/s for `sandbox_service`, which also hosts History. The Sampler
+HTTP cleanup was active. Neither database rate isolates the cost of History appends.
+
+**Reproduction.** Use the [History panels](../../cluster/cdk8s/monitoring/dashboards/agentplane_history.py)
+at the end of the window with `increase` over 30 minutes in place of five-minute rates.
+Sum increases by writer before dividing histogram sums by counts. Use
+`histogram_quantile` on bucket increases summed by `le` for Sampler. Group packing cuts by
+`outcome` and committed storage operations by `operation` and `kind`. Cuts include attempts
+that roll back. For WAL use the [PostgreSQL panels](../../cluster/cdk8s/monitoring/dashboards/agentplane_postgres.py)
+with 30-minute rates. These are extrapolated counter estimates. The Sampler append series
+had 27 samples in this window. Recheck coverage and collect a matched control after cleanup
+before attributing a change to coalescing.
 
 #### Compare WAL compression and checkpoint frequency
 
