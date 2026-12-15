@@ -76,24 +76,49 @@ The source-file column counts JS, JSX, and TypeScript files (including TSX) in t
 
 ## Strict checks on complete bundles
 
-These runs tested the checker with JSON moves supplied directly or derived
-from source maps. They did not exercise the YAML workflow above.
-
-All three tests passed in the [joint run](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
-To repeat it:
+Each test starts with a complete minified bundle. It runs Operations with
+the checked-in YAML and requires certified startup and matching consumer
+results. All three [passed together](https://app.buildbuddy.io/invocation/6cbcd5f8-95b7-4995-98dc-f846d42051b2).
 
 ```sh
 p=//devinfra/js/debundle/lean/integration/library_splits
-bbr test --nocache_test_results --test_output=all \
-  "$p:operations_semver_test" "$p:operations_d3_shape_test" "$p:acorn_strict_layout_test"
+bbr test --test_output=all \
+  "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test"
 ```
 
-The tests run the complete move requests through Operations, require certified
-startup and exercise the emitted entry against the original. They parse a snippet
-with [Acorn](acorn_strict_layout_test.mjs), check ranges with
-[SemVer](operations_ladder/semver.mjs), and draw a line with
-[D3 Shape](operations_ladder/d3_shape.mjs) using the [minified YAML spec](d3_shape/). They report module counts. Use the [ownership audit](SOURCE_OWNERSHIP.md)
-for layout measurements. The results below are historical checkpoints.
+| Hand-written spec           | Input bytes | Recovered grouping                           | Public consumer                                |
+| --------------------------- | ----------: | -------------------------------------------- | ---------------------------------------------- |
+| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`      | Parse a declaration and inspect its expression |
+| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime | Parse versions and evaluate ranges             |
+| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency       | Draw curves, arcs and symbols and stack data   |
+
+The [Acorn and SemVer harness](library_split_test.mjs) and
+[D3 Shape replay](operations_ladder/d3_shape.mjs) load the emitted entries.
+The grouping measurements are separate from the consumer checks.
+The sections below include historical runs with direct JSON moves.
+
+### Trying adjacent releases
+
+We ran the same minifier and consumer against the preceding releases.
+Each first attempt identified one unmatched selector. The following edits
+recovered the older versions with certified startup:
+
+- [Acorn 8.18.0](https://app.buildbuddy.io/invocation/a6f5644c-4bda-4859-af1e-509ec4a4c503):
+  omit the ten-line `keywordOpAt` selector in `parseutil.yaml`. The older
+  implementation lacks that helper. Both versions split into 25 source groups.
+- [SemVer 7.8.5](https://app.buildbuddy.io/invocation/a37c8c91-7d4b-4fc6-9fb6-ffec439e0493):
+  omit `internal/trim-comparator-whitespace.yaml` and its import order entry.
+  The other 46 factory selectors still matched, although 41 minified
+  factory names changed.
+- [D3 Shape 1.3.6](https://app.buildbuddy.io/invocation/99a439f1-882f-4f4a-a454-3981770cc573):
+  the first comparison in `offset/diverging` changed from `>=` to `>` in
+  1.3.7. The [current selector](d3_shape/modules/main/offset/diverging.yaml)
+  leaves that test open and anchors on the loops and negative branch.
+  It covers [both versions](https://app.buildbuddy.io/invocation/f2086af4-a3d5-4368-beae-14dd22f71513).
+
+These are paired observations with esbuild 0.28.2. Each split was compared
+with its own original. We did not test a different minifier or predict
+whether the selectors will work on a future release.
 
 ## Operations CLI on two full package entries
 
@@ -103,10 +128,10 @@ At `4b6b4fce91`, both unsplit entries passed their Node API checks.
 The operations CLI rejected both while constructing the initial state,
 before applying a move or writing any modules. **Upstream files recovered: 0 in each package.**
 
-| Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                                                                                                                           | First blocker                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the historical move request](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/acorn.json) | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
-| semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first.                                                                                                            | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
+| Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                                                                                                                              | First blocker                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the historical move request](https://github.com/agentydragon/ducktape/blob/d3e2a6c8/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/acorn.json)    | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
+| semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
 
 The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../operations/Operations/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
 
@@ -115,17 +140,6 @@ The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b0
 - **Declaration kind.** Moving `var n = 1` fails. The same move with `let` or `const` succeeds.
 - **Acorn's array.** Even `const chars = [1]` and `const chars = []` fail. Recovering the Unicode table requires preserving one initialized array and its identity across imports.
 - **semver's runtime.** In a diagnostic copy of just the two helpers and the constants wrapper, changing the three top-level declarations to `const` lets the checker reach scheduling. Moving the wrapper alone would put it before its helper and is refused. Moving the helpers first, then the wrapper, emits three modules. Node saw the same constants as in the unsplit control, and two calls to the split wrapper returned the same object. This result covers only the modified three-unit input.
-
-The current runner covers semver and d3-shape. Pass a fresh absolute output
-directory with an existing parent.
-
-```sh
-p=//devinfra/js/debundle/lean/integration/library_splits
-bb run "$p:operations_ladder" -- "$PWD/operations-ladder-output"
-```
-
-The [runner](operations_ladder/run.mjs) checks the input hashes, runs the
-public API probes, and prints each CLI verdict.
 
 ### Time to publish an accepted split
 
@@ -208,7 +222,7 @@ All 24 timed runs passed the Node checks. Measurements use the same host and
 
 ### Recovering all 47 bundled semver files
 
-The [48-move request](operations_ladder/semver.json) places each bundled upstream file
+The [48-move request](https://github.com/agentydragon/ducktape/blob/bf3c84b36d/devinfra/js/debundle/lean/integration/library_splits/operations_ladder/semver.json) places each bundled upstream file
 in its own module at the corresponding `.mjs` path, including `index.mjs`.
 Two generated helpers go into `runtime.mjs`. The public `entry.mjs` imports the
 modules in evaluation order and calls `require_index()` once for its default

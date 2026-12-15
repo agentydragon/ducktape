@@ -197,13 +197,10 @@ passed. These tests ask different questions:
   exercises both host replies. [GraphRetainedReplyTest](Operations/GraphRetainedReplyTest.lean)
   adds reentry. [PlacementIntentTest](Operations/PlacementIntentTest.lean)
   detects a different valid split even when the schedule is unchanged.
-- **Full layouts.** [SemVer, both D3 Shape layouts and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
-  [passed together](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
-  At the current pin, SemVer and D3 replay check per-move coverage.
-  [Acorn](../integration/library_splits/acorn_strict_layout_test.mjs) asserts
-  the final certificate and logs counts. Readback checks imports
-  independently: two bare Acorn imports can disappear without changing
-  evaluation order or the sampled Node results.
+- **Full layouts.** [Minified SemVer, D3 Shape and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  [passed together](https://app.buildbuddy.io/invocation/6cbcd5f8-95b7-4995-98dc-f846d42051b2).
+  Each test uses hand-written YAML, requires certified startup and compares
+  the original and split entry as a consumer. Check source ownership separately.
 - **Excalidraw v0.18.1.** Chromium loads the split editor preview, draws a
   rectangle and checks that Undo is enabled. The [publication
   verdict](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
