@@ -12,3 +12,9 @@ A simultaneous Linux input and GNOME Shell trace captured two dismissal patterns
 GNOME Shell 51.1 closes the keyboard in response to certain focused-window movements. The Pop Shell toggle makes window movement a candidate for the repeated closes. The capture recorded neither window geometry nor the call site for each close. To confirm the mechanism, capture focused-window position and size changes alongside the Shell keyboard close call stack under both tiling settings. [GNOME Shell keyboard implementation](https://github.com/GNOME/gnome-shell/blob/51.1/js/ui/keyboard.js#L1662)
 
 Similar flicker at the **GDM login screen** remains unexplained. The trace and tiling comparison covered the logged-in desktop session only.
+
+## Tablet use and upstream reports
+
+Use the top-bar **Tile Windows** toggle when switching to touch-only use. Pop Shell also supports floating a single window with **Super+G** and persistent **Floating Windows Exceptions**. Those options were discussed but were not tested on Rugged. The operator preferred turning tiling off during touch-only use over managing floating windows. Automatically toggling tiling remains an idea pending verification of a reliable tablet-mode signal on Rugged. [Pop Shell floating-window documentation](https://github.com/pop-os/shell#customizing-the-floating-window-list)
+
+A search of Pop Shell's issue tracker found no matching report or upstream fix for the tiling-dependent dismissal. Issue #1252 reports unreliable Enter and Shift taps on an older Pop!_OS release, including at login. It does not describe keyboard dismissal linked to tiling. [Pop Shell issue #1252](https://github.com/pop-os/shell/issues/1252)
