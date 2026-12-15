@@ -35,6 +35,13 @@ def main : IO Unit := do
     | throw (IO.userError "unexpected waiting job")
   unless cap.promise == .obj derived && other.promise == waiting do
     throw (IO.userError "job capabilities changed")
+  -- Without an Error realm a cycle still rejects and schedules its listener.
+  let .ok .undef cyclic := Machine.call true 256 cap.resolve .undef [cap.promise] before
+    | throw (IO.userError "self resolution did not return normally")
+  let some (.rejected (.error .type _)) := (cyclic.objAt derived).bind Obj.promise
+    | throw (IO.userError "self resolution did not reject with a TypeError")
+  let [_, _, .reaction .reject _ _ (.error .type _)] := cyclic.jobs.toList
+    | throw (IO.userError "self resolution lost the rejection listener")
   let wrong := Job.reaction .fulfill (some other) (some handler) (.num 5)
   if (checkJobStep 256 before second).isSome || (checkJobStep 256 before wrong).isSome ||
       (checkJobStep 0 before head).isSome then
@@ -95,7 +102,7 @@ def main : IO Unit := do
   let .unknown _ blocked := stepJob 256 { before with jobs := #[unsupported, second] }
     | throw (IO.userError "ran past an unsupported head")
   unless blocked.jobs == #[second] do throw (IO.userError "a stop lost the waiting job")
-  let .unknown (.model "NewPromiseResolveThenableJob is not modeled") refused :=
+  let .unknown (.model "invalid thenable job receiver") refused :=
       stepExpectedJob 256 second { before with jobs := #[unsupported, second] }
     | throw (IO.userError "a mismatched expectation masked a blocked job")
   unless refused.jobs == #[second] do throw (IO.userError "a blocked job lost the tail")

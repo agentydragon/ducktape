@@ -310,6 +310,39 @@ test("Window startup interleaves reactions and callbacks, including nested jobs"
   assert.equal(existsSync(refused.out), false);
 });
 
+test("Window callbacks bracket the thenable job before its reaction", () => {
+  const program = (expected) => `
+    const marker = 1;
+    let order = "";
+    queueMicrotask(() => { order += "a"; });
+    const item = {
+      get then() {
+        order += "g";
+        queueMicrotask(() => { order += "b"; });
+        return function(resolve) { order += "c"; resolve("e"); };
+      }
+    };
+    Promise.resolve(item).then(value => { order += value; });
+    queueMicrotask(() => {
+      order += "d";
+      queueMicrotask(() => { if (order !== "${expected}") throw 6; });
+    });
+    export { marker };
+  `;
+  const source = program("gabcde");
+  assert.deepEqual(nativeCheckpoint(source), ["gabcde", []]);
+  const run = split(first, ["--host-promise", "ecmascript"], source);
+  assert.equal(run.status, 0, JSON.stringify(run.verdict));
+  assert.equal(run.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const earlyReaction = program("gabced");
+  assert.deepEqual(nativeCheckpoint(earlyReaction), ["gabcde", [6]]);
+  const refused = split(first, ["--host-promise", "ecmascript"], earlyReaction);
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
+  assert.equal(existsSync(refused.out), false);
+});
+
 test("an uncaught microtask exception cannot certify a normal deployment", () => {
   const source = checkpoint(true);
   assert.deepEqual(nativeCheckpoint(source), ["abcde", [7]]);

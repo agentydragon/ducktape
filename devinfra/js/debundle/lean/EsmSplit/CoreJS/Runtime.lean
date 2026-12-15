@@ -291,7 +291,14 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
         pure .undef
       else
         match value with
-        | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
+        | .obj a =>
+          if args.length = 3 then
+            match ← promiseHandler (arg 2) with
+            | some then_ => enqueueJobs [.resolveThenable promise (.obj a) then_]
+            | none => settlePending promise reactions false value
+            pure .undef
+          else unknown "Promise resolution requires an observed then"
+        | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
         | _ =>
           settlePending promise reactions false value
           pure .undef

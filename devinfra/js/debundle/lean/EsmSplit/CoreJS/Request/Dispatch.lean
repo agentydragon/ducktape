@@ -737,7 +737,22 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
         cases reject
         · simp only [Bool.false_eq_true, ↓reduceIte]
           generalize resolution : args.getD 1 .undef = value at hv ⊢
-          cases value <;> first
+          cases value with
+          | obj a =>
+            simp only
+            split
+            · apply (reachFrame_promiseHandler away _ (safe_arg safe 2)).bind
+              intro handler _
+              cases handler with
+              | none =>
+                exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv).bind
+                  fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+              | some then_ =>
+                exact (reachFrame_enqueueJobs _).bind fun _ _ =>
+                  reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+            · exact reachFrame_unknown r R cells A _ _
+          | _ =>
+            first
             | exact reachFrame_unknown r R cells A _ _
             | exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv).bind
                 fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])

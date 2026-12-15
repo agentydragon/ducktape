@@ -248,10 +248,10 @@ test("the reference world runs native Promise executors and registers reactions"
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
-test("the reference world declines Promise resolution requiring thenable semantics", () => {
+test("thenable job stops on an unsupported opaque resolution", () => {
   const files = {
     "entry.mjs": `const marker = 1;
-      Promise.resolve({ then() {} });
+      Promise.resolve({ then(resolve) { resolve(Promise.resolve); } });
       export { marker };`,
   };
   const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
@@ -260,7 +260,8 @@ test("the reference world declines Promise resolution requiring thenable semanti
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
   assert.equal(verdict.reference.cause, "model");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "before-stop" }]);
+  // The synchronous operation completed before the job stopped.
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 
