@@ -92,24 +92,25 @@ def walk (k : Contract) (o : Obj) (stop : End) :
     let ⟨xs, t, ⟨tail⟩⟩ ← walk k o stop n (report arg) e.next (.bool arg) (log ++ [event arg]) rest
     return ⟨⟨arg, snapshot e.entered, snapshot e.next⟩ :: xs, t, ⟨.call e tail⟩⟩
   | n + 1, msg, s, v, log, [] => do
-    match last : talk msg s with
-    | .ok (.done (.prim (.bool true))) t =>
-      let .isTrue done := (inferInstance : Decidable (stop = .done)) | throw "unexpected return"
+    match kind : stop with
+    | .done =>
+      let ⟨t, ⟨last⟩⟩ ← terminal k n msg s false
       let ⟨ok⟩ ← boundary k o t v (log ++ ["done"])
-      return ⟨[], t, ⟨by subst stop; exact .leaf (RetainedReply.done last rfl) ok⟩⟩
-    | .ok (.throw (.prim (.str "closed"))) t =>
-      let .isTrue closed := (inferInstance : Decidable (stop = .closed)) | throw "unexpected throw"
+      return ⟨[], t, ⟨by subst stop; exact .leaf last ok⟩⟩
+    | .closed =>
+      let ⟨t, ⟨last⟩⟩ ← terminal k n msg s true
       let ⟨ok⟩ ← boundary k o t v (log ++ ["closed"])
-      return ⟨[], t, ⟨by subst stop; exact .leaf (RetainedReply.threw last rfl) ok⟩⟩
-    | .ok (.unknown "pending") t =>
-      let .isTrue pending := (inferInstance : Decidable (stop = .pending)) | throw "unanswered report"
-      let ⟨ok⟩ ← boundary k o t v (log ++ ["pending"])
-      return ⟨[], t, ⟨by
-        subst stop
-        refine .leaf ?_ ok
-        rw [Finish, converse]
-        simp only [conversationStep, M.bind_apply, last, worldUnknown]⟩⟩
-    | _ => throw "unexpected conversation end"
+      return ⟨[], t, ⟨by subst stop; exact .leaf last ok⟩⟩
+    | .pending =>
+      match last : talk msg s with
+      | .ok (.unknown "pending") t =>
+        let ⟨ok⟩ ← boundary k o t v (log ++ ["pending"])
+        return ⟨[], t, ⟨by
+          subst stop
+          refine .leaf ?_ ok
+          rw [Finish, converse]
+          simp only [conversationStep, M.bind_apply, last, worldUnknown]⟩⟩
+      | _ => throw "expected a pending report"
 
 def result (c : OpenCall (h.world path)) (t : State (h.world path)) : End → Res (h.world path) Unit
   | .done => c.resume (.bool true) t
@@ -120,24 +121,16 @@ theorem Finish.runs {stop : End} {c : Cursor p q (h.world path) d n k.registrati
     (sent : Handoff c) (endStep : Finish k (n + 1) k.message sent.handed stop t) :
     runProgram (h.world path) d (n + 4) p = result c.call t stop ∧
     runProgram (h.world path) d (n + 4) q = result c.call t stop := by
-  have args : c.call.args = [.obj k.callback] := c.arguments
-  rw [c.source.runProgram, c.target.runProgram]
-  change c.call.invoke (callFn (n + 2)) c.atCall = _ ∧ c.call.invoke (callFn (n + 2)) c.atCall = _
-  rw [OpenCall.invoke_host c.operation args sent.fallback (n + 1)]
   cases stop with
+  | done => exact (sent.handles (close := false) endStep).runs
+  | closed => exact (sent.handles (close := true) endStep).runs
   | pending =>
-    simp only [Finish, Contract.message] at endStep
-    simp only [M.bind_apply, sent.sent, endStep, result, and_self]
-  | done =>
-    have ran := RetainedReply.converse (show RetainedReply k.slot (n + 1)
-      k.message sent.handed (.ok (.bool true)) t from endStep)
-    simp only [Contract.message] at ran
-    simp only [M.bind_apply, sent.sent, ran, result, and_self]
-  | closed =>
-    have ran := RetainedReply.converse (show RetainedReply k.slot (n + 1)
-      k.message sent.handed (.error (.str "closed")) t from endStep)
-    simp only [Contract.message] at ran
-    simp only [M.bind_apply, sent.sent, ran, result, and_self]
+    rw [c.source.runProgram, c.target.runProgram]
+    have op : c.call.callee = .host "register" := c.operation
+    have args : c.call.args = [.obj k.callback] := c.arguments
+    change c.call.invoke (callFn (n + 2)) c.atCall = _ ∧ c.call.invoke (callFn (n + 2)) c.atCall = _
+    simp only [Finish] at endStep
+    simp only [OpenCall.invoke, op, args, M.bind_apply, sent.dispatch, endStep, result, and_self]
 
 /-- Compare entries and post-report states while the host issues the
 same requests. The initial point and handoff are compared separately.
@@ -158,12 +151,12 @@ def common : (xs ys : List Tick) → Except String (PLift (Common xs ys))
   | [], _ => .ok ⟨trivial⟩
   | _ :: _, [] => .ok ⟨trivial⟩
 
-abbrev Trace := Start × List Tick
+abbrev Trace := Checkpoint × List Tick
 
 def Agree (x y : Trace) := x.1 = y.1 ∧ Common x.2 y.2
 
 def agree (x y : Trace) : Except String (PLift (Agree x y)) := do
-  let some ⟨same⟩ := starts x.1 y.1 | throw "different registration"
+  let some ⟨same⟩ := checkpointEq x.1 y.1 | throw "different registration"
   let ⟨ok⟩ ← common x.2 y.2
   return ⟨same, ok⟩
 

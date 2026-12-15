@@ -4408,9 +4408,13 @@ lean_proof_test(
     modules = ["Operations.ReentryPaths"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ReentryPaths.Covered.installed",
-        "EsmSplit.Approaches.Operations.ReentryPaths.Delivery.retained",
         "EsmSplit.Approaches.Operations.ReentryPaths.Step.retained",
-        "EsmSplit.Approaches.Operations.ReentryPaths.snapshot_injective",
+        "EsmSplit.Approaches.Operations.ReentryPaths.Handoff.dispatch",
+        "EsmSplit.Approaches.Operations.ReentryPaths.Handoff.handles",
+        "EsmSplit.Approaches.Operations.ReentryPaths.terminal",
+        "EsmSplit.Approaches.Operations.ReentryPaths.decideHost",
+        "EsmSplit.Approaches.Operations.ReentryPaths.confirm",
+        "EsmSplit.Approaches.Operations.ReentryPaths.Confirmation.observe",
     ],
     deps = [":operations_reentry_paths"],
 )
@@ -4429,6 +4433,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.TreePrefix.Covered.installed",
         "EsmSplit.Approaches.Operations.TreePrefix.Follows.observe",
+        "EsmSplit.Approaches.Operations.TreePrefix.agree",
+        "EsmSplit.Approaches.Operations.TreePrefix.check",
     ],
     deps = [":operations_tree_prefix"],
 )
@@ -4448,8 +4454,9 @@ lean_proof_test(
     name = "reply_tree_axioms_test",
     modules = ["Operations.ReplyTree"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.ReplyTree.Covered.installed",
-        "EsmSplit.Approaches.Operations.ReplyTree.Covered.runs",
+        "EsmSplit.Approaches.Operations.ReplyTree.root",
+        "EsmSplit.Approaches.Operations.ReplyTree.child",
+        "EsmSplit.Approaches.Operations.ReplyTree.uniform",
         "EsmSplit.Approaches.Operations.ReplyTree.Cursor.resume",
     ],
     deps = [":operations_reply_tree"],

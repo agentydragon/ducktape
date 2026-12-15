@@ -33,7 +33,7 @@ decision state and the next call, including its remaining code. -/
 structure Trace where
   callbacks : ReentryTree.Trace
   args : List Bool
-  confirmation : Option (Snapshot × Point)
+  confirmation : Option Checkpoint
 
 def Agree (a b : Trace) : Prop :=
   ReentryTree.Agree a.callbacks b.callbacks ∧
@@ -44,15 +44,14 @@ def agree (a b : Trace) : Except String (PLift (Agree a b)) := do
   if same : a.args = b.args then
     match ax : a.confirmation, by' : b.confirmation with
     | some x, some y =>
-      let some ⟨state⟩ := snapshotEq x.1 y.1 | throw "different registration effect"
-      let some ⟨next⟩ := pointEq x.2 y.2 | throw "different confirmation point"
+      let some ⟨both⟩ := checkpointEq x y | throw "different confirmation point"
       return ⟨prefixOk, by
         intro _ i j hi hj
         rw [ax] at hi
         rw [by'] at hj
         cases hi
         cases hj
-        exact Prod.ext state next⟩
+        exact both⟩
     | none, _ => return ⟨prefixOk, by simp [ax]⟩
     | _, none => return ⟨prefixOk, by simp [by']⟩
   else return ⟨prefixOk, fun eq => False.elim (same eq)⟩
@@ -72,12 +71,7 @@ def Tail (r : Route) (c : Cursor p q (h.world r.path) d n k.registration)
   | none => xs.confirmation = none
   | some answer =>
     Handles c.toRequest (.returned (.bool true)) t ∧
-    ∃ (next : Child c (.bool true) t k.confirm) (after : State (h.world r.path)),
-      xs.confirmation = some (snapshot t, point next.toCursor) ∧
-      AtBoundary k sent.obj next.atCall r.value r.history ∧
-      hostFallback next.atCall "confirm" k.callback ∧
-      TreePrefix.Responds next.toCursor answer (if answer == accept then "accepted" else "expired") after ∧
-      Observed (finish next.call after answer)
+    ∃ key, xs.confirmation = some key ∧ Confirmation c sent.obj t r.value r.history (some answer) key
 
 def Valid (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat) (k : Contract)
     (r : Route) (xs : Trace) : Prop :=
@@ -101,19 +95,16 @@ def runRoute (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
   | none =>
     return ⟨⟨first, r.args, none⟩, ⟨c, sent, t, rfl, rfl, live, ran, final, by simp [Tail, answer]⟩⟩
   | some a =>
-    let ⟨after, ⟨handled⟩⟩ ← dispatch c.toRequest (.returned (.bool true))
-    let some ⟨eq⟩ := snapshotEq (snapshot after) (snapshot t) | throw "different return state"
-    have returned : Handles c.toRequest (.returned (.bool true)) t := snapshot_injective eq ▸ handled
-    let next ← child cut c returned k.confirm
-    let ⟨before⟩ ← boundary k sent.obj next.atCall r.value r.history
-    let .isTrue fallback := (inferInstance : Decidable (hostFallback next.atCall "confirm" k.callback = true))
-      | throw "not a host confirmation"
-    let ⟨last, ⟨reply⟩⟩ ← TreePrefix.respond next.toCursor a (if a == accept then "accepted" else "expired")
-    let ⟨done⟩ ← checkReplies next.call last [a]
-    return ⟨⟨first, r.args, some (snapshot t, point next.toCursor)⟩,
+    have completed : RetainedReply k.slot (n + 1) k.message sent.handed (outcome false) t := by
+      have done := ran.finish
+      rw [Route.stop, answer] at done
+      exact done
+    have returned := sent.handles completed
+    let ⟨key, ⟨valid⟩⟩ ← confirm cut c sent.obj returned r.value r.history (some a)
+    return ⟨⟨first, r.args, some key⟩,
       ⟨c, sent, t, rfl, rfl, live, ran, final, by
         rw [Tail, answer]
-        exact ⟨returned, next, last, rfl, before, fallback, reply, done a (by simp)⟩⟩⟩
+        exact ⟨returned, key, rfl, valid⟩⟩⟩
 
 def Covered (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
     (k : Contract) (scripts : List (List Bool)) : Prop :=
@@ -157,10 +148,8 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
     simp [ReentryTree.result, Route.stop, answer, Observed]
   | some a =>
     rw [Tail, answer] at tail
-    obtain ⟨_, _, _, _, _, _, ⟨handled, _⟩, observed⟩ := tail
-    obtain ⟨left, right⟩ := handled.runs
-    rw [left, right]
-    exact ⟨observed, observed, fun _ => Iff.rfl⟩
+    obtain ⟨_, _, _, valid⟩ := tail
+    exact valid.observe
 
 end EsmSplit.Approaches.Operations.ReentryConfirm
 

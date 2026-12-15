@@ -59,15 +59,17 @@ confirmation. An unanswered `begin` supplies no registration witness.
 `true` startup recording misses.
 
 In the [two-reply fixture](Operations/PrefixOutcomes.lean), a grant reaches
-registration and a denial throws first. The [reply tree](Operations/ReplyTree.lean)
-checks two direct host calls separated by one unit. A first throw ends the path.
-Before confirmation, every alternative must share the same state, result
-cell and remaining code. The test host records events in a list.
+registration and a denial throws first. The [reply tree](Operations/TreePrefix.lean)
+checks finite sequences of direct host calls separated by one unit.
+Alternatives share the reached request, state, result cell and remaining
+code through the first differing reply. A throw ends that path.
 
-**Next:** Extend the tree through retained callback reentry. Require the
-same handed slot and live cell on every branch. Reject a pre-confirmation
-write that depends on a future reply, even if each path passes alone.
-An unanswered request still blocks D1.
+The [retained callback tests](Operations/PrefixOutcomesTest.lean) check
+[one delivery](Operations/ReentryPaths.lean) and [repeated deliveries](Operations/ReentryConfirm.lean)
+before confirmation. Both derive the registration result from the checked
+conversation and reject an earlier write that depends on a later reply.
+An [unanswered report](Operations/ReentryTree.lean) witnesses only a prefix.
+These finite test protocols leave D1 open for arbitrary host interactions.
 
 **Exact swaps.** [Readback](Operations/GraphRealizationTest.lean) checks both
 exchanges when a literal array crosses two independent scalars in either
