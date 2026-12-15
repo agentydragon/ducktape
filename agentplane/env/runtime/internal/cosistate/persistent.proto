@@ -32,6 +32,8 @@ message SessionRecordSpec {
   reserved "execution_principal";
   .agentplane.proto.EnvironmentHostedPlacement placement = 11;
   .agentplane.proto.Identity execution_identity = 12;
+  // Absent for pre-pin Sessions and unmanaged state directories.
+  string harness_store_uid = 13;
 }
 
 message IngressAckSpec {

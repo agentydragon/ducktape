@@ -112,16 +112,22 @@ type Acknowledgement struct {
 // Store owns Session directories and the shared COSI state for Session records
 // and ingress acknowledgements.
 type Store struct {
-	mu    sync.Mutex
-	root  string
-	state state.State
+	harnessStoreUID string
+	mu              sync.Mutex
+	root            string
+	state           state.State
 }
 
 func NewStore(root string, resources state.State) (*Store, error) {
+	return OpenStore(root, resources, "")
+}
+
+// OpenStore checks retained continuation pins against the controller's launch metadata.
+func OpenStore(root string, resources state.State, harnessStoreUID string) (*Store, error) {
 	if err := EnsureDirectory(root); err != nil {
 		return nil, err
 	}
-	return &Store{root: root, state: resources}, nil
+	return &Store{root: root, state: resources, harnessStoreUID: harnessStoreUID}, nil
 }
 
 func ValidateSessionID(sessionID string) (string, error) {

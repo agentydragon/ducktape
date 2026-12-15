@@ -77,7 +77,8 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := NewStore(filepath.Join(root, "sessions"), resources)
+	const pin = "00000000-0000-4000-8000-000000000003"
+	store, err := OpenStore(filepath.Join(root, "sessions"), resources, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,19 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopenedBacking.Close() })
-	restored, err := NewStore(filepath.Join(root, "sessions"), reopened)
+	for _, uid := range []string{"", "00000000-0000-4000-8000-000000000004"} {
+		wrong, err := OpenStore(filepath.Join(root, "sessions"), reopened, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wrong.Read("session"); err == nil {
+			t.Fatalf("restored with incorrect store %q", uid)
+		}
+		if err := wrong.UpdateNativeSessionID("session", "other"); err == nil {
+			t.Fatal("changed native ID through a different store")
+		}
+	}
+	restored, err := OpenStore(filepath.Join(root, "sessions"), reopened, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
