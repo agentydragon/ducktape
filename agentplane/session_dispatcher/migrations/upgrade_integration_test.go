@@ -34,7 +34,7 @@ func TestStagingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
 		t.Fatal("watch watermark changed")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 36 {
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 37 {
 		t.Fatal("unexpected history")
 	}
 }
@@ -350,5 +350,33 @@ func TestMailboxRetentionDuringAppend(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM mailbox_entry WHERE session_id='new' AND payload='original'") != 1 {
 		t.Fatal("retention lost the concurrent delivery")
+	}
+}
+
+func TestPlacementUpgradePreservesExactHosts(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 49)
+	const insert = `INSERT INTO session(session_id,sandbox_name,sandbox_uid,spec,state_value,created_at,updated_at)
+		VALUES ($1,'reused',$2,'',1,now(),now())`
+	postgres.Exec(t, db, insert, "before", "00000000-0000-4000-8000-000000000001")
+	postgres.Exec(t, db, "UPDATE session SET environment_deleted_at=now() WHERE session_id='before'")
+	version := postgres.Count(t, db, "SELECT version FROM session_watch_version")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT version FROM session_watch_version") != version {
+		t.Fatal("backfill changed Session watch watermark")
+	}
+	postgres.Exec(t, db, insert, "after", "00000000-0000-4000-8000-000000000002")
+	if postgres.Count(t, db, `SELECT count(*) FROM session JOIN session_placement USING (session_id)
+		WHERE environment_uid=sandbox_uid AND environment_name=sandbox_name AND generation=1`) != 2 {
+		t.Fatal("missing or redirected placement")
+	}
+	if _, err := db.ExecContext(t.Context(), "UPDATE session_placement SET environment_uid=NULL"); err == nil {
+		t.Fatal("accepted partial attachment")
+	}
+	postgres.Exec(t, db, "DELETE FROM session WHERE session_id='before'")
+	if postgres.Count(t, db, "SELECT count(*) FROM session_placement") != 1 {
+		t.Fatal("unexpected placement lifetime")
 	}
 }
