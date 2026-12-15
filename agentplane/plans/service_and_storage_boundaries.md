@@ -842,6 +842,12 @@ managed storage. Start with one **Volume** resource with a purpose, `Workspace` 
 can mount it. Replacing the workspace changes one Volume reference. Hosted Sessions
 still need the original harness data to resume.
 
+**TODO (`LINKED_DELETE_RULES`):** Should the App's Environment deletion dialog offer an
+unchecked "Also delete Volumes" checkbox? Show which workspace and harness store would
+be deleted and let the operator keep either one. Consider whether the App can request
+each selected Volume's deletion after the Environment releases it, and how to report
+any Volume that remains because another Environment attached it.
+
 **Proposed storage contract.** Environments Postgres records the Volume ID, purpose,
 desired configuration and exact backing reference. Kubernetes answers whether the
 referenced PVC still exists. Extend the [current claim UID and layout checks](../environments/SPEC.md#state-pvc)
