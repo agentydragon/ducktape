@@ -120,7 +120,7 @@ theorem local_factory (r n : Nat) (name : DisplayName) (self : Bool)
     (params : List Name) (body : List Stmt) (closed : Env) (args : List Val)
     (ok : factoryBody body = true) (site : Option (Nat × Nat) := none) :
     Local r (fun _ => True)
-      (runLocalCall (W := W) (execStmts n) (.mk name .normal self params body site) closed .undef args) := by
+      (runLocalCall (W := W) (callFn n) (execStmts n) (.mk name .normal self params body site) closed .undef args) := by
   change Local r (fun _ => True) (enterFunction (.mk name .normal self params body site) closed .undef args >>= fun env =>
     execStmts n env body >>= Flow.functionResult : M W Val)
   refine (local_enterFactory (site := site) _ _ _ _ _ _).bind' fun env =>
@@ -179,7 +179,7 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
     (known : factory.Holds s) :
     evalExpr (n + 2) env (.call (.var name) args) s =
       (evalArgs (n + 1) env args >>= fun vs =>
-        runLocalCall (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
+        runLocalCall (callFn n) (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
           factory.closed .undef vs) s := by
   obtain ⟨bound, o, atObj, ordinary, code⟩ := known
   have read : readVar env name s = .ok (.obj factory.addr) s := by
@@ -220,7 +220,7 @@ theorem factoryInitializerLocal {factory : FactoryBinding} {n id : Nat}
       | succ n =>
         let action : M W Flow :=
           (evalArgs (n + 1) env args >>= fun vs =>
-            runLocalCall (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
+            runLocalCall (callFn n) (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
               factory.closed .undef vs) >>= fun v =>
           (if kind = .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal
         have same := evalFactory factory n env name args allocates resolves

@@ -506,6 +506,34 @@ theorem dispatchCall_reachFrame {r R cells A n} (away : Away r R A)
                   (fun _ mem => env_cells_safe caps mem) false
   all_goals exact errors .type "not a function"
 
+theorem AsyncPrefix.resolveObject_reachFrame {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) {call : Call W}
+    (framed : CallFramed G r R cells A call)
+    (primitive : ∀ op args, (∀ value ∈ args, SafeVal A value) →
+      ReachFrame G r R cells A (SafeVal A) (prim call op args)) :
+    ObjectFramed G r R cells A call := by
+  intro promise source hp hs
+  have read : ReachFrame G r R cells A (SafeVal A)
+      (if promise == source then Error.raiseType "Chaining cycle detected for promise #<Promise>"
+        else getFrom call source (.obj source) (.str "then")) := by
+    split
+    · exact errors .type _
+    · exact reachFrame_getFrom away call framed hs _ (safeVal_obj.2 hs) _
+  unfold resolveObject
+  apply read.attempt.bind
+  intro result safe
+  cases result with
+  | error => exact settle_reachFrame away hp safe true
+  | ok then_ =>
+    apply (primitive _ _ ?_).bind
+    · exact fun _ _ => reachFrame_pure _ _ _ _ _ (safeVal_obj.2 hp)
+    · intro v hv
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl | rfl
+      · exact safeVal_obj.2 hp
+      · exact safeVal_obj.2 hs
+      · exact safe
+
 theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A)
     (prev : CallFramed G r R cells A (callFn n : Call W))
@@ -539,13 +567,14 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
               let env ← enterFunction f closed this args
               Flow.functionResult (← execStmts n env f.body) : M W Val))
     (runAsync :
+      AsyncPrefix.ObjectFramed G r R cells A (callFn n : Call W) →
       ∀ f closed this args promise,
         Env.Safe A closed →
           SafeVal A this →
           (∀ a ∈ args, SafeVal A a) →
           A (.obj promise) →
           ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
-            (do runAsyncBody (execStmts n) promise (← enterFunction f closed this args) f.body : M W (Option Val))) :
+            (do runAsyncBody (callFn n) (execStmts n) promise (← enterFunction f closed this args) f.body : M W (Option Val))) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   by_cases reflectedGet : callee = .host IntrinsicName.reflectGet
@@ -566,7 +595,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   have regular : callFn (W := W) (n + 1) callee this args =
       withArgumentsTag (callFn n) callee this
         (withKeyReflection (callFn n) callee (args.headD .undef)
-          (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args)) := by
+          (dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (converse n) callee this args)) := by
     cases callee with
     | host name =>
       have notReflectGet : name ≠ IntrinsicName.reflectGet :=
@@ -588,12 +617,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     | nil => simp [SafeVal, Val.nodes]
     | cons target rest => exact ha target (by simp)
   refine dispatchCall_reachFrame away errors objectRoot arrayRoot regexpRoot outside conversation
-    (runLocalCall (execStmts n)) ?_ callee this args hc ht ha
+    (runLocalCall (callFn n) (execStmts n)) ?_ callee this args hc ht ha
   intro f closed self vs caps hs hv
   unfold runLocalCall
   split
-  · exact AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside
-      fun promise hp => runAsync f closed self vs promise caps hs hv hp
+  · have framed := AsyncPrefix.resolveObject_reachFrame away errors prev primitive
+    exact AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside framed
+      fun promise hp => runAsync framed f closed self vs promise caps hs hv hp
   · exact run f closed self vs caps hs hv
 
 theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :

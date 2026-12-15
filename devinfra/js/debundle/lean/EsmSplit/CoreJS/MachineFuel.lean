@@ -196,8 +196,8 @@ private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call cal
 
 omit ih in
 theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
-    (regular : ∀ f, (dispatch a (Machine.run a n) (Machine.converse a n) f this args : M W Val) ⊑
-      dispatch b (Machine.run b m) (Machine.converse b m) f this args) :
+    (regular : ∀ f, (dispatch a (Machine.call a n) (Machine.run a n) (Machine.converse a n) f this args : M W Val) ⊑
+      dispatch b (Machine.call b m) (Machine.run b m) (Machine.converse b m) f this args) :
     (Machine.call a (n + 1) callee this args : M W _) ⊑ Machine.call b (m + 1) callee this args := by
   cases callee with
   | host name =>
@@ -229,16 +229,16 @@ theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this :
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (Machine.call false (n + 1) callee this args : M W _) ⊑ Machine.call false (m + 1) callee this args := by
   have regular (callee : Val) :
-      (dispatchCall (fun run => run) (runLocalCall fun env ss => Machine.run false n (.stmts env ss, []) >>= Ret.flow?)
+      (dispatchCall (fun run => run) (runLocalCall (Machine.call false n) fun env ss => Machine.run false n (.stmts env ss, []) >>= Ret.flow?)
           (Machine.converse false n) callee this args : M W Val) ⊑
-        dispatchCall (fun run => run) (runLocalCall fun env ss => Machine.run false m (.stmts env ss, []) >>= Ret.flow?)
+        dispatchCall (fun run => run) (runLocalCall (Machine.call false m) fun env ss => Machine.run false m (.stmts env ss, []) >>= Ret.flow?)
           (Machine.converse false m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     repeat' first | machine_mono_part ih | mono_step
-    apply AsyncPrefix.invokeBody_le
+    apply AsyncPrefix.invokeBody_le ih.call
     intro promise
     exact M.le_bind (M.le_refl _) fun env =>
-      runAsyncBody_le (fun env stmts => M.le_bind (ih.run _) fun _ => M.le_refl _) promise env _
+      runAsyncBody_le ih.call (fun env stmts => M.le_bind (ih.run _) fun _ => M.le_refl _) promise env _
   exact ih.call_of_dispatch callee this args regular
 
 end succ

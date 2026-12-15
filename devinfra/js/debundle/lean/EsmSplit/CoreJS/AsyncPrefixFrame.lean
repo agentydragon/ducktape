@@ -70,7 +70,7 @@ theorem settlePending_reachFrame {r R cells A} (away : Away r R A) {promise : Ad
   (reachFrame_modifyObj away promise hp _ (fun o => settlement_edges (obj := o) safe reject)
     (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => by simp)).bind fun _ _ => reachFrame_enqueueJobs _
 
-private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
+theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :
     ReachFrame G r R cells A (SafeVal A) (settle promise reject value : M W Val) := by
   unfold settle
@@ -81,38 +81,47 @@ private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : A
       reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem complete_reachFrame {r R cells A} (away : Away r R A) (promise : Addr)
-    (hp : A (.obj promise)) (result : Except Val Val)
+/-- The getter and the settlement request run inside the same reachability
+envelope as the async body, at the caller's smaller fuel. -/
+def ObjectFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List (Option Addr))
+    (A : HeapNode → Prop) (call : Call W) : Prop :=
+  ∀ promise source, A (.obj promise) → A (.obj source) →
+    ReachFrame G r R cells A (SafeVal A) (resolveObject call promise source)
+
+private theorem complete_reachFrame {r R cells A} (away : Away r R A) {call : Call W}
+    (framed : ObjectFramed G r R cells A call) (promise : Addr) (hp : A (.obj promise)) (result : Except Val Val)
     (safe :
       match result with
       | .ok value => SafeVal A value
       | .error value => SafeVal A value) :
-    ReachFrame G r R cells A (SafeVal A) (complete promise result : M W Val) := by
+    ReachFrame G r R cells A (SafeVal A) (complete call promise result : M W Val) := by
   cases result with
   | error v => exact settle_reachFrame away hp safe true
   | ok v =>
     cases v <;>
       first
+      | exact framed _ _ hp (safeVal_obj.1 safe)
       | exact settle_reachFrame away hp safe false
       | exact reachFrame_unknown r R cells A _ _
 
 theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Addr)
     (root : A (.obj prototype)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    {call : Call W} (framed : ObjectFramed G r R cells A call)
     {body : Addr → M W (Option Val)}
     (run : ∀ promise, A (.obj promise) →
       ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value) (body promise)) :
-    ReachFrame G r R cells A (SafeVal A) (invokeBody prototype body) := by
+    ReachFrame G r R cells A (SafeVal A) (invokeBody call prototype body) := by
   unfold invokeBody
   apply (allocate_reachFrame prototype root outside).bind
   intro promise hp
   apply (run promise hp).attempt.bind
   intro outcome safe
   cases outcome with
-  | error reason => exact complete_reachFrame (cells := cells) away promise hp (.error reason) safe
+  | error reason => exact complete_reachFrame (cells := cells) away framed promise hp (.error reason) safe
   | ok result =>
     cases result with
     | none => exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
-    | some value => exact complete_reachFrame (cells := cells) away promise hp (.ok value) (safe value rfl)
+    | some value => exact complete_reachFrame (cells := cells) away framed promise hp (.ok value) (safe value rfl)
 
 end CoreJS.AsyncPrefix
 

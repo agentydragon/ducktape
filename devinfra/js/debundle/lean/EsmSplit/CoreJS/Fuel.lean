@@ -340,19 +340,16 @@ macro_rules
 
 section step
 
-theorem AsyncPrefix.invokeBody_le (prototype : Addr) {body body' : Addr → M W (Option Val)}
-    (h : ∀ promise, body promise ⊑ body' promise) :
-    invokeBody prototype body ⊑ invokeBody prototype body' := by
-  unfold invokeBody
-  exact M.le_bind (M.le_refl _) fun promise => M.le_bind (attempt_le (h promise)) fun _ => M.le_refl _
+theorem AsyncPrefix.invokeBody_le {call call' : Call W} (calls : Call.le call call') (prototype : Addr)
+    {body body' : Addr → M W (Option Val)} (h : ∀ promise, body promise ⊑ body' promise) :
+    invokeBody call prototype body ⊑ invokeBody call' prototype body' :=
+  (invokeBody_approx calls.approx prototype (fun p => (h p).approx)).le
 
-theorem runAsyncBody_le {body body' : Env → List Stmt → M W Flow}
+theorem runAsyncBody_le {call call' : Call W} (calls : Call.le call call')
+    {body body' : Env → List Stmt → M W Flow}
     (h : ∀ env stmts, body env stmts ⊑ body' env stmts) (promise : Addr) (env : Env) (stmts : List Stmt) :
-    runAsyncBody body promise env stmts ⊑ runAsyncBody body' promise env stmts := by
-  unfold runAsyncBody
-  split
-  · exact M.le_bind (h _ _) fun _ => M.le_refl _
-  · exact M.le_bind (h _ _) fun _ => M.le_refl _
+    runAsyncBody call body promise env stmts ⊑ runAsyncBody call' body' promise env stmts :=
+  (runAsyncBody_approx calls.approx (fun e ss => (h e ss).approx) promise env stmts).le
 
 variable {n m : Nat} (ih : Mono W n m)
 
@@ -455,13 +452,13 @@ private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call cal
 theorem Mono.call_succ (callee this : Val) (args : List Val) :
     (callFn (n + 1) callee this args : M W _) ⊑ callFn (m + 1) callee this args := by
   have regular (callee : Val) :
-      (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
-        dispatchCall (fun run => run) (runLocalCall (execStmts m)) (CoreJS.converse m) callee this args := by
+      (dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
+        dispatchCall (fun run => run) (runLocalCall (callFn m) (execStmts m)) (CoreJS.converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
     mono ih
-    apply AsyncPrefix.invokeBody_le
+    apply AsyncPrefix.invokeBody_le ih.call
     intro promise
-    exact M.le_bind (M.le_refl _) fun env => runAsyncBody_le (fun env stmts => ih.stmts env stmts) promise env _
+    exact M.le_bind (M.le_refl _) fun env => runAsyncBody_le ih.call (fun env stmts => ih.stmts env stmts) promise env _
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet

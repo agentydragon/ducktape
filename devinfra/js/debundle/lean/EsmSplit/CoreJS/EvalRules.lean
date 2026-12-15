@@ -307,9 +307,9 @@ def Rule.call (S : Sem W) : Val → Val → List Val → M W Val
   | .host name, this, args =>
     withArgumentsTag (S.call) (.host name) this <|
       withKeyReflection (S.call) (.host name) (args.headD .undef)
-        (dispatchCall (fun run => run) (runLocalCall (S.stmts)) (S.converse) (.host name) this args)
+        (dispatchCall (fun run => run) (runLocalCall S.call S.stmts) (S.converse) (.host name) this args)
   | callee, this, args =>
-    dispatchCall (fun run => run) (runLocalCall (S.stmts)) (S.converse) callee this args
+    dispatchCall (fun run => run) (runLocalCall S.call S.stmts) (S.converse) callee this args
 
 def Rule.construct (S : Sem W) : Val → Val → List Val → M W Val
   | newTarget, callee, args =>

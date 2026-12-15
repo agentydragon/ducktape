@@ -31,7 +31,7 @@ def start : State World.probe :=
 
 /-- Use the real Await allocator for both handlers and the fulfilled promise. -/
 def waiting : State World.probe :=
-  (match awaitValue promise scope .discard rest (.bool false) start with
+  (match awaitValue (callFn 4) promise scope .discard rest (.bool false) start with
    | .ok () s => some s
    | _ => none).get (by rfl)
 
@@ -40,11 +40,11 @@ def afterWrite (flag : Bool) := waiting.assign live (.bool flag)
 /-- Enter the real async function with a freshly declared live cell. -/
 def invoke : M World.probe Val := do
   let env ← declare ⟨[], .undef, none⟩ [("live", ⟨some (.bool false), true⟩)]
-  runLocalCall (execStmts 4) reader (env.capture reader.closes) .undef []
+  runLocalCall (callFn 4) (execStmts 4) reader (env.capture reader.closes) .undef []
 
 theorem suspends (flag : Bool) :
     invoke { initialState World.probe 1 [] with region := 1 } = .ok (.obj promise) waiting ∧
-    runAsyncBody (execStmts 4) promise scope body start = .ok none waiting ∧
+    runAsyncBody (callFn 4) (execStmts 4) promise scope body start = .ok none waiting ∧
     writeVar scope "live" (.bool flag) waiting = .ok () (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 

@@ -32,7 +32,7 @@ theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [
     | none => rfl
     | some => simp [hostAnswers, h] at answers
   have regular : callFn (W := w) (n + 1) (.host name) .undef [.obj a] =
-      dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) .undef [.obj a] := by
+      dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (converse n) (.host name) .undef [.obj a] := by
     simp [callFn, set, get, one, read, define, withKeyReflection, notKeys, withArgumentsTag]
     intro _
     rfl

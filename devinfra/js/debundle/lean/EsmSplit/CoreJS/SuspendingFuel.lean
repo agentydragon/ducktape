@@ -12,20 +12,33 @@ variable {W : World} {n m : Nat}
 /-- A pause installs the same pair of handlers with the same frames. Both
 settlement and suspension depend only on the result of the activation. -/
 private theorem activation_le (ih : Mono W n m true true) (promise : Addr) (c : Config) :
-    (asyncActivation (run true n) promise c : M W Val) ⊑ asyncActivation (run true m) promise c := by
+    (asyncActivation (call true n) (run true n) promise c : M W Val) ⊑ asyncActivation (call true m) (run true m) promise c := by
   unfold asyncActivation
-  exact M.le_bind (attempt_le (ih.run c)) fun _ => M.le_refl _
+  refine M.le_bind (attempt_le (ih.run c)) ?_
+  have calls := Call.le.approx ih.call
+  rintro (reason | result)
+  · exact M.le_refl _
+  · cases result <;> try exact M.le_refl _
+    case flow =>
+      exact M.le_bind (M.le_refl _) fun value =>
+        (AsyncPrefix.complete_approx calls promise (.ok value)).le
+    case paused value frames =>
+      exact M.le_bind (awaitedPromise_approx calls value).le fun _ => M.le_refl _
 
 private theorem localCall_le (ih : Mono W n m true true) (f : Func) (closed : Env) (receiver : Val)
     (args : List Val) :
-    (suspendingLocalCall (run true n) f closed receiver args : M W Val) ⊑
-      suspendingLocalCall (run true m) f closed receiver args := by
+    (suspendingLocalCall (call true n) (run true n) f closed receiver args : M W Val) ⊑
+      suspendingLocalCall (call true m) (run true m) f closed receiver args := by
   unfold suspendingLocalCall ordinaryCallBody
-  repeat' first | exact activation_le ih _ _ | machine_mono_part ih | mono_step
+  repeat' first
+    | exact activation_le ih _ _
+    | exact (AsyncPrefix.complete_approx (Call.le.approx ih.call) _ _).le
+    | machine_mono_part ih
+    | mono_step
 
 private theorem dispatch_le (ih : Mono W n m true true) (callee receiver : Val) (args : List Val) :
-    (dispatch true (run true n) (converse true n) callee receiver args : M W Val) ⊑
-      dispatch true (run true m) (converse true m) callee receiver args := by
+    (dispatch true (call true n) (run true n) (converse true n) callee receiver args : M W Val) ⊑
+      dispatch true (call true m) (run true m) (converse true m) callee receiver args := by
   refine M.le_bind (M.le_refl (continuation? callee)) ?_
   rintro (_ | ⟨frames, promise, rejected⟩)
   · unfold dispatchCall dispatchCallWithDeferred hostInvoke

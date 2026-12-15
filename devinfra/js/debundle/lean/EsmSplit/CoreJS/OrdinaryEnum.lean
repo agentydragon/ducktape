@@ -279,7 +279,7 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       let closed := env.capture f.closes
       have fnAt := (alloc_ok objAlloc).2.objs _ _ (alloc_objAt fnAlloc)
       have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
-          runLocalCall (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
+          runLocalCall (callFn (n + 3)) (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
         simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
           M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
           Obj.proxy, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?]

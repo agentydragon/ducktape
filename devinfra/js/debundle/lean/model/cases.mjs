@@ -1568,7 +1568,7 @@ export const cases = [
     end: "normal",
   },
   {
-    name: "await of a thenable object stops before reading then",
+    name: "await reads then synchronously before suspending",
     source: `
       async function run() {
         console.log("before");
@@ -1576,13 +1576,7 @@ export const cases = [
       }
       run();
     `,
-    end: "unknown",
-    expectedStop: {
-      region: 2,
-      detail: "await of an object other than an intrinsic Promise requires thenable semantics",
-      left: 0,
-      out: ["before"],
-    },
+    end: "normal",
   },
 ];
 
@@ -1595,7 +1589,9 @@ export const suspendCases = [
       async function first() {
         await 0;
         console.log("resumed", live);
-        await {};
+        const other = (async () => 3)();
+        other.constructor = {};
+        await other;
       }
       async function second() {
         await 1;
@@ -1609,7 +1605,7 @@ export const suspendCases = [
     expectedStop: {
       region: 0,
       pendingJobs: 1,
-      detail: "await of an object other than an intrinsic Promise requires thenable semantics",
+      detail: "await requires an intrinsic Promise constructor",
       left: 0,
       out: ["resumed after"],
     },

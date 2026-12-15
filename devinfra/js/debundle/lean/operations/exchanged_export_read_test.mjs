@@ -523,7 +523,9 @@ test("a stop in a resumed activation prevents certified publication", () => {
     const right = 4;
     async function start() {
       const value = left + (await Promise.resolve(right));
-      return value + (await {});
+      const other = Promise.resolve({});
+      other.constructor = {};
+      return value + (await other);
     }
     export const result = start();`
   );

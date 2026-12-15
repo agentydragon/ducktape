@@ -20,7 +20,7 @@ def returnArrow (display : DisplayName) (body : Expr) : Func :=
   .mk display .arrow false [] [.ret body]
 
 private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (body : Expr) (n : Nat) :
-    runLocalCall (W := w) (execStmts (n + 2)) (returnArrow display body) closed .undef [] =
+    runLocalCall (W := w) (callFn (n + 2)) (execStmts (n + 2)) (returnArrow display body) closed .undef [] =
       evalExpr n closed body := by
   have enter : enterFunction (W := w) (returnArrow display body) closed .undef [] = pure closed := by
     cases closed

@@ -226,17 +226,19 @@ to the existing throw observer.
 
 `linked_async_differential_test` compares linked functions and arrows with
 Node: synchronous side effects, fulfillment, rejection identity, lexical
-captures and prototypes. It also checks refusal of unsupported `await`
-and thenable resolution. A saved member call checks the getter, receiver
+captures and prototypes. It also checks that an object return or a top-level
+`await` can enqueue a job and that the prefix runner stops on nested `await`. A saved member call checks the getter, receiver
 and callback after replacing `Promise.prototype.then`. This exercises
 ordinary property lookup and dispatch, without a job queue.
 
 [`thenable_differential_test`](thenable_differential_test.mjs) compares linked
 modules with Node after draining the machine's queue. It covers the synchronous
 `then` lookup, FIFO order with reactions, shared resolving functions, rejection
-and nested adoption. A separate recursive case checks the job budget. This
-path handles heap objects resolved by native Promises. Opaque host values and
-the separate async-prefix rules for object returns remain unsupported.
+and nested adoption. Async returns and ordinary objects passed to `await`
+use the same settlement primitive. An awaited object gets a fresh wrapper;
+an intrinsic Promise with the standard constructor is reused. Recursive cases
+check the job budget. Opaque host values and awaiting Promises with a
+nonstandard constructor still stop.
 
 ## `Reflect.set`
 

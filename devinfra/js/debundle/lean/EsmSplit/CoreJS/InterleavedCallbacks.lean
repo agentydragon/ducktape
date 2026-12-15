@@ -48,7 +48,7 @@ theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = 
   obtain ⟨o, closed, held, ordinary, code, capture⟩ := saved
   have get : getNonProxyObj f.addr s = .ok o s := by simp [getNonProxyObj, held.2, ordinary]
   have dispatch : callFn (n + 5) (.obj f.addr) .undef [] s =
-      runLocalCall (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s := by
+      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, held.2, Option.bind_some, ordinary, get, code]
     rfl
@@ -58,7 +58,7 @@ theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = 
     change (((writeVar inner "live" (.bool f.bit) >>= fun _ => pure (Val.bool f.bit)) >>= fun _ => pure Flow.normal) s) = _
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
     rfl
-  have body : runLocalCall (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s =
+  have body : runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s =
       let next := s.assign cell (.bool f.bit)
       if f.raised then .throw (.str "written") next else .ok (.str "written") next := by
     have enter : enterFunction (writer f.name f.bit f.raised) closed .undef [] .undef s = .ok inner s := by

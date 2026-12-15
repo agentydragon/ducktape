@@ -115,7 +115,7 @@ private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : Displ
         (s.assign cell (.bool bit)) := by
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, obj, plain]
   have dispatch : callFn (n + 5) (.obj a) .undef [] s =
-      runLocalCall (execStmts (n + 4)) (writer key target bit mode site) closed .undef [] s := by
+      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer key target bit mode site) closed .undef [] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, obj, Option.bind_some, plain, get, code]
     rfl

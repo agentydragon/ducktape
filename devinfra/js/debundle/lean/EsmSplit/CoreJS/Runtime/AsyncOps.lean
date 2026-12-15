@@ -34,12 +34,20 @@ def standardPromise (o proto : Obj) : Bool :=
 
 /-- PromiseResolve(%Promise%, value) (ECMA-262 § 27.2.4.7.1) for an `await`. A primitive gets a new fulfilled
 promise. An intrinsic promise whose `constructor` is %Promise%, read as a data property of
-%Promise.prototype%, is itself. Any other object would read `then` and may queue a job, so the model stops. -/
-def awaitedPromise (value : Val) : M W Addr := do
+%Promise.prototype%, is itself. An ordinary object
+resolves a fresh wrapper synchronously. Nonstandard Promise constructors can run
+user code and throw into the paused activation, which is not yet modeled. -/
+def awaitedPromise (call : Call W) (value : Val) : M W Addr := do
   match value with
   | .obj a =>
-    if standardPromise (← getNonProxyObj a) (← getNonProxyObj promiseProto) then pure a
-    else unknown "await of an object other than an intrinsic Promise requires thenable semantics"
+    let obj ← getNonProxyObj a
+    if obj.promise.isSome then
+      if standardPromise obj (← getNonProxyObj promiseProto) then pure a
+      else unknown "await requires an intrinsic Promise constructor"
+    else
+      let wrapper ← AsyncPrefix.allocate promiseProto
+      let _ ← AsyncPrefix.resolveObject call wrapper a
+      pure wrapper
   | .host _ | .error .. => unknown "await of an opaque value requires thenable semantics"
   | _ => alloc { proto := some promiseProto, props := [], kind := .promise (.fulfilled value) }
 
@@ -49,8 +57,8 @@ def awaitHandler (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise 
 
 /-- Await (§ 27.7.5.3) at the top level of an async function body: the awaited promise gets two handlers, which
 resume `rest` in `env` once a job runs them. -/
-def awaitValue (promise : Addr) (env : Env) (target : AwaitTarget) (rest : List Stmt) (value : Val) : M W Unit := do
-  let awaited ← awaitedPromise value
+def awaitValue (call : Call W) (promise : Addr) (env : Env) (target : AwaitTarget) (rest : List Stmt) (value : Val) : M W Unit := do
+  let awaited ← awaitedPromise call value
   let onFulfilled ← alloc (awaitHandler rest env target promise false)
   let onRejected ← alloc (awaitHandler rest env target promise true)
   performPromiseThen awaited
@@ -58,24 +66,24 @@ def awaitValue (promise : Addr) (env : Env) (target : AwaitTarget) (rest : List 
 
 /-- Run an async function's body, whose promise is `promise`, up to its first `await` statement. `none`: it
 suspended there. -/
-def runAsyncBody (body : Env → List Stmt → M W Flow) (promise : Addr) (env : Env) (stmts : List Stmt) :
+def runAsyncBody (call : Call W) (body : Env → List Stmt → M W Flow) (promise : Addr) (env : Env) (stmts : List Stmt) :
     M W (Option Val) :=
   match splitAwait stmts with
   | none => do pure (some (← Flow.functionResult (← body env stmts)))
   | some (before, target, operand, rest) => do
     match ← body env before with
     | .normal =>
-      awaitValue promise env target rest (← readVar env operand)
+      awaitValue call promise env target rest (← readVar env operand)
       pure none
     | flow => pure (some (← Flow.functionResult flow))
 
 /-- Enter and run a local closure. An async body runs to its first `await`; its completion settles the Promise
 using the synchronous prefix rules. A deferred body never reaches here. -/
-def runLocalCall (body : Env → List Stmt → M W Flow) (f : Func) (closed : Env) (this : Val)
+def runLocalCall (call : Call W) (body : Env → List Stmt → M W Flow) (f : Func) (closed : Env) (this : Val)
     (args : List Val) : M W Val :=
   if f.kind.isAsync then
-    AsyncPrefix.invokeBody promiseProto fun promise => do
-      runAsyncBody body promise (← enterFunction f closed this args) f.body
+    AsyncPrefix.invokeBody call promiseProto fun promise => do
+      runAsyncBody call body promise (← enterFunction f closed this args) f.body
   else ordinaryCallBody (m := M W) (fun run => run) body f closed this args
 
 end CoreJS
