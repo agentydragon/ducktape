@@ -16,7 +16,7 @@ connects to Google Fi reliably. No MHI/SBL wedge observed. See
 **Suspend remains open (2026-11-08)**: a rapid re-suspend failed during
 modem reprobe with MHI `-EBUSY` and queued packets. The sequence supports,
 but does not prove, a sleep-inhibitor/low-power ordering hypothesis; see the
-[capture](../../../../debug/rugged/suspend/20261108T191127_0700/findings.md).
+[capture](suspend_research/captures/20261108T191127_0700/findings.md).
 **Runtime-PM wedge found (2026-06-08; recurred 2026-06-22)**: the
 system-suspend workaround left a gap — kernel _runtime-PM_ autosuspend
 (2s idle delay) was driving the modem into the same broken M3 path
