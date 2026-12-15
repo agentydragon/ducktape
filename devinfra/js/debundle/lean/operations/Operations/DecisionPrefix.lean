@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.MachineExternalCall
 public import Operations.AwaitDelivery
 public import Operations.DecisionWorld
 public import Operations.MachineSites
@@ -35,15 +36,9 @@ theorem Dispatch.decide (name : s.decideName = "decide")
   rw [name] at external
   have untyped : "decide".startsWith "get TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
-  have fallback : hostAnswers a "decide" .undef [.num s.argument] = false := by
-    simp only [hostAnswers, untyped, worldArgs, external]
-    rfl
-  rw [decision, name, Machine.call] <;> try decide
-  change (if hostAnswers a "decide" .undef [.num s.argument] then
-    hostCall "decide" .undef [.num s.argument]
-    else Machine.converse true (n+2) hostCode []
-      (.host "decide" (.prim .undef) [.prim (.num s.argument)] false)) a = _
-  rw [fallback]
+  rw [decision, name]
+  apply ExternalCall.machine_num _ (n+2)
+  simp only [ExternalCall.eligible, hostAnswers, untyped, worldArgs, external]
   rfl
 
 /-- Keep all fields, including the host phase and handle table. This
