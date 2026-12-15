@@ -1376,6 +1376,12 @@ private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit
     rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
       runUnits_same n after]⟩
 
+/-- A client rule must prove the entire exchange, including its current
+prefix, for every world, display and fuel. -/
+abbrev ExchangeRule :=
+  (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+
 private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
@@ -1417,14 +1423,14 @@ def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUni
 
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
-private def replay (ready : State World.probe) (units : List LinkedUnit) :
+private def replay (extra : ExchangeRule) (ready : State World.probe) (units : List LinkedUnit) :
     List Nat →
     Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (EqualRuns ready units out))
   | [] => .ok ⟨units, 0, ⟨fun _ _ _ => rfl⟩⟩
   | index :: rest => do
     match groupedVarCallExchange? ready units (index :: rest) with
     | some grouped => do
-      let ⟨out, steps, ⟨more⟩⟩ ← replay ready grouped.out grouped.remaining
+      let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready grouped.out grouped.remaining
       return ⟨out, steps + 1, ⟨by
         intro w display n
         exact (grouped.runs w display n).trans (more w display n)⟩⟩
@@ -1432,10 +1438,10 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
       match restEq : units.drop index with
       | a :: b :: tail =>
         let pre := units.take index
-        match checkExchange ready pre a b with
+        match extra ready pre a b <|> checkExchange ready pre a b with
         | some ⟨step⟩ => do
           let next := pre ++ b :: a :: tail
-          let ⟨out, steps, ⟨more⟩⟩ ← replay ready next rest
+          let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready next rest
           return ⟨out, steps + 1, ⟨by
             intro w display n
             refine Eq.trans ?_ (more w display n)
@@ -1459,14 +1465,18 @@ decreasing_by
 /-- Check the complete requested schedule and its final lexical captures.
 The step count distinguishes a grouped proof from singleton fallback.
 Projected expressions are discarded after each proof. -/
-def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit) :
     Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
   let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  let ⟨out, steps, ⟨runs⟩⟩ ← replay ready before script
+  let ⟨out, steps, ⟨runs⟩⟩ ← replay extra ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
   return (steps, ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩)
+
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) :=
+  checkScheduleWith (fun _ _ _ _ => none) ready before after
 
 def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
     Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=

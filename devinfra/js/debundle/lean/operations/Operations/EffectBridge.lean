@@ -86,6 +86,16 @@ theorem separate (left : Covers B i a x xs) (right : Covers B j b y ys)
     exact rw p wp ((B.mem_reads j p).1
       (UnitSummaries.reads_super closed' active' p (List.mem_append_left _ (eq.symm ▸ hr))))
 
+/-- One decision for both the universal evaluator rule and the reached
+machine rule. Each supplies the cells of its proved initializer steps. -/
+def check? (rows : UnitSummaries) (i j : Nat) (a b : LinkedUnit)
+    (x y : Addr) (xs ys : List Addr) :
+    Option (PLift (x ≠ y ∧ y ∉ xs ∧ x ∉ ys)) := do
+  if ok : Covers rows i a x xs ∧ Covers rows j b y ys ∧
+      Resolves a.env (rows.stmt i) b.env (rows.stmt j) ∧ rows.conflict i j = false then
+    return ⟨separate ok.1 ok.2.1 ok.2.2.1 ok.2.2.2⟩
+  else none
+
 end EsmSplit.Approaches.Operations.EffectBridge
 
 end
