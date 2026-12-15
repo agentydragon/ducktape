@@ -48,10 +48,10 @@ private def probe (w : World) {p q : Program} {d : Display}
     unless s.jobs.size == 1 && (s.objAt promise).bind Obj.promise == some (.pending []) do
       throw (IO.userError "premature drain")
     return promise
-  match answer : invoke c with
+  match answer : c.production with
   | .throw e mid =>
     unless expectThrow && e == .str "callback" do throw (IO.userError "unexpected throw")
-    have _target := transfer.production.symm.trans (raised transfer.source answer).2
+    have _target := transfer.production.symm.trans (transfer.source.thrown answer).2
     let _ ← queued mid
     let .error _ := MachineCheckpoint.select (.throw e mid) none | throw (IO.userError "accepted throw")
     let some a := l.globalEnv.vars.lookup l.globalName | throw (IO.userError "missing fresh binding")

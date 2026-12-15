@@ -124,70 +124,21 @@ theorem Fresh.steps {l : Lookups} {s : State w} {constructor method : Val} {a b 
   rw [MachineExchange.append, M.bind_apply, methodStep l n live.second live.bound live.methodField]
   rfl
 
-open CoreJS.Machine in
-/-- The lexical callee takes two fewer ticks than a global reference.
-The dispatch therefore gets n+5 at the same n+15 statement bound. -/
-theorem lexical {s : State w} {env : Env} {x f arg : Name} {callee value : Val}
-    (n : Nat) (fn : readVar env f s = .ok callee s)
-    (read : readVar env arg s = .ok value s) :
-    Machine.execStmt true (n+15) env (.decl .const x (.call (.var f) [.var arg])) s =
-      (Machine.call true (n+5) callee .undef [value] >>= fun v =>
-        initVar env x v >>= fun _ => pure .normal) s := by
-  let k := [Frame.declStmt env .const x]
-  change ((Next.over (.callCallee env [.var arg] :: k) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+12) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, MachineSites.read_ok fn]
-  change ((Next.over (.argHead env false [] :: .callArgs callee .undef :: k) <$>
-    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n+9) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, MachineSites.read_ok read]
-  exact congrFun (MachineSites.applyCall env x (Machine.call true (n+5) callee .undef [value]) (n+2)) s
-
 variable {p q : Program} {d : Display} {n : Nat}
 
 open OrderedMachine
 
-def invoke (c : MachineSites.Cut w n) :=
-  Machine.call true (n+5) c.callee .undef [c.argument] c.atCall
-
-/-- Resolve both lexical reads after executing the actual linked prefix. -/
-structure AtCall (p : Program) (d : Display) (c : MachineSites.Cut w n) : Prop where
-  reached : ∃ link : CheckedLink p w d, ∃ pre id env x arg before,
-    link.ready.region = 0 ∧ active link = pre ++ (id, .decl .const x (.call (.var c.operation) [.var arg]), env) :: c.rest ∧
-    Machine.runUnits true (n+15) pre link.ready = .ok () before ∧
-    env.vars.lookup x = some c.result ∧ c.atCall = { before with region := id+1 } ∧
-    readVar env c.operation c.atCall = .ok c.callee c.atCall ∧
-    readVar env arg c.atCall = .ok c.argument c.atCall
-
-theorem AtCall.before {c : MachineSites.Cut w n} (cut : AtCall p d c) :
-    beforeJobs w d (n+15) p = c.resume (invoke c) := by
-  obtain ⟨⟨link, pre, id, env, x, arg, before, root, shape, ran, dest, pos, fn, read⟩⟩ := cut
-  simp only [beforeJobs, M.bind_apply, link.equation]
-  rw [filter_inert (n+13) _ _ root]
-  change Machine.runUnits true (n+15) (active link) link.ready = _
-  simp only [shape, MachineExchange.append, M.bind_apply, ran,
-    Machine.runUnits, CoreJS.inRegion, modifyState, ← pos]
-  rw [lexical n fn read]
-  simp only [M.bind_apply, initVar, dest, invoke]
-  cases Machine.call true (n+5) c.callee .undef [c.argument] c.atCall <;> rfl
-
-variable {c : MachineSites.Cut w n} {l : Lookups} {tail : List LinkedUnit}
+variable {c : MachineSites.Cut w n .lexical} {l : Lookups} {tail : List LinkedUnit}
 
 /-- Normal reentry assigns the actual result, then evaluates both live
 reads, then resumes the remaining units with every pending job intact. -/
 theorem returned {mid : State w} {value ctor method : Val} {a b receiver : Addr}
-    (cut : AtCall p d c) (rest : c.rest = l.global :: l.method :: tail)
-    (answer : invoke c = .ok value mid)
+    (cut : MachineSites.Reached p d c) (rest : c.rest = l.global :: l.method :: tail)
+    (answer : c.production = .ok value mid)
     (live : Fresh l (c.after value mid) ctor method a b receiver) :
     beforeJobs w d (n+15) p =
       Machine.runUnits true (n+15) tail (put (put (c.after value mid) a ctor) b method) := by
-  rw [cut.before, answer, MachineSites.Cut.resume, rest, live.steps]
-
-theorem raised {mid : State w} {reason : Val} (cut : AtCall p d c)
-    (answer : invoke c = .throw reason mid) :
-    beforeJobs w d (n+15) p = .throw reason mid ∧
-    Machine.runProgram true w d (n+15) p = .throw reason mid := by
-  have hit : beforeJobs w d (n+15) p = .throw reason mid := by rw [cut.before, answer]; rfl
-  exact ⟨hit, by rw [MachineCheckpoint.finish, hit]; rfl⟩
+  rw [(cut.returned answer).2.2.2, rest, live.steps]
 
 open CoreJS.Machine in
 theorem hoistGlobal {s t : State w} {kind : IntegerViewKind} {env : Env}
@@ -221,10 +172,10 @@ theorem hoistGlobal {s t : State w} {kind : IntegerViewKind} {env : Env}
 
 /-- A pair of reached calls with identical operands, heap, queue, result
 cell and behavior for *every* resumption, even if scopes differ. -/
-structure Transfer (p q : Program) (d : Display) (c : MachineSites.Cut w n) : Prop where
-  source : AtCall p d c
-  target : ∃ rest, AtCall q d ({c with rest} : MachineSites.Cut w n) ∧
-    ∀ r, c.resume r = ({c with rest} : MachineSites.Cut w n).resume r
+structure Transfer (p q : Program) (d : Display) (c : MachineSites.Cut w n .lexical) : Prop where
+  source : MachineSites.Reached p d c
+  target : ∃ rest, MachineSites.Reached q d ({c with rest} : MachineSites.Cut w n .lexical) ∧
+    ∀ r, c.resume r = ({c with rest} : MachineSites.Cut w n .lexical).resume r
 
 theorem Transfer.same (h : Transfer p q d c) :
     beforeJobs w d (n+15) p = beforeJobs w d (n+15) q := by
@@ -321,43 +272,58 @@ theorem Transfer.observed {originals}
   rw [transfer.production, resolved, output]
   simp [perm.mem_iff]
 
-/-- Check linked operands at a lexical call without invoking the callback
-or draining jobs. Only the shared source prefix is executed. -/
+/-- Transport a reached call to the corresponding unit of an ordered move.
+Only the source prefix runs. The target reuses the operand reads via the
+scope agreement checked on the actual two linked declarations. -/
+theorem transport (left : CheckedLink p w d) (right : CheckedLink q w d)
+    (ordered : OrderedLinks p q)
+    (a : MachineSites.Found n (active left) left.ready .lexical)
+    {pre rest : List LinkedUnit} {u : LinkedUnit}
+    (shape : active right = pre ++ u :: rest)
+    (same : SameUnits [(a.id, MachineSites.declaration a.dest a.cut.operation a.arg .lexical, a.env)] [u])
+    (before : (Machine.runUnits true (n+15) a.pre : M w Unit) = Machine.runUnits true (n+15) pre)
+    (after : (Machine.runUnits true (n+15) a.cut.rest : M w Unit) = Machine.runUnits true (n+15) rest) :
+    Transfer p q d a.cut := by
+  obtain ⟨ready, root⟩ := starts ordered left right
+  obtain ⟨id, stmt, env⟩ := u
+  cases same with
+  | cons head _ =>
+    obtain ⟨ids, stmts, agree⟩ := head
+    simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
+    subst id
+    subst stmt
+    have scope (x : Name) (h : x = a.dest ∨ x = a.cut.operation ∨ x = a.arg) :
+        a.env.vars.lookup x = env.vars.lookup x := by
+      apply agree.vars
+      rcases h with rfl | rfl | rfl <;>
+        simp [MachineSites.declaration, MachineSites.Kind.callee, Stmt.free, Expr.free, freeExprs]
+    let target : MachineSites.Found n (active right) right.ready .lexical :=
+      ⟨{a.cut with rest}, pre, a.id, env, a.dest, a.arg, a.before, a.resolved, shape,
+        by rw [← ready, ← before]; exact a.ran,
+        by rw [← scope _ (.inl rfl)]; exact a.address,
+        by simp only [MachineSites.Kind.resolve, ← readVar_agree (scope _ (.inr (.inl rfl)))]
+           exact a.resolve,
+        by rw [← readVar_agree (scope _ (.inr (.inr rfl)))]; exact a.read⟩
+    refine ⟨.active left root a, rest, .active right (ready ▸ root) target, ?_⟩
+    intro r
+    cases r <;> try rfl
+    exact congrFun after _
+
 def locate (ordered : OrderedLinks p q) (left : CheckedLink p w d) (right : CheckedLink q w d)
-    (n count : Nat) : Except String { site : MachineSites.Cut w n // Transfer p q d site } := do
-  let us := active left
+    (n count : Nat) : Except String { site : MachineSites.Cut w n .lexical // Transfer p q d site } := do
+  let a ← MachineSites.locate n count (active left) left.ready .lexical
   let vs := active right
-  let ⟨pre⟩ ← segment w n (us.take count) (vs.take count)
-  match shape : us.drop count, moved : vs.drop count with
-  | (id, .decl .const x (.call (.var f) [.var arg]), env) :: rest,
-    (j, .decl .const y (.call (.var g) [.var input]), other) :: more =>
-    let ⟨tail⟩ ← segment w n rest more
-    match dest : env.vars.lookup x, ran : Machine.runUnits true (n+15) (us.take count) left.ready with
-    | some a, .ok () s =>
-      let t := {s with region := id+1}
-      match fn : linkedValue t env f, val : linkedValue t env arg with
-      | some callee, some value =>
-        if kept : id = j ∧ f = g ∧ other.vars.lookup y = some a ∧
-            linkedValue t other f = some callee ∧ linkedValue t other input = some value then
-          let site : MachineSites.Cut w n := ⟨f, callee, value, t, a, rest⟩
-          return ⟨site, by
-            obtain ⟨ready, root⟩ := starts ordered left right
-            obtain ⟨rfl, rfl, cell, read, param⟩ := kept
-            have rhs : Machine.runUnits true (n+15) (vs.take count) right.ready = .ok () s := by
-              rw [← ready, ← pre]; exact ran
-            refine ⟨⟨left, us.take count, id, env, x, arg, s, root, ?_, ran, dest, rfl,
-              read_linked fn, read_linked val⟩, more,
-              ⟨right, vs.take count, id, other, y, input, s, ready ▸ root, ?_, rhs, cell, rfl,
-                read_linked read, read_linked param⟩, ?_⟩
-            · exact (List.take_append_drop count us).symm.trans (congrArg (us.take count ++ ·) shape)
-            · exact (List.take_append_drop count vs).symm.trans (congrArg (vs.take count ++ ·) moved)
-            · intro r
-              cases r <;> try rfl
-              exact congrFun tail _⟩
-        throw "changed call"
-      | _, _ => throw "unresolved operand"
-    | _, _ => throw "unreached initializer"
-  | _, _ => throw "expected lexical call"
+  let ⟨pre⟩ ← segment w n a.pre (vs.take count)
+  match moved : vs.drop count with
+  | u :: rest =>
+    let some ⟨same⟩ := sameUnits?
+        [(a.id, MachineSites.declaration a.dest a.cut.operation a.arg .lexical, a.env)] [u]
+      | throw "changed call"
+    let ⟨tail⟩ ← segment w n a.cut.rest rest
+    return ⟨a.cut, transport left right ordered a
+      ((List.take_append_drop count vs).symm.trans (congrArg (vs.take count ++ ·) moved)) same pre tail⟩
+  | [] => throw "missing target call"
+
 end EsmSplit.Approaches.Operations.IntrinsicMove
 
 end
