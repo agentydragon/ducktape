@@ -377,8 +377,11 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
     (selection : Readback → Except String CoreJS.Program → Prop := fun _ _ => True)
-    (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
-      Except String (PLift (selection tree actual)) := by intros; exact .ok ⟨trivial⟩)
+    (selected : ∀ tree actual, actual = .ok checked.val.checked.program → GraphReport sink checked.val →
+      Except String (PLift (selection tree actual ∧ checked.val.Readback sink.placementOnly actual)) := by
+        exact fun _ _ read report => do
+          let ⟨verified⟩ ← GraphState.checkReadback _ read report.matched
+          return ⟨trivial, verified⟩)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
@@ -387,22 +390,20 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
   let report := checked.property
   let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
   let stage (post : Except String CoreJS.Program → Prop)
-      (verify : (actual : Except String CoreJS.Program) → actual = .ok state.checked.program →
-        Except String (PLift (post actual))) :
+      (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
       IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
       (fun tree actual => post actual ∧ selection tree actual) fun tree actual read => do
         let same := read.trans (congrArg Except.ok prepared)
-        let ⟨evidence⟩ ← verify actual same
-        let ⟨agreed⟩ ← selected tree actual same
-        return ⟨evidence, agreed⟩
+        let ⟨agreed, verified⟩ ← selected tree actual same report
+        return ⟨verify verified, agreed⟩
     return ⟨by
       obtain ⟨_, files, evidence, _⟩ := both
       exact ⟨files, evidence⟩⟩
   if let some d := sink.deployment.startup? then
     let startup ← state.boundedDeploymentStartup d sink.budgetMs
-    let ⟨published⟩ ← stage startup.Verified fun _ read =>
-      .ok ⟨startup.readback read⟩
+    let ⟨published⟩ ← stage startup.Verified fun read =>
+      startup.readback read.decoded
     sink.startup.set (some (startup.report (layout.decode absentKeys emptyMap) published))
   else
     -- The stage conjoins this evidence with the selector proof on the
@@ -410,10 +411,8 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     let post := fun actual => state.Readback sink.placementOnly actual ∧
       (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
         ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual)
-    let ⟨published⟩ ← stage post fun actual read => do
-      let ⟨installed⟩ ← state.checkInstallation actual
-      let verified := state.readback read installed report.matched
-      return ⟨verified, by
+    let ⟨published⟩ ← stage post fun verified =>
+      ⟨verified, by
         intro certified config selectedConfig _
         obtain ⟨v, _⟩ := report.registered config selectedConfig
         exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
@@ -558,13 +557,17 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (fun tree actual => SelectorRealization.Staged authored excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
-      (fun tree actual read => do
+      (fun tree actual read report => do
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
-        return ⟨staged, by
+        -- Only the full path proved the installation during physical readback.
+        let ⟨verified⟩ ← if full : files.standIns = [] then
+            pure (PLift.up ((staged.files full).readback report.matched))
+          else names.state.checkReadback read report.matched
+        return ⟨⟨staged, by
           intro config selected
           obtain ⟨route, certified, full, pinned⟩ := permitted config selected
-          obtain ⟨v, shared⟩ := evidence.registered config selected
-          exact RegistrationConfig.selected staged full pinned (evidence.matched certified) v (shared route)⟩)
+          obtain ⟨v, shared⟩ := report.registered config selected
+          exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why

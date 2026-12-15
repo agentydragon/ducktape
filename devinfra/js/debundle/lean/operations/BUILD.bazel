@@ -2840,6 +2840,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
+        "EsmSplit.Approaches.Operations.GraphState.checkReadback",
         "EsmSplit.Approaches.Operations.GraphState.readback",
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
     ],
@@ -3141,6 +3142,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_graph_trace",
         ":operations_selector_coverage",
     ],
 )
@@ -3153,6 +3155,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SelectorRealization.check",
         "EsmSplit.Approaches.Operations.SelectorRealization.stage",
         "EsmSplit.Approaches.Operations.SelectorRealization.Staged.installed",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Staged.files",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Installed.readback",
         "EsmSplit.Approaches.Operations.SelectorReadback.Decided.exact",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",

@@ -200,6 +200,16 @@ theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual 
   rw [Except.ok.inj (output.symm.trans installed)]
   exact matched certified
 
+/-- For paths without full selector evidence, check the installation
+on the actual decoder result before transferring the report. -/
+def GraphState.checkReadback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
+    (read : actual = .ok state.checked.program)
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed
+      state.layout.installed state.startupDisplay) :
+    Except String (PLift (state.Readback placementOnly actual)) := do
+  let ⟨installed⟩ ← state.checkInstallation actual
+  return ⟨state.readback read installed matched⟩
+
 /-- The program obtained by reinstalling a strict readback. Keep the
 decoder result and the candidate together, even when the caller computed
 the candidate independently. A placement-only readback cannot supply this. -/
