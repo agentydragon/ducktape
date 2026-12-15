@@ -1,5 +1,6 @@
 /** Presentation of Kubernetes' raw Sandbox and Pod status objects. */
 import { durationMs } from "@bufbuild/protobuf/wkt";
+import type { OwnerReference } from "../../../proto/kubernetes_pb";
 import {
   EnvironmentPhase,
   OperatingMode,
@@ -115,14 +116,17 @@ export function podIp(sandbox: EnvironmentDescriptor): string | null {
   return rawString(rawObject(sandbox.kubernetesDiagnostics?.pod?.status)?.podIP);
 }
 
+/** The KubeVirt VirtualMachineInstance that owns the current incarnation's launcher Pod, if it is VM-backed. */
+export function launcherVmi(sandbox: EnvironmentDescriptor | null): OwnerReference | undefined {
+  return sandbox?.kubernetesDiagnostics?.pod?.ownerReferences.find(
+    (owner) =>
+      owner.controller && owner.kind === "VirtualMachineInstance" && owner.apiVersion.startsWith("kubevirt.io/")
+  );
+}
+
 /** Whether the current Sandbox incarnation is the VMI-backed Pod whose serial console is available. */
 export function hasVmConsole(sandbox: EnvironmentDescriptor | null): boolean {
-  return (
-    (sandbox ? sandbox.kubernetesDiagnostics?.pod?.ownerReferences : null)?.some(
-      (owner) =>
-        owner.controller && owner.kind === "VirtualMachineInstance" && owner.apiVersion.startsWith("kubevirt.io/")
-    ) ?? false
-  );
+  return launcherVmi(sandbox) !== undefined;
 }
 
 export function sandboxReady(sandbox: EnvironmentDescriptor | null | undefined): boolean {

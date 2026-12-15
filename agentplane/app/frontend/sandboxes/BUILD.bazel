@@ -228,6 +228,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        ":headlamp_links",
         ":identity",
         ":lifecycle",
         ":live",
@@ -387,6 +388,30 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "headlamp_links",
+    srcs = ["headlamp_links.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":sandbox_status",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "headlamp_links_test",
+    srcs = ["headlamp_links.test.ts"],
+    deps = [
+        ":headlamp_links",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+ts_library(
     name = "sandbox_status",
     srcs = [
         "sandbox_status.ts",
@@ -406,6 +431,7 @@ ts_library(
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:kubernetes_pb",
     ],
 )
 
