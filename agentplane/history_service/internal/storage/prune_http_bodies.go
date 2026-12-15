@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -49,6 +52,7 @@ type httpBodyPruneRun struct {
 	policy                    HTTPBodyRetentionPolicy
 	cutoff                    time.Time
 	apply, all                bool
+	legacySamplerWriter       *ServiceAccountWriter
 	before                    func(context.Context, int64) error
 	result                    HTTPBodyPruneResult
 	firstSkipped, lastSkipped uint64
@@ -56,12 +60,32 @@ type httpBodyPruneRun struct {
 	batchScannedBytes         int64
 }
 
+// ParseLegacySamplerWriter parses the explicit namespace/name/uid pin accepted by the
+// prune-http-bodies command. The UID must be a canonical, nonzero Kubernetes UUID.
+func ParseLegacySamplerWriter(value string) (ServiceAccountWriter, error) {
+	parts := strings.Split(value, "/")
+	if len(parts) != 3 || len(validation.IsDNS1123Label(parts[0])) != 0 || len(validation.IsDNS1123Subdomain(parts[1])) != 0 {
+		return ServiceAccountWriter{}, errors.New("legacy sampler writer must be namespace/name/canonical-uid")
+	}
+	if !canonicaluuid.Valid(parts[2]) {
+		return ServiceAccountWriter{}, errors.New("legacy sampler writer UID must be a nonzero canonical Kubernetes UUID")
+	}
+	return ServiceAccountWriter{Namespace: parts[0], Name: parts[1], UID: parts[2]}, nil
+}
+
 // PruneLegacyHTTPBodies applies the explicit retention policy to legacy inline bodies, using the
-// database clock at the start of the run. The nil UUID scans every recorded Session. before runs
-// outside the Session writer transaction.
-func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, apply bool, before func(context.Context, int64) error) (HTTPBodyPruneResult, error) {
+// database clock at the start of the run. The nil UUID scans every recorded Session. When a legacy
+// ServiceAccount writer pin is supplied, only that exact writer is selected. before runs outside
+// the Session writer transaction.
+func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, legacySamplerWriter *ServiceAccountWriter, apply bool, before func(context.Context, int64) error) (HTTPBodyPruneResult, error) {
 	if apply && before == nil {
 		return HTTPBodyPruneResult{}, errors.New("legacy HTTP body pruning requires an apply guard")
+	}
+	if legacySamplerWriter != nil {
+		parsed, err := ParseLegacySamplerWriter(legacySamplerWriter.Namespace + "/" + legacySamplerWriter.Name + "/" + legacySamplerWriter.UID)
+		if err != nil || parsed != *legacySamplerWriter {
+			return HTTPBodyPruneResult{}, errors.New("legacy HTTP body pruning requires a valid pinned ServiceAccount writer")
+		}
 	}
 	policy := s.options.HTTPBodyRetention
 	if policy == nil || s.options.SamplerServiceActor == "" {
@@ -74,7 +98,10 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 	if err := s.db.QueryRowContext(ctx, `SELECT statement_timestamp()`).Scan(&now); err != nil {
 		return HTTPBodyPruneResult{}, err
 	}
-	run := httpBodyPruneRun{store: s, policy: *policy, cutoff: now.Add(-policy.ExpiresAfter), apply: apply, all: sessionID == uuid.Nil, before: before}
+	run := httpBodyPruneRun{
+		store: s, policy: *policy, cutoff: now.Add(-policy.ExpiresAfter), apply: apply,
+		all: sessionID == uuid.Nil, legacySamplerWriter: legacySamplerWriter, before: before,
+	}
 	if sessionID != uuid.Nil {
 		err := run.session(ctx, sessionID)
 		return run.result, err
@@ -82,16 +109,56 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 	// Use Session metadata only. Each pass covers the same cursor range, but its
 	// throughput depends on the number and sizes of its rows or blocks.
 	var openingPosition, sessionsAtOpen, cursorUnits uint64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0), count(*),
-		COALESCE(sum(last_cursor) FILTER (WHERE writer_service_uri=$1),0)
-		FROM session_history`, s.options.SamplerServiceActor).Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
-	if err != nil {
-		return run.result, fmt.Errorf("estimate History HTTP body scan work: %w", err)
+	var sessionsAfter func(uint64, uint64) ([]RecordedSession, error)
+	if legacySamplerWriter == nil {
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0), count(*),
+			COALESCE(sum(last_cursor) FILTER (WHERE writer_service_uri=$1),0)
+			FROM session_history`, s.options.SamplerServiceActor).Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
+		if err != nil {
+			return run.result, fmt.Errorf("estimate History HTTP body scan work: %w", err)
+		}
+		sessionsAfter = func(after, _ uint64) ([]RecordedSession, error) {
+			return s.RecordedSessions(ctx, after, repackSessionPage)
+		}
+	} else {
+		const writerPredicate = `writer_namespace=$1 AND writer_name=$2 AND writer_uid=$3
+			AND writer_identity_uid IS NULL AND writer_service_uri IS NULL`
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0), count(*), COALESCE(sum(last_cursor),0)
+			FROM session_history WHERE `+writerPredicate,
+			legacySamplerWriter.Namespace, legacySamplerWriter.Name, legacySamplerWriter.UID).
+			Scan(&openingPosition, &sessionsAtOpen, &cursorUnits)
+		if err != nil {
+			return run.result, fmt.Errorf("estimate History HTTP body scan work for pinned ServiceAccount writer: %w", err)
+		}
+		sessionsAfter = func(after, through uint64) ([]RecordedSession, error) {
+			rows, err := s.db.QueryContext(ctx, `SELECT id,recorded_position FROM session_history WHERE `+writerPredicate+`
+				AND recorded_position>$4 AND recorded_position<=$5 ORDER BY recorded_position LIMIT $6`,
+				legacySamplerWriter.Namespace, legacySamplerWriter.Name, legacySamplerWriter.UID,
+				after, through, repackSessionPage)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var sessions []RecordedSession
+			for rows.Next() {
+				var session RecordedSession
+				if err := rows.Scan(&session.SessionID, &session.Position); err != nil {
+					return nil, err
+				}
+				sessions = append(sessions, session)
+			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			return sessions, nil
+		}
+		slog.InfoContext(ctx, "History inline HTTP body scan estimate", "writer_scope", "pinned_legacy_sampler_service_account",
+			"sessions", sessionsAtOpen, "cursor_units", cursorUnits)
 	}
 	run.progress = progress.Start(ctx, "history-service", apply, sessionsAtOpen+cursorUnits, cursorUnits)
 	defer run.progress.Close(ctx)
 	for position := uint64(0); position < openingPosition; {
-		sessions, err := s.RecordedSessions(ctx, position, repackSessionPage)
+		sessions, err := sessionsAfter(position, openingPosition)
 		if err != nil {
 			return run.result, err
 		}
@@ -123,17 +190,29 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID uuid.UUID, 
 
 func (r *httpBodyPruneRun) session(ctx context.Context, sessionID uuid.UUID) error {
 	var through uint64
-	var writer sql.NullString
-	err := r.store.db.QueryRowContext(ctx, `SELECT last_cursor,writer_service_uri FROM session_history WHERE id=$1`, sessionID).
-		Scan(&through, &writer)
+	var writerNamespace, writerName, writerUID, writerIdentityUID, writerServiceURI sql.NullString
+	err := r.store.db.QueryRowContext(ctx, `SELECT last_cursor,writer_namespace,writer_name,writer_uid,writer_identity_uid,writer_service_uri
+		FROM session_history WHERE id=$1`, sessionID).
+		Scan(&through, &writerNamespace, &writerName, &writerUID, &writerIdentityUID, &writerServiceURI)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
 	if err != nil {
 		return err
 	}
-	if writer.String != r.store.options.SamplerServiceActor {
+	eligible := writerServiceURI.Valid && writerServiceURI.String == r.store.options.SamplerServiceActor
+	if r.legacySamplerWriter != nil {
+		eligible = writerNamespace.Valid && writerNamespace.String == r.legacySamplerWriter.Namespace &&
+			writerName.Valid && writerName.String == r.legacySamplerWriter.Name &&
+			writerUID.Valid && writerUID.String == r.legacySamplerWriter.UID &&
+			!writerIdentityUID.Valid && !writerServiceURI.Valid
+	}
+	if !eligible {
 		r.result.SkippedWriterSessions++
+		if r.legacySamplerWriter != nil && !r.all {
+			slog.WarnContext(ctx, "History inline HTTP body Session does not match the pinned legacy ServiceAccount writer and was skipped",
+				"session_id", sessionID, "writer_scope", "pinned_legacy_sampler_service_account")
+		}
 		return nil
 	}
 	r.result.Sessions++
@@ -253,7 +332,7 @@ func (r *httpBodyPruneRun) applyBatch(ctx context.Context, sessionID uuid.UUID, 
 			return r.store.runLockedHistoryBatch(ctx, sessionID, "prune_http_bodies", func(fields ...any) {
 				slog.DebugContext(ctx, "History inline HTTP body batch transaction", fields...)
 			}, func(txCtx context.Context, tx *sql.Tx, row *historyRow) error {
-				if !r.store.isSamplerWriter(row.writer) || row.lastCursor < batch.last || batch.first <= row.protectedThrough {
+				if !r.matchesWriter(row.writer) || row.lastCursor < batch.last || batch.first <= row.protectedThrough {
 					return errStaleRepackCandidate
 				}
 				var err error
@@ -282,6 +361,14 @@ func (r *httpBodyPruneRun) applyBatch(ctx context.Context, sessionID uuid.UUID, 
 	r.result.BeforeStoredBytes += batch.beforeBytes
 	r.result.AfterStoredBytes += batch.afterBytes
 	return nil
+}
+
+func (r *httpBodyPruneRun) matchesWriter(writer Writer) bool {
+	if r.legacySamplerWriter != nil {
+		account, ok := writer.(ServiceAccountWriter)
+		return ok && account == *r.legacySamplerWriter
+	}
+	return r.store.isSamplerWriter(writer)
 }
 
 func (r *httpBodyPruneRun) ordinaryBatch(ctx context.Context, sessionID uuid.UUID, after, through uint64) (uint64, error) {
