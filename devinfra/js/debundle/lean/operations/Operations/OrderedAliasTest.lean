@@ -24,14 +24,40 @@ private def checkDelivery {p : Program} {w : World} {d : Display}
   unless OrderedMachine.observed cells live result promise (.num answer) (.num answer) out do
     throw (IO.userError "wrong resumed write or promise settlement")
 
+-- With only one tick an await statement can stop before the inert
+-- declaration would return. The same filtered schedule is not enough.
+private def tinyBounds : IO Unit := do
+  let pause : Nat × Stmt := (0, .expr (.prim (.await .discard) [.var "x"]))
+  let idle : Nat × Stmt := (1, .varDecl "x")
+  let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
+  let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
+  let checked ← IO.ofExcept ((checkMoveSchedule [] p q).mapError (·.reason))
+  let l ← IO.ofExcept (checkLink p)
+  let r ← IO.ofExcept (checkLink q)
+  let some ⟨ev⟩ := OrderedMachine.certify checked.orderedLinks l r
+    | throw (IO.userError "lost the offset proof")
+  if h : OrderedMachine.level l r = .upToStop then
+    have _weak : Machine.Suspending.Equivalent .upToStop (fun _ => True) p q := h ▸ ev.equivalent
+    let .unknown .. := Machine.runProgram true World.probe [] 1 p
+      | throw (IO.userError "expected the top-level pause to stop")
+    let .fuel := Machine.runProgram true World.probe [] 1 q
+      | throw (IO.userError "inert row did not consume the tick")
+  else throw (IO.userError "claimed every bound after dropping an inert row")
+
 public def main (args : List String) : IO Unit := do
+  tinyBounds
   let [file] := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
   let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2], .exact []⟩
-  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let ⟨next, accepted⟩ ← show IO {next // graph.apply op [] = .ok next} from do
+    match h : graph.apply op [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok next => return ⟨next, h⟩
+  let .isTrue inOrder := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+    | throw (IO.userError "expected an ordered move")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let checked (p : Program) := (checkLink p).map (·.forWorld world next.startupDisplay)
   let left ← IO.ofExcept (checked graph.installed)
@@ -41,6 +67,17 @@ public def main (args : List String) : IO Unit := do
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")
   unless a.env != b.env do throw (IO.userError "the alias did not change scope")
+  let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
+    | throw (IO.userError "missing ordered evidence for the changed alias scope")
+  if h : OrderedMachine.level left right = .allOutcomes then
+    have exactRuns : Machine.Suspending.Equivalent .allOutcomes (fun _ => True) graph.installed output :=
+      h ▸ ev.equivalent
+    have _afterDrain := exactRuns world trivial next.startupDisplay 256
+    for fuel in [:8] do
+      have _small := exactRuns world trivial next.startupDisplay fuel
+      let .fuel := Machine.runProgram true world next.startupDisplay fuel output
+        | throw (IO.userError "short bound completed the asynchronous split")
+  else throw (IO.userError "expected exact equivalence for declaration starts")
   let some _ := transferSchedule [.ecmascript] left right 248
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
