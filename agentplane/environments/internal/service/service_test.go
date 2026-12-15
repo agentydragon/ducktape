@@ -275,6 +275,41 @@ func baseReader(t *testing.T) testObjects {
 	return readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
 }
 
+// Simulate a newly created Identity visible only after waiting for the Policy watch.
+type pendingIdentityView struct {
+	auth.IdentityUIDReader
+	identity auth.Identity
+}
+
+func (v pendingIdentityView) LookupUID(string) (auth.Identity, bool, error) {
+	return auth.Identity{}, false, nil
+}
+
+func (v pendingIdentityView) WaitForUID(ctx context.Context, uid string) (auth.Identity, error) {
+	if _, ok := ctx.Deadline(); !ok || uid != v.identity.UID {
+		return auth.Identity{}, context.DeadlineExceeded
+	}
+	return v.identity, nil
+}
+
+func TestRebindWaitsForNewIdentityBeforeCheckingRunningSandbox(t *testing.T) {
+	objects := baseReader(t)
+	policy := newPolicy(t)
+	identity := policy.CreateIdentityAndWait(t, "new-agent")
+	view := pendingIdentityView{policy.View(), identity}
+	service, err := New(discoveryNamespace, objects.objects, view, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{
+		Claims: sandboxclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) }))
+	request := &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: sandboxUID, ActingIdentityUid: proto.String(identity.UID)}
+	if _, err := rpc.SetEnvironmentIdentity(serviceContext(t, peertls.ActionsURI), request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected running Sandbox rejection after Identity propagation, got %v", err)
+	}
+}
+
 func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource := sandboxObject(sandboxUID)
 	resource.Spec.Running = false

@@ -91,25 +91,11 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 
 	// A retry can recover the recorded result even after the Identity is gone.
 	// Only a new launch waits for a freshly created UID to reach the policy watch.
-	catalog, ok := a.identities.(interface {
-		WaitForUID(context.Context, string) (auth.Identity, error)
-	})
-	if !ok {
-		return nil, errors.New("identity catalog unavailable")
-	}
-	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	selected, err := catalog.WaitForUID(wait, request.GetActingIdentityUid())
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, &InvalidSandboxError{Reason: "unknown identity UID"}
-	}
+	name, err := a.WaitForIdentityName(ctx, request.GetActingIdentityUid())
 	if err != nil {
 		return nil, err
 	}
-	identity, err := a.requireIdentity(ctx, selected.Name)
+	identity, err := a.requireIdentity(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +177,30 @@ func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, valu
 		}
 		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.IdleSuspendAfter = duration })
 	})
+}
+
+// WaitForIdentityName allows a newly created Identity to reach the Policy watch
+// before a launch or rebind. Callers must recheck the UID before writing.
+func (a *Access) WaitForIdentityName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := a.identities.(interface {
+		WaitForUID(context.Context, string) (auth.Identity, error)
+	})
+	if !ok {
+		return "", errors.New("identity catalog unavailable")
+	}
+	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	selected, err := catalog.WaitForUID(wait, uid)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", &InvalidSandboxError{Reason: "unknown identity UID"}
+	}
+	if err != nil {
+		return "", err
+	}
+	return selected.Name, nil
 }
 
 // ResolveIdentity pins the name chosen by the operator to its current incarnation.
