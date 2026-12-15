@@ -153,6 +153,8 @@ private structure ReportSink where
   startup : IO.Ref (Option Json)
   deployment : Deployment
   callback : Option RegistrationConfig.Config
+  authored : Bool
+  expected : Option (List Nat)
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -195,7 +197,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
   matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
-  registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
+  registered : ∀ config, sink.callback = some config →
+    ∃ v : RegistrationConfig.Checked state config, sink.authored = true → v.Shared
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 
@@ -209,12 +212,17 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     return ⟨matched, by simp [h]⟩
   | some config =>
     let v ← IO.ofExcept (RegistrationConfig.validate state config)
+    let ⟨shared⟩ ← show IO (PLift (sink.authored = true → v.Shared)) from do
+      if authored : sink.authored = true then
+        let ⟨eq⟩ ← IO.ofExcept v.checkShared
+        return ⟨fun _ => eq⟩
+      else return ⟨fun h => False.elim (authored h)⟩
     let ⟨host, same⟩ := v.host
     let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
     return ⟨matched, by
       intro other same
       cases Option.some.inj (same.symm.trans h)
-      exact ⟨v⟩⟩
+      exact ⟨v, shared⟩⟩
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
@@ -407,7 +415,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
       let verified := state.readback read installed report.matched
       return ⟨verified, by
         intro certified config selectedConfig _
-        obtain ⟨v⟩ := report.registered config selectedConfig
+        obtain ⟨v, _⟩ := report.registered config selectedConfig
         exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
       (display := state.startupDisplay) fun certified => by
@@ -531,11 +539,32 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (SelectorReadback.operations mode run.steps.toList) names.state)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
       throw (IO.userError "accepted move differs from the authored binding or alias")
+    let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
+        guarantees.authored = true ∧ guarantees.placementOnly = false ∧ files.standIns = [] ∧
+        guarantees.expected = if keepGoing then some (RegistrationConfig.acceptedIds index run plan) else none)) from do
+      match selected : guarantees.callback with
+      | none => return ⟨by simp [selected]⟩
+      | some _ =>
+        let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
+            guarantees.placementOnly = false ∧ files.standIns = [])) |
+          throw (IO.userError "selector registration requires certified, fully lowered modules")
+        let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
+            if keepGoing then some (RegistrationConfig.acceptedIds index run plan) else none)) |
+          throw (IO.userError "accepted callback IDs differ from the retained selector operations")
+        return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence⟩ ← names.state.report guarantees levels
     publishGraph guarantees ⟨names.state, evidence⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
-      (SelectorRealization.Staged authored excluded resolved run failed plan)
-      (SelectorRealization.stage initResult.property plan covered agree kept)
+      (fun tree actual => SelectorRealization.Staged authored excluded resolved run failed plan tree actual ∧
+        ∀ config, guarantees.callback = some config →
+          RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
+      (fun tree actual read => do
+        let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
+        return ⟨staged, by
+          intro config selected
+          obtain ⟨route, certified, full, pinned⟩ := permitted config selected
+          obtain ⟨v, shared⟩ := evidence.registered config selected
+          exact RegistrationConfig.selected staged full pinned (evidence.matched certified) v (shared route)⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -812,10 +841,12 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let authored := args.head? == some "--spec-config"
   let registration ← try
     flagged.callback.mapM fun file => do
       if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
-          flagged.placementOnly || args.length != 3 || args.head? == some "--spec-config" then
+          flagged.placementOnly || (if authored then !args.contains "--chunk" || flagged.allowCompilation
+            else args.length != 3) then
         throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
       IO.ofExcept (RegistrationConfig.parseLog (← readJson file) flagged.keepGoing)
     catch e =>
@@ -852,7 +883,8 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback,
+      authored, expected }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]

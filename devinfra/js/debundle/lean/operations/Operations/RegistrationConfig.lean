@@ -1,6 +1,8 @@
 module
 
+public import Operations.Receipt
 public import Operations.SecondSite
+public import Operations.SelectorRealization
 
 @[expose] public section
 
@@ -131,6 +133,73 @@ theorem Checked.replayed {ps entry input requests existing refused ids actual}
     (v : Checked state config) (read : state.Readback false actual) :
     v.Replayed ps entry input requests existing refused ids actual :=
   ⟨pinned, run.files pinned read, v.published (run.replay pinned) read⟩
+
+/-- The single-registration proof uses a singleton presentation. Check
+that this really is the graph's final display, after rename refusals. -/
+def Checked.Shared (v : Checked state config) : Prop :=
+  match v with
+  | .one _ single =>
+    state.startupDisplay = [(single.evidence.checked.scalar, single.evidence.checked.printed)]
+  | .pair .. => False
+
+def Checked.checkShared (v : Checked state config) : Except String (PLift v.Shared) := by
+  cases v with
+  | pair => exact .error "authored callback registration supports one host site"
+  | one _ single =>
+    exact if h : state.startupDisplay = [(single.evidence.checked.scalar, single.evidence.checked.printed)] then
+      .ok ⟨h⟩ else .error "registration display differs from accepted selector edits"
+
+open SelectorReadback SelectorRealization
+
+variable {input : GraphInput} {initial : GraphState} {existing : List String} {mode enabled : Bool}
+  {scan : Facts} {run : Selection initial existing mode} {plan : Plan run scan enabled}
+
+/-- The original owner positions survive fallback. Every attempted rename
+reserves a position after all owners, including refused ones. -/
+def acceptedIds (index : Receipt.Index) (run : Selection initial existing mode)
+    (plan : Plan run scan enabled) : List Nat :=
+  run.steps.toList.flatMap index.ids ++
+    (plan.rows.zipIdx (index.size + 1)).filterMap fun ((_, why), n) =>
+      if why.isNone then some n else none
+
+/-- The same reinstalled candidate has a certified machine startup and
+satisfies the registration contract at that very display. -/
+def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :=
+  match v with
+  | .one _ single => ∀ n bits, single.Observed candidate state.startupDisplay n bits ∧
+      (single.evidence.checked.guarded = true → ∀ reason later,
+        single.Abrupt candidate state.startupDisplay n bits reason later)
+  | .pair .. => False
+
+structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option (List Nat))
+    (plan : Plan run scan enabled) (config : Config) (actual : Except String Program) : Prop where
+  pinned : expected = if keepGoing then some (acceptedIds index run plan) else none
+  installed : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) =
+    .ok plan.names.state.layout.installed
+  startup : MatchedStartup plan.names.state.promises plan.names.state.installed
+    plan.names.state.layout.installed plan.names.state.startupDisplay
+  registration : ∃ v : Checked plan.names.state config,
+    v.Output actual ∧ v.Registered plan.names.state.layout.installed
+
+theorem selected {sources excluded attempts failed tree actual index keepGoing expected}
+    (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
+    (full : input.standIns = [])
+    (pinned : expected = if keepGoing then some (acceptedIds index run plan) else none)
+    (matched : MatchedStartup plan.names.state.promises plan.names.state.installed
+      plan.names.state.layout.installed plan.names.state.startupDisplay)
+    (v : Checked plan.names.state config) (shared : v.Shared) :
+    Selected index keepGoing expected plan config actual := by
+  have installed := staged.installed full
+  have read : plan.names.state.Readback false actual :=
+    plan.names.state.readback staged.intent.graph.decoded installed (fun _ => matched)
+  refine ⟨pinned, installed, matched, v, v.readback read, ?_⟩
+  cases v with
+  | pair => exact False.elim shared
+  | one _ single =>
+    change plan.names.state.startupDisplay =
+      [(single.evidence.checked.scalar, single.evidence.checked.printed)] at shared
+    simp only [Checked.Registered, shared]
+    exact single.readback read _ installed
 
 end EsmSplit.Approaches.Operations.RegistrationConfig
 
