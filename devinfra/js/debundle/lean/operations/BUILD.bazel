@@ -2161,6 +2161,7 @@ lean_library(
         ":operations_ordered_global_read",
         "//devinfra/js/debundle/lean:corejs_literal_value",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )
 
@@ -2170,12 +2171,15 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
+        "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
+        "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
         "EsmSplit.Approaches.Operations.OrderedMachine.literal",
         "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
         "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.staged",
+        "EsmSplit.Approaches.Operations.OrderedMachine.stagedEvidence",
     ],
     deps = [":operations_ordered_machine"],
 )

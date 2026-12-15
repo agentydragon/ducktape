@@ -4,6 +4,7 @@ public import Operations.GraphTrace
 public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section
 
@@ -68,47 +69,67 @@ private theorem value_step (m : M w Val) (k : List Frame) (n : Nat) :
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases m s <;> rfl
 
+private theorem directTwo {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
+    (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
+    (Machine.execStmt true (n + 2) env (.decl .const x (.call (.var f) [])) : M w Flow) =
+      Machine.execStmt true (n + 2) env' (.decl .const x (.call (.var f) [])) := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    unfold Machine.execStmt
+    apply M.bind_congr _ (fun _ => rfl)
+    let stack (e : Env) := [Frame.declStmt e .const x]
+    let base (e : Env) := Frame.callCallee e [] :: stack e
+    have lookup (e : Env) :
+        (Machine.run true (n+1) (.expr e (.var f), base e) : M w Ret) =
+          (attempt (readVar e f) >>= fun
+            | .ok v => Machine.run true n (.ret (.val v), base e)
+            | .error v => Machine.run true n (.raise v, base e)) :=
+      value_step (readVar e f) (base e) n
+    change (Machine.run true (n+1) (.expr env (.var f), base env) : M w Ret) =
+      Machine.run true (n+1) (.expr env' (.var f), base env')
+    rw [lookup, lookup, readVar_agree read]
+    apply M.bind_congr rfl
+    intro result
+    cases result with
+    | error => match n with
+      | 0 | 1 | _ + 2 => rfl
+    | ok v =>
+      match n with
+      | 0 | 1 | 2 => rfl
+      | n + 3 =>
+        have callStep (e : Env) :
+            (Machine.run true (n+3) (.ret (.val v), base e) : M w Ret) =
+              (attempt (Machine.call true n v .undef []) >>= fun
+                | .ok a => Machine.run true n (.ret (.val a), stack e)
+                | .error a => Machine.run true n (.raise a, stack e)) :=
+          value_step (Machine.call true n v .undef []) (stack e) n
+        dsimp only
+        rw [callStep, callStep]
+        apply M.bind_congr rfl
+        intro output
+        cases output with
+        | error => cases n <;> rfl
+        | ok a => exact OrderedGlobalRead.finish h .const n a
+
 theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
     (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
     (Machine.execStmt true (n + 8) env (.decl .const x (.call (.var f) [])) : M w Flow) =
-      Machine.execStmt true (n + 8) env' (.decl .const x (.call (.var f) [])) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  let stack (e : Env) := [Frame.declStmt e .const x]
-  change (Machine.run true (n+6) (.expr env (.var f), .callCallee env [] :: stack env) : M w Ret) =
-    Machine.run true (n+6) (.expr env' (.var f), .callCallee env' [] :: stack env')
-  have lookup (e : Env) :
-      (Machine.run true (n+6) (.expr e (.var f), .callCallee e [] :: stack e) : M w Ret) =
-        (attempt (readVar e f) >>= fun
-          | .ok v => Machine.run true (n+3) (.ret (.vals []), .callArgs v .undef :: stack e)
-          | .error v => Machine.run true (n+3) (.raise v, [])) := by
-    exact value_step (readVar e f) (.callCallee e [] :: stack e) (n+5)
-  rw [lookup, lookup, readVar_agree read]
-  apply M.bind_congr rfl
-  intro result
-  cases result with
-  | error => rfl
-  | ok v =>
-    have callStep (e : Env) :
-        (Machine.run true (n+3) (.ret (.vals []), .callArgs v .undef :: stack e) : M w Ret) =
-          (attempt (Machine.call true (n+2) v .undef []) >>= fun
-            | .ok a => Machine.run true (n+2) (.ret (.val a), stack e)
-            | .error a => Machine.run true (n+2) (.raise a, stack e)) :=
-      value_step (Machine.call true (n+2) v .undef []) (stack e) (n+2)
-    dsimp only
-    rw [callStep, callStep]
-    apply M.bind_congr rfl
-    intro output
-    cases output with
-    | error => rfl
-    | ok a => exact OrderedGlobalRead.finish h .const (n+2) a
+      Machine.execStmt true (n + 8) env' (.decl .const x (.call (.var f) [])) :=
+  directTwo h read (n+6)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
+private theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
+    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
+    (Machine.execStmt true (n+2) env (.decl kind x e) : M w Flow) =
+      (Machine.run true n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+
 theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
     (Machine.execStmt true (n+8) env (.decl kind x e) : M w Flow) =
-      (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
-  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
+      (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
+  literalTwo hit env kind x (n+6)
 
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
@@ -125,21 +146,21 @@ def compatible : List LinkedUnit → List LinkedUnit → Bool
 
 private theorem statement {env env' : Env} {stmt : Stmt}
     (agree : Agree stmt.free env env') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+8) env stmt : M w Flow) = Machine.execStmt true (n+8) env' stmt := by
+    (Machine.execStmt true (n+2) env stmt : M w Flow) = Machine.execStmt true (n+2) env' stmt := by
   unfold supported at ok
   split at ok
-  · exact direct_same (agree.vars _ (by simp [Stmt.free, Expr.free]))
+  · exact directTwo (agree.vars _ (by simp [Stmt.free, Expr.free]))
       (agree.vars _ (by simp [Stmt.free, Expr.free])) n
   · rename_i kind x e _
     rcases Bool.or_eq_true_iff.mp ok with lit | live
     · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit
-      rw [literal hit, literal hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
-    · exact OrderedGlobalRead.live_same agree live n
+      rw [literalTwo hit, literalTwo hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
+    · exact OrderedGlobalRead.live_two agree live n
   · contradiction
 
-theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
+private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs := by
+    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
   induction same with
   | nil => rfl
   | @cons u v us vs matched _ ih =>
@@ -157,6 +178,11 @@ theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     · rfl
     · rw [statement agree shape n]
 
+theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
+    (ok : compatible us vs = true) (n : Nat) :
+    (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs :=
+  runTwo same ok (n+6)
+
 def active {p : Program} {d : Display} (l : CheckedLink p w d) :=
   (unitsOf l.linked).filter fun u => !u.stmt.inert
 
@@ -166,28 +192,125 @@ theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := 
   obtain ⟨rfl, rfl⟩ := Res.ok.inj (hl.symm.trans hr)
   rfl
 
+/-- At one tick a statement may already have inspected the world. Require
+a pure first transition before claiming equality below the inert-row bound.
+Inspect the original schedules: a filtered-out function still costs a tick. -/
+def pureStart : List LinkedUnit → Bool
+  | [] => true
+  | (_, stmt, _) :: _ => match stmt with
+    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. => true
+    | _ => false
+
+private theorem tiny {us : List LinkedUnit} (safe : pureStart us = true)
+    (n : Nat) (small : n < 2) (s : State w) :
+    Machine.runUnits true n us s = if us.isEmpty then .ok () s else .fuel := by
+  match us with
+  | [] => rfl
+  | (_, stmt, _) :: _ =>
+    match n with
+    | 0 => rfl
+    | 1 => cases stmt <;> first | rfl | contradiction
+    | _ + 2 => omega
+
+/-- Strength is computed from machine evidence, independently of any
+recursive-evaluator guarantees carried by the layout. -/
+def level {p q : Program} {d : Display} (l : CheckedLink p w d) (r : CheckedLink q w d) : Strength :=
+  if pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked) then .allOutcomes else .upToStop
+
+/-- Preserve the queue before jobs as well as the equivalence after draining.
+The former is needed for startup staging and cannot be recovered from the latter. -/
+structure Evidence (p q : Program) (strength : Strength) : Prop where
+  units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
+    (right : CheckedLink q world display) (n : Nat),
+    Machine.runUnits true (n+2) (unitsOf left.linked) left.ready =
+      Machine.runUnits true (n+2) (unitsOf right.linked) right.ready
+  equivalent : Machine.Suspending.Equivalent strength (fun _ => True) p q
+
+/-- The probe fixes the actual linked scopes and hoisted captures for all
+worlds and displays. Only the two smallest bounds need a separate check. -/
+theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (ok : compatible (active l) (active r) = true) : Evidence p q (level l r) := by
+  obtain ⟨pair, ready, root, empty, same, _⟩ := proof
+  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok ⊢
+  have units (world : World) (display : Display) (n : Nat) :
+      Machine.runUnits true (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
+      Machine.runUnits true (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
+    rw [← ready, filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
+      filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
+  constructor
+  · intro world display left right n
+    rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)]
+    exact units world display n
+  · unfold level
+    split
+    · rename_i safe
+      obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
+      intro world _ display n
+      apply Machine.Suspending.run_eq_of_units (pair.before.forWorld world display) (pair.after.forWorld world display)
+      by_cases small : n < 2
+      · simp only [CheckedLink.forWorld] at a b ⊢
+        rw [tiny a n small, tiny b n small, empty, ready]
+      · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+        exact units world display k
+    · exact Machine.Suspending.Equivalent.of_offset (k := 2) fun world _ display n =>
+        Machine.Suspending.run_eq_of_units (pair.before.forWorld world display)
+          (pair.after.forWorld world display) (units world display n)
+
+/-- Refuse an unsupported scope change before promising either strength.
+The structural link proof already checks active order and captured cells. -/
+def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
+    (l : CheckedLink p w d) (r : CheckedLink q w d) : Option (PLift (Evidence p q (level l r))) :=
+  if ok : compatible (active l) (active r) = true then some ⟨evidence proof l r ok⟩ else none
+
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready := by
-  obtain ⟨pair, ready, root, _, same, _⟩ := proof
-  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok ⊢
-  have units := run_same (w := w) same ok n
-  simp only [CheckedLink.forWorld]
-  rw [← ready, filter_inert (n+6) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
-    filter_inert (n+6) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root, units]
+      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready :=
+  (evidence proof l r ok).units l r (n+6)
+
+/-- Exact evidence covers the requested bound directly. With only
+up-to-stop equivalence, use the separate pre-drain bound proof. -/
+theorem Evidence.run {p q : Program} {d : Display} {strength : Strength}
+    (ev : Evidence p q strength) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat) :
+    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q := by
+  by_cases exactLevel : strength = .allOutcomes
+  · subst strength
+    exact ev.equivalent w trivial d (n+8)
+  · exact Machine.Suspending.run_eq_of_units l r (ev.units l r (n+6))
 
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q := by
-  have hit := beforeDrain proof l r ok n
-  simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, hit]
+    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
+  (evidence proof l r ok).run l r n
 
 /-- The graph supplies both checked starts, order and the export permutation.
 The extra executable check only inspects scopes and syntax. In particular
 it never compares executions. Both machines use the final display. -/
+theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (runLog : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (inOrder : (next.layout.proof matches .ordered _) = true)
+    {actual : Except String Program} (decoded : actual = .ok next.checked.program)
+    (l : CheckedLink state.installed w next.startupDisplay)
+    (r : CheckedLink next.layout.installed w next.startupDisplay)
+    (ok : compatible (active l) (active r) = true) :
+    (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed ∧
+    l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
+    Evidence state.installed next.layout.installed (level l r) ∧
+    ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
+      ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
+  obtain ⟨installed, before, after, ready, units, exports⟩ :=
+    GraphState.applyKeepGoing_checkedLayout initialized runLog inOrder w next.startupDisplay
+  rw [unique before l, unique after r] at ready units exports
+  exact ⟨by rw [decoded]; exact installed, ready, units,
+    evidence (GraphState.applyKeepGoing_orderedLinks runLog inOrder) l r ok, exports⟩
+
+/-- Specialize the certified layout to the caller's startup bound. -/
 theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
@@ -204,11 +327,9 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
-  obtain ⟨installed, before, after, ready, units, exports⟩ :=
-    GraphState.applyKeepGoing_checkedLayout initialized runLog inOrder w next.startupDisplay
-  rw [unique before l, unique after r] at ready units exports
-  exact ⟨by rw [decoded]; exact installed, ready, units,
-    ordered (GraphState.applyKeepGoing_orderedLinks runLog inOrder) l r ok n, exports⟩
+  obtain ⟨installed, ready, units, ev, exports⟩ :=
+    stagedEvidence initialized runLog inOrder decoded l r ok
+  exact ⟨installed, ready, units, ev.run l r n, exports⟩
 
 /-- A normal machine result, a live read at the requested export and
 settlement of the promise identified before draining. A stopped machine
