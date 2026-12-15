@@ -90,8 +90,16 @@ For the effect payload backfill and JSONB column retirement, see the
 
 For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
 [sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).
-An image that appends journal entries without maintaining the recovery projection can leave
-the next owner with incomplete evidence of started items.
+Before rollout, drain writers that do not maintain the recovery projection. Check for unresolved
+sampling attempts with missing dispatch evidence:
+
+```sql
+SELECT count(*) FROM sampler_intent
+WHERE effect_kind = 'sampling' AND result_json IS NULL AND dispatch_sequence IS NULL;
+```
+
+If any remain, settle them with a compatible journal-reading release while the journal is intact.
+A zero count cannot establish started-item coverage after an incompatible writer.
 
 `context_source_writes` enables sourced context entries. Deploy the reader to every sampler
 replica before enabling writes. With the setting omitted, the sampler reads both formats and
