@@ -45,8 +45,6 @@ function consume(api) {
 }
 
 export async function replayMinifiedD3(output, operations = path.join(output, "operations.json")) {
-  const deployment = path.join(output, "deployment.json");
-  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
   const bundle = await buildD3Shape(output, { minify: true });
   writeFileSync(operations, JSON.stringify(plan(bundle), null, 2));
   return replay(
@@ -55,6 +53,6 @@ export async function replayMinifiedD3(output, operations = path.join(output, "o
     bundle.source,
     "973c1fd1f377a635db39df5da0900c4a19c1ba7718a96a61cdee78074fac6702",
     consume,
-    { flags: ["--deployment", deployment], operations, load: entryGraph }
+    { flags: ["--host-promise", "ecmascript"], operations, load: entryGraph }
   );
 }
