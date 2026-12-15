@@ -2,7 +2,7 @@ module
 
 public import Operations.UnitTrace
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.Runtime.Web.Startup
@@ -27,7 +27,8 @@ Only a separately selected isolated reference world permits compilation. -/
 def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealmSnapshot := none)
     (allowCompilation := false) : World :=
   let isolated := promises.contains .ecmascriptGlobal && promises.contains .ecmascript
-  let base := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
+  let realm := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
+  let base := { realm with absentRootKeys := realm.absentRootKeys ++ HostPromise.rootGuards promises }
   if !isolated then base else
     { base with
       hostObject := fun name => if name == "globalThis" then some { identity := name } else base.hostObject name
@@ -114,7 +115,13 @@ def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (pro
   let premises := HostPromise.premisesFor promises
   match denseWorld? link base promises with
   | some ⟨w, hw⟩ => ⟨w, .ok ⟨hw⟩⟩
-  | none => ⟨premises.specialize base, HostPromise.admitObservations (premises.satisfied_specialize base) promises⟩
+  | none =>
+    let w := premises.startupWorld base
+    -- Transporting a link changes the display, never the linked heap.
+    ⟨w, do
+      let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld base)
+        (link.forWorld w []).ready promises
+      return ⟨evidence.admitted⟩⟩
 
 /-- Trace the actual suspending steps. Stop before draining so that failures
 of queued jobs do not get attributed to the last synchronous unit. -/

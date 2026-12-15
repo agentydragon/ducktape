@@ -1,6 +1,7 @@
 module
 
 public import Operations.SuspendExchange
+public import EsmSplit.CoreJS.HostAdmission
 
 @[expose] public section
 
@@ -25,17 +26,17 @@ theorem Evidence.normal (e : Evidence ps p w d fuel) :
     Machine.runProgram true w d fuel p = .ok () e.final :=
   completes e.linked e.units e.drained
 
-/-- Only promises established by the supplied world's observations are
-admitted here. A successful link or an empty queue alone never suffices. -/
+/-- Check observations and guarded heap restrictions in the supplied world.
+A successful link or an empty queue alone never suffices. -/
 def produce (ps : List HostPromise) (p : Program) (d : Display) (fuel : Nat)
     {facts : HostPremises} (observed : facts.Satisfied w) :
     Except String (Evidence ps p w d fuel) := do
-  let ⟨admitted⟩ ← HostPromise.admitObservations observed ps
   let linked := (← checkLink p).forWorld w d
+  let ⟨evidence⟩ ← HostPromise.admitStartup observed linked.ready ps
   match units : startup linked fuel with
   | .ok () evaluated =>
     match drained : Machine.drainJobs fuel fuel evaluated with
-    | .ok () final => return ⟨admitted, linked, evaluated, final, units, drained⟩
+    | .ok () final => return ⟨evidence.admitted, linked, evaluated, final, units, drained⟩
     | .fuel => throw "machine drain exhausted"
     | _ => throw "machine drain did not complete normally"
   | .fuel => throw "machine evaluation exhausted"

@@ -1933,6 +1933,11 @@ creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
+When startup installs a stable host property read, it declines a write to
+the same key on that handle or another handle the world identifies as the
+same object. Otherwise the stable answer could hide a successful replacement.
+A binding or `typeof` observation by itself adds no such restriction.
+
 Use `--host-promise ecmascript-global` alongside `ecmascript` for an isolated
 realm whose `globalThis` binding and standard global object properties retain
 their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
@@ -2075,9 +2080,13 @@ retains the original initializers.
 
 `--host-promise 'object-prototype-own-absent:<key>'` promises that
 `%Object.prototype%` has a null prototype and lacks the exact named own string
-property throughout initialization. Give each key separately. The evaluator
-preserves a checked initial absence through modeled writes and opaque callbacks
-while allowing changes to other properties.
+property throughout initialization. Give each key separately. The reference
+world installs a write guard for each requested key.
+[Startup admission](../EsmSplit/CoreJS/HostAdmission.lean) checks both the
+named guard and the linked root. A supplied world must already have the
+guard. A read returning `undefined` cannot establish absence. Defining a
+property with that value, even temporarily through an alias, violates the
+promise. This guard leaves other keys alone.
 
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a
