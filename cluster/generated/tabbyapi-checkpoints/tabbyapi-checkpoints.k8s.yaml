@@ -144,7 +144,7 @@ kind: Job
 metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/force: enabled
-  name: stage-qwen4-3260a77d
+  name: stage-qwen4-34fe0e01
   namespace: tabbyapi-checkpoints
 spec:
   backoffLimit: 6
@@ -157,37 +157,55 @@ spec:
             - -c
             - |
               #!/usr/bin/env bash
-              # Fetch only this quant. Other variants in the same repository do not fit on the volume.
               set -euo pipefail
 
-              cd "$1"
-              revision=$2
-              first=UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf
-              second=UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf
+              root=${1:-/games/llm-models}
+              model=${2:-qwen38-exl3-250-abliterated}
+              repo=${3:-ghost-actual/Qwen3.8-Flash-Next-Abliterated-EXL3-2.50bpw}
+              revision=${4:-135402464a8d351ca6ecb6969f2a6f4061681a24}
+              target="$root/$model"
+              staging="$root/.$model.partial"
+
+              # hf locks individual files. Serialize the shared staging directory through the final rename.
+              exec 9>"$root/.$model.lock"
+              flock 9
+              if [[ -L "$target" || -L "$staging" ]]; then
+                echo "Checkpoint directories must be local directories." >&2
+                exit 1
+              fi
+
               verify() {
-                sha256sum -c - <<EOF_HASHES
-              22db74d363c3e30d1c5d6aee2a73cecbf845cb4d072119bafe2b942cd26639a3  $first
-              936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e  $second
-              EOF_HASHES
+                hf cache verify "$repo" --revision "$revision" --local-dir "$1" --fail-on-missing-files
               }
 
-              exec 9<.
-              flock 9
-              if [[ -d UD-Q5_K_XL ]]; then
-                verify
+              if [[ -e "$target" ]]; then
+                verify "$target"
               else
                 env -u HF_XET_HIGH_PERFORMANCE HF_XET_NUM_CONCURRENT_RANGE_GETS=2 \
-                  hf download unsloth/Qwen4-35B-A3B-GGUF "$first" "$second" --revision "$revision" --local-dir .partial
-                (cd .partial && verify)
-                mv -nT --no-copy -- .partial/UD-Q5_K_XL UD-Q5_K_XL
-                test ! -e .partial/UD-Q5_K_XL
+                  hf download "$repo" --revision "$revision" --local-dir "$staging" --max-workers 2
+                verify "$staging"
+                mv -nT --no-copy -- "$staging" "$target"
+                test ! -e "$staging"
+              fi
+
+              if [[ -n ${TABBY_MODEL_CONFIG:-} ]]; then
+                printf '%s' "$TABBY_MODEL_CONFIG" >"$root/.$model.config.tmp"
+                mv -T -- "$root/.$model.config.tmp" "$target/tabby_config.yml"
               fi
             - stage
             - /staging
-            - 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+            - qwen4-exl3-513
+            - turboderp/Qwen4-35B-A3B-exl3
+            - 34fe0e015c89c25f80704ef724f48934e90dca70
           env:
             - name: HF_HOME
               value: /tmp/huggingface
+            - name: TABBY_MODEL_CONFIG
+              value: |
+                model:
+                  max_seq_len: 1048576
+                  cache_size: 1056768
+                  ngram_ram: true
           image: ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee
           name: download
           resources:
@@ -205,7 +223,7 @@ spec:
           volumeMounts:
             - mountPath: /staging
               name: staging
-              subPath: qwen4-ud-q5-k-xl
+              subPath: tabbyapi-checkpoints
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       restartPolicy: OnFailure

@@ -1,4 +1,4 @@
-"""TabbyAPI and llama.cpp sharing wyrm2's two GPUs."""
+"""TabbyAPI serving the staged Qwen3.8 and Qwen4 EXL3 checkpoints on wyrm2."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
@@ -21,24 +21,26 @@ from model_catalog.catalog import TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED
 
 _NODE = "wyrm2"
 _SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
-# CUDA 12 image published for 4d49d47, the fork's upstream parent.
-_CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
-_LLAMA_IMAGE = "ghcr.io/ggml-org/llama.cpp@sha256:9fc5d9d600536164b454a6594d0444b5264c7fadf97950df5023e78455419f01"
-_QWEN4 = "qwen4-ud-q5-k-xl"
-_QWEN4_REVISION = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
-_QWEN4_LABEL = {"ducktape.org/qwen4": "true"}
+# CUDA 12 image for 9c60108, the fork's upstream parent. Includes ExLlamaV3 1.7.4.
+_CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3"
+# Keep the download tools pinned independently. Changing the serving runtime should
+# not force Flux to recreate completed checkpoint Jobs and rehash their weights.
+_STAGING_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
 assert TABBYAPI_QWEN_318.upstream_model is not None
 _MODEL_318 = TABBYAPI_QWEN_318.upstream_model
 _REVISION_318 = "2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c"
+_QWEN4 = "qwen4-exl3-513"
+_QWEN4_REVISION = "34fe0e015c89c25f80704ef724f48934e90dca70"
 STAGING_NAMESPACE = "tabbyapi-checkpoints"
 _MODELS_ROOT = "/games/llm-models"
-_CHECKPOINTS = (
+_FLASH_NEXT = (
     ("weights", MODEL_NAME, "tabbyapi-flash-next", "100Gi"),
     ("weights-318", _MODEL_318, "tabbyapi-flash-next-318", "100Gi"),
     ("abliterated-weights", _ABLITERATED_MODEL, "tabbyapi-flash-next-abliterated", "61Gi"),
 )
+_CHECKPOINTS = (*_FLASH_NEXT, ("weights-qwen4", _QWEN4, "tabbyapi-qwen4-513", "43Gi"))
 _PREFIX_CACHE = "tabbyapi-prefix-cache"
 _PREFIX_CACHE_PATH = "/prefix-cache"
 _HOSTNAME_LABEL = "kubernetes.io/hostname"
@@ -94,42 +96,34 @@ def checkpoint_chart(app: App) -> Chart:
     namespaces.namespace(chart, "namespace", name=STAGING_NAMESPACE, vpa=namespaces.Vpa.DISABLED)
     claim = "checkpoint-staging"
     _local_claim(chart, _MODELS_ROOT, claim, "100Gi", STAGING_NAMESPACE)
-    sources = Runfiles.CreateOrRaise().root() / _SOURCE_DIR
     _stage(
         chart,
         claim,
         name="stage-318",
+        model=_MODEL_318,
+        repo="turboderp/Qwen3.8-Flash-Next-exl3",
         revision=_REVISION_318,
-        directory=STAGING_NAMESPACE,
-        script=(sources / "stage_tabbyapi_checkpoint.sh").read_text(),
-        args=[_MODEL_318, "turboderp/Qwen3.8-Flash-Next-exl3"],
         # Leave desktop headroom on GPU 0 while placing the larger experts.
-        env=[k8s.EnvVar(name="TABBY_MODEL_CONFIG", value="model:\n  gpu_split: [26, 30]\n")],
+        config="model:\n  gpu_split: [26, 30]\n",
     )
     _stage(
         chart,
         claim,
         name="stage-qwen4",
+        model=_QWEN4,
+        repo="turboderp/Qwen4-35B-A3B-exl3",
         revision=_QWEN4_REVISION,
-        directory=_QWEN4,
-        script=(sources / "stage_qwen4.sh").read_text(),
-        args=[],
-        env=[],
+        config="""model:
+  max_seq_len: 1048576
+  cache_size: 1056768
+  ngram_ram: true
+""",
     )
     return chart
 
 
-def _stage(
-    chart: Chart,
-    claim: str,
-    *,
-    name: str,
-    revision: str,
-    directory: str,
-    script: str,
-    args: list[str],
-    env: list[k8s.EnvVar],
-) -> None:
+def _stage(chart: Chart, claim: str, *, name: str, model: str, repo: str, revision: str, config: str) -> None:
+    script = (Runfiles.CreateOrRaise().root() / _SOURCE_DIR / "stage_tabbyapi_checkpoint.sh").read_text()
     k8s.KubeJob(
         chart,
         name,
@@ -149,9 +143,12 @@ def _stage(
                     containers=[
                         k8s.Container(
                             name="download",
-                            image=_CUDA_IMAGE,
-                            command=["bash", "-c", script, "stage", "/staging", *args, revision],
-                            env=[k8s.EnvVar(name="HF_HOME", value="/tmp/huggingface"), *env],
+                            image=_STAGING_IMAGE,
+                            command=["bash", "-c", script, "stage", "/staging", model, repo, revision],
+                            env=[
+                                k8s.EnvVar(name="HF_HOME", value="/tmp/huggingface"),
+                                k8s.EnvVar(name="TABBY_MODEL_CONFIG", value=config),
+                            ],
                             resources=k8s.ResourceRequirements(
                                 requests=quantities({"cpu": "100m", "memory": "512Mi"}),
                                 limits=quantities({"memory": "4Gi"}),
@@ -161,7 +158,9 @@ def _stage(
                                 allow_privilege_escalation=False,
                                 capabilities=k8s.Capabilities(drop=["ALL"]),
                             ),
-                            volume_mounts=[k8s.VolumeMount(name="staging", mount_path="/staging", sub_path=directory)],
+                            volume_mounts=[
+                                k8s.VolumeMount(name="staging", mount_path="/staging", sub_path=STAGING_NAMESPACE)
+                            ],
                         )
                     ],
                     volumes=[
@@ -187,7 +186,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=_PODS.selector),
             template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels={**_PODS.selector, **_SWITCHING_LABEL, **_QWEN4_LABEL}),
+                metadata=k8s.ObjectMeta(labels={**_PODS.selector, **_SWITCHING_LABEL}),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
                     image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
@@ -196,28 +195,23 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     init_containers=[
                         k8s.Container(
-                            name=f"install-{backend}",
-                            image=image,
+                            name="install-tabbyapi",
+                            image=_SOURCE_IMAGE,
                             command=["cp", "-a", "/app/.", "/work/"],
                             resources=k8s.ResourceRequirements(
                                 requests=quantities({"cpu": "10m", "memory": "16Mi"}),
                                 limits=quantities({"memory": "64Mi"}),
                             ),
-                            volume_mounts=[k8s.VolumeMount(name=volume, mount_path="/work")],
+                            volume_mounts=[k8s.VolumeMount(name="app", mount_path="/work")],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
                             ),
-                        )
-                        for backend, image, volume in (
-                            ("tabbyapi", _SOURCE_IMAGE, "app"),
-                            ("llama", _LLAMA_IMAGE, "llama"),
                         )
                     ],
                     containers=[
                         k8s.Container(
                             name=NAME,
                             image=_CUDA_IMAGE,
-                            command=["python3", "/app/gpu_router.py"],
                             ports=[SERVICE.k8s_container_port()],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
@@ -236,14 +230,6 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                             ),
                             volume_mounts=[
                                 k8s.VolumeMount(name="app", mount_path="/app"),
-                                k8s.VolumeMount(name="llama", mount_path="/llama", read_only=True),
-                                k8s.VolumeMount(name=_QWEN4, mount_path="/qwen4", read_only=True),
-                                k8s.VolumeMount(
-                                    name="config",
-                                    mount_path="/app/gpu_router.py",
-                                    sub_path="gpu_router.py",
-                                    read_only=True,
-                                ),
                                 *[
                                     k8s.VolumeMount(name=volume, mount_path=f"/models/{name}", read_only=True)
                                     for volume, name, _, _ in _CHECKPOINTS
@@ -258,7 +244,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                                         sub_path="chat_template.jinja",
                                         read_only=True,
                                     )
-                                    for _, name, _, _ in _CHECKPOINTS
+                                    for _, name, _, _ in _FLASH_NEXT
                                 ],
                                 k8s.VolumeMount(name=_PREFIX_CACHE, mount_path=_PREFIX_CACHE_PATH),
                                 k8s.VolumeMount(name="shm", mount_path="/dev/shm"),
@@ -267,13 +253,6 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                     ],
                     volumes=[
                         k8s.Volume(name="app", empty_dir=k8s.EmptyDirVolumeSource()),
-                        k8s.Volume(name="llama", empty_dir=k8s.EmptyDirVolumeSource()),
-                        k8s.Volume(
-                            name=_QWEN4,
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(
-                                claim_name=_QWEN4, read_only=True
-                            ),
-                        ),
                         *[
                             k8s.Volume(
                                 name=volume,
@@ -309,15 +288,13 @@ def add_tabbyapi(scope: Construct) -> None:
         "tabbyapi-config",
         metadata=ApiObjectMetadata(name=f"{NAME}-config", namespace=NAMESPACE),
         data={
-            "gpu_router.py": (sources / "gpu_router.py").read_text(),
             "config.yml": (sources / "tabbyapi-config.yml").read_text(),
             "chat_template.jinja": (sources / "tabbyapi-chat-template.jinja").read_text(),
         },
     )
     for _, name, claim, capacity in _CHECKPOINTS:
-        root = f"{_MODELS_ROOT}/{STAGING_NAMESPACE}" if name == _MODEL_318 else _MODELS_ROOT
+        root = f"{_MODELS_ROOT}/{STAGING_NAMESPACE}" if name in {_MODEL_318, _QWEN4} else _MODELS_ROOT
         _local_claim(scope, f"{root}/{name}", claim, capacity)
-    _local_claim(scope, f"{_MODELS_ROOT}/{_QWEN4}", _QWEN4, "41Gi")
     _local_claim(scope, "/games/tabbyapi-prefix-cache", _PREFIX_CACHE, "16Gi")
     _deploy(scope, config)
     PodMonitor(
@@ -342,12 +319,6 @@ def add_tabbyapi(scope: Construct) -> None:
         SWITCHING_SERVICE,
         metadata=k8s.ObjectMeta(name=SWITCHING_SERVICE, namespace=NAMESPACE, labels=_PODS.selector),
         spec=k8s.ServiceSpec(selector={**_PODS.selector, **_SWITCHING_LABEL}, ports=[SERVICE.k8s_service_port()]),
-    )
-    k8s.KubeService(
-        scope,
-        "qwen4",
-        metadata=k8s.ObjectMeta(name="qwen4", namespace=NAMESPACE, labels=_PODS.selector),
-        spec=k8s.ServiceSpec(selector={**_PODS.selector, **_QWEN4_LABEL}, ports=[SERVICE.k8s_service_port()]),
     )
     # LiteLLM authenticates clients; Gatus probes health and Alloy scrapes metrics.
     k8s.KubeNetworkPolicy(
