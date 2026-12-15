@@ -4,12 +4,18 @@ The two filers share the current namespace in PostgreSQL. They append metadata
 changes under `/topics/.system/log/YYYY-MM-DD/` for subscribers and replay.
 These logs can include credentials. Inspect directory names, times and sizes only.
 
-The `filer-log-purge` AdminScript runs daily at 04:47 UTC. SeaweedFS 4.55
-[`fs.log.purge`](https://github.com/seaweedfs/seaweedfs/blob/4.55/weed/shell/command_fs_log.go)
+The `filer-log-purge` AdminScript runs daily at 04:47 UTC. SeaweedFS 4.58
+[`fs.log.purge`](https://github.com/seaweedfs/seaweedfs/blob/4.58/weed/shell/command_fs_log.go)
 deletes entire directories whose modification time is at least 30 days old.
 It discovers registered filers and acts on this path across collections. The
 cutoff uses the directory mtime, so a late entry in an old directory can be
-lost. There is no dry run or subscriber checkpoint check. `-v` logs deletions.
+lost. There is no dry run. `-v` logs deletions.
+
+The scheduled command omits `-force`. The shell can move the cutoff back to
+protect logs needed by TTLs, S3 lifecycle rules, replay jobs and filer sync.
+If a retention check fails, the command skips that filer and reports the
+failure. Check the job output for retained dates and verify any other
+subscribers separately.
 
 ## Before enabling the schedule
 
