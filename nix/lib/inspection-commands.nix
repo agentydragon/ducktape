@@ -300,11 +300,11 @@ let
     "list-unit-files"
     "list-timers"
     "list-sockets"
-    "status"
+    # No "status": it opens a pager as root, whose shell escape gives a root shell.
     "show"
   ]
+  # No "build": `--option post-build-hook <program>` runs any program as root.
   ++ mkPrefixMulti "nix" [
-    "build"
     "hash"
     "search"
   ]
@@ -392,8 +392,8 @@ let
     # Proxmox (prefix - needs path argument)
     (mkPrefixArgs "pvesh" "get")
   ]
+  # No "perf stat": `perf stat <command>` runs that command as root.
   ++ mkPrefixMulti "perf" [
-    "stat"
     "top"
   ];
 

@@ -165,15 +165,14 @@ system_inspection_nopasswd_sudo_wildcard_subcommands:
   - /usr/bin/nvme smart-log
   - /usr/bin/nvme id-ctrl
   - /usr/bin/nvme id-ns
-  # Service status - needs service name
-  - /usr/bin/systemctl status
+  # Service status - needs service name. No `status`: its pager's shell escape gives root.
   - /usr/bin/systemctl show
   # System control - read specific variable
   - /usr/sbin/sysctl -n
   # Proxmox - needs path argument
   - /usr/bin/pvesh get
   # Performance monitoring - needs args
-  - /usr/bin/perf stat
+  # No `perf stat`: `perf stat <command>` runs that command as root.
   - /usr/bin/perf top
 
 # Log viewing commands with path restrictions
