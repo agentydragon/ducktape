@@ -21,6 +21,7 @@ This directory owns the tools and integration code specific to that service.
   [remote execution](docs/remote.md), and [RBE workflows](docs/rbe_workflows.md).
   [Service reuse](docs/service_reuse.md) covers recycling, snapshot publication,
   service compatibility, fresh test state, and local fixture lifecycles.
+  [Deployment options](docs/deployment_options.md) gates self-hosted and GitLab topologies.
   [`debug/`](debug/) holds investigations; [`x/`](x/) holds experimental tools.
 - [Snapshot reuse plan](plans/snapshot-reuse/README.md) records checked BuildBuddy
   defaults and an approval-gated validation proposal.

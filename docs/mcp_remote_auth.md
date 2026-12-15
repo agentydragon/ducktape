@@ -1,6 +1,7 @@
 # MCP Remote Server Authentication
 
-How Claude.ai (and other MCP clients) authenticate to remote MCP servers.
+How Claude.ai (and other MCP clients) authenticate to remote MCP servers. Our Authentik-specific
+findings: <../cluster/docs/mcp_oauth_authentik_notes.md>.
 
 ## Protocol Stack
 

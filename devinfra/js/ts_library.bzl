@@ -1,5 +1,7 @@
 """Compile each TypeScript module against its dependencies' generated `.d.ts`.
 
+Repository JS/TS rules, toolchains and workspace caveats: <docs/bazel_js_rules.md>.
+
 The target's `srcs` are also its complete source roster for type checking.
 
 By default emit and check share an action. `isolated_typecheck` splits them: the build

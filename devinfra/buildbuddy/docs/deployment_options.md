@@ -8,10 +8,10 @@ topologies.
 - GitHub Actions runs the CI workflow. Bazel's workspace configuration sends
   build actions to BuildBuddy; `bbr` runs the outer Bazel invocation on a
   BuildBuddy Remote Runner. The ownership and locality contract is in the
-  [Bazel configuration guide](../devinfra/docs/bazel_configuration.md),
-  [BuildBuddy integration notes](../devinfra/buildbuddy/docs/integration.md)
-  and [`bb remote` reference](../devinfra/buildbuddy/docs/remote.md).
-- [`.bbrc`](../.bbrc) selects the hosted Remote Runner image and Firecracker,
+  [Bazel configuration guide](../../docs/bazel_configuration.md),
+  [BuildBuddy integration notes](integration.md)
+  and [`bb remote` reference](remote.md).
+- [`.bbrc`](../../../.bbrc) selects the hosted Remote Runner image and Firecracker,
   Docker-init and recycling properties. Its snapshot-save policy is deliberately
   unset. These settings describe the hosted path; they do not configure a local
   BuildBuddy server.
@@ -21,25 +21,25 @@ topologies.
   The separate `kvm-vm` worker is configured to connect to
   `remote.buildbuddy.io` for a manual, trusted-code test lane. Its setup,
   isolation boundary and recorded validation status live in the
-  [KVM executor guide](../devinfra/buildbuddy/kvm/README.md) and
-  [worker guide](../cluster/k8s/buildbuddy-kvm-worker/README.md).
+  [KVM executor guide](../kvm/README.md) and
+  [worker guide](../../../cluster/k8s/buildbuddy-kvm-worker/README.md).
 - The worker image is named `buildbuddy-executor-enterprise`. That repository
   configuration does not establish current licensing eligibility, product
   support or pricing for other topologies. Confirm those directly with
   BuildBuddy before making a licensing or cost decision.
 
-The [service reuse guide](../devinfra/buildbuddy/docs/service_reuse.md#local-execution-and-self-hosted-executors)
+The [service reuse guide](service_reuse.md#local-execution-and-self-hosted-executors)
 records additional executor lifecycle constraints. In particular, a self-hosted
 executor and a self-hosted BuildBuddy service are separate deployment choices.
 
 ## GitLab evaluation boundary
 
-The retained [2026-10-25 GitLab spike acceptance record](../cluster/debug/gitlab_spike/2026-10-25-live.md#ci-registry-and-flux-delivery)
+The retained [2026-10-25 GitLab spike acceptance record](../../../cluster/debug/gitlab_spike/2026-10-25-live.md#ci-registry-and-flux-delivery)
 documents Authentik OIDC login, a small Go test and `ko` image-publish path,
 private registry access, Flux notification and deployment. That evidence does
 not establish current live health, Dockerfile builds or general compatibility
 with the repository's GitHub Actions workflows. Use the [spike configuration
-and acceptance procedure](../cluster/x/gitlab_spike/README.md) for exact setup
+and acceptance procedure](../../../cluster/x/gitlab_spike/README.md) for exact setup
 and remaining replacement gates.
 
 ## Decision gates

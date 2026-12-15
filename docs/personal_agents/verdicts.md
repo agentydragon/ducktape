@@ -14,7 +14,7 @@ Two kinds of evidence, and they are not interchangeable:
   or vendor documentation. The survey carrying the per-claim citations is in this
   tree's git history (a `survey/` directory); its upstream OpenClaw claims were
   verified at tag `v2026.7.1` and `@openclaw/openshell-sandbox@2026.7.1` — the
-  artifacts `openclaw/Dockerfile` pins — not at `main`.
+  artifacts the since-replaced `openclaw/Dockerfile` pinned — not at `main`.
 
 Where the two disagree the measurement wins, but most rows here were never
 measured because the sourced answer was decisive enough to stop.
@@ -135,11 +135,11 @@ open.
 (execution off the harness container), and it is the strongest reason not to treat
 this research as finished.
 
-First, what nothing here currently runs. `public-coder-agent` is
+First, what nothing here runs. `public-coder-agent` (now paused) is
 `sandbox.mode: "off"` — no execution split at all, exec in the harness container.
-The main `openclaw` gateway is configured for the OpenShell mirror but is unused
-and believed broken. So **we have no working split-execution deployment of any
-kind**, and W2 is unattempted rather than tried and failed.
+The main `openclaw` gateway and its OpenShell mirror were deleted on 2026-07-31.
+So **we have no working split-execution deployment of any kind**, and W2 is
+unattempted rather than tried and failed.
 
 That makes the comparison below a code comparison between two upstream
 mechanisms, not a report on something running here.
@@ -164,7 +164,7 @@ Two properties make it more than an implementation detail:
 - **Credential placement is inverted, in the good direction.** Workspace git
   history is authored on the box credential-free; the gateway adopts commits and
   owns push/PR, with no standing model, forge, or cloud credentials on the box.
-  That is strictly better than what we run now, and it makes opening a PR a
+  That is strictly better than what `public-coder-agent` ran, and it makes opening a PR a
   first-class supported path rather than something the agent improvises with `gh`.
 - **The provider is pluggable.** `WorkerProvider` is a public plugin-SDK type with
   `registerWorkerProvider`. The bundled `crabbox` provider leases cloud VMs, which

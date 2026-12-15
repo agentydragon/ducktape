@@ -12,7 +12,7 @@ built.
 met the four hard requirements: stand up, open a PR end to end unaided, remember
 instructions across sessions, and be confinable to domain-level egress. It is now
 paused; its parked README owns the current status and revival steps. Open work and the personal-data-agent design are tracked in
-the programme's plan directory under `plans/`.
+<../../plans/personal_agents/README.md>.
 
 ## Where things are
 

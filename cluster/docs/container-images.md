@@ -13,6 +13,7 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
   gate, and `registry` to `forgejo`. Omitting `registry` selects GHCR. On devel the planner and push job
   compare the image digest with the registry's `latest` tag. A changed digest gets a pinned
   `devel-<timestamp>-<sha7>` tag. [Build example](../../third_party/activitywatch/BUILD.bazel) ·
+  [Python images](../../devinfra/oci/docs/adr_python_oci_images.md) ·
   [Image roster](../../devinfra/ci/image_targets.json) ·
   [Publication decisions](../../devinfra/ci/docs/publish_planning.md)
 - **Nix.** For a flake image or KubeVirt containerDisk, add the flake attribute, repository, input paths, and
