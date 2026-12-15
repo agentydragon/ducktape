@@ -55,16 +55,15 @@ acknowledged entries and metadata. It is a bound on reclaimable history and cont
 scheduling. [Exporter](../sampler/historyexport/exporter.go) · [Pending
 scan](../sampler/internal/sessionstore/leases.go)
 
-### `SamplerAdmin.FollowEvents` and History readers
+### History readers
 
-The operator recovery guide uses raw Sampler events, including fragment payloads for retained tool
-output. Keep replay from zero, mid-page resume and follow working across the cut. The App's
-chronological and delivery views read History, whose public API separately exposes evidence and
-settlement/removal ranges. Keep its existing authorization and cursor behavior. [Admin
-stream](../sampler/internal/rpc/admin_service.go) · [Recovery
-guide](../sampler/docs/blocked_session_recovery.md) · [History
-API](../history_service/api/history/history_service.proto) · [App chronological
-view](../app/frontend/sessions/chronological_debug.tsx)
+Operators and the App read exported events directly from History under its own authorization
+policy. Sampler has no admin event stream. A History outage or export lag can delay inspection
+even while Sampler continues to admit commands and record events. Use `ReadSessionEvents` or
+`FollowSession` for every cursor. Check settlements and explicit removals, and verify that
+operators can reconstruct retained fragmented tool output after export. See the
+[recovery guide](../sampler/docs/blocked_session_recovery.md) and
+[History API](../history_service/api/history/history_service.proto).
 
 ### Maintenance
 
@@ -79,11 +78,11 @@ pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
 - **No floor or History fallback exists at this base.** `sampler_session.cursor` is the absolute
   logical tail. `Events` reads only `sampler_event` and `sampler_event_block`, attaches any local
   `sampler_http_body`, and does not validate that returned cursors fill the requested interval.
-  `FollowEvents` advances to each returned cursor. With a nonzero floor, replay from zero can silently
+  With a nonzero floor, a local read from zero can silently
   start at the local suffix. Appends and live block sealing still use the absolute cursor and recent
   local rows; keep the configured tail. Keep absolute cursors and source IDs; read floor and local
   rows in one snapshot, reject gaps, and never treat an empty page as success when it owes reclaimed
-  entries. [Journal reads](../sampler/internal/sessionstore/event_journal.go) · [Admin stream](../sampler/internal/rpc/admin_service.go) ·
+  entries. [Journal reads](../sampler/internal/sessionstore/event_journal.go) ·
   [Live sealing](../sampler/internal/sessionstore/live_event_block.go)
 - **Unfinished sampling recovery can still need old journal events.** `samplingReconciliation` uses
   `dispatch_turn_id`/`dispatch_sequence` and the intent source/item projections when present; otherwise
@@ -114,23 +113,17 @@ pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
   `journalstats` currently reports block bytes/counts, not the local floor or retained span. [Inventory](../sampler/internal/sessionstore/inventory_journal.go) ·
   [Audit](../sampler/internal/sessionstore/journal_audit.go) · [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
   [Stats](../journalstats/service.go)
-- **Prospective work is not a baseline guarantee.** Separate workers are implementing History proof
-  acquisition and a `FollowEvents` History fallback. Neither is present at the audited base. The
-  fallback must read protected original entries (the public History timeline can represent settled
-  or removed ranges), preserve fragment bytes and cursor order, and recheck Sampler authorization on
-  each page. [History read contract](../history_service/README.md#read-and-follow-one-session)
 
 Before deletion, add the floor migration (zero for existing Sessions), floor-aware runtime/export and
 maintenance readers, floor-safe rollback images, and a writer/maintenance fence for older binaries.
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
 
-Add PostgreSQL coverage for zero/nonzero floors, absolute append cursors, exact local/History
-pagination across a moving floor, gap and missing-proof errors, successful tail reads with History
-down, retriable below-floor reads, per-page authorization, and fragment replay for blocked-session
-recovery. Cover stale exporter reannouncement and checkpoint/protection races; projected and legacy
-sampling recovery; duplicate admission/`GetCommand` after local deletion; and verify/compact/audit/body
-pruning at an aligned floor, with a pending body row and a corrupt suffix gap. Relevant suites:
+Add PostgreSQL coverage for zero/nonzero floors, absolute append cursors, local suffix
+gaps, missing proofs and recovery during History outages. Cover stale exporter reannouncement and
+checkpoint/protection races, projected and legacy sampling recovery, and duplicate admission
+and `GetCommand` after local deletion. Test verification, compaction, audit and body pruning at
+an aligned floor with a pending body row and a corrupt suffix gap. Relevant suites:
 [journal reads](../sampler/internal/sessionstore/event_journal_test.go),
 [sampling recovery](../sampler/internal/sessionstore/sampling_recovery_test.go),
 [export](../sampler/historyexport/exporter_test.go), [repacking](../sampler/internal/sessionstore/eventblock_repack_test.go),
@@ -213,29 +206,10 @@ reclamation advances the floor. If its next read falls below the floor, end the 
 reannounce. A new call can resume when the receiver's own initial ACK covers the floor. Advancing
 only the sender would introduce a gap within the old call. [Export send and ACK loops](../sampler/historyexport/exporter.go)
 
-## Serve old cursors
-
-Keep `SamplerAdmin.FollowEvents` as the entry point. Within each authorized page, obtain the
-floor and its History binding in the same database snapshot as the local range lookup. Above
-the floor, read the local suffix. For a cursor below the floor, read the same original
-`EventEntry` values from the bound History store, up to the floor, then look up the next page
-again. Use a narrow service-to-service read that checks the retained writer and Session binding.
-Recheck the Sampler admin grant and Session ownership on every page before using that route.
-Keep the public History read policies independent. A moving floor can thereby put the next page
-in History without skipping a cursor or emitting a duplicate.
-
-If History is unavailable, return a retriable error for reads that need it. If the bound History
-store cannot return a promised entry, report a data-loss error at that range. Never advance
-the reader past a gap or return an empty successful page for reclaimed evidence. Local-tail
-reads continue through a History outage. Cross-boundary smoke tests must cover the raw tool
-evidence used in blocked-Session recovery, including multi-fragment records.
-[Current Sampler stream](../sampler/internal/rpc/admin_service.go) · [Current History read coverage](../history_service/README.md#read-and-follow-one-session)
-
 ## Implementation and validation gates
 
 1. **Ship readers and an additive migration with deletion disabled.** Update Sampler exporters,
-   admin reads and maintenance, History protected reads, and the compatible rollback
-   images. Demonstrate old/new
+   recovery, maintenance and compatible rollback images. Demonstrate old/new
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.
 2. **Preview on retained data.** Report eligible rows, blocks and encoded bytes; quantify
@@ -246,14 +220,14 @@ evidence used in blocked-Session recovery, including multi-fragment records.
 3. **Exercise failure boundaries in real PostgreSQL integration tests.** Compare original
    events and operator reads byte-for-byte for opaque payloads and structurally for protobuf
    fields. Include duplicate admissions without a local journal, sampling projection versus reverse scan, retry request
-   reconstruction, lost-owner settlement, recent tail reads with History down, and cross-floor
-   pagination when GC or packing races a follower. Inject a crash after the History commit
+   reconstruction, lost-owner settlement, local recovery with History down, and export
+   pagination when GC or packing races a reader. Inject a crash after the History commit
    before the export reply or before the local GC commit, peer export racing a stale stream,
    and a receiver cursor below the floor. Prove that neither an older destination nor a plain
    checkpoint permits deletion, and that a future completion cannot remove protected delta
    evidence. Exercise the existing independent HTTP-body policy and command resumption.
 4. **Enable bounded reclamation for the reviewed cohort.** Compare sampler DB/TOAST growth, WAL,
-   lock waits, command and recovery latency, export backlog, old-cursor read errors and measured
+   lock waits, command and recovery latency, export backlog, History read errors and measured
    bytes reclaimed. Keep a pause for new garbage collection. After the first deletion, rollback
    requires readers that understand the floor and a History image that honors protection. To
    roll back further, first rehydrate and verify the local prefix. Expand to active Sessions

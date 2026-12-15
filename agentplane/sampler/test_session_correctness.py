@@ -27,7 +27,7 @@ from agentplane.native.testing.model_endpoint import JsonResponse, SseEvent
 from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.sampler.settings import Settings
-from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
+from agentplane.sampler.testing import Endpoint, create_request, recorded_events, service, submit_input, turn_completed
 from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -462,13 +462,13 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
             assert result["after_seq"] > 0
             assert failure["after_seq"] == result["after_seq"]
             assert failure["intent_id"] == result["intent_id"]
-            stream = stub.admin.FollowEvents(sampler_admin_pb2.FollowEventsRequest(session_id=request.session_id))
+            events = await recorded_events(stub, request.session_id)
             boundaries = [
-                frame.entry.event.boundary_record
-                async for frame in stream
-                if frame.entry.event.HasField("boundary_record")
-                and frame.entry.event.boundary_record.boundary == "tool"
-                and frame.entry.event.boundary_record.direction == "result"
+                event.boundary_record
+                for event in events
+                if event.HasField("boundary_record")
+                and event.boundary_record.boundary == "tool"
+                and event.boundary_record.direction == "result"
             ]
             assert any(
                 json.loads(boundary.payload).get("buffered_output_base64") == result["buffered_output_base64"]

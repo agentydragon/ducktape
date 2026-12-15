@@ -2706,7 +2706,7 @@ outcomes by kind before tuning.
 The [replica estimate](storage_representations.md#estimate-the-exported-sampler-prefix)
 bounds candidate block bytes. Compare decoded entries and quantify exclusions for local
 recovery, pending work and retention. Keep deletion blocked on
-[durable History protection, recovery independence and old-cursor reads](sampler_journal_retention.md).
+[durable History protection, recovery independence and floor-aware export and maintenance](sampler_journal_retention.md).
 A cumulative acknowledgement alone cannot prove the original events remain available.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup

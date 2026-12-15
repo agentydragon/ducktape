@@ -11,7 +11,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 )
 
-// attachHTTPBodies serves FollowEvents and History from the same local copy.
+// attachHTTPBodies attaches locally retained fragments for History export.
 // Recovery and packing only read the immutable reference. After handoff the
 // digest remains present and the payload is unavailable, including on replay.
 func (s *Store) attachHTTPBodies(ctx context.Context, id string, entries []*eventlogpb.EventEntry) error {

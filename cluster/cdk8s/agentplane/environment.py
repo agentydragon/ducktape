@@ -94,7 +94,6 @@ class CentralSamplerProps:
     history_export_pages_per_turn: int | None = None
     history_export_coalesce_window_ms: int | None = None
     history_export_coalesce_entries: int | None = None
-    follow_events_page_entries: int | None = None
     event_block_profile: EventBlockProfile | None = None
 
 

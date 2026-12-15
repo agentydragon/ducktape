@@ -642,7 +642,7 @@ header on each route. Check that the tool definitions and attribution disappear 
 aggregate usage survives. A server that ignores exclusions must still work without
 storing the breakdown in each audit.
 
-`FollowEvents` and History export expose the result boundary records unchanged, so the new summary
+History export exposes the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its
 `events` field. Preserve the correlated provider boundaries and source links used by partial-item
 reconciliation, and cover both export and direct event reads in the consumer checks.

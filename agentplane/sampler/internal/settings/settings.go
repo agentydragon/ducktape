@@ -50,7 +50,6 @@ type Settings struct {
 	HistoryExportPagesPerTurn              *int                        `json:"history_export_pages_per_turn,omitempty"`
 	HistoryExportCoalesceWindowMS          *int                        `json:"history_export_coalesce_window_ms,omitempty"`
 	HistoryExportCoalesceEntries           *int                        `json:"history_export_coalesce_entries,omitempty"`
-	FollowEventsPageEntries                *int                        `json:"follow_events_page_entries,omitempty"`
 	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
 	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
 	ProviderIdleTimeoutSeconds             *int                        `json:"provider_idle_timeout_seconds,omitempty"`
@@ -129,10 +128,6 @@ func (s Settings) ExportCoalesceWindow() time.Duration {
 
 func (s Settings) ExportCoalesceEntries() int {
 	return valueOr(s.HistoryExportCoalesceEntries, 64)
-}
-
-func (s Settings) FollowPageEntries() int {
-	return valueOr(s.FollowEventsPageEntries, 256)
 }
 
 const defaultHealthListen = ":8081"
