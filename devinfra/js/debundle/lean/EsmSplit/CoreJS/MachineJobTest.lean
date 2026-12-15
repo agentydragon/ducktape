@@ -39,6 +39,11 @@ def main : IO Unit := do
   if (checkJobStep 256 before second).isSome || (checkJobStep 256 before wrong).isSome ||
       (checkJobStep 0 before head).isSome then
     throw (IO.userError "certified a skipped head, substituted capability or exhausted call")
+  let .unknown (.model "missing reaction") empty := stepExpectedJob 0 head initial
+    | throw (IO.userError "lost the empty-queue diagnostic")
+  unless empty.jobs.isEmpty do throw (IO.userError "empty step changed the queue")
+  let .fuel := stepExpectedJob 0 second before
+    | throw (IO.userError "a mismatched expectation masked a fuel stop")
   let some step := checkJobStep 256 before head | throw (IO.userError "missing first step")
   have _ordered := step.queues
   have _drain := drainJobs_of_stepJob (budget := 3) step.ran
@@ -55,6 +60,20 @@ def main : IO Unit := do
       step.after.jobs == #[second, added, .reaction .reject (some next) none (.num 7)] &&
       (step.after.objAt derived).bind Obj.promise == some (.rejected (.num 7)) do
     throw (IO.userError "expected the old tail, handler enqueue, then rejection listener")
+  -- A mismatch after a successful dispatch reports the actual post-state.
+  let .unknown (.model "unexpected reaction or reordered queue") mismatch :=
+      stepExpectedJob 256 wrong before | throw (IO.userError "accepted the wrong capability")
+  unless mismatch.jobs == step.after.jobs &&
+      (mismatch.objAt derived).bind Obj.promise == some (.rejected (.num 7)) do
+    throw (IO.userError "a mismatch lost the handler or resolver effects")
+
+  -- Duplicate waiting entries must survive both append operations, in order.
+  let repeatQueue := { before with jobs := #[head, second, wrong, second] }
+  let .ok result after := stepExpectedJob 256 head repeatQueue
+    | throw (IO.userError "lost repeated queue entries")
+  unless result.returned.jobs == #[second, wrong, second, added] &&
+      after.jobs == #[second, wrong, second, added, .reaction .reject (some next) none (.num 7)] do
+    throw (IO.userError "a checked step reordered or coalesced queued jobs")
   let .fuel := drainJobs 256 3 before | throw (IO.userError "three jobs completed four reactions")
   let .ok () done := drainJobs 256 4 before | throw (IO.userError "four jobs should suffice")
   unless done.jobs.isEmpty && (done.objAt listener).bind Obj.promise == some (.rejected (.num 7)) do
@@ -65,6 +84,9 @@ def main : IO Unit := do
   let .throw (.error .type _) stopped := drainJobs 256 4 { before with jobs := #[bad, second] }
     | throw (IO.userError "the invalid reject call did not escape")
   unless stopped.jobs == mid.jobs do throw (IO.userError "ran past a resolver throw")
+  let .throw (.error .type _) failed := stepExpectedJob 256 bad { before with jobs := #[bad, second] }
+    | throw (IO.userError "the checked step masked a resolver throw")
+  unless failed.jobs == stopped.jobs do throw (IO.userError "changed the queue at the resolver throw")
   let detached := Job.reaction .fulfill none (some handler) (.num 5)
   let .unknown _ thrown := stepJob 256 { before with jobs := #[detached, second] }
     | throw (IO.userError "a handler throw without a capability counted as success")
@@ -73,5 +95,9 @@ def main : IO Unit := do
   let .unknown _ blocked := stepJob 256 { before with jobs := #[unsupported, second] }
     | throw (IO.userError "ran past an unsupported head")
   unless blocked.jobs == #[second] do throw (IO.userError "a stop lost the waiting job")
+  let .unknown (.model "NewPromiseResolveThenableJob is not modeled") refused :=
+      stepExpectedJob 256 second { before with jobs := #[unsupported, second] }
+    | throw (IO.userError "a mismatched expectation masked a blocked job")
+  unless refused.jobs == #[second] do throw (IO.userError "a blocked job lost the tail")
 
 end

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Transition
 
 @[expose] public section
 
@@ -116,15 +117,46 @@ structure CheckedJob (fuel : Nat) (before : State W) (job : Job) where
   handlerQueue : before.jobs.toList.tail <+: result.returned.jobs.toList
   resolverQueue : result.returned.jobs.toList <+: after.jobs.toList
 
-/-- A missing, different or unsuccessful head supplies no witness. Use
-`stepJob` directly when a diagnostic needs the precise non-success result. -/
-def checkJobStep (fuel : Nat) (s : State W) (expected : Job) : Option (CheckedJob fuel s expected) := do
-  match ran : stepJob fuel s with
-  | .ok (some (job, r)) t =>
-    if ok : job = expected ∧ s.jobs.toList.tail <+: r.returned.jobs.toList ∧
-        r.returned.jobs.toList <+: t.jobs.toList then
-      return ⟨r, t, ok.1 ▸ ran, ok.2.1, ok.2.2⟩
-    else none
+/-- Run the production step once, then validate the observed head and both
+queue boundaries. The expectation never selects a job. A machine failure
+wins over a mismatch and keeps its exact result and state. -/
+def stepExpectedJob (fuel : Nat) (expected : Job) : M W (ReactionResult W) := fun s =>
+  (stepJob fuel s).bindM fun
+    | none => unknown "missing reaction"
+    | some (job, r) => fun t =>
+      if job = expected ∧ s.jobs.toList.tail <+: r.returned.jobs.toList ∧
+          r.returned.jobs.toList <+: t.jobs.toList then .ok r t
+      else .unknown (.model "unexpected reaction or reordered queue") t
+
+theorem stepExpectedJob_ok_iff {job : Job} {r : ReactionResult W} :
+    stepExpectedJob fuel job s = .ok r t ↔
+      stepJob fuel s = .ok (some (job, r)) t ∧
+      s.jobs.toList.tail <+: r.returned.jobs.toList ∧ r.returned.jobs.toList <+: t.jobs.toList := by
+  constructor
+  · intro ok
+    obtain ⟨head, after, ran, check⟩ := Res.bindM_ok ok
+    match head with
+    | none => cases check
+    | some (actual, result) =>
+      dsimp only at check
+      split at check <;> try contradiction
+      rename_i matched
+      obtain ⟨rfl, queues⟩ := matched
+      cases check
+      exact ⟨ran, queues⟩
+  · rintro ⟨ran, queues⟩
+    simp [stepExpectedJob, ran, Res.bindM, queues]
+
+/-- Recover the FIFO witnesses from a successful transition without rechecking it. -/
+def CheckedJob.ofOk {job : Job} {r : ReactionResult W}
+    (ok : stepExpectedJob fuel job s = .ok r t) : CheckedJob fuel s job :=
+  let evidence := stepExpectedJob_ok_iff.mp ok
+  ⟨r, t, evidence.1, evidence.2.1, evidence.2.2⟩
+
+/-- Projection for clients that only need a witness, not a diagnostic. -/
+def checkJobStep (fuel : Nat) (s : State W) (expected : Job) : Option (CheckedJob fuel s expected) :=
+  match ok : stepExpectedJob fuel expected s with
+  | .ok _ _ => some (CheckedJob.ofOk ok)
   | _ => none
 
 /-- In a checked step the old tail comes first, then any jobs enqueued by

@@ -86,10 +86,10 @@ structure Trace (w : World) where
 def trace (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (bound : State w → BoundFunctions.State) (target : Target) (waiting : Job)
     (capture : State w → Addr → Bool) (tail : List Job) : M w (Trace w) := do
-  let (completion, returned) ← step fuel valid bound target waiting
+  let pair ← step fuel valid bound target waiting
   let settled ← getState
   let later ← ReactionTrace.steps fuel valid capture tail
-  pure { completion, returned, settled, later }
+  pure { completion := pair.1, returned := pair.2, settled, later }
 
 /-- Success requires the expected head, its original retained handle, and
 both the waiting step and every requested tail job to have finished. -/
@@ -101,31 +101,22 @@ theorem trace_success {fuel : Nat} {valid : State w → Addr → PromiseCapabili
     retained (bound before) target before = true ∧
     step fuel valid bound target waiting before = .ok (t.completion, t.returned) t.settled ∧
     ReactionTrace.steps fuel valid capture tail t.settled = .ok t.later final := by
-  cases ran : step fuel valid bound target waiting before with
-  | ok pair settled =>
-    obtain ⟨completion, returned⟩ := pair
-    simp only [trace, M.bind_apply, ran, getState] at ok
-    cases more : ReactionTrace.steps fuel valid capture tail settled with
-    | ok later stop =>
-      simp [more, pure] at ok
-      obtain ⟨rfl, rfl⟩ := ok
-      have head : before.jobs[0]? = some waiting := by
-        apply Classical.byContradiction
-        intro mismatch
-        simp [step, M.bind_apply, getState, mismatch, unknown] at ran
-      refine ⟨head, ?_, rfl, more⟩
-      cases check : retained (bound before) target before with
-      | true => rfl
-      | false => simp [step, M.bind_apply, getState, head, check, unknown] at ran
-    | _ => simp [more] at ok
-  | _ => simp [trace, M.bind_apply, ran] at ok
+  unfold trace at ok
+  obtain ⟨⟨completion, returned⟩, settled, ran, tailOk⟩ := M.bind_snapshot_ok ok
+  rw [M.bind_result] at tailOk
+  obtain ⟨later, stop, more, done⟩ := Res.bindM_ok tailOk
+  cases done
+  have head : before.jobs[0]? = some waiting := by
+    apply Classical.byContradiction
+    intro mismatch
+    simp [step, M.bind_apply, getState, mismatch, unknown] at ran
+  refine ⟨head, ?_, ran, more⟩
+  cases check : retained (bound before) target before with
+  | true => rfl
+  | false => simp [step, M.bind_apply, getState, head, check, unknown] at ran
 
-def resume (next : M w (Trace w)) : Res w (ThenRejection.Observation × State w) → Res w (Trace w)
-  | .ok _ state => next state
-  | .throw value state => .throw value state
-  | .unknown why state => .unknown why state
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+def resume (next : M w (Trace w)) : Res w (ThenRejection.Observation × State w) → Res w (Trace w) :=
+  fun prior => prior.bindM fun _ => next
 
 /-- Transport the entire bounded continuation from real installation,
 including its intermediate states or any stop before delivery completes. -/

@@ -81,22 +81,12 @@ theorem checkReactionHead_same {w : World} {kind : ReactionType}
   split at ok <;> cases ok
   rfl
 
-/-- Record both queue boundaries from one production step. Unlike the optional
-checker we propagate the exact stop, including the queue after a blocked call. -/
+/-- The graph additionally requires the capability resolver to return undefined. -/
 def observeReaction {w : World} (fuel : Nat) (expected : Job) (unsupported : String) :
     M w (Except Val Val × State w) := fun s =>
-  match Machine.stepJob fuel s with
-  | .ok none t => .unknown (.model "missing reaction") t
-  | .ok (some (job, r)) t =>
-    if job = expected ∧ s.jobs.toList.tail <+: r.returned.jobs.toList ∧
-        r.returned.jobs.toList <+: t.jobs.toList then
-      if r.resolverResult = some .undef then .ok (r.completion, r.returned) t
-      else .unknown (.model unsupported) t
-    else .unknown (.model "unexpected reaction or reordered queue") t
-  | .throw v t => .throw v t
-  | .unknown why t => .unknown why t
-  | .fuel => .fuel
-  | .violated p => .violated p
+  (Machine.stepExpectedJob fuel expected s).bindM fun r =>
+    if r.resolverResult = some .undef then pure (r.completion, r.returned)
+    else unknown unsupported
 
 theorem observeReaction_success {w : World} {fuel : Nat} {job : Job} {msg : String}
     {s mid t : State w} {completion : Except Val Val}
@@ -104,15 +94,13 @@ theorem observeReaction_success {w : World} {fuel : Nat} {job : Job} {msg : Stri
     ∃ checked : Machine.CheckedJob fuel s job,
       checked.result = ⟨completion, mid, some .undef⟩ ∧ checked.after = t := by
   unfold observeReaction at ok
-  split at ok <;> try contradiction
-  rename_i actual r after ran
-  split at ok <;> try contradiction
-  rename_i matched
-  split at ok <;> try contradiction
-  rename_i answer
-  obtain ⟨rfl, queues⟩ := matched
-  cases ok
-  exact ⟨⟨r, t, ran, queues.1, queues.2⟩, by cases r; simp_all, rfl⟩
+  obtain ⟨⟨result, returned, answer⟩, after, ran, done⟩ := Res.bindM_ok ok
+  dsimp only at done
+  split at done <;> try contradiction
+  rename_i supported
+  cases done
+  cases supported
+  exact ⟨Machine.CheckedJob.ofOk ran, rfl, rfl⟩
 
 /-- The machine ran the recorded handler on the old tail and settled that
 same capability from the actual handler state. -/
@@ -165,12 +153,7 @@ def runCheckedStartupThenHead (w : World)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool)
     (display : Display) (fuel : Nat) (program : Program) : Res w (Addr × Val) :=
-  match beforeJobs w display fuel program with
-  | .ok () state => runThenFulfillmentHead fuel validCapabilityFor validHandlerFor state
-  | .throw value state => .throw value state
-  | .unknown why state => .unknown why state
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+  (beforeJobs w display fuel program).bindM fun _ => runThenFulfillmentHead fuel validCapabilityFor validHandlerFor
 
 /-- Decode the staged program's template installation at runtime before
 running its startup and one bounded FIFO head. An installation error remains
