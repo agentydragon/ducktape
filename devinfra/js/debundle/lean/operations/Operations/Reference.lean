@@ -247,6 +247,8 @@ def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (bu
 
 /-- How much of a move the reference run covers. -/
 inductive Coverage where
+  /-- An import-only check has no moved units to classify. -/
+  | notApplicable
   /-- The run did not stop. -/
   | covered
   /-- Every moved unit completes before the stop. -/
@@ -254,26 +256,33 @@ inductive Coverage where
   /-- No moved unit completes before the stop. -/
   | after
   | straddles
-  /-- The run exceeded its budget: where it stops is not known. -/
+  /-- A position is missing or the run exceeded its budget. -/
   | unknown
 
 def Coverage.label : Coverage → String
+  | .notApplicable => "not-applicable"
   | .covered => "covered"
   | .before => "before-stop"
   | .after => "after-stop"
   | .straddles => "straddles-stop"
   | .unknown => "unknown"
 
-/-- Classify the moved linked units `ids`. -/
+/-- Missing evidence for even one selected unit precludes a coverage claim. -/
+def Coverage.classify (ending : Ending) (positions : Std.HashMap Nat Nat) (ids : List Nat) : Coverage :=
+  if ids.isEmpty then .notApplicable else
+  match ids.mapM positions.get? with
+  | none => .unknown
+  | some found =>
+    match ending with
+    | .stopped _ _ stop | .threw _ stop =>
+      if found.all (· < stop) then .before
+      else if found.all (· ≥ stop) then .after
+      else .straddles
+    | .budget => .unknown
+    | .normal | .drain _ => .covered
+
 def ReferenceRun.coverage (run : ReferenceRun promises original display w fuel) (ids : List Nat) : Coverage :=
-  match run.ending with
-  | .stopped _ _ stop | .threw _ stop =>
-    let positions := ids.filterMap run.positions.get?
-    if positions.all (· < stop) then .before
-    else if positions.all (· ≥ stop) then .after
-    else .straddles
-  | .budget => .unknown
-  | _ => .covered
+  Coverage.classify run.ending run.positions ids
 
 private def unansweredRefJson : HostRef → Lean.Json
   | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
