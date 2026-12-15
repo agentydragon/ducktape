@@ -1558,6 +1558,13 @@ js_test(
 )
 
 js_test(
+    name = "selector_gate_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "selector_gate_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "authored_spec_test",
     data = [
         "fixtures/resolved/source/main.js",
@@ -2822,6 +2829,9 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorRealization.sound",
         "EsmSplit.Approaches.Operations.SelectorRealization.check",
+        "EsmSplit.Approaches.Operations.SelectorRealization.stage",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Staged.installed",
+        "EsmSplit.Approaches.Operations.SelectorReadback.Decided.exact",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
         "EsmSplit.Approaches.Operations.SelectorRealization.Sound.noLeak",
@@ -3001,6 +3011,7 @@ lean_library(
         ":operations_selector_coverage",
         ":operations_selector_output",
         ":operations_selector_readback",
+        ":operations_selector_realization",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
         ":operations_startup_transfer",

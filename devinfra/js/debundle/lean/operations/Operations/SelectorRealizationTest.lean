@@ -23,6 +23,22 @@ private def stage (root : System.FilePath) (label : String) (author : GraphState
             renames := part.renames } : OutputPart)
   certifyOutput parts (root / label) (root / "work") verify
 
+/-- Invoke the production callback with a successful logical-program
+comparison. The physical checker must still validate the staged files. -/
+private def gate {ps input initial existing mode}
+    (initialized : GraphState.init ps entry input = .ok initial)
+    (chosen : SelectorResolution.Checked input) (attempts : List Move)
+    (run : Selection initial existing mode) (failed : SelectorCoverage.Refusals run)
+    (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
+  let ⟨covered⟩ ← SelectorCoverage.check [chosen] [] attempts run failed
+  let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
+    (operations mode run.steps.toList) plan.names.state
+  if kept : SelectorResolution.retained [chosen] run.moves = true then
+    let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
+    have _installed := proof.installed
+    return ()
+  throw "wrong selector"
+
 private def suite (root : System.FilePath) : IO Unit := do
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
   let modules := #[pin "left" "a" "first", pin "right" "b" "second"]
@@ -41,10 +57,13 @@ private def suite (root : System.FilePath) : IO Unit := do
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let edits ← IO.ofExcept ((edit run).mapError (·.reason))
+    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
+    let staged := gate initialized chosen attempts run (SelectorCoverage.noneRefused run) plan
     let strict := SelectorRealization.check initialized [chosen] [] attempts run
       (SelectorCoverage.noneRefused run) edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let ⟨proof⟩ ← IO.ofExcept (strict tree)
+      IO.ofExcept (staged tree)
       have _once := proof.once
       -- The old name restores to the same identity as its alias. Reject the
       -- stale spelling on the physical side, before trusting restoration.
@@ -53,7 +72,10 @@ private def suite (root : System.FilePath) : IO Unit := do
       unless printed.contains "first" do throw (IO.userError "missing physical alias")
       let stale ← IO.ofExcept (NativeJs.resolveSource (printed.replace "first" "a"))
       let tampered := { tree with files := tree.files.insert path stale.program }
-      if (strict tampered).isOk then throw (IO.userError "accepted stale physical spelling")
+      if (staged tampered).isOk then throw (IO.userError "accepted stale physical spelling")
+      let changed ← IO.ofExcept (NativeJs.resolveSource (printed.replace "7" "8"))
+      if (staged { tree with files := tree.files.insert path changed.program }).isOk then
+        throw (IO.userError "accepted a changed physical body")
       let raw ← IO.ofExcept (GraphRealization.decode input edits.state tree)
       let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates raw edits.state.templates)
       unless installed.modules.length == raw.modules.length + 1 do
@@ -62,6 +84,14 @@ private def suite (root : System.FilePath) : IO Unit := do
     -- A different alias accepted by the ordinary rename checker and printed
     -- correctly for its own graph is still wrong for the authored selector.
     let [a, b] := renames run.moves | throw (IO.userError "expected two aliases")
+    let mislabeled ← IO.ofExcept (([{ a with owner := b.owner }, b].foldlM Names.push
+      (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
+    let stale ← stage root "label" mislabeled.state fun tree => do
+      IO.ofExcept (staged tree)
+      pure ((SelectorRealization.check initialized [chosen] [] attempts run
+        (SelectorCoverage.noneRefused run) mislabeled tree).map fun _ => ())
+    unless (stale matches .error "unexpected rename log") && !(← (root / "label").pathExists) do
+      throw (IO.userError "accepted stale owner label with unchanged operation")
     let changed := { a with operation := { a.operation with to := "other" } }
     let wrong ← IO.ofExcept (([changed, b].foldlM Names.push
       (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
@@ -89,15 +119,18 @@ private def suite (root : System.FilePath) : IO Unit := do
       | .ok subset =>
         let failed := ((SelectorCoverage.noneRefused start).record refused).advance kept
         let survivor ← IO.ofExcept ((edit subset).mapError (·.reason))
+        let selected ← IO.ofExcept ((planEdits subset facts true true).mapError (·.2.reason))
+        let stagedSubset := gate initialized chosen attempts subset failed selected
         let verify := SelectorRealization.check initialized [chosen] [] attempts subset failed survivor
         IO.ofExcept (← stage root "subset" survivor.state fun tree => do
+          IO.ofExcept (stagedSubset tree)
           let ⟨proof⟩ ← IO.ofExcept (verify tree)
           have _disjoint : ∀ m ∈ failed.moves, SelectorCoverage.key m ∉ subset.moves.map SelectorCoverage.key :=
             fun _ mem => proof.noLeak mem
           return .ok ())
         let leak ← stage root "leak" edits.state fun tree => do
           let _ ← IO.ofExcept (strict tree)
-          return (verify tree).map fun _ => ()
+          return stagedSubset tree
         if leak.isOk || (← (root / "leak").pathExists) then
           throw (IO.userError "published output including the refused owner")
 
