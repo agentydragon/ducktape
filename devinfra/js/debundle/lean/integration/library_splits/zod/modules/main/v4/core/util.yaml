@@ -88,3 +88,46 @@ source_matches:
         return Array.isArray(input) ? "array" : typeof input == "string" ? "string" : "unknown";
       }
     bindings: [getLengthableOrigin]
+  - match: |
+      function assignProp(obj, key, value) {
+        Object.defineProperty(obj, key, {
+          value: value, writable: !0, enumerable: !0, configurable: !0
+        });
+      }
+    bindings: [assignProp]
+  - match: |
+      function deferProp(obj, key, init) {
+        Object.defineProperty(obj, key, {
+          get() { STMT_LIST; },
+          enumerable: !0, configurable: !0
+        });
+      }
+    bindings: [deferProp]
+  - match: |
+      function putProp(obj, key, value) {
+        key in obj ? EXPR : obj[key] = value;
+      }
+    bindings: [putProp]
+  - match: |
+      function mirrorShape(target, schema, keys, transform) {
+        let shape = EXPR;
+        for (let key of keys) {
+          let desc = Object.getOwnPropertyDescriptor(shape, key);
+          desc.enumerable && EXPR;
+        }
+      }
+    bindings: [mirrorShape]
+  - match: |
+      function mergeDefs(...defs) {
+        let descriptors = {};
+        STMT_LIST;
+        return Object.defineProperties({}, descriptors);
+      }
+    bindings: [mergeDefs]
+  - match: |
+      function omit(schema, mask) {
+        STMT_LIST;
+        if (EXPR) throw new Error(".omit() cannot be used on object schemas containing refinements");
+        STMT_LIST;
+      }
+    bindings: [omit]

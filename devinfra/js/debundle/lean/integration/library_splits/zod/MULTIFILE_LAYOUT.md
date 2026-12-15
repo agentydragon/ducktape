@@ -9,16 +9,22 @@ inline in the public entry.
 | Output module     | Pinned upstream owner           |           Selected units |
 | ----------------- | ------------------------------- | -----------------------: |
 | `runtime`         | Runtime capture from the bundle |                1 capture |
-| `v4/core/util`    | `zod/v4/core/util.js`           | 15 function declarations |
+| `v4/core/util`    | `zod/v4/core/util.js`           | 21 function declarations |
 | `v4/core/errors`  | `zod/v4/core/errors.js`         |  4 function declarations |
 | `v4/core/regexes` | `zod/v4/core/regexes.js`        |  2 function declarations |
 
-The 15 utility declarations include the earlier `rawShape` and `sourceShape`
-helpers, followed by `clone` and `maskedKeys`. `sourceShape` calls `rawShape`,
-and `maskedKeys` calls `sourceShape`; `clone` precedes `maskedKeys` in source
-order. Keeping those dependencies in the same utility module lets the strict
-startup check accept the move without changing the existing manual import order
-(`runtime`, `v4/core/util`, `v4/core/errors`, `v4/core/regexes`).
+The 21 utility declarations include the existing `rawShape`, `sourceShape`,
+`clone`, and `maskedKeys`, along with six declarations for `omit` and its
+shape-copying dependencies. `omit` uses `mirrorShape`, `mergeDefs`,
+`maskedKeys`, `sourceShape`, and `clone`; `mirrorShape` uses `deferProp` and
+`putProp`, which share `assignProp`. Keeping those dependencies in the utility
+module lets the strict startup check accept the move without changing the
+existing manual import order (`runtime`, `v4/core/util`, `v4/core/errors`,
+`v4/core/regexes`).
+
+The regexes export namespace registration remains inline. Its 64 lazy exports
+refer to a declaration set beyond this utility expansion; the two selected
+regex helpers remain independently movable.
 
 Operations accepts the layout with ordinary certified-startup mode, an
 `all-outcomes` guarantee, and normal reference completion. The test uses the
@@ -29,12 +35,13 @@ It uses no browser profile, host mock, preview, or placement-only flag. These
 are test assumptions, not claims about all hosts.
 
 The independent Node consumer loads the original and emitted public entry in
-separate realms. It compares successful parsing, `safeParse` failure, thrown
-`parse` issues, and Zod's public error formatters, including ISO time and
-DateTime validation. Node results do not serve as Operations proof evidence.
+separate realms. It parses a record with ISO time and DateTime fields, then
+parses it again with `startedAt` omitted from the schema. It also compares
+`safeParse` failures, thrown `parse` issues and Zod's public error formatters.
+Node results do not serve as Operations proof evidence.
 
 This is still a partial layout of the complete pinned bundle, not a recovery of
 the full `util.js` module or a guarantee for every Zod API and input. For
-example, `omit` and `parsedType` remain inline. The existing error helpers stay
-in `v4/core/errors`; this change does not try to move them ahead of the utility
+example, `parsedType` remains inline. The existing error helpers stay in
+`v4/core/errors`; this change does not try to move them ahead of the utility
 module or alter the gate.

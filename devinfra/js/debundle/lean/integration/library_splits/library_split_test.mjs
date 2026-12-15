@@ -96,6 +96,7 @@ function validateTimes(api) {
   const error = safe.error;
   return {
     parsed,
+    withoutStart: schema.omit({ startedAt: true }).parse(good),
     safe: { success: safe.success, issues: issueSummary(error) },
     thrown,
     formatted: {
