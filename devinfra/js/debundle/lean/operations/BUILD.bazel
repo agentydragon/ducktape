@@ -2972,6 +2972,62 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_selector_bindings",
+    testonly = False,
+    srcs = ["Operations/SelectorBindings.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_move",
+        ":operations_graph_trace",
+        ":operations_selector_realization",
+        "//devinfra/js/debundle/lean:corejs_transition",
+    ],
+)
+
+lean_proof_test(
+    name = "selector_bindings_axioms_test",
+    modules = ["Operations.SelectorBindings"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorBindings.retained",
+        "EsmSplit.Approaches.Operations.SelectorBindings.resolve",
+        "EsmSplit.Approaches.Operations.SelectorBindings.Public.unique",
+        "EsmSplit.Approaches.Operations.SelectorBindings.linked",
+        "EsmSplit.Approaches.Operations.SelectorBindings.transfer",
+        "EsmSplit.Approaches.Operations.SelectorBindings.inspect",
+        "EsmSplit.Approaches.Operations.SelectorBindings.Snapshot.reads",
+        "EsmSplit.Approaches.Operations.SelectorBindings.checkPin",
+        "EsmSplit.Approaches.Operations.SelectorBindings.checkpoint",
+    ],
+    deps = [":operations_selector_bindings"],
+)
+
+test_runner(
+    name = "selector_bindings_runner",
+    src = "Operations/SelectorBindingsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_selector_bindings",
+        ":operations_selector_spec",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+js_test(
+    name = "selector_bindings_test",
+    data = [
+        "fixtures/d1_denial/entry.mjs",
+        "fixtures/d1_denial/modules/input/cell.yaml",
+        "fixtures/d1_denial/modules/input/values.yaml",
+        ":selector_bindings_runner",
+    ],
+    entry_point = "selector_bindings_test.mjs",
+    env = {"SELECTOR_BINDINGS": "$(rootpath :selector_bindings_runner)"},
+)
+
+lean_library(
     name = "operations_spec_yaml",
     testonly = False,
     srcs = ["Operations/SpecYaml.lean"],
