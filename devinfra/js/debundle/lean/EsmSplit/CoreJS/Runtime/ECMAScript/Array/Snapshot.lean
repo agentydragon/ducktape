@@ -14,8 +14,9 @@ variable {W : World}
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getNonProxyObj arrayIteratorProto
   match proto.props.lookup (.str "next") with
-  | some (.data arrayIteratorNextValue ..) =>
-    pure ()
+  | some (.data (.obj address) ..) =>
+    if address == arrayIteratorNextAddr then pure ()
+    else unknown "array iterator next differs from the modeled intrinsic"
   | _ =>
     unknown "array iterator next differs from the modeled intrinsic"
 
