@@ -154,6 +154,13 @@ private def parseQuoted (value : String) : Except QuotedError (String × String)
     pure (decoded, String.ofList remaining)
   | _ => throw (.invalid "expected a quoted scalar")
 
+/-- YAML 1.2.2 §7.3.3: quotes inside a plain scalar are data. They cannot
+protect a colon followed by separation or the end of the scalar. -/
+private def parsePlain (value : String) : Except String Yaml := do
+  if value.contains ": " || value.contains ":\t" || value.endsWith ":" then
+    throw "unexpected mapping separator in plain scalar; quote the entire value or use a literal block"
+  pure (.scalar value)
+
 private partial def parseFlowValue (chars : List Char) : Except String (Yaml × List Char) := do
   let chars := spaces chars
   match chars with
@@ -169,7 +176,7 @@ where
     let rest := chars.drop token.length
     let value := trim (String.ofList token)
     if value.isEmpty then throw "empty flow scalar"
-    pure (.scalar value, rest)
+    pure (← parsePlain value, rest)
 
   parseFlowSequence (chars : List Char) (items : Array Yaml) : Except String (Yaml × List Char) := do
     let chars := spaces chars
@@ -220,7 +227,7 @@ private def parseInline (raw : String) : Except String Yaml := do
     pure (.scalar parsed)
   else if value.startsWith "&" || value.startsWith "*" || value.startsWith "!" then
     throw "YAML anchors, aliases, and tags are unsupported"
-  else pure (.scalar value)
+  else parsePlain value
 
 private structure FlowScanState where
   closers : List Char := []
