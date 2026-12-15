@@ -1872,6 +1872,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StableRead.check",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
+        "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
     ],
     deps = [":operations_stable_read"],
 )

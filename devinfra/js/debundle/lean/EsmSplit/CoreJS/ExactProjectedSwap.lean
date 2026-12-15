@@ -944,6 +944,22 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
             subst e
             exact uniformFresh linked writable rows rfl rfl rfl rfl rfl⟩
         else none
+      | .seq .undef (.seq .undef (.regexp data)) =>
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            apply uniformAlloc linked writable rows 2
+            intro w fuel s sized
+            match fuel with
+            | 0 | 1 | 2 => rfl
+            | n + 3 =>
+              rw [ite_eq_right (by omega)]
+              obtain ⟨a, t, allocated, ht, _⟩ := total_alloc (W := w) (regexpObject data) s sized
+              refine ⟨.obj a, t, ?_, ht, (alloc_ok allocated).2⟩
+              change (alloc (regexpObject data) >>= fun a => pure (Val.obj a)) s = _
+              rw [M.bind_apply, allocated]
+              rfl⟩
+        else none
       | .obj props => do
         let ⟨names, checked⟩ ← literalFields? props
         if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
@@ -1037,6 +1053,7 @@ private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
 private def literalAllocationUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _)
+  | .decl _ _ (.seq .undef (.seq .undef (.regexp _)))
   | .decl _ _ (.prim (.sparseArray _) _) => true
   | _ => false
 
@@ -1044,6 +1061,18 @@ private def allocationLocal? (u : LinkedUnit) :
     Option (PLift (∀ (w : World) n, Local (u.id + 1) (fun _ => False) (execStmt (W := w) n u.env u.stmt))) := do
   if ok : localPivotOk u then return ⟨fun _ => localPivotOk_sound ok⟩
   match shape : u with
+  | (id, .decl kind name (.seq .undef (.seq .undef (.regexp data))), env) =>
+    if own : LinkedBehavior.inRegion (id + 1) env name then
+      return ⟨by
+        rw [shape]
+        intro w n
+        match n with
+        | 0 | 1 | 2 | 3 => cases kind <;> exact local_outOfFuel
+        | n + 4 =>
+          have localStep := decl_local (W := w) (R := fun _ => False) (e := .regexp data)
+            rfl (n + 2) env kind name (by simp [Within, Expr.readsNow]) (fun _ h => inRegion_owns own h)
+          cases kind <;> exact localStep⟩
+    else none
   | (id, .decl kind name (.prim (.sparseArray holes) es), env) =>
     let ⟨checked⟩ ← literalElements? es
     if own : LinkedBehavior.inRegion (id + 1) env name then

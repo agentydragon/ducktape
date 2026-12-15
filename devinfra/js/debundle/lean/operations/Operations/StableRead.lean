@@ -39,12 +39,49 @@ private def replacement? (ds : List StableIntrinsic) (e : Expr) :
         rw [same, read_eq (hw d hd) ok.1 ok.2.1 ok.2.2]⟩⟩
     else none
 
-private def project (ds : List StableIntrinsic) (u : LinkedUnit) :
-    (v : LinkedUnit) × PLift (∀ w, StableIntrinsic.Worlds ds w → ∀ n,
+/-- The intrinsic constructor takes two extra steps to evaluate the global
+and literal argument. Preserve exhaustion at those bounds while projecting
+only the modeled primitive-string constructor to a local allocation. -/
+theorem regexp_eq {w : World} (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
+    {text : JSString} {data : RegExpData} (valid : regexpConstructorData [.str text] = .ok data)
+    (env : Env) (fuel : Nat) :
+    (evalExpr fuel env (.new (.prim (.globalRef "RegExp") []) [.str text]) : M w Val) =
+      evalExpr fuel env (.seq .undef (.seq .undef (.regexp data))) := by
+  match fuel with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    change (readObservedRef (.binding "RegExp") >>= fun f =>
+      constructTarget (n + 2) f f [.str text] : M w Val) = _
+    rw [read.readObservedRef_eq_pure (by decide), pure_bind]
+    change (constructRegExp [.str text] : M w Val) = _
+    unfold constructRegExp
+    rw [valid]
+    rfl
+
+private def initializer? (ps : List HostPromise) (e : Expr) :
+    Option ((r : Expr) × PLift (∀ w, HostPromise.Worlds ps w → ∀ n env,
+      (evalExpr n env e : M w Val) = evalExpr n env r)) :=
+  match e with
+  | .new (.prim (.globalRef "RegExp") []) [.str text] =>
+    match h : regexpConstructorData [.str text] with
+    | .error _ => none
+    | .ok data => ps.attach.findSome? fun
+      | ⟨.observations name obs, mem⟩ => do
+        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
+        return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨fun w hw n env =>
+          regexp_eq (read w (hw _ mem)) h env n⟩⟩
+      | _ => none
+  | .get (.prim (.globalRef binding) []) (.str key) => do
+    let ⟨r, ⟨same⟩⟩ ← replacement? (HostPromise.intrinsics ps) (.get (.prim (.globalRef binding) []) (.str key))
+    return ⟨r, ⟨fun w hw => same w (HostPromise.intrinsics_worlds hw)⟩⟩
+  | _ => none
+
+private def project (ps : List HostPromise) (u : LinkedUnit) :
+    (v : LinkedUnit) × PLift (∀ w, HostPromise.Worlds ps w → ∀ n,
       (unitStep n u : M w Flow) = unitStep n v) :=
   match u with
   | (id, .decl kind name e, env) =>
-    match replacement? ds e with
+    match initializer? ps e with
     | some ⟨r, ⟨same⟩⟩ =>
       ⟨(id, .decl kind name r, env), ⟨by
         intro w hw n
@@ -57,16 +94,16 @@ private def project (ds : List StableIntrinsic) (u : LinkedUnit) :
     | none => ⟨_, ⟨fun _ _ _ => rfl⟩⟩
   | other => ⟨other, ⟨fun _ _ _ => rfl⟩⟩
 
-def projected (ds : List StableIntrinsic) (us : List LinkedUnit) :=
-  us.map fun u => (project ds u).1
+def projected (ps : List HostPromise) (us : List LinkedUnit) :=
+  us.map fun u => (project ps u).1
 
-theorem project_runs {ds : List StableIntrinsic} {w : World} (hw : StableIntrinsic.Worlds ds w)
-    (n : Nat) (us : List LinkedUnit) : (runUnits n us : M w Unit) = runUnits n (projected ds us) := by
+theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w)
+    (n : Nat) (us : List LinkedUnit) : (runUnits n us : M w Unit) = runUnits n (projected ps us) := by
   induction us with
   | nil => rfl
   | cons u us ih =>
     funext s
-    simp only [projected, List.map_cons, runUnits_cons_apply, (project ds u).2.down w hw n, ih]
+    simp only [projected, List.map_cons, runUnits_cons_apply, (project ps u).2.down w hw n, ih]
 
 /-- Retry the exact checker on proof-only projections. Preserve the original
 diagnostic on failure; no substituted unit reaches the emitter. -/
@@ -76,17 +113,16 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
   match ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready a b with
   | .ok (_, ⟨runs⟩) => return ⟨fun w _ => runs w⟩
   | .error reason =>
-    let ds := HostPromise.intrinsics ps
-    unless !ds.isEmpty && a.any (fun u => match u.stmt with
+    unless !ps.isEmpty && a.any (fun u => match u.stmt with
+        | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
         | _ => false) do throw reason
     let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready
-        (projected ds a) (projected ds b) |
+        (projected ps a) (projected ps b) |
       throw reason
     return ⟨by
       intro w hw display n
-      have facts := HostPromise.intrinsics_worlds hw
-      rw [project_runs facts n a, project_runs facts n b]
+      rw [project_runs hw n a, project_runs hw n b]
       exact runs w display n⟩
 
 end EsmSplit.Approaches.Operations.StableRead

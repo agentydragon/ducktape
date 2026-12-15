@@ -56,3 +56,39 @@ test("a thrown reader exposes the cell even after startup fails", async () => {
     return true;
   });
 });
+
+const nativeGlobals = ["--host-promise", "ecmascript"];
+const reader = "var box = {read: () => item}; ";
+const marker = " var item = /tag/; export {box, aux, item};";
+
+test("a literal RegExp construction cannot invoke a stored reader", async () => {
+  const source = reader + "var aux = new RegExp('x');" + marker;
+  const { entry, operation, out } = stageMove(source, [2]);
+  certifyMove(entry, operation, out, nativeGlobals);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { box, aux, item } = await import(pathToFileURL(file));
+    assert.equal(box.read(), item);
+    assert.equal(item.source, "tag");
+    assert.equal(aux.source, "x");
+  }
+  refuseMove(source, [2]);
+});
+
+test("evaluating a constructor argument can read the previous value", async () => {
+  const source = reader + "var aux = new RegExp(box.read());" + marker;
+  const { entry, operation, out } = stageMove(source, [2]);
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  const { aux, item } = await import(pathToFileURL(entry));
+  assert.equal(aux.source, "(?:)");
+  assert.notEqual(aux.source, new RegExp(item).source);
+});
+
+test("a throwing constructor can expose the reader before the write", async () => {
+  const source = "function RegExp() { throw box; } " + reader + "var aux = new RegExp('x');" + marker;
+  const { entry, operation, out } = stageMove(source, [3]);
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  await assert.rejects(import(pathToFileURL(entry)), (box) => {
+    assert.equal(box.read(), undefined);
+    return true;
+  });
+});
