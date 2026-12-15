@@ -3906,11 +3906,36 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_runtime_ecmascript_spec_realm_heap_map",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/HeapMap.lean"],
+    module_system = True,
+    deps = [":corejs_program_link"],
+)
+
+lean_proof_test(
+    name = "corejs_runtime_ecmascript_spec_realm_heap_map_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap"],
+    required_theorems = [
+        "CoreJS.SpecRealm.HeapMap.aliasSlot",
+        "CoreJS.SpecRealm.HeapMap.allocated",
+        "CoreJS.SpecRealm.HeapMap.correspondence",
+        "CoreJS.SpecRealm.HeapMap.freshSlot",
+        "CoreJS.SpecRealm.HeapMap.functionSlot",
+        "CoreJS.SpecRealm.HeapMap.injective",
+        "CoreJS.SpecRealm.HeapMap.materialized",
+        "CoreJS.SpecRealm.HeapMap.placed",
+        "CoreJS.SpecRealm.HeapMap.reserved",
+        "CoreJS.SpecRealm.HeapMap.size",
+    ],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap_map"],
+)
+
 executable_test(
     name = "corejs_runtime_ecmascript_spec_realm_heap_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/HeapTest.lean",
     module_system = True,
-    deps = [":corejs_realm"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap_map"],
 )
 
 lean_library(
