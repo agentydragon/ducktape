@@ -47,6 +47,19 @@ preserve high effort under small output caps. `--resident-budget-gib 2`
 caps host copies of experts while keeping the 10.7 GiB n-gram table in RAM.
 Readiness checks both replica states in `/metrics`. Basalt's `/health`
 only reports the primary engine.
+
+[Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
+shows the two GPUs, container working set, queue, throughput, first-token latency,
+prefix reuse and draft acceptance. Alloy scrapes `/metrics?format=prometheus`
+every 15 seconds. The live decode gauge can miss short requests. Use the
+five-minute rates for throughput including idle time. Latency and ratio charts
+have gaps when there are no observations.
+
+Basalt v0.7.3 [shares request accounting across replicas](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/serve/service.py#L297-L303).
+The [pool router](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/serve/router.py#L219-L243)
+sums queue depth and live decode speed. Its running request count and live
+prefill speed describe one engine, so the dashboard omits both gauges.
+
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
 for tool and context checks.
 

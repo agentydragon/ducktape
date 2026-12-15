@@ -199,6 +199,7 @@ py_library(
         "//cluster/cdk8s/monitoring/dashboards:agentplane-postgres.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-services.json",
         "//cluster/cdk8s/monitoring/dashboards:authentik.json",
+        "//cluster/cdk8s/monitoring/dashboards:basalt.json",
         "//cluster/cdk8s/monitoring/dashboards:buildbuddy-executor-pool.json",
         "//cluster/cdk8s/monitoring/dashboards:cilium-agent.json",
         "//cluster/cdk8s/monitoring/dashboards:cluster-disk-usage.json",

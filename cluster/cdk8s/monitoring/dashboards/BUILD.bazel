@@ -251,6 +251,21 @@ grafana_dashboard(
 )
 
 grafana_dashboard(
+    name = "basalt",
+    srcs = ["basalt.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "basalt_dashboard_visual_test",
+    src = "test_basalt_dashboard_visual.py",
+    dashboard = ":basalt.json",
+)
+
+grafana_dashboard(
     name = "tabbyapi",
     srcs = ["tabbyapi.py"],
     deps = [
