@@ -2701,8 +2701,10 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-Run the [read-only audit](../sampler/docs/journal_audit.md) on a bounded cohort. Report
-verified bytes and the first exclusion per Session separately from metadata estimates.
+The December 15 04:51 UTC [read-only audit](../sampler/docs/journal_audit.md) found
+46 Sessions with a first differing entry and 62 stopped by inline diagnostics. Classify the
+differences without logging payloads, reconcile the unmatched binding and repeat after HTTP
+cleanup. Report verified bytes separately from metadata estimates and inspection limits.
 The [protection command](../sampler/README.md#protect-a-journal-prefix-in-history) changes
 History retention. Keep it out of the preview. Even a verified prefix needs
 [floor-aware readers and recovery](sampler_journal_retention.md#implementation-and-validation-gates)
