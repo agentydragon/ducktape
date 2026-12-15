@@ -2252,6 +2252,7 @@ lean_proof_test(
     modules = ["Operations.StartupTransfer"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.sharedStartup",
+        "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
     ],
@@ -2425,7 +2426,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/GraphReadbackTrace.lean"],
     module_system = True,
-    deps = [":operations_graph_trace"],
+    deps = [
+        ":operations_graph_trace",
+        ":operations_startup_transfer",
+    ],
 )
 
 lean_library(
@@ -2827,6 +2831,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.nativeIteration_sealed",
         "EsmSplit.Approaches.Operations.machineTrace_bind",
+        "EsmSplit.Approaches.Operations.machineTrace_beforeJobs",
         "EsmSplit.Approaches.Operations.machineTrace_normal",
         "EsmSplit.Approaches.Operations.machineTrace_program",
     ],

@@ -11,13 +11,16 @@ private def checkDelivery {p : Program} {w : World} {d : Display}
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some live := cells.lookup "live" | throw (IO.userError "missing live")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
-  let .ok () paused := Machine.runUnits true 256 (unitsOf link.linked) link.ready
+  let trace := machineTrace 256 0 (unitsOf link.linked) link.ready
+  let .normal _ paused := trace
     | throw (IO.userError "startup stopped")
   let [.reaction _ none (some _) (.num 2)] := paused.jobs.toList
     | throw (IO.userError "missing the pending await")
   let .ok .undef _ := readCell live paused | throw (IO.userError "the job ran too early")
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing promise")
-  let out := Machine.runProgram true w d 256 p
+  let .fuel := Machine.drainJobs 256 0 paused
+    | throw (IO.userError "a nonempty queue completed with zero job budget")
+  let out := trace.finish 256
   unless OrderedMachine.observed cells live result promise (.num answer) (.num answer) out do
     throw (IO.userError "wrong resumed write or promise settlement")
 

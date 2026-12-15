@@ -86,18 +86,18 @@ def replayUnits {α : Type} (fuel : Nat)
     (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
     Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (traceUnits fuel count units s = r)) := do
   match us : units with
-  | [] => return ⟨.normal count s, sites, ⟨by simp [us, traceUnits]⟩⟩
+  | [] => return ⟨.normal count s, sites, ⟨by simp [us, traceUnits, traceWith]⟩⟩
   | u :: rest =>
     let ⟨r, site, ⟨eq⟩⟩ ← step u s
     let sites := site.elim sites (fun a => sites.push (count, a))
     match result : r with
     | .ok _ t =>
       let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
-      return ⟨out, receipts, ⟨by simpa only [us, traceUnits, eq, result] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+      return ⟨out, receipts, ⟨by simpa only [us, traceUnits, traceWith, eq, result] using done⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
+    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
+    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
+    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
 
 /-- A completed baseline trace supplies the termination premise for the Operations
 certificate, including at up-to-stop strength. Its certified candidate reaches the

@@ -119,15 +119,7 @@ def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (pro
 /-- Trace the actual suspending steps. Stop before draining so that failures
 of queued jobs do not get attributed to the last synchronous unit. -/
 def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
-  match units with
-  | [] => .normal count s
-  | unit :: rest =>
-    match inRegion unit.id (Machine.execStmt true fuel unit.env unit.stmt) s with
-    | .ok _ t => machineTrace fuel (count + 1) rest t
-    | .unknown reason t => .stopped count t unit (.unknown reason)
-    | .throw value t => .stopped count t unit (.threw value)
-    | .fuel => .stopped count s unit .fuel
-    | .violated promise => .stopped count s unit (.violated promise)
+  traceWith (fun u => inRegion u.id (Machine.execStmt true fuel u.env u.stmt)) count units s
 
 /-- Continue only after the last unit returns. Preserve the exact state on
 a synchronous throw or model stop, including any jobs still queued. -/
@@ -148,7 +140,7 @@ theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUni
   | nil => rfl
   | cons unit rest ih =>
     rcases unit with ⟨id, stmt, env⟩
-    simp only [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
+    simp only [machineTrace, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
       M.bind_apply]
     cases inRegion id (Machine.execStmt (W := w) true fuel env stmt) s <;> first | rfl | exact ih _ _
 
@@ -160,6 +152,22 @@ theorem machineTrace_normal {w fuel start units s count final}
   change Res.ok () final = (Machine.runUnits true fuel units >>= pure) s at same
   rw [bind_pure] at same
   exact same.symm
+
+/-- Machine checkpoint immediately before the FIFO drain. A throw keeps the
+pending queue; no handler is run by a read of this checkpoint. -/
+@[expose]
+def beforeJobs (w : World) (d : Display) (fuel : Nat) (p : Program) : Res w Unit :=
+  (do
+    let linked ← link p
+    Machine.runUnits true fuel (unitsOf linked)) (initialState w p.regions d)
+
+theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
+    (machineTrace fuel 0 (unitsOf l.linked) l.ready).thenRun (pure ()) =
+      beforeJobs w d fuel p := by
+  rw [machineTrace_bind]
+  change (Machine.runUnits true fuel (unitsOf l.linked) >>= pure) l.ready = _
+  rw [bind_pure]
+  simp only [beforeJobs, M.bind_apply, l.equation]
 
 /-- A job is a separate execution phase. A stop there has no failing
 module unit, even when that unit registered the suspended activation. -/

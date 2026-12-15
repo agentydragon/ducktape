@@ -11,21 +11,19 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {w : World} {p q : Program} {d : Display} {fuel : Nat} {ps : List HostPromise}
 
-private theorem sharedEnd (l : CheckedLink p w d) {s : State w}
-    (hit : Machine.runUnits .shared fuel (unitsOf l.linked) l.ready = .ok () s) :
-    Ends w d p (.ok () s) ∧ Machine.runUnits true fuel (unitsOf l.linked) l.ready = .ok () s := by
-  have both (mode : Bool) : Machine.runUnits mode fuel (unitsOf l.linked) l.ready = .ok () s := by
+private theorem sharedEnd (l : CheckedLink p w d) {r : Res w Unit}
+    (hit : Machine.runUnits .shared fuel (unitsOf l.linked) l.ready = r) (nf : r ≠ .fuel) :
+    Ends w d p r ∧ Machine.runUnits true fuel (unitsOf l.linked) l.ready = r := by
+  have both (mode : Bool) : Machine.runUnits mode fuel (unitsOf l.linked) l.ready = r := by
     rcases Machine.sharedUnits mode fuel (unitsOf l.linked) l.ready with h | h
-    · rw [hit] at h
-      contradiction
+    · exact False.elim (nf (hit.symm.trans h))
     · exact h.symm.trans hit
   refine ⟨?_, both true⟩
-  have normal : Machine.runProgram false w d fuel p = .ok () s := by
+  have same : Machine.runProgram false w d fuel p = r := by
     simp only [Machine.runProgram, M.bind_apply, l.equation, both false]
   rcases Machine.runProgram_sound w d fuel p with h | ⟨k, hk⟩
-  · rw [normal] at h
-    contradiction
-  · exact ⟨k, (hk k (Nat.le_refl _)).trans normal, by simp⟩
+  · exact False.elim (nf (same.symm.trans h))
+  · exact ⟨k, (hk k (Nat.le_refl _)).trans same, nf⟩
 
 /-- Both schedules ran only common steps. Their existing preservation
 proof therefore identifies the entire state entering the FIFO drain. -/
@@ -35,31 +33,62 @@ theorem sharedStartup {strength : Strength}
     (left : Machine.runUnits .shared fuel (unitsOf l.linked) l.ready = .ok () s)
     (right : Machine.runUnits .shared fuel (unitsOf r.linked) r.ready = .ok () t) :
     Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q := by
-  obtain ⟨hn, hl⟩ := sharedEnd l left
-  obtain ⟨hm, hr⟩ := sharedEnd r right
+  obtain ⟨hn, hl⟩ := sharedEnd l left (by simp)
+  obtain ⟨hm, hr⟩ := sharedEnd r right (by simp)
   have same := ((holds.preserves.1 w hw d s).mp hn).unique hm
   have eq : s = t := (Res.ok.inj same).2
   simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, hl, hr, eq]
 
 /-- A syntactic transfer works in every world, even when the run suspends.
 For an exchange check exactly through the last reordered executable unit. -/
-def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
+def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
-    Option (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
   let us := active l
   let vs := active r
   let count := (us.zip vs).zipIdx.foldl (fun k ((a,b),i) => if a.id == b.id then k else i+1) 0
   if count == 0 then
     let checked ← (checkMoveSchedule ps p q).toOption
     let .isTrue ok := (inferInstance : Decidable (compatible (active l) (active r) = true)) | none
-    return ⟨ordered checked.orderedLinks l r ok n⟩
+    return ⟨beforeDrain checked.orderedLinks l r ok n⟩
   else
     let c ← (SuspendExchange.check p q count n).toOption
     return ⟨by
       have hit := c.beforeDrain w d
       unfold SuspendExchange.startup at hit
-      simp only [Machine.runProgram, M.bind_apply, (c.pair.before.forWorld w d).equation,
-        (c.pair.after.forWorld w d).equation, hit]⟩
+      rw [unique l (c.pair.before.forWorld w d), unique r (c.pair.after.forWorld w d)]
+      exact hit⟩
+
+/-- Agreement after draining does not imply agreement at the point where a
+job can first be observed. Prove the stronger statement on linked units.
+For a shared prefix, the old all-outcomes certificate covers throws too. -/
+def checkBeforeJobs (holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q)
+    (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat) :
+    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  if let some ⟨same⟩ := transferUnits ps l r n then
+    return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
+  let left := Machine.runUnits .shared (n+8) (unitsOf l.linked) l.ready
+  let right := Machine.runUnits .shared (n+8) (unitsOf r.linked) r.ready
+  if a : left matches .fuel then throw "source leaves the shared machine fragment"
+  else if b : right matches .fuel then throw "candidate leaves the shared machine fragment"
+  else return ⟨by
+    have nl : left ≠ .fuel := fun e => a (by rw [e])
+    have nr : right ≠ .fuel := fun e => b (by rw [e])
+    obtain ⟨hl, eqL⟩ := sharedEnd (fuel := n+8) l rfl nl
+    obtain ⟨hr, eqR⟩ := sharedEnd (fuel := n+8) r rfl nr
+    have transferred : Ends w d q left := by
+      obtain ⟨k, hit, nf⟩ := hl
+      exact ⟨k, (holds w hw d k).symm.trans hit, nf⟩
+    have same := transferred.unique hr
+    simp only [beforeJobs, M.bind_apply, l.equation, r.equation, eqL, eqR]
+    exact same⟩
+
+def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
+    (r : CheckedLink q w d) (n : Nat) :
+    Option (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+  let ⟨same⟩ ← transferUnits ps l r n
+  return ⟨by simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, same]⟩
 
 def checkMachineTransfer {strength : Strength}
     (holds : strength.Holds (HostPromise.Worlds ps) p q) (hw : HostPromise.Worlds ps w)
