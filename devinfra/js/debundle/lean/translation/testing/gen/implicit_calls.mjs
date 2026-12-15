@@ -11,10 +11,6 @@ const arrMethods = {
   flatMap: "(x) => [x]",
 };
 
-// Assignment leaves these six implicit calls unreported. Descriptor installation and assignment followed by filter
-// already get a conflict, so their reorders are strict regressions.
-const speciesAssignmentGaps = new Set(["map", "slice", "splice", "concat", "flat", "flatMap"]);
-
 const regexpConsumers = {
   exec: (pattern, text) => `${pattern}.exec(${text})`,
   test: (pattern, text) => `${pattern}.test(${text})`,
@@ -146,11 +142,10 @@ export function generateCases(seed) {
   const species = Object.entries(arrMethods).flatMap(([method, args]) =>
     Object.entries(speciesInstallation).map(([kind, store]) => {
       const init = pick(["[1, 2]", "Array.of(1, 2)"]);
-      const gap = kind === "assignment" && speciesAssignmentGaps.has(method) ? "intrinsic summaries" : undefined;
       return program(
         `species via ${method} after ${kind}`,
         "species",
-        gap,
+        undefined,
         [meter, `const array = ${init};`, `function make() { meter.n += ${score()}; return {}; }`, store],
         `array.${method}(${args});`
       );
@@ -164,7 +159,7 @@ export function generateCases(seed) {
     program(
       `Array.${method} with a subclass and ${kind}`,
       "array_factory",
-      "intrinsic summaries",
+      undefined,
       [meter, `class Derived extends Array { constructor(...args) { super(...args); meter.n += ${score()}; } }`],
       `Derived.${method}(${args});`
     )

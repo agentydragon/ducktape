@@ -532,6 +532,12 @@ def joinProto (o : Nat) (v : AV) : M Unit := do
 /-- A property (not an element) set on an array or a collection: a function stored there may be a hook (`Symbol.iterator`,
 `toString`). -/
 def noteProps (target : AV) (v : AV) : M Unit := do
+  -- Unlike an element store, a computed property store may replace the
+  -- constructor. Array member reads deliberately skip the element bucket.
+  if v.any (· ≥ 1) then
+    for c in target do
+      if c ≥ 2 && (← getObj (c - 1)).kind matches .array then
+        joinProp (c - 1) "constructor" v
   if ← hasFunction v then
     for c in target do
       if c ≥ 2 && (← getObj (c - 1)).kind matches .array | .coll then
@@ -1265,6 +1271,39 @@ not see. -/
       for c in target do
         if c ≥ 2 then
           modObj (c - 1) fun x => { x with acc := "*" :: x.acc }
+/-- [ArraySpeciesCreate](https://tc39.es/ecma262/#sec-arrayspeciescreate)
+reads constructor, then @@species, then may construct before copying or
+mapping elements. Follow the first Get (including getters) even for a
+possibly non-array receiver. Under P1 only the intrinsic Array constructor
+is known to have the default species. A primitive cannot supply a custom
+species: undefined defaults and the other primitives cause an abrupt exit.
+
+[Array.from](https://tc39.es/ecma262/#sec-array.from) can construct its
+receiver after getting the iterator method or array-like length and before
+consuming elements. [Array.of](https://tc39.es/ecma262/#sec-array.of)
+constructs before storing arguments. Neither reads @@species. Primitive
+receivers, plain objects, arrays, collections and arrows cannot be
+constructors and default to a fresh Array in these two algorithms.
+
+For any other possible constructor, cover the whole operation as unknown
+code, including captures, getters, abrupt exits and a non-fresh result.
+This is an unordered footprint, not a simulation of successful completion. -/
+partial def arrayConstructor (mode : ArrayConstruction) (thisV : AV) : M (Option AV) := do
+  let candidates ← match mode with
+    | .ordinary => return none
+    | .receiver => pure thisV
+    | .species => getAV thisV (some "constructor")
+  for c in candidates do
+    if c == 1 then return some candidates
+    if c ≥ 2 then
+      match (← getObj (c - 1)).kind with
+      | .builtin "Array" =>
+        if mode matches .species then recBuiltinRead "Array" none
+      | .plain | .array | .coll | .func .arrow .. =>
+        -- Even a non-constructor can own a species getter.
+        if mode matches .species then return some candidates
+      | _ => return some candidates
+  return none
 /-- Apply a summary from the table, or a vendor entry. -/
 partial def callBuiltin (path : String) (thisV : AV) (args : List AV) (fr : Fr) (site : UInt64) :
     M AV := do
@@ -1331,6 +1370,8 @@ partial def applySummary (s : Summary) (thisV : AV) (args : List AV) (fr : Fr) (
   let pos (i : Nat) : AV := if i == 0 then thisV else args[i - 1]?.getD #[]
   let all : AV := AV.joinAll (thisV :: args)
   recBuiltinsRead all
+  if let some constructors ← arrayConstructor s.arrayConstruction thisV then
+    return ← worldCall (constructors :: thisV :: args)
   if s.world then
     setTrace ("call of " ++ (← get).callLabel)
   for p in s.convertsContents do

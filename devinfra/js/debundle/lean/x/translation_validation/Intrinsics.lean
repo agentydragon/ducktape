@@ -95,8 +95,16 @@ inductive Ret where
   | freshOfCallsFlat
   deriving Inhabited
 
+/-- Implicit construction of the result, independent of explicit callbacks. -/
+inductive ArrayConstruction where
+  | ordinary
+  | species
+  | receiver
+  deriving Inhabited
+
 structure Summary where
   ret : Ret := .prim
+  arrayConstruction : ArrayConstruction := .ordinary
   /-- positions whose objects it changes -/
   muts : List Nat := []
   /-- every argument is stored into the receiver -/
@@ -200,24 +208,27 @@ def table : Std.HashMap String Summary :=
       ("parseInt", {}), ("parseFloat", {}), ("isNaN", {}), ("isFinite", {}),
       ("encodeURIComponent", {}), ("decodeURIComponent", {}), ("encodeURI", {}), ("decodeURI", {}),
       -- Array
-      ("Array", { ret := freshArgs }), ("Array.isArray", {}), ("Array.of", { ret := freshArgs }),
+      ("Array", { ret := freshArgs }), ("Array.isArray", {}),
+      ("Array.of", { ret := freshArgs, arrayConstruction := .receiver }),
       ("Array.from",
-        { ret := freshOf 1, calls := [2], optionalIterates := [1], returnsCalls := true }),
+        { ret := freshOf 1, calls := [2], optionalIterates := [1], returnsCalls := true,
+          arrayConstruction := .receiver }),
       ("Array.prototype.push", { muts := [0], storeArgs := true }),
       ("Array.prototype.unshift", { muts := [0], storeArgs := true }),
       ("Array.prototype.pop", { ret := contents 0, muts := [0] }),
       ("Array.prototype.shift", { ret := contents 0, muts := [0] }),
-      ("Array.prototype.splice", { ret := freshOf 0, muts := [0], storeArgs := true }),
+      ("Array.prototype.splice",
+        { ret := freshOf 0, muts := [0], storeArgs := true, arrayConstruction := .species }),
       ("Array.prototype.reverse", { ret := thisV, muts := [0] }),
       ("Array.prototype.sort",
         { ret := thisV, muts := [0], calls := [1], convertsContents := [0] }),
       ("Array.prototype.fill", { ret := thisV, muts := [0], store := [(1, 0)] }),
-      ("Array.prototype.slice", { ret := freshOf 0 }),
-      ("Array.prototype.concat", { ret := concatLike }),
-      ("Array.prototype.flat", { ret := flatLike 0 }),
-      ("Array.prototype.filter", { ret := freshOf 0, calls := [1] }),
-      ("Array.prototype.map", { ret := freshOfCalls, calls := [1] }),
-      ("Array.prototype.flatMap", { ret := freshOfCallsFlat, calls := [1] }),
+      ("Array.prototype.slice", { ret := freshOf 0, arrayConstruction := .species }),
+      ("Array.prototype.concat", { ret := concatLike, arrayConstruction := .species }),
+      ("Array.prototype.flat", { ret := flatLike 0, arrayConstruction := .species }),
+      ("Array.prototype.filter", { ret := freshOf 0, calls := [1], arrayConstruction := .species }),
+      ("Array.prototype.map", { ret := freshOfCalls, calls := [1], arrayConstruction := .species }),
+      ("Array.prototype.flatMap", { ret := freshOfCallsFlat, calls := [1], arrayConstruction := .species }),
       ("Array.prototype.forEach", { calls := [1] }), ("Array.prototype.some", { calls := [1] }),
       ("Array.prototype.every", { calls := [1] }),
       ("Array.prototype.find", { ret := contents 0, calls := [1] }),
