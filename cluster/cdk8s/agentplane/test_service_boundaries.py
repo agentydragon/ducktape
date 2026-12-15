@@ -92,7 +92,8 @@ def test_app_environment_management_authority(staging_manifests: list[dict[str, 
     account = deployment["spec"]["template"]["spec"]["serviceAccountName"]
     grants = Rbac(staging_manifests).identity("ServiceAccount", account, namespace)
     console = Permission(namespace, "subresources.kubevirt.io", "virtualmachineinstances/console", "get")
-    assert not uncovered({console}, grants)
+    instance = Permission(namespace, "kubevirt.io", "virtualmachineinstances", "get")
+    assert not uncovered({console, instance}, grants)
     assert not {
         grant for grant in grants if grant.covers(Permission(grant.namespace, "", "pods", grant.verb, grant.name))
     }

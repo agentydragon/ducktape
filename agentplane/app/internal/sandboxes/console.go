@@ -5,8 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"sync"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"kubevirt.io/client-go/kubecli"
 )
@@ -37,14 +42,35 @@ func NewConsoleConnector(config *rest.Config) (*ConsoleConnector, error) {
 	return &ConsoleConnector{client: client}, nil
 }
 
+// KubeVirt only accepts a name on the console subresource. Read the live
+// instance on both sides of the attach, before exposing even buffered bytes.
+func (c *ConsoleConnector) instanceUID(ctx context.Context, target *identitypb.EnvironmentTarget) (string, error) {
+	vmi, err := c.client.VirtualMachineInstance(target.Namespace).Get(ctx, target.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", &ConsoleUnavailableError{Name: target.Name, Status: http.StatusNotFound}
+	}
+	if err != nil {
+		return "", fmt.Errorf("read console instance: %w", err)
+	}
+	if vmi.UID == "" || vmi.DeletionTimestamp != nil || vmi.Labels[reference.SandboxUIDLabel] != target.Uid {
+		return "", errors.New("console instance does not match the selected Environment")
+	}
+	return string(vmi.UID), nil
+}
+
 // Open returns an output-only console. Canceling ctx interrupts a blocked Read.
 // Callers must also close the reader when they stop consuming output.
-func (c *ConsoleConnector) Open(ctx context.Context, namespace, name string) (io.ReadCloser, error) {
+func (c *ConsoleConnector) Open(ctx context.Context, target *identitypb.EnvironmentTarget) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c == nil || c.client == nil || namespace == "" || name == "" {
-		return nil, errors.New("KubeVirt console connector, namespace and name are required")
+	namespace, name := target.GetNamespace(), target.GetName()
+	if c == nil || c.client == nil || namespace == "" || name == "" || target.GetUid() == "" {
+		return nil, errors.New("KubeVirt console connector, namespace, name and UID are required")
+	}
+	before, err := c.instanceUID(ctx, target)
+	if err != nil {
+		return nil, err
 	}
 	connection, err := c.client.VirtualMachineInstance(namespace).SerialConsole(name, nil)
 	if err != nil {
@@ -63,6 +89,14 @@ func (c *ConsoleConnector) Open(ctx context.Context, namespace, name string) (io
 	if err := ctx.Err(); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	after, err := c.instanceUID(ctx, target)
+	if err != nil || before != after {
+		_ = conn.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("console instance changed during attach")
 	}
 	closeConn := sync.OnceValue(conn.Close)
 	stop := context.AfterFunc(ctx, func() { _ = closeConn() })

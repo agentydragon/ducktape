@@ -16,8 +16,6 @@ import (
 	"net/http"
 	"strings"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
@@ -28,7 +26,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 type Upstream interface {
@@ -85,7 +82,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	}
 	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
 	server.RegisterRawRoute("GET /upstream/notifications/{path...}", notifications, true)
-	server.RegisterRawRoute("GET /sandboxes/{name}/console/stream", http.HandlerFunc(routes.console), true)
+	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
 		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
@@ -295,9 +292,9 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox console is unavailable")
 		return
 	}
-	uid := request.URL.Query().Get("sandbox_uid")
+	uid := request.PathValue("uid")
 	if uid == "" {
-		httpresponse.WriteDetailError(w, http.StatusBadRequest, "sandbox_uid is required")
+		httpresponse.WriteDetailError(w, http.StatusBadRequest, "environment UID is required")
 		return
 	}
 	ctx, cancel, err := r.operatorLifetime(request)
@@ -306,18 +303,18 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		return
 	}
 	defer cancel()
-	target := &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: request.PathValue("name"), Uid: uid}
 	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
 		sandboxHTTPErrorToRaw(w, err)
 		return
 	}
-	if sandbox == nil || !proto.Equal(sandbox.GetTarget(), target) {
+	target := sandbox.GetTarget()
+	if target.GetUid() != uid || target.GetNamespace() != r.deps.SandboxNamespace || target.GetName() == "" {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return
 	}
 	startSSE(w)
-	console, err := r.deps.Console.Open(ctx, target.GetNamespace(), target.GetName())
+	console, err := r.deps.Console.Open(ctx, target)
 	if err != nil {
 		r.consoleError(w, ctx, "Sandbox console stream failed", err)
 		return
