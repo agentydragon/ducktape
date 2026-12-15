@@ -218,7 +218,7 @@ private def replay (us : List LinkedUnit) :
 
 /-- Recheck the complete target, including final captures and the scope
 condition needed by the ordered-machine suffix theorem. -/
-private structure FinalMatch (out target : List LinkedUnit) where
+private structure FinalMatch (out target : List LinkedUnit) : Type where
   same : SameUnits out target
   compatible : OrderedMachine.compatible out target = true
 
@@ -236,7 +236,10 @@ private theorem reachedSwapAt {us next pre tail : List LinkedUnit} {a b : Linked
     (left : us = pre ++ ([a, b] ++ tail))
     (right : next = pre ++ ([b, a] ++ tail)) :
     Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) next initial := by
-  rw [left, right, append, append]
+  rw [left, right]
+  change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
+    Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
+  rw [append, append (n+8) pre ([b, a] ++ tail)]
   simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
     append (n+8) [b, a] tail, pair]
 
@@ -255,9 +258,10 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
           let x ← write? a
           let y ← write? b
           if different : x.cell ≠ y.cell then
-            have cut := List.take_append_drop index us
-            rw [split] at cut
-            have left : us = pre ++ a :: b :: tail := cut.symm
+            have left : us = pre ++ a :: b :: tail := by
+              have cut := List.take_append_drop index us
+              rw [split] at cut
+              exact cut.symm
             return ⟨by rw [left]; exact congrFun (commute x y different pre tail n) initial⟩
           else none) <|>
         (do
@@ -265,9 +269,10 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
           | .ok () reached =>
             let ⟨pair⟩ ← aliasFirst? a b n reached <|>
               (aliasFirst? b a n reached).map (fun ⟨reverse⟩ => ⟨reverse.symm⟩)
-            have cut := List.take_append_drop index us
-            rw [split] at cut
-            have left : us = pre ++ ([a, b] ++ tail) := cut.symm
+            have left : us = pre ++ ([a, b] ++ tail) := by
+              have cut := List.take_append_drop index us
+              rw [split] at cut
+              exact cut.symm
             have right : next = pre ++ ([b, a] ++ tail) := by simp [next, pre]
             return ⟨reachedSwapAt ran pair left right⟩
           | _ => none)
@@ -275,8 +280,6 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
       let ⟨out, ⟨more⟩⟩ ← replayAt n initial next rest
       return ⟨out, ⟨step.trans more⟩⟩
     | _ => none
-termination_by script => script.length
-
 /-- Replay adjacent exchanges at one concrete start state. Literal writes
 commute for every state. An alias/literal pair is accepted only after the
 current schedule's own prefix reaches a state with an initialized source.
@@ -287,8 +290,8 @@ def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
       Machine.runUnits true (n+8) vs initial)) := do
   let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
   let ⟨out, ⟨steps⟩⟩ ← replayAt n initial us script
-  let ⟨final⟩ ← finalMatch? out vs
-  return ⟨steps.trans (congrFun (OrderedMachine.run_same final.same final.compatible n) initial)⟩
+  let ⟨same, compatible⟩ ← finalMatch? out vs
+  return ⟨steps.trans (congrFun (OrderedMachine.run_same same compatible n) initial)⟩
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
@@ -299,8 +302,8 @@ suffix scopes. Conditional aliases use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
   let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
   let ⟨out, ⟨steps⟩⟩ ← replay us script
-  let ⟨final⟩ ← finalMatch? out vs
-  return ⟨fun w n => (steps w n).trans (OrderedMachine.run_same final.same final.compatible n)⟩
+  let ⟨same, compatible⟩ ← finalMatch? out vs
+  return ⟨fun w n => (steps w n).trans (OrderedMachine.run_same same compatible n)⟩
 
 /-- Backward-compatible name for the universal literal checker. -/
 def check? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
