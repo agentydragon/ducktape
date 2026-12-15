@@ -294,6 +294,7 @@ ts_library(
         "schemas/kubernetes_admin/manifest.ts",
         "schemas/kubernetes_admin/pods_exec.ts",
         "schemas/kubernetes_admin/pods_log.ts",
+        "schemas/kubernetes_admin/resource_list.ts",
         "schemas/kubernetes_admin/target.ts",
     ],
     tsconfig = TSCONFIG,
