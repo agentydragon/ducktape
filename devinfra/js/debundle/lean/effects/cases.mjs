@@ -941,6 +941,56 @@ const ctor = o.constructor === Object;
     expect: ["pure", "pure", "pure", "pure", "pure"],
   },
   {
+    name: "the legacy static state of RegExp that exec writes",
+    source: `
+/(a)(b)/.exec("ab");
+const first = RegExp.$1;
+console.log(first);
+`,
+    premises: {},
+    reorders: [{ order: [1, 0, 2], behavior: "differs" }],
+  },
+  {
+    name: "a match in a helper changes an earlier read of the last capture",
+    source: `
+function search() { "abc".search(/(b)/); }
+const prior = RegExp.lastParen;
+search();
+console.log(prior);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
+    name: "an aliased computed RegExp read observes replaceAll",
+    source: `
+const R = RegExp;
+const key = "$2";
+"xy".replaceAll(/(x)(y)/g, "");
+const seen = R[key];
+console.log(seen);
+`,
+    reorders: [{ order: [0, 1, 3, 2, 4], behavior: "differs" }],
+  },
+  {
+    name: "no legacy observer: matching need not precede unrelated output",
+    source: `
+const found = /(a)/.test("a");
+console.log("independent");
+console.log(found);
+`,
+    reorders: [{ order: [1, 0, 2], behavior: "same", accepted: true }],
+  },
+  {
+    name: "a literal computed global definer in a skipped generator",
+    source: `
+function* install() { Object["defineProperty"](globalThis, "Array", { value: { isArray() { return false; } }, configurable: true }); yield 1; }
+install().next();
+const seen = Array.isArray([]);
+console.log(seen);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
     name: "a standard function called through a computed name",
     source: `
 const k = "defineProperty";

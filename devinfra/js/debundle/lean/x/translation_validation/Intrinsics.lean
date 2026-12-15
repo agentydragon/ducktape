@@ -27,8 +27,8 @@ units that read it. For Object/Reflect mutators the first argument can include n
 a spread. An unknown member of either retains this possibility through copies. A direct definition of a global
 with a literal name invalidates reads of the named intrinsic, even through a copy of the definer. The text
 scan recognizes direct local copies of intrinsics and their prototypes. It can still miss indirect aliases and computed calls
-in skipped code. Other limits: another script's patches, patches through values the world returned, and engine
-state such as `RegExp.$1` (see `effects/debug/p1_known_gaps`).
+in skipped code. Other limits: another script's patches and patches through values the world returned.
+The legacy RegExp dependency covers reads and possible matches visible in this analysis.
 
 **Premise P3: the world defines no hooks.** The world (the environment and every module outside the bundle) adds no
 accessor and no conversion hook (`valueOf`, `toString`, `Symbol.toPrimitive`) to an object the program made. So a
@@ -132,6 +132,9 @@ structure Summary where
   /-- the call reads or changes the environment (the console, the clock, a listener table): an effect that orders it
       against the other such effects. It does not run code of the program, and touches no object but the ones below. -/
   world : Bool := false
+  /-- May update the realm's legacy match state if a built-in match succeeds.
+      See legacyMatchAccess in Effects; this does not replace callback handling. -/
+  matchAttempt : Bool := false
   /-- positions the environment keeps: the objects there escape -/
   retains : List Nat := []
   /-- positions whose properties it reads, so that a getter the program defined runs (`Object.prototype.toString`
@@ -274,8 +277,8 @@ def table : Std.HashMap String Summary :=
       ("ReferenceError", { ret := inst "Error.prototype", readsContents := [2] }),
       ("Error.prototype.toString", { readsContents := [0] }),
       ("RegExp", { ret := inst "RegExp.prototype" }),
-      ("RegExp.prototype.test", { muts := [0], callsMethods := [(0, "exec", [1])] }),
-      ("RegExp.prototype.exec", { ret := freshPrims, muts := [0] }),
+      ("RegExp.prototype.test", { matchAttempt := true, muts := [0], callsMethods := [(0, "exec", [1])] }),
+      ("RegExp.prototype.exec", { matchAttempt := true, ret := freshPrims, muts := [0] }),
       -- web platform constructors that only allocate
       ("TextEncoder", { ret := inst "TextEncoder.prototype" }),
       ("TextDecoder", { ret := inst "TextDecoder.prototype" }),
@@ -329,12 +332,12 @@ def table : Std.HashMap String Summary :=
       ("prim.toPrecision", {}), ("prim.description", {}),
       -- a pattern that is an object with a `Symbol.search`, `split`, `match` or `replace` method gets the string. (`matchAll`
       -- returns an iterator, which has no model: no row)
-      ("prim.search", { muts := [1], callsMethods := [(1, "@@search", [0])] }),
-      ("prim.split", { ret := freshPrims, muts := [1], callsMethods := [(1, "@@split", [0, 2])] }),
-      ("prim.match", { ret := freshPrims, muts := [1], callsMethods := [(1, "@@match", [0])] }),
-      ("prim.replace", { calls := [2], muts := [1], callsMethods := [(1, "@@replace", [0, 2])] }),
+      ("prim.search", { matchAttempt := true, muts := [1], callsMethods := [(1, "@@search", [0])] }),
+      ("prim.split", { matchAttempt := true, ret := freshPrims, muts := [1], callsMethods := [(1, "@@split", [0, 2])] }),
+      ("prim.match", { matchAttempt := true, ret := freshPrims, muts := [1], callsMethods := [(1, "@@match", [0])] }),
+      ("prim.replace", { matchAttempt := true, calls := [2], muts := [1], callsMethods := [(1, "@@replace", [0, 2])] }),
       ("prim.replaceAll",
-        { calls := [2], muts := [1], callsMethods := [(1, "@@replace", [0, 2])] })]
+        { matchAttempt := true, calls := [2], muts := [1], callsMethods := [(1, "@@replace", [0, 2])] })]
 
 /-- Every own property of the standard objects, as `Path.member` (`prim.member` for what a string, number, boolean,
 symbol or bigint has), generated from Node by `effects/gen_members.mjs`. -/

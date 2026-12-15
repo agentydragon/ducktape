@@ -183,7 +183,7 @@ export function generateCases(seed) {
     return program(
       `RegExp.$${capture} via ${method}`,
       "regexp",
-      "P1",
+      undefined,
       [],
       `${make(`/(${a})(${b})/`, JSON.stringify(a + b))};`,
       `const seen = RegExp.$${capture};`

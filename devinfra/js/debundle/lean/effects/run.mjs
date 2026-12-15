@@ -36,7 +36,6 @@ const generatedGaps = process.argv.includes("--generated-known-gaps");
 // `generateCases(seed)` and `requiredFamilies`. A case without `premises` of its own gets those of its file.
 const knownGaps = {
   "./debug/general_known_gaps/cases.mjs": "intrinsic summaries",
-  "./debug/p1_known_gaps/cases.mjs": "P1",
   "../translation/debug/generator_findings/cases.mjs": "P3",
 };
 if ((auditGaps || generatedGaps) && (process.env.CASES || permutations || (auditGaps && generatedGaps)))

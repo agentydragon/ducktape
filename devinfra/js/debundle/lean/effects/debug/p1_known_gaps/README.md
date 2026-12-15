@@ -1,12 +1,11 @@
-# Known limit of premise P1
+# P1 regressions
 
-The remaining [case](cases.mjs) checks the legacy `RegExp.$1` state that
-`exec` writes. Reading it before the match changes Node’s output. The
-analysis needs to account for writes to the legacy statics by pattern
-operations and reads of the corresponding properties.
+The five original wrong accepts are checked in [the regular cases](../../cases.mjs):
+a computed mutator, spread forwarding, a copied intrinsic in skipped code,
+a definition on the global object and a read of `RegExp.$1` after a match.
+The [generated cases](../../../translation/testing/gen/implicit_calls.mjs)
+also exercise these families, requiring both the divergent reorder to be
+refused and the independent literal swap to be accepted.
 
-Run `bbr test //devinfra/js/debundle/lean/effects:effects_known_gaps_test`.
-A refusal means the limit is gone: promote the case to the
-[ordinary regressions](../../cases.mjs). That suite already covers computed
-and copied mutators, spread forwarding, direct aliases in skipped code and
-global binding definitions.
+Run `bbr test //devinfra/js/debundle/lean/effects:effects_cases_test //devinfra/js/debundle/lean/effects:effects_generated_known_gaps_test`.
+The [premise](../../README.md#premises) still applies beyond visible accesses.
