@@ -27,7 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -129,20 +128,14 @@ type Options struct {
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
-	if request.GetTarget().GetName() == "" {
-		if err := s.lifecycle.CheckResumeCaller(ctx); err != nil {
-			return nil, err
-		}
+	if err := s.lifecycle.CheckResumeCaller(ctx); err != nil {
+		return nil, err
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	request = proto.CloneOf(request)
-	request.Environment = nil
-	request.EnvironmentUid = ""
-	request.Target = target
-	return s.lifecycle.ResumeEnvironment(ctx, request)
+	return s.lifecycle.ResumeEnvironment(ctx, target, request.GetResumeToken())
 }
 
 // WakeEnvironment admits only a direct configured wake executor. The request's requester, never
@@ -156,27 +149,25 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	if !direct || !s.wakeExecutors.Has(executor.Caller.SPIFFEID) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
-	request = proto.CloneOf(request)
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	request.Environment = nil
-	request.EnvironmentUid = ""
-	request.Target = target
-	if direct, ok := request.GetRequester().(*environmentpb.WakeEnvironmentRequest_RequesterIdentityUid); ok {
-		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: direct.RequesterIdentityUid}}
-	} else if selector := request.GetRequesterIdentity(); selector != nil {
-		request.Requester = &environmentpb.WakeEnvironmentRequest_Identity{Identity: &identitypb.Identity{Uid: selector.GetUid()}}
-	}
-	if identity := request.GetIdentity(); identity != nil && identity.Name == "" {
-		name, err := s.identityName(identity.Uid)
+	var requester lifecycle.WakeCaller
+	switch subject := request.GetRequester().(type) {
+	case *environmentpb.WakeEnvironmentRequest_RequesterIdentityUid:
+		uid := subject.RequesterIdentityUid
+		name, err := s.identityName(uid)
 		if err != nil {
 			return nil, err
 		}
-		identity.Name = name
+		requester = lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: name, Uid: uid}}
+	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
+		requester = lifecycle.ServiceWakeCaller{SPIFFEID: subject.ServiceSpiffeId}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "requester is required")
 	}
-	return s.lifecycle.WakeEnvironment(ctx, request)
+	return s.lifecycle.WakeEnvironment(ctx, target, requester, request.GetExpectedWakeGeneration())
 }
 
 // environmentCaller is the effective subject for the read-only environment inventory methods.
@@ -650,51 +641,25 @@ func stringsOrEmpty(values []string) []string {
 
 var _ environmentpb.EnvironmentServiceServer = (*Service)(nil)
 
-// exactTarget fills omitted routing fields. The operation still checks the UID
-// against the live object, including when a caller supplied the name.
-func (s *Service) exactTarget(ctx context.Context, target *identitypb.EnvironmentTarget) (*identitypb.EnvironmentTarget, error) {
-	if target.GetUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "environment UID is required")
+// exactTarget resolves a routing name. Each operation rechecks the UID against the live object.
+func (s *Service) exactTarget(ctx context.Context, uid string) (*identitypb.EnvironmentTarget, error) {
+	if _, err := uuid.Parse(uid); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid environment UID")
 	}
-	if target.GetNamespace() != "" && target.GetNamespace() != s.namespace {
+	name, err := s.records.NameByUID(ctx, s.namespace, uid)
+	if apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
-	name := target.GetName()
-	if name == "" {
-		if _, err := uuid.Parse(target.GetUid()); err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid environment UID")
-		}
-		var err error
-		name, err = s.records.NameByUID(ctx, s.namespace, target.GetUid())
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "environment not found")
-		}
-		if err != nil {
-			return nil, status.Error(codes.Unavailable, "environment lookup failed")
-		}
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "environment lookup failed")
 	}
-	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: target.GetUid()}, nil
+	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: uid}, nil
 }
 
 type environmentRequest interface {
-	GetTarget() *identitypb.EnvironmentTarget
-	GetEnvironment() *environmentpb.EnvironmentSelector
 	GetEnvironmentUid() string
 }
 
 func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
-	target := request.GetTarget()
-	if selector := request.GetEnvironment(); selector != nil {
-		if target != nil {
-			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
-		}
-		target = &identitypb.EnvironmentTarget{Uid: selector.GetUid()}
-	}
-	if uid := request.GetEnvironmentUid(); uid != "" {
-		if target != nil {
-			return nil, status.Error(codes.InvalidArgument, "supply only one Environment selector")
-		}
-		target = &identitypb.EnvironmentTarget{Uid: uid}
-	}
-	return s.exactTarget(ctx, target)
+	return s.exactTarget(ctx, request.GetEnvironmentUid())
 }

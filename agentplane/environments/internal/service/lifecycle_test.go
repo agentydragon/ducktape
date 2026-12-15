@@ -307,7 +307,7 @@ func delegatedContextFor(t *testing.T, identity auth.Identity) context.Context {
 }
 
 func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmentRequest {
-	return &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(uid), ResumeToken: targetToken(uid, generation)}
+	return &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: uid, ResumeToken: targetToken(uid, generation)}
 }
 
 // delegatedResume has the Actions service resume the Sandbox on behalf of caller.
@@ -350,7 +350,7 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testSandboxUID, 4)
-	request.Target.Namespace = ""
+
 	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
 		delegatedContextFor(t, caller), request,
 	)
@@ -563,7 +563,7 @@ func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
-	request := &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(testSandboxUID)}
+	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID}
 	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), request)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted Identity delegation returned %v, want PermissionDenied", err)
@@ -612,7 +612,7 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 7), executionUID)
 	h := newHarness(t, objects, []string{peertls.AppURI})
-	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(testSandboxUID)})
+	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,7 +789,7 @@ func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
 	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 1)
 	objects := testObjects(t, sandbox, executionUID)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(1, serviceRequester(peertls.NotificationsURI)))
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 1)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP {
 		t.Fatalf("broker wake of requested stop = %+v, %v", assessment, err)
@@ -806,7 +806,7 @@ func TestWakeBrokerGrantRemainsAutomaticOnly(t *testing.T) {
 		t.Fatalf("broker automatic assessment = %+v, %v", assessment, err)
 	}
 	_, err = environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		directContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(testSandboxUID)},
+		directContext(t, peertls.NotificationsURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID},
 	)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("automatic wake broker explicit resume returned %v, want PermissionDenied", err)
@@ -834,7 +834,7 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 		return base.rows.RequestDeletion(ctx, current)
 	}, nil)
 	h := newPolicyHarness(t, policy, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(5, identityRequester(identity.Name, identity.UID)))
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}, 5)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED {
 		t.Fatalf("wake racing deletion = %+v, %v", assessment, err)
@@ -889,9 +889,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason {
 				t.Fatalf("AssessAutomaticWake = %+v, %v; want %v %v", assessment, err, tc.state, tc.reason)
 			}
-			response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(1, &environmentpb.WakeEnvironmentRequest{
-				Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: caller.Identity},
-			}))
+			response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), caller, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -926,7 +924,7 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 		return base.rows.WriteSpec(ctx, current)
 	}, nil)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -957,7 +955,7 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 	}, nil)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	rpc = environmentpb.NewEnvironmentServiceClient(h.conn)
-	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
 	assessment := response.GetWake()
 	// The explicit resume advanced the generation the automatic wake expected, so it writes nothing.
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED ||
@@ -979,7 +977,7 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 		func(context.Context) error { return errors.New("reply lost after the automatic write committed") },
 	)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.NotificationsURI}, 9)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || assessment.GetTargetGeneration() != 9 {
 		t.Fatalf("lost automatic reply = %+v, %v", assessment, err)

@@ -20,7 +20,7 @@ launcher and operator grants remain independent. Identity callers can list/get/w
 whose current acting Identity pin exactly matches their live name and UID. Recreating an Identity
 under the same name does not transfer access; the Sandbox must be explicitly rebound to the new UID.
 Credentials for the old UID are refused.
-Use `EnvironmentSelector{uid}` to select an exact Sandbox. A legacy target can also check namespace and name.
+Use `environment_uid` to select an exact Sandbox. Resolve a name with `GetEnvironmentByName` first.
 Absent, replaced and unauthorized targets
 remain `NOT_FOUND`.
 

@@ -41,12 +41,12 @@ func (s *Manager) AssessAutomaticWake(ctx context.Context, target *lifecycle.Tar
 
 func (s *Manager) ResumeEnvironment(
 	ctx context.Context,
-	request *environmentpb.ResumeEnvironmentRequest,
+	target *identitypb.EnvironmentTarget, token string,
 ) (*environmentpb.ResumeEnvironmentResponse, error) {
-	if request == nil || request.Target == nil {
+	if target == nil {
 		return nil, status.Error(codes.InvalidArgument, "target is required")
 	}
-	target := request.Target
+
 	if !lifecycle.ValidTarget(target) {
 		return nil, status.Error(codes.InvalidArgument, "target namespace, name and UID are required")
 	}
@@ -65,14 +65,14 @@ func (s *Manager) ResumeEnvironment(
 	if eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE {
 		return nil, s.policy.ResumeDenial(ctx, target, caller, eligibility)
 	}
-	if request.GetResumeToken() == "" && !operator {
+	if token == "" && !operator {
 		return nil, status.Error(codes.InvalidArgument, "resume_token is required")
 	}
-	if token := request.GetResumeToken(); token != "" && token != lifecycle.NewResumeToken(target, view.Spec.WakeGeneration) {
+	if token != "" && token != lifecycle.NewResumeToken(target, view.Spec.WakeGeneration) {
 		return stateChangedResponse(target, view, eligibility, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED), nil
 	}
 
-	resumeToken := request.GetResumeToken()
+	resumeToken := token
 	if resumeToken == "" {
 		// A direct operator may start a fresh intent without a Discovery token. Capture the
 		// observed generation anyway so conflict retries cannot silently advance a later one.
@@ -121,18 +121,9 @@ func (s *Manager) ResumeEnvironment(
 // denial and an unknown patch outcome, is a typed assessment rather than an RPC error.
 func (s *Manager) WakeEnvironment(
 	ctx context.Context,
-	request *environmentpb.WakeEnvironmentRequest,
+	target *identitypb.EnvironmentTarget, requester lifecycle.WakeCaller, generation int64,
 ) (*environmentpb.WakeEnvironmentResponse, error) {
-	var requester lifecycle.WakeCaller
-	switch named := request.GetRequester().(type) {
-	case *environmentpb.WakeEnvironmentRequest_Identity:
-		requester = lifecycle.IdentityWakeCaller{Identity: named.Identity}
-	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
-		requester = lifecycle.ServiceWakeCaller{SPIFFEID: named.ServiceSpiffeId}
-	default:
-		return nil, status.Error(codes.InvalidArgument, "requester is required")
-	}
-	wake, err := s.policy.ApplyReservedWake(ctx, request.GetTarget(), requester, request.GetExpectedWakeGeneration())
+	wake, err := s.policy.ApplyReservedWake(ctx, target, requester, generation)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}

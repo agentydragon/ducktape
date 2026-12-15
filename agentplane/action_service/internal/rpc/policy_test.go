@@ -138,7 +138,7 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) {
 	s := serve(t)
 	identity := s.otherCaller.Identity.Proto()
-	request := &action_servicepb.GetActionPolicyRequest{IdentitySelector: &identitypb.IdentitySelector{Uid: identity.Uid}}
+	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}
 	for _, tc := range []struct {
 		name, token string
 		operator    bool
@@ -176,6 +176,11 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 			}
 		})
 	}
+	legacy := &action_servicepb.GetActionPolicyRequest{}
+	legacy.ProtoReflect().SetUnknown([]byte{0x1a, 0x00}) // Retired field 3: empty Identity selector.
+	_, legacyErr := s.client.GetActionPolicy(as(t, otherCertificate), legacy)
+	wantCode(t, "retired selector cannot default to self", legacyErr, codes.InvalidArgument)
+
 	own, err := s.client.GetActionPolicy(as(t, otherCertificate), &action_servicepb.GetActionPolicyRequest{})
 	named, namedErr := s.client.GetActionPolicy(as(t, otherCertificate), request)
 	if err != nil || namedErr != nil || !proto.Equal(own, named) {
@@ -366,8 +371,8 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 	s := serve(t)
 	for name, request := range map[string]*action_servicepb.GetActionPolicyRequest{
-		"mixed Identity forms":          {Identity: s.caller.Identity.Proto(), IdentitySelector: &identitypb.IdentitySelector{Uid: s.caller.Identity.UID}},
-		"empty UID selector":            {IdentitySelector: &identitypb.IdentitySelector{}},
+		"mixed Identity forms":          {Identity: s.caller.Identity.Proto(), IdentityUid: proto.String(s.caller.Identity.UID)},
+		"empty UID selector":            {IdentityUid: proto.String("")},
 		"both selectors":                {Subject: accountView(callerAccount), Identity: s.caller.Identity.Proto()},
 		"no namespace":                  {Subject: &identitypb.ServiceAccount{Name: callerAccount.Name}},
 		"no ServiceAccount name":        {Subject: &identitypb.ServiceAccount{Namespace: testNamespace}},
@@ -529,8 +534,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
 		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
 		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"direct UID":                     {s.operatorToken, "?identityUid=" + identity.GetUid(), &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
-		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{IdentitySelector: &identitypb.IdentitySelector{Uid: identity.Uid}}},
+		"an Identity's, by an operator":  {s.operatorToken, "?identityUid=" + identity.GetUid(), &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
 	} {
 		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
 		answered := &action_servicepb.GetActionPolicyResponse{}
@@ -552,8 +556,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"an operator naming no account": {s.operatorToken, "", http.StatusBadRequest},
 		"a subject without a name":      {callerCertificate, "?subject.namespace=" + testNamespace, http.StatusBadRequest},
 		"an Identity without a UID":     {callerCertificate, "?identity.name=" + identity.GetName(), http.StatusBadRequest},
-		"mixed UID forms":               {callerCertificate, "?identityUid=" + identity.GetUid() + "&identitySelector.uid=" + identity.GetUid(), http.StatusBadRequest},
-		"mixed Identity forms":          {callerCertificate, named + "&identitySelector.uid=" + identity.GetUid(), http.StatusBadRequest},
+		"mixed Identity forms":          {callerCertificate, named + "&identityUid=" + identity.GetUid(), http.StatusBadRequest},
 		"both selectors":                {callerCertificate, account + "&" + strings.TrimPrefix(named, "?"), http.StatusBadRequest},
 	} {
 		if code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token); code != tc.code {

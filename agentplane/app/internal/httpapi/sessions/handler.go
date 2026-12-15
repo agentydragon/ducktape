@@ -80,10 +80,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 	}
 }
 
-func validateSessionIdentity(name, id string) (uuid.UUID, error) {
-	if name != "" && !reference.IsValidSandboxName(name) {
-		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
-	}
+func validateSessionID(id string) (uuid.UUID, error) {
 	parsed, err := canonicaluuid.Parse(id)
 	if err != nil {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "session_id must be a UUID")
@@ -94,7 +91,7 @@ func validateSessionIdentity(name, id string) (uuid.UUID, error) {
 func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessionRequest) (_ *apppb.CreateSessionResponse, routeErr error) {
 	ctx, span := observability.Start(ctx, "agentplane.session.create")
 	defer func() { observability.End(span, routeErr) }()
-	id, err := validateSessionIdentity(request.GetName(), request.GetSessionId())
+	id, err := validateSessionID(request.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -116,13 +113,10 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
 	target := sandbox.GetTarget()
-	if target.GetNamespace() != h.sandboxNamespace || !reference.IsValidSandboxName(target.GetName()) || (request.GetName() != "" && target.GetName() != request.GetName()) || target.GetUid() != request.GetSandboxUid() {
+	if target.GetNamespace() != h.sandboxNamespace || !reference.IsValidSandboxName(target.GetName()) || target.GetUid() != request.GetSandboxUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
-	if sandbox.GetIdentityName() == "" ||
-		(request.GetIdentityUid() == "" && (request.GetName() == "" || request.GetIdentityName() == "")) ||
-		(request.GetIdentityUid() != "" && request.GetIdentityUid() != sandbox.GetIdentityUid()) ||
-		(request.GetIdentityName() != "" && request.GetIdentityName() != sandbox.GetIdentityName()) {
+	if sandbox.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != sandbox.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.

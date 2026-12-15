@@ -167,7 +167,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
-		Identity: "agent", Preset: &preset, WakeOnSend: true,
+		Preset: &preset, WakeOnSend: true,
 		IdleSuspendAfter: durationpb.New(time.Minute), InboxTags: []string{"team-b", "team-a", "team-b"},
 	}
 	setCreateIdentityUID(t, access, request)
@@ -215,7 +215,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-sandbox", Template: "pod", Identity: identity.Name, IdentityUid: identity.UID,
+		Name: "created-sandbox", Template: "pod", ActingIdentityUid: identity.UID,
 	}
 	created, err := access.Create(t.Context(), request)
 	if err != nil {
@@ -228,14 +228,14 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 
 	successor := policy.CreateIdentityAndWait(t, identity.Name)
 	rebound := proto.CloneOf(request)
-	rebound.IdentityUid = successor.UID
+	rebound.ActingIdentityUid = successor.UID
 	if _, err := access.Create(t.Context(), rebound); !isConflict(err) {
 		t.Fatalf("same-name successor adopted the original create receipt: %v", err)
 	}
 }
 
 func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent", IdentityUid: "expected-uid"}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "expected-uid"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
 	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
 	if err != nil {
@@ -244,8 +244,17 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 	if !sameIntent(receipt, request, actor) {
 		t.Fatal("service could not retry its create")
 	}
+	// Older writers stored the name inside the request and the UID alongside it.
+	preCutover, err := json.Marshal(createIntent{
+		Actor:       &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID},
+		Request:     json.RawMessage(`{"name":"created-sandbox","template":"pod","identity":"agent"}`),
+		IdentityUID: "expected-uid",
+	})
+	if err != nil || !sameIntent(string(preCutover), request, actor) {
+		t.Fatalf("failed to recover pre-cutover receipt: %v", err)
+	}
 	nameOnly := proto.CloneOf(request)
-	nameOnly.IdentityUid = ""
+	nameOnly.ActingIdentityUid = ""
 	if sameIntent(receipt, nameOnly, actor) {
 		t.Fatal("a name-only retry adopted a receipt pinned to an Identity UID")
 	}
@@ -263,7 +272,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 	if sameIntent(string(legacy), request, actor) {
 		t.Fatal("service adopted legacy account receipt")
 	}
-	legacyRequestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutIdentityUID(request))
+	legacyRequestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +289,7 @@ func TestCreateIntentKeepsServiceActorsAndRefusesUnpinnedReceipts(t *testing.T) 
 }
 
 func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent", IdentityUid: "former"}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", ActingIdentityUid: "former"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
 	receipt, err := encodeCreateIntent(request, actor, "former")
 	if err != nil {
@@ -289,7 +298,7 @@ func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
 	if !sameIntent(receipt, request, actor) {
 		t.Fatal("the original UID could not recover its create receipt")
 	}
-	request.IdentityUid = "successor"
+	request.ActingIdentityUid = "successor"
 	if sameIntent(receipt, request, actor) {
 		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
@@ -298,12 +307,12 @@ func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
 func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 	access, _ := newAccess(t)
 	for _, tc := range []struct{ identity, uid string }{{"", ""}, {"missing-agent", "missing-uid"}} {
-		_, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Template: "pod", Identity: tc.identity, IdentityUid: tc.uid})
+		_, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "no-identity", Template: "pod", ActingIdentityUid: tc.uid})
 		if !isInvalid(err) {
 			t.Fatalf("Create naming Identity %q = %v, want InvalidSandboxError", tc.identity, err)
 		}
 	}
-	if _, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "missing-uid", Template: "pod", Identity: "agent"}); !isInvalid(err) {
+	if _, err := access.Create(context.Background(), &environmentpb.CreateEnvironmentRequest{Name: "missing-uid", Template: "pod"}); !isInvalid(err) {
 		t.Fatalf("Create without the selected Identity UID = %v, want InvalidSandboxError", err)
 	}
 	emptyPreset := ""
@@ -480,7 +489,7 @@ func isInvalid(err error) bool {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "unicode-sandbox", Template: "pod", Identity: "agent", Bootstrap: "echo '<b>&amp;</b> snowman ☃ 😀'",
+		Name: "unicode-sandbox", Template: "pod", Bootstrap: "echo '<b>&amp;</b> snowman ☃ 😀'",
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
@@ -491,7 +500,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
 	}
 	successor := proto.CloneOf(request)
-	successor.IdentityUid = "same-name-successor-uid"
+	successor.ActingIdentityUid = "same-name-successor-uid"
 	if _, err := access.Create(context.Background(), successor); !isConflict(err) {
 		t.Fatalf("retry for a same-name successor Identity = %v, want conflict", err)
 	}
@@ -534,7 +543,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "uncertain", Template: "pod", Identity: "agent",
+		Name: "uncertain", Template: "pod",
 		Bootstrap: "echo test\x00script", InboxTags: []string{"test\x00tag"},
 	}
 	setCreateIdentityUID(t, access, request)
@@ -573,7 +582,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				}
 				return nil
 			}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod", Identity: "agent"}
+			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}
 			setCreateIdentityUID(t, access, request)
 			target, err := access.Create(t.Context(), request)
 			if test.uncertain && test.replace {
@@ -598,7 +607,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 		recordstoretesting.Forget(t, rows.db, client.ObjectKeyFromObject(sandbox))
 		return context.DeadlineExceeded
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod", Identity: "agent"}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}
 	setCreateIdentityUID(t, access, request)
 	target, err := access.Create(t.Context(), request)
 	if target != nil || !errors.Is(err, context.DeadlineExceeded) {
@@ -616,11 +625,11 @@ func agentView(t *testing.T) *identitycache.Cache {
 
 func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.CreateEnvironmentRequest) {
 	t.Helper()
-	uid, found, err := access.identities.GetIdentityUID(t.Context(), request.GetIdentity())
+	uid, found, err := access.identities.GetIdentityUID(t.Context(), "agent")
 	if err != nil || !found || uid == "" {
-		t.Fatalf("read Identity %q for create request: UID %q, found %t, error %v", request.GetIdentity(), uid, found, err)
+		t.Fatalf("read Identity %q for create request: UID %q, found %t, error %v", "agent", uid, found, err)
 	}
-	request.IdentityUid = uid
+	request.ActingIdentityUid = uid
 }
 
 func TestMain(m *testing.M) {
