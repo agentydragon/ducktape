@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot
 
 @[expose] public section
@@ -46,10 +47,10 @@ theorem SetKey.engineError_unrepresented (kind : ErrorKind) (message : String) :
 
 def readSet : Val → M W (List SetKey)
   | .obj address => do
-    let some entries := (← getNonProxyObj address).setData | throwErr .type "incompatible Set receiver"
+    let some entries := (← getNonProxyObj address).setData | Error.raiseType "incompatible Set receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
-  | _ => throwErr .type "incompatible Set receiver"
+  | _ => Error.raiseType "incompatible Set receiver"
 
 def setAdd (receiver value : Val) : M W Val :=
   match receiver with
@@ -64,7 +65,7 @@ def setAdd (receiver value : Val) : M W Val :=
         pure (.obj address)
     | none => unknown "Set.add requires a represented key"
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
-  | _ => throwErr .type "incompatible Set receiver"
+  | _ => Error.raiseType "incompatible Set receiver"
 
 def setHas (receiver value : Val) : M W Val := do
   let entries ← readSet receiver
@@ -77,10 +78,10 @@ def setSize (receiver : Val) : M W Val := do
 
 def readMap : Val → M W (List (SetKey × Val))
   | .obj address => do
-    let some entries := (← getNonProxyObj address).mapData | throwErr .type "incompatible Map receiver"
+    let some entries := (← getNonProxyObj address).mapData | Error.raiseType "incompatible Map receiver"
     pure entries
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
-  | _ => throwErr .type "incompatible Map receiver"
+  | _ => Error.raiseType "incompatible Map receiver"
 
 def mapHas (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
@@ -126,10 +127,10 @@ def valueAtCursor (brand : ValueIteratorBrand) (source : Addr) (index : Nat) : M
 
 /-- Resume a value iterator. Exhaustion permanently drops the source. -/
 def valueIteratorNext (brand : ValueIteratorBrand) (receiver : Val) : M W Val := do
-  let .obj a := receiver | throwErr .type "incompatible iterator receiver"
+  let .obj a := receiver | Error.raiseType "incompatible iterator receiver"
   let obj ← getNonProxyObj a
-  let some cursor := obj.mapValueCursor | throwErr .type "incompatible iterator receiver"
-  if cursor.brand ≠ brand then return ← throwErr .type "incompatible iterator receiver"
+  let some cursor := obj.mapValueCursor | Error.raiseType "incompatible iterator receiver"
+  if cursor.brand ≠ brand then return ← Error.raiseType "incompatible iterator receiver"
   let some source := cursor.source | iteratorResult .undef true
   match ← valueAtCursor brand source cursor.index with
   | some value =>
@@ -163,20 +164,20 @@ def mapSet (receiver key value : Val) : M W Val :=
       pure (.obj address)
     | none => unknown "Map.set requires a represented key"
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
-  | _ => throwErr .type "incompatible Map receiver"
+  | _ => Error.raiseType "incompatible Map receiver"
 
 /-- Weak keys can be compared with a supplied address, never retrieved.
 Only modeled object keys can be inserted by the supported constructor. -/
 def weakSetHas (receiver value : Val) : M W Val :=
   match receiver with
   | .obj address => do
-    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    let some keys := (← getNonProxyObj address).weakSetData | Error.raiseType "incompatible WeakSet receiver"
     match value with
     | .obj key => pure (.bool (keys.contains key))
     | .host _ | .error .. => unknown "WeakSet.has requires a represented key"
     | _ => pure (.bool false)
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
-  | _ => throwErr .type "incompatible WeakSet receiver"
+  | _ => Error.raiseType "incompatible WeakSet receiver"
 
 /-- [WeakSet.prototype.add](https://tc39.es/ecma262/#sec-weakset.prototype.add) checks the brand,
 then [CanBeHeldWeakly](https://tc39.es/ecma262/#sec-canbeheldweakly). Symbols that can be held
@@ -184,18 +185,18 @@ weakly are not modeled keys. -/
 def weakSetAdd (receiver value : Val) : M W Val :=
   match receiver with
   | .obj address => do
-    let some keys := (← getNonProxyObj address).weakSetData | throwErr .type "incompatible WeakSet receiver"
+    let some keys := (← getNonProxyObj address).weakSetData | Error.raiseType "incompatible WeakSet receiver"
     match value with
     | .obj key =>
       if keys.contains key then pure receiver
       else do
         writeObj address fun o => {o with kind := .weakSet (keys ++ [key])}
         pure receiver
-    | .symbol (.registered _) => throwErr .type "invalid value used in weak set"
+    | .symbol (.registered _) => Error.raiseType "invalid value used in weak set"
     | .host _ | .error .. | .symbol _ => unknown "WeakSet.add requires a represented key"
-    | _ => throwErr .type "invalid value used in weak set"
+    | _ => Error.raiseType "invalid value used in weak set"
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
-  | _ => throwErr .type "incompatible WeakSet receiver"
+  | _ => Error.raiseType "incompatible WeakSet receiver"
 
 /-- Synchronous methods of the modeled collections, identified by the function
 value read from the heap, independent of the property used to reach it. -/

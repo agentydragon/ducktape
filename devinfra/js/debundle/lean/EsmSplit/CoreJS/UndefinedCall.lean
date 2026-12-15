@@ -34,10 +34,15 @@ theorem bind_throws {env : Env} {s : State w} {callee : Name} {names : List Name
     (kind : DeclKind) (pattern : BindingPattern) (tail : List Stmt) (n : Nat) :
     execStmts (n + names.length + 4) env
         (.bind kind pattern (.call (.var callee) (names.map Expr.var)) :: tail) s =
-      .throw (.error .type "not a function") s := by
-  obtain ⟨_, args⟩ := arguments names reads n
+      Error.raiseType "not a function" s := by
+  obtain ⟨vs, args⟩ := arguments names reads n
   simp only [execStmts, execStmt, evalExpr, continueBody, directExprCall, M.bind_apply, undef, args]
-  rfl
+  have fails : callFn (n + names.length + 1) .undef .undef vs s =
+      Error.raiseType "not a function" s := by rfl
+  rw [fails]
+  cases hp : Error.prototype? w.errorRealm (some .type) <;>
+    cases row : s.heap[s.region]? <;>
+    simp only [Error.raiseType, hp, M.bind_apply, alloc, row, throwVal, throwErr]
 
 private theorem arguments_fuel {env : Env} {s : State w} (names : List Name)
     (reads : ∀ x ∈ names, ∃ v, readVar env x s = .ok v s) (n : Nat) (low : n ≤ names.length) :
@@ -92,7 +97,7 @@ structure Guard (body : List Stmt) where
     readVar env callee s = .ok .undef s →
     (∀ x ∈ arguments, ∃ v, readVar env x s = .ok v s) → ∀ fuel,
     execStmts fuel env body s =
-      if arguments.length + 4 ≤ fuel then .throw (.error .type "not a function") s else .fuel
+      if arguments.length + 4 ≤ fuel then Error.raiseType "not a function" s else .fuel
 
 def check? : (body : List Stmt) → Option (Guard body)
   | .bind kind pattern (.call (.var callee) args) :: tail => do
@@ -120,7 +125,7 @@ structure MethodGuard (body : List Stmt) where
     readVar env callee t = .ok .undef t →
     (∀ x ∈ arguments, ∃ v, readVar env x t = .ok v t) → ∀ fuel,
     execStmts fuel env body s =
-      if arguments.length + 5 ≤ fuel then .throw (.error .type "not a function") t else .fuel
+      if arguments.length + 5 ≤ fuel then Error.raiseType "not a function" t else .fuel
 
 /-- Recognize an empty local declaration followed by a checked binding call. -/
 def methodGuard? : (body : List Stmt) → Option (MethodGuard body)

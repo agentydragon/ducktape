@@ -307,6 +307,43 @@ private def checkEngineErrorBoundary : IO Unit := do
       throw (IO.userError "engine error inspection stopped for the wrong reason")
   | _ => throw (IO.userError "engine error property inspection crossed its boundary")
 
+private def checkTypeErrors (snapshot : ErrorRealmSnapshot) (proto : Addr) : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some snapshot }
+  let state := { initialState w 1 [] with region := 1 }
+  let env : Env := ⟨[], .undef, none⟩
+  let call := callFn (W := w) 100
+  let fail := Expr.call .undef []
+  let .throw (.obj a) first := evalExpr 100 env fail state |
+    throw (IO.userError "a bad call did not throw an object")
+  unless (first.objAt a).any (·.proto == some proto) &&
+      dataIs (first.objAt a) "message" (.str "not a function") true false true do
+    throw (IO.userError "wrong realm or message descriptor")
+  let .ok (.str "TypeError") _ := getProp call (.obj a) (.str "name") first |
+    throw (IO.userError "missing inherited error name")
+  let .throw (.obj b) second := evalExpr 100 env fail first |
+    throw (IO.userError "second call did not throw")
+  unless a != b && dataIs (second.objAt a) "message" (.str "not a function") true false true do
+    throw (IO.userError "same payload reused an object")
+  let .ok scope ready := declare env [("saved", ⟨some .undef, true⟩)] state |
+    throw (IO.userError "could not prepare catch")
+  let rethrow := Stmt.tryCatch (.expr fail) (some "caught") (.block [
+    .expr (.assign (.var "saved") (.var "caught")), .throw (.var "caught")])
+  let .throw (.obj escaped) after := execStmt 100 scope rethrow ready |
+    throw (IO.userError "missing rethrow")
+  let .ok (.obj saved) _ := readVar scope "saved" after |
+    throw (IO.userError "catch did not save its error")
+  unless escaped == saved do throw (IO.userError "catch changed the thrown identity")
+  let .unknown (.model _) _ := getProp call (.obj escaped) (.str "stack") after |
+    throw (IO.userError "stack inspection must stop")
+  for op in [call (.host IntrinsicName.symbolKeyFor) .undef [.num 1],
+      call (.host IntrinsicName.throwTypeError) .undef [], weakSetAdd .null .undef,
+      mapGet .null .undef, setHas .null .undef, integerViewGetter "byteLength" .null,
+      integrityCall (.isExtensible true) .null] do
+    let .throw (.obj addr) t := op state | throw (IO.userError "expected a native TypeError")
+    unless (t.objAt addr).any (·.proto == some proto) do throw (IO.userError "wrong built-in prototype")
+  let .unknown (.model _) _ := attempt (evalExpr 100 env fail) { state with region := state.heap.size } |
+    throw (IO.userError "allocation failure became catchable")
+
 def main : IO Unit := do
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
@@ -336,6 +373,9 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  checkTypeErrors .node (errorFamilyProto true (some .type))
+  checkTypeErrors .standard (errorFamilyProto false (some .type))
+  checkTypeErrors .chromium (nativeErrorProto .type)
   checkErrorTargets
   checkConstructionBoundaries
   match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with

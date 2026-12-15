@@ -97,7 +97,7 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
 def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
-  if name == IntrinsicName.throwTypeError then throwErr .type "strict arguments callee"
+  if name == IntrinsicName.throwTypeError then Error.raiseType "strict arguments callee"
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
