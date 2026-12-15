@@ -2,8 +2,8 @@ module
 
 public import Operations.DisplayMove
 public import Operations.GraphTrace
+public import Operations.MachineCheckpoint
 public import Operations.SelectorRealization
-public import EsmSplit.CoreJS.Transition
 
 @[expose] public section
 
@@ -91,14 +91,6 @@ theorem linked (staged : Staged sources excluded attempts run failed plan tree a
     exact lookup_of_mem mem fun _ other => nodup_keys keys other mem
   exact ⟨published, result, keys, kept live, kept alias, distinct⟩
 
-/-- The production runner drains only a normal return. In particular,
-a refused host call leaves the pending queue for a later host checkpoint. -/
-private theorem drain (p : Program) :
-    Machine.runProgram true w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
-  simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-  cases link p (initialState w p.regions d) <;> rfl
-
 /-- Instantiate a pre-drain proof on the actual staged decoder result.
 The equality transfers every outcome but supplies no progress on its own. -/
 theorem transfer (staged : Staged sources excluded attempts run failed plan tree actual)
@@ -112,7 +104,7 @@ theorem transfer (staged : Staged sources excluded attempts run failed plan tree
       Machine.runProgram true w plan.names.state.startupDisplay fuel output := by
   rw [staged.installed full] at read
   cases read
-  exact ⟨same, by rw [drain, drain, same]⟩
+  exact ⟨same, MachineCheckpoint.transfer same⟩
 
 /-- One real heap. Require the handed object itself at the callback alias
 and the captured mutable cell itself at the live export. -/
@@ -240,7 +232,7 @@ theorem checkpoint (staged : Staged sources excluded attempts run failed plan tr
       | some e => .throw e.val s := by
   have reached := (transfer staged full read same).1.symm.trans hit
   refine ⟨(retained staged full).1, linked staged full read l r member names, v.reads, reached, ?_⟩
-  rw [drain, reached]
+  rw [MachineCheckpoint.finish, reached]
   cases thrown <;> rfl
 
 end EsmSplit.Approaches.Operations.SelectorBindings

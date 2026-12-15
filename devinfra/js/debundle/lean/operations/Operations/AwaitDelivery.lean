@@ -1,6 +1,6 @@
 module
 
-public import Operations.Reference
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.MachineJob
 
 @[expose] public section
@@ -144,23 +144,14 @@ def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : Stat
 
 
 def ending (error : Option Val) (s t : State w) : Res w Unit :=
-  match error with
-  | none => .ok () t
-  | some v => .throw v s
+  MachineCheckpoint.ending error s t
 
 /-- On refusal the second state belongs only to an explicit host checkpoint. -/
 theorem Delivered.machine {view : Projection w} {value : Val} {error : Option Val}
     (e : Delivered fuel view value i s t)
     (paused : beforeJobs w d fuel p = ending error s s) :
-    Machine.runProgram true w d fuel p = ending error s t := by
-  have close : Machine.runProgram true w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
-    simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-    cases link p (initialState w p.regions d) <;> rfl
-  rw [close, paused]
-  cases error with
-  | none => exact e.drain
-  | some _ => rfl
+    Machine.runProgram true w d fuel p = ending error s t :=
+  MachineCheckpoint.of_drain paused e.drain
 
 def At (w : World) (d : Display) (fuel : Nat) (p : Program) (view : Projection w)
     (error : Option Val) (value : Val) (i : Ids) : Prop :=
@@ -169,12 +160,12 @@ def At (w : World) (d : Display) (fuel : Nat) (p : Program) (view : Projection w
 
 def checkpoint (r : Res w Unit) (error : Option Val) :
     Except String { s : State w // r = ending error s s } :=
-  match r, error with
-  | .ok () s, none => .ok ⟨s, rfl⟩
-  | .throw v s, some expected =>
-    if h : v = expected ∧ v.engineError = false then .ok ⟨s, by rw [h.1]; rfl⟩
-    else .error "unexpected exception"
-  | _, _ => .error "missing checkpoint"
+  match MachineCheckpoint.select r error with
+  | .ok reached => .ok ⟨reached.paused, reached.hit⟩
+  | .error _ =>
+    match r, error with
+    | .throw .., some _ => .error "unexpected exception"
+    | _, _ => .error "missing checkpoint"
 
 def inspect (w : World) (d : Display) (fuel : Nat) (p : Program) (view : Projection w)
     (error : Option Val) (value : Val) :

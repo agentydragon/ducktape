@@ -1524,7 +1524,7 @@ lean_library(
     srcs = ["Operations/AwaitDelivery.lean"],
     module_system = True,
     deps = [
-        ":operations_reference",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean:corejs_machine_job",
     ],
 )
@@ -2372,11 +2372,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_checkpoint",
+    testonly = False,
+    srcs = ["Operations/MachineCheckpoint.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_transition",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_checkpoint_axioms_test",
+    modules = ["Operations.MachineCheckpoint"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCheckpoint.finish",
+        "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
+        "EsmSplit.Approaches.Operations.MachineCheckpoint.production",
+        "EsmSplit.Approaches.Operations.MachineCheckpoint.of_drain",
+        "EsmSplit.Approaches.Operations.MachineCheckpoint.select",
+    ],
+    deps = [":operations_machine_checkpoint"],
+)
+
+lean_library(
     name = "operations_machine_sites",
     testonly = False,
     srcs = ["Operations/MachineSites.lean"],
     module_system = True,
-    deps = [":operations_reference"],
+    deps = [":operations_machine_checkpoint"],
 )
 
 lean_proof_test(
@@ -2492,7 +2516,7 @@ lean_library(
     srcs = ["Operations/MachineFamily.lean"],
     module_system = True,
     deps = [
-        ":operations_reference",
+        ":operations_machine_checkpoint",
         ":operations_suspend_exchange",
     ],
 )
@@ -3102,8 +3126,8 @@ lean_library(
     deps = [
         ":operations_display_move",
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         ":operations_selector_realization",
-        "//devinfra/js/debundle/lean:corejs_transition",
     ],
 )
 

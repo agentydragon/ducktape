@@ -1,7 +1,7 @@
 module
 
 public import Operations.SuspendExchange
-public import Operations.Reference
+public import Operations.MachineCheckpoint
 
 @[expose] public section
 
@@ -142,9 +142,8 @@ def check (p q : Program) : Except String (Checked p q) := do
 
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
     Machine.runProgram true w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
-  simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-  cases link p (initialState w p.regions d) <;> rfl
+      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) :=
+  MachineCheckpoint.finish w d fuel p
 
 namespace Checked
 
@@ -153,8 +152,8 @@ variable (c : Checked p q)
 include c
 
 theorem run (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q := by
-  rw [finish, finish, c.before]
+    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
+  MachineCheckpoint.transfer (c.before w d n)
 
 theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
     beforeJobs w d fuel p = beforeJobs w d fuel q := by
@@ -170,9 +169,7 @@ end Checked
 /-- A throw returns the synchronous state, even when a later host
 checkpoint drains jobs. Normal startup includes that drain. -/
 def ending (error : Option Val) (paused final : State w) : Res w Unit :=
-  match error with
-  | none => .ok () final
-  | some e => .throw e paused
+  MachineCheckpoint.ending error paused final
 
 structure Observed (p : Program) (w : World) (d : Display) (fuel : Nat)
     (error : Option Val) (paused final : State w) : Prop where
@@ -186,12 +183,8 @@ variable {error : Option Val} {paused final : State w}
 theorem observe (user : ∀ e, error = some e → e.engineError = false)
     (hit : beforeJobs w d fuel p = ending error paused paused)
     (drain : Machine.drainJobs fuel fuel paused = .ok () final) :
-    Observed p w d fuel error paused final := by
-  refine ⟨user, hit, drain, ?_⟩
-  rw [finish, hit]
-  cases error with
-  | none => exact drain
-  | some => rfl
+    Observed p w d fuel error paused final :=
+  ⟨user, hit, drain, MachineCheckpoint.of_drain hit drain⟩
 
 /-- Transport any facts about the two states without re-running the
 candidate, including identities across the host checkpoint. -/
@@ -213,24 +206,12 @@ violations, fuel exhaustion and an incomplete job drain. -/
 def Checked.branch (c : Checked p q) (w : World) (d : Display) (fuel : Nat)
     (error : Option Val) : Except String (Branch p q w d fuel error) := do
   let .isTrue bound := (inferInstance : Decidable (8 ≤ fuel)) | throw "insufficient machine bound"
-  let finishBranch (s : State w) (user : ∀ e, error = some e → e.engineError = false)
-      (hit : beforeJobs w d fuel p = ending error s s) :
-      Except String (Branch p q w d fuel error) :=
-    match drain : Machine.drainJobs fuel fuel s with
-    | .ok () t =>
-      let source := observe user hit drain
-      .ok ⟨s, t, source, c.transfer bound source⟩
-    | _ => .error "incomplete checkpoint"
-  match hit : beforeJobs w d fuel p with
-  | .ok () s =>
-    if normal : error = none then
-      finishBranch s (by simp [normal]) (by rw [normal]; exact hit)
-    else throw "expected a throw"
-  | .throw e s =>
-    if raised : error = some e ∧ e.engineError = false then
-      finishBranch s (by simp [raised.1, raised.2]) (by rw [raised.1]; exact hit)
-    else throw "unexpected or opaque exception"
-  | _ => throw "incomplete startup"
+  let reached ← MachineCheckpoint.select (beforeJobs w d fuel p) error
+  match drain : Machine.drainJobs fuel fuel reached.paused with
+  | .ok () t =>
+    let source := observe reached.user reached.hit drain
+    return ⟨reached.paused, t, source, c.transfer bound source⟩
+  | _ => throw "incomplete checkpoint"
 
 end EsmSplit.Approaches.Operations.MachineFamily
 
