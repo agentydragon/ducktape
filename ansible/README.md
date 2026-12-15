@@ -1,14 +1,13 @@
-## To install roles and collections
+## To install roles
 
 ```bash
 cd ansible
 ansible-galaxy role install -r requirements.yaml
-ansible-galaxy collection install -r requirements.yaml
 ```
 
-Roles and collections install into the default `~/.ansible/roles` and
-`~/.ansible/collections` paths so third-party content never lands in
-`ansible/`.
+Roles install into the default `~/.ansible/roles` so third-party content never
+lands in `ansible/`. Collections (`community.general`) come bundled with the full
+`ansible` package.
 
 ## To deploy Atlas
 

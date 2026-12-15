@@ -161,17 +161,7 @@
         group: root
       tags: [users, ssh]
 
-    # ssh-mcp (cluster/k8s/ssh-mcp) targets this account's SSH access separately from root, with
-    # its own dedicated key -- see ssh_keys/atlas-mcp-agentydragon.pub. Uses
-    # ansible.posix.authorized_key (idempotent add) rather than the copy pattern above: unlike
-    # root's authorized_keys, which this playbook already fully owns, this session does not know
-    # what agentydragon's authorized_keys on atlas already contains, and must not overwrite it.
-    - name: Authorize ssh-mcp's dedicated key for agentydragon
-      ansible.posix.authorized_key:
-        user: "{{ my_user }}"
-        key: "{{ lookup('file', playbook_dir ~ '/../ssh_keys/atlas-mcp-agentydragon.pub') }}"
-        state: present
-      tags: [users, ssh]
+    # agentydragon's authorized_keys belongs to Home Manager (nix/home/hosts/atlas.nix).
 
     - name: Allow input group access to /dev/uinput
       ansible.builtin.copy:

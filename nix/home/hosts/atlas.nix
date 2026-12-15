@@ -30,10 +30,12 @@ in
   # Atlas runs on Proxmox VE (Debian-based), not NixOS — no users.users.*.openssh module.
   # home-manager has no authorized_keys option (nix-community/home-manager#4327).
   # home.file creates as 0444 which satisfies sshd (requires not group/world-writable).
+  # atlasMcpAgentydragon: ssh-mcp's (cluster/k8s/ssh-mcp) dedicated key for this account.
   home.file.".ssh/authorized_keys".text = with keys; ''
     ${atlas}
     ${wyrm2}
     ${rugged}
+    ${atlasMcpAgentydragon}
   '';
 
   ducktape.aiquota.enable = true;
