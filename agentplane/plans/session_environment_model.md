@@ -286,7 +286,7 @@ Current behavior: [native Sessions](https://github.com/agentydragon/ducktape/blo
 
 ## Identify globally; resolve placement
 
-Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. Whether placement generations are needed and their precise representation remain implementation questions.
+Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. The [fixed-host rollout](#session-placement-rollout) records generation one and checks it during delivery.
 
 Every Session-targeted command requires a Dispatcher Session record; the record establishes the
 Session to address but is not itself permission to send or wake. When deletion races accepted work,
@@ -321,7 +321,7 @@ within its harness and store; it grants no authority. Central commands route to 
 sampler scope, resolving a named attachment only when an operation needs one.
 
 **Gap to the target:** `CreateSession` still requires an exact environment, including for a
-central Session, and there is no placement generation. Existing native Runtime IDs also allow
+central Session. Placements remain fixed at generation one. Existing native Runtime IDs also allow
 non-UUID strings, so preserving existing identities needs a deliberate transition or alias policy.
 
 - **One placement authority:** the directory is the source of truth for UUID → assigned Session owner and placement generation. That owner is the authority for harness/store/native mapping. Do not let two independently writable records each claim they select the current owner.
@@ -932,7 +932,8 @@ future zero-Environment path has shipped.
 **2. Resolve Session UUIDs to an authoritative placement.**
 
 The Dispatcher Session directory, typed native/central placement and Session-ID command routing
-are implemented. Remaining: a placement generation, routing central Sessions to a stable sampler
+are implemented, including generation checks for fixed hosts. Remaining: fencing in-flight
+requests across reassignment, routing central Sessions to a stable sampler
 scope rather than a fixed executor environment, and a review of the separate database-independent
 integration-tier idea on its own merits. Preserve native UID checks, same-ID idempotency, caller
 authority, queued-versus-owner admission, and existing Sessions. Do not guess an owner from a mutable
