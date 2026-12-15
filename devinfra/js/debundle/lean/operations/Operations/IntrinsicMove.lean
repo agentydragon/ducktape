@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.WritableGlobal
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
@@ -130,13 +131,6 @@ theorem raised {p d n site l tail} {s mid : State w} {reason : Val}
   rw [cut.runProgram]
   simp only [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, answer]
 
-/-- Successful outcomes only. In particular neither unknown nor fuel is
-a proof of a completed interaction. -/
-def ending (result : Except Val Unit) (s : State w) : Res w Unit :=
-  match result with
-  | .ok () => .ok () s
-  | .error e => .throw e s
-
 /-- Match the result, writes (including the heap, cells and globals), and
 the complete effect state. A call that throws bypasses the suffix. -/
 def Transfer (p q : Program) (d : Display) (n : Nat) (site : TerminalCall)
@@ -145,10 +139,10 @@ def Transfer (p q : Program) (d : Display) (n : Nat) (site : TerminalCall)
   let answer := callFn (n + 2) site.callee .undef [site.argument] s
   AtCall q d n site l tail s ∧
   (∀ e mid, answer = .throw e mid → both (.throw e mid)) ∧
-  (∀ value mid ctor method a b receiver result final, answer = .ok value mid →
+  (∀ value mid ctor method a b receiver error final, answer = .ok value mid →
     Fresh l (put mid site.result value) ctor method a b receiver →
     run callFn (n + 4) tail (put (put (put mid site.result value) a ctor) b method) =
-      ending result final → both (ending result final))
+      MachineCheckpoint.ending error final final → both (MachineCheckpoint.ending error final final))
 
 /-- A strict log (including any final rename) identifies the reread
 installation. For every world and reached call, the target has the very
@@ -176,7 +170,7 @@ theorem installed {ps entry input} {state next : GraphState} {ops : List Operati
     refine ⟨target, ?_, ?_⟩
     · intro e mid reply
       exact ⟨raised cut reply, raised target reply⟩
-    · intro v mid ctor method a b receiver result final reply live done
+    · intro v mid ctor method a b receiver error final reply live done
       exact ⟨(returned cut reply live).trans done, (returned target reply live).trans done⟩
 
 
@@ -212,8 +206,9 @@ theorem hoistGlobal {s t : State w} {kind : IntegerViewKind} {env : Env}
 the export and all effects of normal or exceptional completion. -/
 def Observed {p : Program} {d : Display} (link : CheckedLink p w d)
     (n : Nat) (entry name : String) (cell : Addr) (value : Val)
-    (result : Except Val Unit) (final : State w) : Prop :=
-  CoreJS.runProgram w d (n + 4) p = ending result final ∧
+    (error : Option Val) (final : State w) : Prop :=
+  (∀ e, error = some e → e.engineError = false) ∧
+  CoreJS.runProgram w d (n + 4) p = MachineCheckpoint.ending error final final ∧
     ∃ cells, EntryExports.resolve entry link.linked = .ok cells ∧ (name, cell) ∈ cells ∧
       (final.cellAt cell).bind (·.value) = some value
 
@@ -226,9 +221,9 @@ theorem Transfer.observed {p q d n site l tail originals} {s : State w}
     (source : CheckedLink p w d) (target : CheckedLink q w d)
     {entry : CoreJS.Module} (present : entry ∈ originals)
     {cells : EntryExports.Bindings} (resolved : EntryExports.resolve entry.name source.linked = .ok cells)
-    (name : Name) (cell : Addr) (value : Val) (result : Except Val Unit) (final : State w) :
-    Observed source n entry.name name cell value result final ↔
-      Observed target n entry.name name cell value result final := by
+    (name : Name) (cell : Addr) (value : Val) (error : Option Val) (final : State w) :
+    Observed source n entry.name name cell value error final ↔
+      Observed target n entry.name name cell value error final := by
   obtain ⟨published, output, perm⟩ := exports source target entry present cells resolved
   unfold Observed
   rw [cut.runProgram, transfer.1.runProgram, resolved, output]

@@ -82,7 +82,7 @@ private def probe (w : World) {p q : Program} {d : Display}
             have live : Fresh l after ctor method a b iter := ⟨ids.1, ids.2.1, glob, ids.2.2, next⟩
             match done : DirectCallSchedule.run callFn (n + 4) rest (put (put after a ctor) b method) with
             | .ok () final =>
-              have _ends := replies.2.2 v mid ctor method a b iter (.ok ()) final answer live done
+              have _ends := replies.2.2 v mid ctor method a b iter none final answer live done
               let target := (← IO.ofExcept (checkLink q)).forWorld w d
               for scope in [source.linked, target.linked] do
                 let cells ← IO.ofExcept (EntryExports.resolve "entry.mjs" scope)
