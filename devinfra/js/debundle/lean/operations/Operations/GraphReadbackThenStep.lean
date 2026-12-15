@@ -87,14 +87,14 @@ def runThenFulfillmentHead {w : World} (fuel : Nat)
     unknown "the then capability did not fulfill its own Promise with undefined"
   pure (promise, result)
 
-/-- Run the checked synchronous startup and then the one supported FIFO head.
+/-- Run the checked machine to the pre-drain checkpoint and then the one supported FIFO head.
 Startup failures retain their original result; only a normal completed startup
 reaches the bounded job step. -/
 def runCheckedStartupThenHead (w : World)
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool)
     (display : Display) (fuel : Nat) (program : Program) : Res w (Addr × Val) :=
-  match runProgram w display fuel program with
+  match beforeJobs w display fuel program with
   | .ok () state => runThenFulfillmentHead fuel validCapabilityFor validHandlerFor state
   | .throw value state => .throw value state
   | .unknown why state => .unknown why state
@@ -122,7 +122,7 @@ theorem runDecodedStartupThenHead_eq_of_traceReadback
     {module : String} {cell : Addr} {final : State w}
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool)
-    (sourceRun : runProgram w display fuel source = .ok () final)
+    (sourceRun : beforeJobs w display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cell final (.ok ()) (readCell cell final)) :
@@ -140,11 +140,12 @@ theorem runCheckedStartupThenHead_eq_of_match {w : World} {before after : Progra
     {fuel : Nat} {final : State w}
     (validCapabilityFor : State w → Addr → PromiseCapability → Bool)
     (validHandlerFor : State w → Addr → Bool)
-    (matched : EsmSplit.Approaches.Operations.StartupMatch before after w display fuel final) :
+    (matched : beforeJobs w display fuel before = .ok () final ∧
+      beforeJobs w display fuel after = .ok () final) :
     runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel before =
       runCheckedStartupThenHead w validCapabilityFor validHandlerFor display fuel after := by
   unfold runCheckedStartupThenHead
-  rw [matched.source, matched.candidate]
+  rw [matched.1, matched.2]
 
 end EsmSplit.Approaches.Operations
 

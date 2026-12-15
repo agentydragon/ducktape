@@ -83,7 +83,7 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
 /-- A startup throw is never interpreted as a reaction throw. -/
 def run (w : World) (valid : State w → Addr → PromiseCapability → Bool) (cells : Cells)
     (display : Display) (fuel : Nat) (program : Program) : Res w (Observation × State w) :=
-  match runProgram w display fuel program with
+  match beforeJobs w display fuel program with
   | .ok () state => step fuel valid cells state
   | .throw value state => .throw value state
   | .unknown why state => .unknown why state
@@ -102,7 +102,7 @@ the derived Promise and the still pending FIFO, to the decoded output. -/
 theorem staged_eq {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
-    (cells : Cells) (sourceRun : runProgram w display fuel source = .ok () final)
+    (cells : Cells) (sourceRun : beforeJobs w display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (readback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) :

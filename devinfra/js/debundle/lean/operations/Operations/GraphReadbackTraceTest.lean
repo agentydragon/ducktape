@@ -61,7 +61,7 @@ private def checkStagedThenStep
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {progressAddr decoyAddr : Addr} {final : State world}
     (validCapabilityFor : State world → Addr → PromiseCapability → Bool)
-    (sourceRun : runProgram world display fuel source = .ok () final)
+    (sourceRun : beforeJobs world display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       progressAddr final (.ok ()) (readCell progressAddr final)) : IO Unit := do
@@ -279,7 +279,7 @@ private def checkStagedRejection
     (valid : State world → Addr → PromiseCapability → Bool)
     (cells : ThenRejection.Cells) (waitingCell observed : Addr)
     (bound : State world → BoundFunctions.State) (retained : Option DeliveryCells)
-    (sourceRun : runProgram world display fuel source = .ok () final)
+    (sourceRun : beforeJobs world display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (progressReadback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) : IO Unit := do
@@ -638,12 +638,24 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                   let wrongCellCandidate : Program := { next.checked.program with modules := next.checked.program.modules.map fun m =>
                     { m with exports := m.exports.map fun (publicName, localName) =>
                       (publicName, if publicName == "answer" then "decoy" else localName) } }
-                  let publication ← match sourceTraceEq : traceUnits fuel 0 (unitsOf source.linked) source.ready with
+                  let target := (← IO.ofExcept (checkLink next.layout.installed)).forWorld world next.startupDisplay
+                  have holds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
+                      graph.installed next.layout.installed := by
+                    have h := exactRun ▸ next.layout.holds
+                    exact GraphState.applyKeepGoing_baseline run ▸ h
+                  let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
+                    (GraphState.init_promises initialized)
+                  let admittedNext : HostPromise.Worlds next.promises world := by
+                    rw [promiseBaseline]
+                    exact admitted
+                  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds admittedNext source target (fuel - 8))
+                  let publication ← match sourceTraceEq : machineTrace fuel 0 (unitsOf source.linked) source.ready with
                     | .normal count final =>
                       if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")
-                      let trace : StartupTrace source fuel final (.ok ()) := ⟨count, sourceTraceEq⟩
+                      have trace : (machineTrace fuel 0 (unitsOf source.linked) source.ready).thenRun (pure ()) =
+                          .ok () final := by rw [sourceTraceEq]; rfl
                       let .ok () candidateFinal :=
-                          runProgram world next.startupDisplay fuel next.layout.installed
+                          beforeJobs world next.startupDisplay fuel next.layout.installed
                         | throw (IO.userError "the installed candidate did not complete")
                       let .ok (.num 42) _ := readCell answerAddr candidateFinal
                         | throw (IO.userError "the candidate lost the live answer cell")
@@ -655,34 +667,28 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                         | throw (IO.userError "the candidate did not use the final startup display")
                       unless final.jobs.size == (if rejectHandler then 2 else 1) && candidateFinal.jobs == final.jobs do
                         throw (IO.userError "the synchronous readback did not preserve its pending realm jobs")
-                      let sourceNormal := traceProgram_normal source sourceTraceEq
-                      let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
-                        (GraphState.init_promises initialized)
-                      let admittedNext : HostPromise.Worlds next.promises world := by
-                        rw [promiseBaseline]
-                        exact admitted
                       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup next.startupDisplay next.layout.holds admittedNext)
                       let stagedPublication ← printGraph input next fun staged => do
                         let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
                         let ⟨_, progressReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
                         let ⟨_, _nameReadback⟩ := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
                         let validCapabilityFor : State world → Addr → PromiseCapability → Bool :=
                           fun state promise cap => validCapability state.world.handed
                             state.world.state.toState.promises.resolvers promise cap
-                        let sourceNormal := traceProgram_normal source sourceTraceEq
+                        let sourceNormal := (machineTrace_beforeJobs source fuel).symm.trans trace
                         if rejectHandler then
                           let publicCell (key : String) : IO Addr := do
                             match found : sourceCells.lookup key with
                             | none => throw (IO.userError s!"missing reaction export {key}")
                             | some addr =>
                               let ⟨_, _readback⟩ := GraphState.applyKeepGoing_startupReadback
-                                initialized run exactRun staged.decoded admitted source trace
+                                initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace
                                 (original := sourceModule) sourceMember (cells := sourceCells) resolved
                                 (CoreJS.lookup_mem found)
                               return addr
@@ -737,10 +743,11 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                       pure stagedPublication
                     | .stopped _ final _ (.threw value) =>
                       unless shouldThrow do throw (IO.userError "the control source unexpectedly threw")
-                      let trace : StartupTrace source fuel final (.error value) := ⟨_, _, sourceTraceEq⟩
+                      have trace : (machineTrace fuel 0 (unitsOf source.linked) source.ready).thenRun (pure ()) =
+                          .throw value final := by rw [sourceTraceEq]; rfl
                       let .num 42 := value | throw (IO.userError "the source threw the wrong exported value")
                       let .throw (.num 42) candidateFinal :=
-                          runProgram world next.startupDisplay fuel next.layout.installed
+                          beforeJobs world next.startupDisplay fuel next.layout.installed
                         | throw (IO.userError "the installed candidate did not preserve the throw")
                       let .ok (.num 42) _ := readCell answerAddr candidateFinal
                         | throw (IO.userError "the throwing candidate lost the live answer")
@@ -762,13 +769,13 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                         | throw (IO.userError "the source throw did not use the final startup display")
                       let stagedPublication ← printGraph input next fun staged => do
                         let _answerReadback := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .error value) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved answerMember
                         let _progressReadback := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .error value) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved progressMember
                         let _nameReadback := GraphState.applyKeepGoing_startupReadback
-                          initialized run exactRun staged.decoded admitted source trace
+                          initialized run staged.decoded source target (fuel := fuel) same (ending := .error value) (final := final) trace
                           (original := sourceModule) sourceMember (cells := sourceCells) resolved nameMember
                         pure (.error "synchronous startup trace threw")
                       match stagedPublication.result with
@@ -809,7 +816,7 @@ public def main : IO Unit := do
     let input ← IO.ofExcept (({} : GraphInput).push file)
     IO.ofExcept (GraphState.init [] "fuel.mjs" input)
   let .ok linked := graph.originalLink | throw (IO.userError "fuel control did not link")
-  match traceUnits 0 0 (unitsOf linked.link.linked) linked.link.ready with
+  match machineTrace 0 0 (unitsOf linked.link.linked) linked.link.ready with
   | .stopped 0 _ _ .fuel => pure ()
   | .stopped _ _ _ (.threw _) => throw (IO.userError "fuel exhaustion was reported as a throw")
   | _ => throw (IO.userError "expected fuel exhaustion to remain a distinct stop")

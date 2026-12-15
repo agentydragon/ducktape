@@ -20,16 +20,20 @@ inductive GraphTrace (w : World) where
 
 /-- Count only units which actually return. On failure, retain the unit and
 the diagnostic state, including host calls made by the failing unit. -/
-def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
+def traceWith (step : LinkedUnit → M w Flow) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
   match units with
   | [] => .normal count s
   | unit :: rest =>
-    match runUnit fuel unit.env unit.id unit.stmt s with
-    | .ok _ t => traceUnits fuel (count + 1) rest t
+    match step unit s with
+    | .ok _ t => traceWith step (count + 1) rest t
     | .unknown reason t => .stopped count t unit (.unknown reason)
     | .throw value t => .stopped count t unit (.threw value)
     | .fuel => .stopped count s unit .fuel
     | .violated promise => .stopped count s unit (.violated promise)
+
+/-- The legacy placement proofs still use the depth-bounded unit step. -/
+def traceUnits (fuel : Nat) (count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
+  traceWith (fun u => runUnit fuel u.env u.id u.stmt) count units s
 
 /-- A normal trace counts the complete schedule and has the exact final state
 of the evaluator used in the placement theorem. -/
@@ -38,19 +42,19 @@ theorem traceUnits_normal {fuel start units s count final}
     count = start + units.length ∧ runUnits fuel units s = .ok () final := by
   induction units generalizing start s with
   | nil =>
-    simp only [traceUnits, GraphTrace.normal.injEq] at h
+    simp only [traceUnits, traceWith, GraphTrace.normal.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨rfl, rfl⟩
   | cons unit rest ih =>
     rcases unit with ⟨id, stmt, env⟩
     cases step : runUnit fuel env id stmt s with
     | ok flow t =>
-      simp only [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
+      simp only [traceUnits, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
       obtain ⟨hc, hr⟩ := ih h
       exact ⟨by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hc,
         by simpa [runUnits, M.bind_apply, step] using hr⟩
     | throw _ _ | unknown _ _ | fuel | violated _ =>
-      simp [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
+      simp [traceUnits, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
 
 theorem traceProgram_normal {p w display fuel count final} (link : CheckedLink p w display)
     (h : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
@@ -71,7 +75,7 @@ private theorem traceUnits_of_run {w fuel units s final}
     cases step : runUnit (W := w) fuel env id stmt s with
     | ok flow t =>
       simp only [runUnits, M.bind_apply, step] at run
-      simpa [traceUnits, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step,
+      simpa [traceUnits, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step,
         Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using ih run (start + 1)
     | throw _ _ | unknown _ _ | fuel | violated _ =>
       simp [runUnits, M.bind_apply, step] at run
@@ -106,15 +110,15 @@ private theorem runUnits_throw_iff {w fuel units s value final} (start : Nat) :
   induction units generalizing start s with
   | nil =>
     change Res.ok () s = Res.throw value final ↔ _
-    simp [traceUnits]
+    simp [traceUnits, traceWith]
   | cons unit rest ih =>
     obtain ⟨id, stmt, env⟩ := unit
     cases step : runUnit (W := w) fuel env id stmt s with
     | ok flow t =>
-      simpa only [runUnits, M.bind_apply, traceUnits, LinkedUnit.env, LinkedUnit.id,
+      simpa only [runUnits, M.bind_apply, traceUnits, traceWith, LinkedUnit.env, LinkedUnit.id,
         LinkedUnit.stmt, step] using ih (s := t) (start + 1)
     | throw _ _ | unknown _ _ | fuel | violated _ =>
-      simp [runUnits, M.bind_apply, traceUnits, LinkedUnit.env, LinkedUnit.id,
+      simp [runUnits, M.bind_apply, traceUnits, traceWith, LinkedUnit.env, LinkedUnit.id,
         LinkedUnit.stmt, step, and_comm]
 
 /-- Transfer a linked initializer's throw at the same bound, preserving

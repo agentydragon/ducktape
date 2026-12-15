@@ -145,7 +145,7 @@ including its intermediate states or any stop before delivery completes. -/
 theorem resume_staged_eq {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
-    (cells : ThenRejection.Cells) (sourceRun : runProgram w display fuel source = .ok () final)
+    (cells : ThenRejection.Cells) (sourceRun : beforeJobs w display fuel source = .ok () final)
     (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
     (readback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final))

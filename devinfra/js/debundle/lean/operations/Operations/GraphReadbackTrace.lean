@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.StartupTransfer
 
 public section
 
@@ -8,8 +9,8 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- A live namespace cell read from the exact ending of one synchronous linked
-startup trace. The final state includes the realm's pending job queue; this
+/-- A live namespace cell read from the exact ending of the machine before
+job draining. The state includes the realm's pending job queue; this
 claim does not execute queued jobs. The link, export address, result and final
 state are kept together so an equal payload cannot stand in for the original
 cell. -/
@@ -18,30 +19,32 @@ abbrev StartupTraceReadback (p : Program) {w : World} (display : Display) (fuel 
     (reading : Res w Val) : Prop :=
   ∃ target : CheckedLink p w display, ∃ cells,
     EntryExports.resolve module target.linked = .ok cells ∧ (name, addr) ∈ cells ∧
-      StartupTrace target fuel final ending ∧
+      (machineTrace fuel 0 (unitsOf target.linked) target.ready).thenRun (pure ()) =
+        beforeJobs w display fuel p ∧
         (match ending with
-        | .ok () => runProgram w display fuel p = .ok () final
-        | .error value => runProgram w display fuel p = .throw value final) ∧
+        | .ok () => beforeJobs w display fuel p = .ok () final
+        | .error value => beforeJobs w display fuel p = .throw value final) ∧
         readCell addr final = reading
 
-/-- The accepted subset of a keep-going graph log carries a source startup
-trace under the final `startupDisplay` and its exact live export read to the
-final template-installed layout. The synchronous outcome preserves the exact
-final state, including pending realm jobs; it does not run them. Installation
-is derived from the initialized graph and accepted log; no ordered-layout
-premise or separate schedule check is needed. -/
+/-- Transfer the pre-drain checkpoint to the decoded installation, keeping
+the export address as well as its value. The checkpoint equality is checked
+separately from the post-drain startup verdict by `checkBeforeJobs`. -/
 theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next : GraphState}
     {ops : List Operation} {existing : List String} {levels : Array (Option Level)}
     {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
-    (exactRun : next.layout.strength = .allOutcomes)
     {actual : Except String Program} (decoded : actual = .ok next.checked.program)
     {w : World} {fuel : Nat} {final : State w} {ending : Except Val Unit}
-    (admitted : HostPromise.Worlds ps w)
     (source : CheckedLink state.installed w next.startupDisplay)
-    (trace : StartupTrace source fuel final ending)
+    (target : CheckedLink next.layout.installed w next.startupDisplay)
+    (same : beforeJobs w next.startupDisplay fuel state.installed =
+      beforeJobs w next.startupDisplay fuel next.layout.installed)
+    (trace : (machineTrace fuel 0 (unitsOf source.linked) source.ready).thenRun (pure ()) =
+      match ending with
+      | .ok () => .ok () final
+      | .error value => .throw value final)
     {original : CoreJS.Module} (originalMember : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
     (resolved : EntryExports.resolve original.name source.linked = .ok cells)
@@ -56,29 +59,18 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     simpa only [decoded, bind, Except.bind] using installedGraph
   have baseline := GraphState.applyKeepGoing_baseline run
   have context := GraphState.applyKeepGoing_context run
-  have promiseBaseline : next.promises = ps :=
-    context.2.trans (GraphState.init_promises initialized)
-  have admittedNext : HostPromise.Worlds next.promises w := by
-    rw [promiseBaseline]
-    exact admitted
-  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed := by
-    have exactHolds := exactRun ▸ next.layout.holds
-    exact baseline ▸ exactHolds
   have exportsPreserved : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
     rw [← context.1, ← baseline]
     exact next.preservesPublicExports
-  obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
+  rw [machineTrace_beforeJobs source, same] at trace
   obtain ⟨published, targetResolved, sameCells⟩ :=
     exportsPreserved source target original originalMember cells resolved
   refine ⟨installed, ?_⟩
-  refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member, targetTrace, ?_, rfl⟩
+  refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member,
+    machineTrace_beforeJobs target fuel, ?_, rfl⟩
   cases ending with
-  | ok =>
-    obtain ⟨_, done⟩ := targetTrace
-    exact traceProgram_normal target done
-  | error _ =>
-    obtain ⟨_, _, failed⟩ := trace
-    exact (certifiedThrow runs admittedNext source failed).1
+  | ok u => cases u; exact trace
+  | error _ => exact trace
 
 end EsmSplit.Approaches.Operations
 
