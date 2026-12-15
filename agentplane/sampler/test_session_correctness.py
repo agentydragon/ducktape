@@ -41,6 +41,15 @@ def _store_retries() -> AsyncRetrying:
     )
 
 
+async def assert_intents_settled(store: Store, session_id: str) -> None:
+    # Turn completion can be visible while the executor is still recording an intent result.
+    async for attempt in _store_retries():
+        with attempt:
+            pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
+            assert not pending
+    assert not (await store.get_session(session_id)).blocked
+
+
 def wait_for_host_pid(directory: Path) -> int:
     pid_path = directory / "code-mode-host.pid"
     for attempt in Retrying(
@@ -259,9 +268,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
                     *response_stream([Message("Continued after tool error")], model="test-model").events
                 )
             assert (await turn_completed(stub, request.session_id, "first")).status == event_pb2.TURN_STATUS_COMPLETED
-            observed = await store.get_session(request.session_id)
-            assert not observed.blocked
-            assert not any(intent.result is None for intent in await store.intents())
+            await assert_intents_settled(store, request.session_id)
             return
 
         attempts = 1 if failure in {"permanent", "failed"} else 3
@@ -786,9 +793,7 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
             assert (
                 await turn_completed(stub, request.session_id, "stale-json-cell")
             ).status == event_pb2.TURN_STATUS_COMPLETED
-            observed = await store.get_session(request.session_id)
-            assert not observed.blocked
-            assert not any(intent.result is None for intent in await store.intents())
+            await assert_intents_settled(store, request.session_id)
             process = await store.process(process_id)
             assert process is not None
             assert process.status == "running"
