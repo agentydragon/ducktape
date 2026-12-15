@@ -52,6 +52,10 @@ def main : IO Unit := do
     "the global Object binding must hold %Object%"
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
+  for kind in IntegerViewKind.all do
+    require (global.props.lookup (.str kind.name) ==
+        some (Property.data (.obj (integerViewConstructor kind)) true false true))
+      s!"the global {kind.name} binding must use its realm constructor"
   let species := builtins[(SpecRealm.addr "%Symbol%").index]!.props.lookup (.str "species")
   require (species == some (Property.data (.symbol (.wellKnown .species)) false false false))
     "Symbol.species must be present though no program can use it as a key"

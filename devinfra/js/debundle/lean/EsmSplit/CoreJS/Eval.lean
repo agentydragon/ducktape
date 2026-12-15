@@ -274,7 +274,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
-  | .prim .integerViewGlobals _ => unknown "global object record requires identifier resolution"
+  | .prim .globalObject _ => unknown "global object record requires identifier resolution"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
   | .done _ | .throw _ | .unknown _ => unknown "model: an ending is not a request"

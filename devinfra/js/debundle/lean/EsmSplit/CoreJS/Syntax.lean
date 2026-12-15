@@ -205,9 +205,9 @@ inductive Prim where
   /-- The IsConcatSpreadable abstract operation's primitive input. -/
   | isConcatSpreadable
   | globalRef (binding : String)
-  /-- The object record for the fresh integer-view realm. Only used as the
-  base of a resolved ambient reference, never exposed as globalThis. -/
-  | integerViewGlobals
+  /-- The fresh ECMAScript realm's ordinary global object. Used as the base of
+  resolved global bindings; source-level names still resolve individually. -/
+  | globalObject
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
   /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
