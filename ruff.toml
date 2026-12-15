@@ -132,7 +132,6 @@ known-first-party = [
     "model_catalog",
     "devinfra",
     "util",
-    "agent_core",
     "attendant",
     "cpap",
     "study_casino",

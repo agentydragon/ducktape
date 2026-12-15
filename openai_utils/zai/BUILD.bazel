@@ -13,6 +13,7 @@ py_test(
     ],
     deps = [
         "//:conftest",
+        "//openai_utils:conftest",
         "@pypi//anthropic",
         "@pypi//openai",
         "@pypi//pytest",

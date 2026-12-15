@@ -38,4 +38,4 @@ history stays consistent.
 
 MAF won on fit: per-model-call chat middleware plus function-middleware termination line up with
 `on_before_sample` / `AbortIf`. Its chat-client ecosystem also eases the Anthropic-shaped z.ai
-path (<../../../docs/zai_api.md>), which `agent_core` only had OpenAI adapters for.
+path (<../../../openai_utils/zai/README.md>), which `agent_core` only had OpenAI adapters for.

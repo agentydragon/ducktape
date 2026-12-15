@@ -23,7 +23,7 @@
   debugging.
 - Add a first-class provider/model capability only if we route z.ai through
   Chat Completions again: its tool-call parser mishandles union-shaped tool
-  parameters, which its Anthropic Messages shape avoids (<../docs/zai_api.md>).
+  parameters, which its Anthropic Messages shape avoids (<../openai_utils/zai/README.md>).
 - Defer a dedicated `correlation_id` column until DB-to-Langfuse joins need it.
   Current correlation rides in injected props metadata.
 - Make the trace-metadata injection in `llm_proxy/routes.py` (`_merge_props_metadata`)

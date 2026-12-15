@@ -91,7 +91,7 @@ Compare to the [historical caller list][callers] and check both repositories for
 No owner decision blocks evaluation. Revisit the [open questions](llm_gateway_candidates.md#open-questions-carried-from-the-fixed-plan)
 when choosing a candidate.
 
-- Retain Groq, Mistral, [z.ai/GLM](../../../../docs/zai_api.md), Antigravity, Tana and
+- Retain Groq, Mistral, [z.ai/GLM](../../../../openai_utils/zai/README.md), Antigravity, Tana and
   transcription when cost-effective. Verify Antigravity tool behavior before reactivation.
   Tana can stay behind a separate LiteLLM instance.
 - A [workstation Codex profile](https://github.com/agentydragon/ducktape/issues/4996) with
