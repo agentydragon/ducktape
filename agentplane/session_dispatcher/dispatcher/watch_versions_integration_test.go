@@ -152,7 +152,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatalf("original Sandbox list: %v, %v", rows, err)
 	}
 	for _, row := range rows {
-		if row.SandboxUID != sandboxUID {
+		if row.GetSandboxUid() != sandboxUID {
 			t.Fatalf("unexpected Sandbox in original list: %v", row)
 		}
 	}
