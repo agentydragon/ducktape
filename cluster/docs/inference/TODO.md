@@ -9,6 +9,16 @@ freely as we run things and learn what surprises us.
 > queue and September model refresh; this backlog does not set execution order.
 > Keep measurements in <results.md> and source-linked run records.
 
+## Wyrm2 serving follow-up
+
+### How many simultaneous Qwen4 requests should Basalt admit?
+
+Use the [two-GPU smoke](runs/2026-12-15_basalt_pool/README.md) as a starting point.
+Compare 2×4 against 1×4 and 2×8 on the same mix of short tool calls,
+long prefills and follow-up turns. Check time to first token, aggregate
+throughput, prefix reuse, peak host RAM and VRAM, and queuing or disk reads
+under load. Include a display workload on GPU 0.
+
 ## P0 — high signal, low cost, hits the main use case
 
 ### 1. Less-saturated coding benchmark for the `gpt-oss:20b` baseline — _HumanEval done_

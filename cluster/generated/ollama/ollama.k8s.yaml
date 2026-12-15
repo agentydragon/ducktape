@@ -1383,8 +1383,14 @@ spec:
             - basalt.ollama.svc
             - --allowed-host
             - basalt.ollama.svc.cluster.local
+            - --gpu
+            - 0,1
+            - --gpu-mode
+            - pool
             - --max-running
-            - "1"
+            - "4"
+            - --resident-budget-gib
+            - "2"
             - --max-context
             - "1048576"
             - --kv
@@ -1406,17 +1412,17 @@ spec:
               command:
                 - python3
                 - -c
-                - import json, sys, urllib.request as u; sys.exit(not json.load(u.urlopen('http://127.0.0.1:8080/health', timeout=3))['loaded'])
+                - import json, sys, urllib.request as u; replicas = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['replicas']; sys.exit(not (len(replicas) == 2 and all(r['state'] in ('idle', 'reading', 'generating') for r in replicas)))
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 5
           resources:
             limits:
-              memory: 48Gi
-              nvidia.com/gpu: "1"
+              memory: 52Gi
+              nvidia.com/gpu: "2"
             requests:
-              cpu: "4"
-              memory: 20Gi
+              cpu: "8"
+              memory: 40Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -1428,7 +1434,7 @@ spec:
               command:
                 - python3
                 - -c
-                - import json, sys, urllib.request as u; sys.exit(not json.load(u.urlopen('http://127.0.0.1:8080/health', timeout=3))['loaded'])
+                - import json, sys, urllib.request as u; replicas = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['replicas']; sys.exit(not (len(replicas) == 2 and all(r['state'] in ('idle', 'reading', 'generating') for r in replicas)))
             failureThreshold: 72
             periodSeconds: 5
             timeoutSeconds: 5

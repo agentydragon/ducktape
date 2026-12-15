@@ -65,9 +65,12 @@ one deployment go here; reusable service scripts live with the workload
 ## Current state
 
 The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
-Basalt serves Qwen4-35B-A3B NVFP4 on one 5090 with 1,048,576 tokens including
-generation. The [engine comparison](runs/2026-12-15_qwen4_engines/README.md)
-covers throughput, tool calls and the QEngine streaming issue.
+Basalt serves Qwen4-35B-A3B NVFP4 with
+[four slots per 5090](runs/2026-12-15_basalt_pool/README.md). Each GPU has its
+own model copy and a shared KV pool. A single request can use up to
+1,048,576 tokens including generation. The
+[engine comparison](runs/2026-12-15_qwen4_engines/README.md) covers
+throughput, tool calls and the QEngine streaming issue.
 
 When selected, TabbyAPI shares both RTX 5090s on `wyrm2` across four EXL3
 checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock
