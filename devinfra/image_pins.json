@@ -21,7 +21,7 @@
   },
   "freecad_test": {
     "image": "ghcr.io/agentydragon/freecad-test",
-    "digest": "sha256:c63aeb04a0f4ccb1a1f3d6aadfb0dea7dc1a66d4ce3747e221bfda15e346baa3",
+    "digest": "sha256:b1edd850d0c4d72125e807cfe841ec5c6737b51996b82be9e01c4b5be94cac13",
     "platforms": ["linux/amd64"]
   },
   "excalidraw": {
