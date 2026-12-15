@@ -91,9 +91,8 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
   else
     match worldArgs name this args with
     | none => unknown s!"host function {name} is called"
-    | some (this, args) => fun s =>
-      let (result, state) := W.step name this args s.world.state
-      fromWorld { s with world := { s.world with state } } result
+    | some (this, args) =>
+      worldAnswer (.call name this args) fromWorld
 
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/

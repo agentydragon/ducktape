@@ -22,7 +22,7 @@ theorem fallback (name : String) (s : State W) (env : Env) (call : Call W)
   refine ⟨?_, GlobalResolution.readBinding_unanswered call env name s miss⟩
   have answer : W.globalTypeof name s.world.state = some (.ret (.str "undefined"), s.world.state) :=
     tag.1 name .undefined (by simp) _
-  simp [observeGlobalTypeof, World.observeBindingType, miss, answer, fromWorld, Primitive.val]
+  simp [observeGlobalTypeof, worldAnswer, World.respond, World.observeBindingType, miss, answer, fromWorld, Primitive.val]
 
 /-- Independent receiver and property observations. These are promises
 about every state, not conclusions from before/after descriptor samples. -/

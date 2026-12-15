@@ -3442,6 +3442,29 @@ lean_library(
     deps = [":corejs_state"],
 )
 
+lean_proof_test(
+    name = "corejs_host_interaction_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Runtime.Host.Interaction",
+        "EsmSplit.CoreJS.World",
+    ],
+    required_theorems = [
+        "CoreJS.World.observeRef_reply_iff",
+        "CoreJS.fromWorld_accepted_iff",
+        "CoreJS.readHostRef_direct",
+        "CoreJS.readHostRef_missing",
+        "CoreJS.readHostRef_success_has_reply",
+        "CoreJS.talk_apply",
+        "CoreJS.worldAnswer_return_iff",
+        "CoreJS.worldAnswer_success_iff",
+        "CoreJS.worldAnswer_unavailable",
+    ],
+    deps = [
+        ":corejs_runtime_host",
+        ":corejs_world",
+    ],
+)
+
 lean_library(
     name = "corejs_runtime_operators",
     srcs = ["EsmSplit/CoreJS/Runtime/Operators.lean"],

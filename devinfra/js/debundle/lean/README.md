@@ -42,6 +42,15 @@ For example, CoreJS precomputes the module evaluation order for a synchronous gr
 
 [CoreJS Runtime](EsmSplit/CoreJS/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](EsmSplit/CoreJS/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](EsmSplit/CoreJS/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
 
+[`World.respond`](EsmSplit/CoreJS/World.lean) dispatches each request to a handler with the expected reply type.
+[`worldAnswer`](EsmSplit/CoreJS/Runtime/Host/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
+If the handler has no answer, evaluation stops in the state that reached `worldAnswer`, after argument evaluation and handoff. An explicit `undefined` is a value.
+
+- CoreJS keeps heap addresses in `Val`. Primitive calls pass a `Primitive` receiver and ordered arguments and return a `HostResult`.
+- Direct observations return a `HostValue` (a host identity, Number bits or `undefined`). Only a property read can fall back to a represented `WVal`.
+- Conversations pass `WVal` values and can request callbacks. An object crosses as an index into the evaluator's handed-object table. The evaluator checks that index on the way back, including when a callback throws.
+- Property writes carry a `HostWrite`, either a primitive or a handle with its callability. Stored properties return the handle through the same `WVal` lookup.
+
 [Web/EventTarget.lean](EsmSplit/CoreJS/Runtime/Web/EventTarget.lean) registers and removes listeners for a
 synchronous startup, and each page classifies the receivers it exposes so the
 default passive value comes from the DOM role rather than a page-specific name list.

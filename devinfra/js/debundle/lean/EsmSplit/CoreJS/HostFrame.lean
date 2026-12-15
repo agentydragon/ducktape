@@ -18,7 +18,7 @@ namespace CoreJS
 variable {W : World}
 
 theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
-    ReachFrame G r R cells A (SafeVal A) (fun s : State W => fromWorld s result) := by
+    ReachFrame G r R cells A (SafeVal A) (fromWorld result : M W Val) := by
   constructor
   · intro s H C _ _
     cases result <;> rfl
@@ -33,34 +33,27 @@ theorem reachFrame_fromWorld (r R cells A) (result : HostResult) :
 
 /-- A world observation reads only the private state and leaves the handle table alone. Its
 decoder runs on the actual state returned by that observation. -/
-private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
-    (observe : W.σ → Option (γ × W.σ)) (decode : γ → M W Val)
-    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : UnknownReason)
-    (m : M W Val)
-    (evaluates :
-      ∀ s,
-        m s =
-          match observe s.world.state with
-          | some (value, state) => decode value { s with world := { s.world with state } }
-          | none => .unknown missing s) :
-    ReachFrame G r R cells A (SafeVal A) m := by
+private theorem reachFrame_worldAnswer (r R cells A) {γ : Type}
+    (op : HostInteraction γ) (decode : γ → M W Val)
+    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) :
+    ReachFrame G r R cells A (SafeVal A) (worldAnswer op decode) := by
   constructor
   · intro s H C hs hr
-    rw [evaluates, evaluates]
+    unfold worldAnswer
     change
-      (match observe s.world.state with
-        | some (value, state) => decode value { (s.put r H C) with world := { s.world with state } }
-        | none => .unknown missing (s.put r H C)) =
+      (match W.respond op s.world.state with
+        | .ok (value, state) => decode value { (s.put r H C) with world := { s.world with state } }
+        | .error why => .unknown why (s.put r H C)) =
         _
-    cases h : observe s.world.state with
-    | none => rfl
-    | some result =>
+    cases h : W.respond op s.world.state with
+    | error => rfl
+    | ok result =>
       rcases result with ⟨value, state⟩
       exact
         (hdecode value).replace { s with world := { s.world with state } } H C
           (hs.world _ hs.handed) hr
   · intro s hs hr
-    rw [evaluates]
+    unfold worldAnswer
     split
     · rename_i value state _
       let t := { s with world := { s.world with state } }
@@ -69,35 +62,13 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
       exact Res.Preserves.trans hupdate ((hdecode value).preserves t (hs.world _ hs.handed) hr)
     · exact Preserves.refl r R s
   · intro s hs hr
-    rw [evaluates]
+    unfold worldAnswer
     split
     · rename_i value state _
       exact
         (hdecode value).accessible { s with world := { s.world with state } } (hs.world _ hs.handed)
           hr
     · exact hs
-
-private theorem reachFrame_hostResultObservation (r R cells A)
-    (observe : W.σ → Option (HostResult × W.σ)) (missing : UnknownReason) :
-    ReachFrame G r R cells A (SafeVal A) (fun s : State W =>
-      match observe s.world.state with
-      | some (result, state) => fromWorld { s with world := { s.world with state } } result
-      | none => .unknown missing s) := by
-  exact reachFrame_hostObservation r R cells A observe (fun result s => fromWorld s result)
-    (reachFrame_fromWorld r R cells A) missing _ (by
-      intro s
-      cases h : observe s.world.state with
-      | none => rfl
-      | some result =>
-        rcases result with ⟨value, state⟩
-        cases value <;> rfl)
-
-private theorem reachFrame_worldAnswer (r R cells A) {α : Type}
-    (observe : W.σ → Option (α × W.σ)) (decode : α → M W Val)
-    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : UnknownReason) :
-    ReachFrame G r R cells A (SafeVal A) (worldAnswer observe decode missing) := by
-  exact reachFrame_hostObservation (G := G) (W := W) r R cells A observe decode hdecode missing
-    (worldAnswer (W := W) observe decode missing) (by intro s; rfl)
 
 /-- The registry symbol is a function of its key: no heap node, no state. -/
 theorem reachFrame_symbolFor (r R cells A) (key : Val) :
@@ -414,9 +385,8 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
   | none => exact reachFrame_typeError _
   | some view =>
     exact reachFrame_worldAnswer (G := G) (W := W) r R cells A
-      (W.hostRef (.property view.backing key)) (fun value => pure value.val)
+      (.metadata view.backing key) (fun value => pure value.val)
       (fun value => reachFrame_pure r R cells A _ (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
-      (.model s!"unsupported typed array metadata {key}")
 
 private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
@@ -702,51 +672,36 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     · exact reachFrame_unknown r R cells A _ _
     · rename_i this args _
       exact
-        reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
-          (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) (.model "") _ (fun _ => rfl)
+        reachFrame_worldAnswer r R cells A (.call name this args)
+          fromWorld (reachFrame_fromWorld r R cells A)
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=
-  reachFrame_hostObservation r R cells A
-    (fun state => some (W.step "import()" .undef [.str target] state)) importAccepted
+  reachFrame_worldAnswer r R cells A (.call "import()" .undef [.str target]) importAccepted
     (fun result => by
       cases result
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       all_goals exact reachFrame_unknown r R cells A _ _)
-    (.model "") _ (fun _ => rfl)
 
-theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : Primitive) :
-    ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) := by
-  unfold writeHostProperty
-  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A (W.hostSet owner key value)
-    (.model s!"a property of host value {owner} is written")
-
-theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
-    ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
-  unfold writeHostHandle
-  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A
-    (W.hostSetHandle owner key handle callable)
-    (.model s!"an object is written to a property of host value {owner}")
+theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : HostWrite) :
+    ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) :=
+  reachFrame_worldAnswer r R cells A (.write owner key value)
+    fromWorld (reachFrame_fromWorld r R cells A)
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
-    ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
-  unfold observeGlobalTypeof
-  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A (W.observeBindingType name)
-    (.model s!"unsupported host typeof {name}")
+    ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) :=
+  reachFrame_worldAnswer r R cells A (.bindingType name (·.typeof? W.hostTypeof))
+    fromWorld (reachFrame_fromWorld r R cells A)
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by
-  let decode : HostValue ⊕ WVal → M W Val
-    | .inl value => pure value.val
-    | .inr value => fromW value
-  have frame : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value) := by
+  have frame : ∀ value, ReachFrame G r R cells A (SafeVal A) (decodeHostRef value : M W Val) := by
     intro value
     cases value with
     | inl v => exact reachFrame_pure r R cells A v.val (by cases v <;> simp [SafeVal, HostValue.val, Val.nodes])
     | inr v => exact reachFrame_fromW r R cells A v
   unfold readHostRef
-  exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (W.observeRef ref) decode frame
-    (.unansweredHostRef ref)
+  exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (.read ref) decodeHostRef frame
 
 theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (ref : HostRef) : ReachFrame G r R cells A (SafeVal A) (readObservedRef ref : M W Val) := by
@@ -787,20 +742,9 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
 /-- A classified host object's `in` observation has no CoreJS heap handle or edge. -/
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (observeHostIn name key : M W Val) := by
-  by_cases classified : W.hostInObject name
-  · unfold observeHostIn
-    simp only [classified, ↓reduceIte]
-    exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (W.hostIn name key)
-      (fun present => pure (Val.bool present))
-      (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
-      (.model s!"unsupported host in {key} in {name}")
-  · have unclassified : (observeHostIn name key : M W Val) =
-        unknown s!"unclassified host in {key} in {name}" := by
-      funext s
-      unfold observeHostIn unknown
-      rw [ite_eq_right classified]
-    rw [unclassified]
-    exact reachFrame_unknown r R cells A _ _
+  exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (.has name key)
+    (fun present => pure (Val.bool present))
+    (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
 
 end CoreJS
 

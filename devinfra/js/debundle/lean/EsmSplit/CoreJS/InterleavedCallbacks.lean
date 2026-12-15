@@ -120,7 +120,7 @@ theorem deliveries {fs : List Writer} {v : Val} (left : Saved s cell a) (right :
         rfl
       have step : CallbackPrefix f.slot (n + 5 + fs.length + 1) msg s
           [(msg, f.request)] (n + 5 + fs.length) f.report next := by
-        have request : talk msg s = .ok f.request entered := by simp [talk, ask, entered, withHostState]
+        have request : talk msg s = .ok f.request entered := by simp [talk_apply, ask, entered, withHostState]
         unfold RetainedCallback.invoke at called
         cases raised : f.raised
         · refine .call (result := .ok (.value (.prim (.str "written")))) (next := next) request ?_ ?_ .here

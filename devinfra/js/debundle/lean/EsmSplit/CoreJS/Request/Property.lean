@@ -1594,7 +1594,7 @@ private theorem reachFrame_setHostProperty {r R cells A} (away : Away r R A)
     intro value _
     cases value <;> try exact reachFrame_unknown r R cells A _ _
     case handle handle =>
-      exact (reachFrame_writeHostHandle r R cells A owner key handle object.code.isSome).bind fun _ _ =>
+      exact (reachFrame_writeHostProperty r R cells A owner key (.handle handle object.code.isSome)).bind fun _ _ =>
         reachFrame_pure r R cells A (P := fun _ => True) () trivial
 
 theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
@@ -1624,7 +1624,7 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
         apply (reachFrame_lift (P := fun _ => True) (toNumber value) (fun _ _ => trivial)).bind
         intro n _
         split
-        · exact (reachFrame_writeHostProperty r R cells A view.backing _ (.num n)).bind
+        · exact (reachFrame_writeHostProperty r R cells A view.backing _ (.prim (.num n))).bind
             fun _ _ => reachFrame_pure r R cells A () trivial
         · exact reachFrame_pure r R cells A () trivial
       all_goals

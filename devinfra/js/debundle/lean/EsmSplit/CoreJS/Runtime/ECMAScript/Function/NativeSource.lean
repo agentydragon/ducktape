@@ -185,7 +185,8 @@ theorem talk_frame {observed : List Receiver} {r : Receiver} {base : World} {fac
     talk (.host IntrinsicName.functionPrototypeToString (.host r.identity) [] false) s =
       .ok (.done (.prim (.str r.source))) s := by
   have hit := (classify_iff observed _ r).mpr ⟨measured, rfl⟩
-  simp only [talk, HostPremises.specialize, world, hit]
+  rw [talk_apply]
+  simp only [HostPremises.specialize, world, hit]
   rfl
 
 end CoreJS.NativeSource

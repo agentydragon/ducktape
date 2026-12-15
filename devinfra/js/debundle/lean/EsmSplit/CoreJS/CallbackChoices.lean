@@ -66,18 +66,19 @@ theorem deliverTwice {s mid t : State (host propagate)} {k n : Nat} {raised b : 
   refine .call (entered := withHostState mid ⟨s.world.state.saved, .reading k raised p⟩)
     (receiver := .prim .undef) (args := []) (result := .ok (.value (.prim (.bool b))))
     (next := t) ?_ ?_ rfl ?_
-  · unfold talk
-    rw [active]
+  · rw [talk_apply, active]
     cases raised <;> rfl
   · unfold invoke at second
     simp only [attempt, second]
   split
   · next abrupt =>
       refine .threw (raw := .prim p) ?_ rfl
-      simp only [talk, host, pending, abrupt, ↓reduceIte, withHostState]
+      rw [talk_apply, pending]
+      simp only [host, abrupt, ↓reduceIte, withHostState]
   · next normal =>
       refine .done (raw := .prim p) ?_ rfl
-      simp only [talk, host, pending, normal]
+      rw [talk_apply, pending]
+      simp only [host, normal]
       rfl
 
 end CoreJS.CallbackChoices

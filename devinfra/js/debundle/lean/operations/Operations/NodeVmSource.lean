@@ -59,7 +59,7 @@ theorem nodeVm_source_then_request {ps : List HostPromise} {facts : HostPremises
   have read : callFn (n + 2) (.obj functionToString) (.host r.identity) [] s =
       .ok (.str r.source) s :=
     NativeSource.callFn_measured (base := o.install base) (facts := facts) measured found ordinary code n
-  simp only [M.bind_apply, read, talk, keep]
+  simp only [M.bind_apply, read, talk_apply, keep]
   rfl
 
 end EsmSplit.Approaches.Operations

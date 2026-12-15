@@ -177,7 +177,8 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
 def boundIdentities (s : State) : List String :=
   BoundFunctions.identities s.boundFunctions
 
-def hostSet (owner key : String) (value : Primitive) (s : State) : Option (HostResult × State) :=
+def hostSet (owner key : String) (value : HostWrite) (s : State) : Option (HostResult × State) := do
+  let .prim value := value | none
   (TypedArrays.write owner key value s.memory).map fun (result, memory) => (result, {s with memory})
 
 def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=

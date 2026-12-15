@@ -15,8 +15,9 @@ private def canvasWorld : World where
   hostRef := fun ref state =>
     (DetachedCanvasImage.read state ref).map (·, state)
   hostObject := DetachedCanvasImage.hostObject
-  hostSet := fun owner key value state =>
-    DetachedCanvasImage.write state owner key value
+  hostSet := fun owner key value state => do
+    let .prim primitive := value | none
+    DetachedCanvasImage.write state owner key primitive
   hostTypeof := DetachedCanvasImage.hostTypeof
   hostInObject := DetachedCanvasImage.canObserveIn
   hostIn := fun owner key state =>

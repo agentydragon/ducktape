@@ -375,19 +375,8 @@ def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObj
   | .and, _ => (!·) <$> toBoolean v hostObject
   | .or, _ => toBoolean v hostObject
 
-/-- A binding read may already settle `typeof`. Commit the state of that
-read when it does; otherwise use the world's direct observation on the
-original state. The two alternatives never execute two getter effects. -/
-def World.observeBindingType (w : World) (name : String) (s : w.σ) : Option (HostResult × w.σ) :=
-  (do
-    let (value, next) ← w.hostRef (.binding name) s
-    let t ← value.typeof? w.hostTypeof
-    return (HostResult.ret (.str t), next)).orElse fun _ => w.globalTypeof name s
-
-def observeGlobalTypeof (name : String) : M W Val := fun s =>
-  match W.observeBindingType name s.world.state with
-  | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => unknown s!"unsupported host typeof {name}" s
+def observeGlobalTypeof (name : String) : M W Val :=
+  worldAnswer (.bindingType name (·.typeof? W.hostTypeof)) fromWorld
 
 end CoreJS
 

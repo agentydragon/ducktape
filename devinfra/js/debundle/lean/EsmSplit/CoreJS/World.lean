@@ -17,6 +17,17 @@ inductive WVal where
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
 
+/-- The values the evaluator can store on a host object. Only a previously
+handed object can cross by reference. Keep its callability with the handle
+so a later write cannot leave stale metadata behind. -/
+inductive HostWrite where
+  | prim (value : Primitive)
+  | handle (index : Nat) (callable : Bool)
+
+def HostWrite.value : HostWrite → WVal
+  | .prim p => .prim p
+  | .handle k _ => .handle k
+
 /-- What the model tells the world: run part `part` of the opaque code `code` (part 0 is a statement, another part a
 function the world made or a statement declared), as a call of `callee` with `this` and `args`; call the host value
 `fn`; or how the last request ended. -/
@@ -136,11 +147,30 @@ inductive ErrorRealmSnapshot where
   | node
   | standard
 
-/-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
-and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
-state, ends as `step` says and leaves the next state. The model says which functions it asks the world about
-(`worldFunction`); any other call of a host value is a conversation (`talk`, `Told.host`). Everything proved about the
-model holds for every world. -/
+/-- Which side of the model boundary stopped evaluation. -/
+inductive UnknownReason where
+  | model (message : String)
+  | world (message : String)
+  | unansweredHostRef (ref : HostRef)
+  deriving BEq
+
+/-- One stateful interaction, indexed by the reply the evaluator can consume.
+Primitive calls cannot return heap addresses or request callbacks. Conversations
+can reenter through a Request, which names objects only by handed handles.
+A reference read may fall back to a represented property value. A direct
+observation (e.g. typed array metadata) must not use that fallback. -/
+inductive HostInteraction : Type → Type where
+  | call (fn : String) (receiver : Primitive) (args : List Primitive) : HostInteraction HostResult
+  | message (told : Told) : HostInteraction Request
+  | read (ref : HostRef) : HostInteraction (HostValue ⊕ WVal)
+  | metadata (backing key : String) : HostInteraction HostValue
+  | bindingType (name : String) (classify : HostValue → Option String) : HostInteraction HostResult
+  | has (owner key : String) : HostInteraction Bool
+  | write (owner key : String) (value : HostWrite) : HostInteraction HostResult
+
+/-- A world's handlers share private state. `World.respond` gives their common
+request/reply semantics. Pure classifications, snapshots and the assumptions
+that restrict a world do not advance its state. -/
 structure World where
   σ : Type
   init : σ
@@ -159,8 +189,8 @@ structure World where
   This reads private bytes, without invoking JavaScript. Missing storage
   or a mismatch with the heap view must return no answer. -/
   integerElement : IntegerView → Nat → σ → Option Float := fun _ _ _ => none
-  /-- Assign a primitive to a string property of a host-owned identity. -/
-  hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
+  /-- Assign a primitive or a handed object to a string property. -/
+  hostSet : String → String → HostWrite → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -179,9 +209,6 @@ structure World where
   /-- The actual `in` result and next private host state for a classified object.
   An absent answer is unknown; it does not mean the property is absent. -/
   hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
-  /-- Store a handed object in a string property of a host-owned object. The
-  handle is canonical and the flag records whether the object is callable. -/
-  hostSetHandle : String → String → Nat → Bool → σ → Option (HostResult × σ) := fun _ _ _ _ _ => none
   /-- Observe a host property that may contain a handed object. Used when the
   ordinary ambient-reference observation has no answer. -/
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
@@ -219,6 +246,41 @@ def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
     match ref with
     | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
     | _ => none
+
+/-- A binding read may already settle `typeof`. Commit its state only when
+it does. Otherwise ask for the type on the original state so the two
+alternatives never commit two getter effects. -/
+def World.observeBindingType (w : World) (name : String) (classify : HostValue → Option String)
+    (s : w.σ) : Option (HostResult × w.σ) :=
+  (do
+    let (value, next) ← w.hostRef (.binding name) s
+    let t ← classify value
+    return (HostResult.ret (.str t), next)).orElse fun _ => w.globalTypeof name s
+
+/-- An unavailable operation has no successor state. An explicit decline or
+throw is a reply with its own successor, distinct from returning undefined. -/
+def World.respond (w : World) {α : Type} (op : HostInteraction α) (s : w.σ) :
+    Except UnknownReason (α × w.σ) :=
+  let require {β : Type} (answer : Option β) (why : UnknownReason) : Except UnknownReason β :=
+    match answer with
+    | some reply => .ok reply
+    | none => .error why
+  match op with
+  | .call fn receiver args => .ok (w.step fn receiver args s)
+  | .message told => .ok (w.talk told s)
+  | .read ref => require (w.observeRef ref s) (.unansweredHostRef ref)
+  | .metadata backing key => require (w.hostRef (.property backing key) s)
+      (.model s!"unsupported typed array metadata {key}")
+  | .bindingType name classify => require (w.observeBindingType name classify s)
+      (.model s!"unsupported host typeof {name}")
+  | .has owner key =>
+    if w.hostInObject owner then
+      require (w.hostIn owner key s) (.model s!"unsupported host in {key} in {owner}")
+    else .error (.model s!"unclassified host in {key} in {owner}")
+  | .write owner key value =>
+    require (w.hostSet owner key value s) (.model (match value with
+      | .prim _ => s!"a property of host value {owner} is written"
+      | .handle .. => s!"an object is written to a property of host value {owner}"))
 
 /-- A legal reply to an ambient reference read. Direct observations take
 precedence; only properties may be answered by a represented world value.

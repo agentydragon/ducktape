@@ -66,18 +66,13 @@ def getHandler (state : State) (owner key : String) : Option WVal := do
 def assignHandler (state : State) (index : Nat) (handler : Option Nat) : HostResult × State :=
   (.ret .undef, { ports := state.ports.set! index { handler, enabled := true } })
 
-def setPrimitive (state : State) (owner key : String) (value : Primitive) : Option (HostResult × State) := do
+def setHandler (state : State) (owner key : String) (value : HostWrite) : Option (HostResult × State) := do
   let (index, _) ← onmessagePort state owner key
   match value with
-  | .null => return assignHandler state index none
-  | _ => return (.unknown "MessagePort.onmessage primitive assignment requires null", state)
-
-def setHandle (state : State) (owner key : String) (handle : Nat) (callable : Bool) : Option (HostResult × State) := do
-  let (index, _) ← onmessagePort state owner key
-  if callable then
-    return assignHandler state index (some handle)
-  else
-    return (.unknown "MessagePort.onmessage needs a callable object", state)
+  | .prim .null => return assignHandler state index none
+  | .prim _ => return (.unknown "MessagePort.onmessage primitive assignment requires null", state)
+  | .handle handle true => return assignHandler state index (some handle)
+  | .handle _ false => return (.unknown "MessagePort.onmessage needs a callable object", state)
 
 end CoreJS.MessageChannels
 

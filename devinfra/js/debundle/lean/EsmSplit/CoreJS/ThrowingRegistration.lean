@@ -47,8 +47,7 @@ theorem recall_saved {s : State host} {k : Nat} {v : Primitive} {n : Nat}
     callSaved (n + 5) s = .ok v.val s := by
   have ask : talk (.host "recall" (.prim .undef) [] false) s =
       .ok (.call (.handle k) (.prim .undef) []) s := by
-    unfold talk
-    rw [saved]
+    rw [talk_apply, saved]
     change Res.ok (Request.call (.handle k) (.prim .undef) []) (withHostState s (some k)) = _
     rw [← saved]
     rfl
