@@ -92,7 +92,7 @@
     "github-graphql-rate-exporter": {
       "target": "//cluster/exporters/github_graphql_rate_limit:image",
       "test": "//cluster/exporters/github_graphql_rate_limit/...",
-      "registry": "forgejo"
+      "registry": "gitlab"
     },
     "att-gateway-exporter": {
       "target": "//att_gateway:image",

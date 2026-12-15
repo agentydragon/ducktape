@@ -78,6 +78,16 @@ jobs:
             -u "$FORGEJO_IMAGES_USERNAME" \
             -p "$FORGEJO_IMAGES_PASSWORD"
 
+      - name: Authenticate to GitLab registry
+        env:
+          GITLAB_IMAGES_USERNAME: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          GITLAB_IMAGES_PASSWORD: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GITLAB_IMAGES_PASSWORD" |
+            crane auth login registry-gitlab.allegedly.works -u "$GITLAB_IMAGES_USERNAME" --password-stdin
+
       - name: Plan pushes
         id: plan
         shell: bash
@@ -112,6 +122,8 @@ jobs:
       BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
       FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
       FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+      GITLAB_IMAGES_USERNAME: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+      GITLAB_IMAGES_PASSWORD: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 
   # If re-enabled, Props agent images go to the props registry (not GHCR).
   # The props backend's registry proxy fronts Forgejo, and the orchestrator
