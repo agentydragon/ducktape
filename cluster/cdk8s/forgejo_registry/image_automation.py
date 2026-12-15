@@ -60,6 +60,7 @@ IMAGES = (
     "attic-jwt-rotation",
     "authentik-jwt-rotation",
     "aw-server",
+    "basalt",
     "claude-session-sync",
     "cli-proxy-api",
     "cpap-gateway",
