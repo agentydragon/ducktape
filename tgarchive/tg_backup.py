@@ -5,7 +5,6 @@ import json
 import logging
 import re
 import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +19,7 @@ from telethon.tl import functions, types
 from telethon.tl.custom import Message
 from telethon.tl.types import Channel, Chat, User
 from tqdm import tqdm
-from tqdm.asyncio import tqdm as atqdm
+from tqdm.asyncio import tqdm as atqdm  # Aliased: same name as the sync `tqdm` used for media.
 from tqdm.contrib.logging import logging_redirect_tqdm
 
 # Concrete entity types `client.get_entity()` / `dialog.entity` may return.
@@ -197,8 +196,7 @@ async def async_main(args: argparse.Namespace) -> None:
                 for entity in resolved:
                     await _export(takeout, client, entity, args.output / _entity_slug(entity))
         except TakeoutInitDelayError as e:
-            print(f"error: takeout rate limited, retry in {e.seconds}s", file=sys.stderr)
-            sys.exit(1)
+            raise SystemExit(f"error: takeout rate limited, retry in {e.seconds}s") from e
 
 
 def main() -> None:

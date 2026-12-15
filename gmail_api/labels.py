@@ -74,12 +74,8 @@ class SystemLabel(StrEnum):
     CATEGORY_FORUMS = "CATEGORY_FORUMS"
 
 
-SYSTEM_LABEL_IDS = set(SystemLabel)
-
-
 def is_system_label(label_id: str) -> bool:
-    """Check if a label ID is a system label."""
-    return label_id in SYSTEM_LABEL_IDS
+    return label_id in SystemLabel
 
 
 def resolve_label_id(name: str, label_map: dict[str, str]) -> str:

@@ -5,8 +5,7 @@ Version: 2026.3.4
 
 > **Legacy instance (2026-06-27):** the 15 Leroy household was left. This config (`iaqi`,
 > `packages/rai`, `deploy.sh`) is retained as migration reference for the Kubernetes Home
-> Assistant deployment under `cluster/k8s/home-assistant`. The
-> `~/.ssh/15leroy` key + `nix/home/modules/15leroy-ssh.nix` module were removed.
+> Assistant deployment under `cluster/k8s/home-assistant` (on `optiplex`).
 
 ## Access
 
@@ -64,7 +63,7 @@ Version: 2026.3.4
 
 ## Config-as-Code
 
-SSH access is dormant (see Access). See <config-as-code.md> for research notes on options.
+See <config-as-code.md> for research notes on options.
 
 ## Addons
 
@@ -87,7 +86,3 @@ SSH access is dormant (see Access). See <config-as-code.md> for research notes o
 | Zigbee2MQTT                 | `45df7312_zigbee2mqtt`      | 2.9.1-1        | **error**                                 |
 | Zigbee2MQTT Edge            | `45df7312_zigbee2mqtt_edge` | edge           | started (active)                          |
 | openWakeWord                | `core_openwakeword`         | 2.1.0          | started                                   |
-
-## Current deployment
-
-- `cluster/k8s/home-assistant/` — Kubernetes Home Assistant on `optiplex`
