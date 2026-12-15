@@ -4264,6 +4264,7 @@ lean_library(
     deps = [
         ":corejs_callback_handle",
         ":corejs_class_origin",
+        ":corejs_runtime_ecmascript_object_define_properties",
         ":corejs_throw_equivalent",
     ],
 )
@@ -4276,6 +4277,7 @@ lean_proof_test(
         "CoreJS.Error.raiseNative_fresh",
         "CoreJS.Error.raiseType_fresh",
         "CoreJS.Error.thrown_view",
+        "CoreJS.Error.toDesc_primitive_fresh",
     ],
     deps = [":corejs_runtime_ecmascript_error_identity"],
 )
@@ -5103,7 +5105,9 @@ lean_proof_test(
         "CoreJS.callFn_reachFrame_of_steps",
         "CoreJS.dispatchCall_reachFrame",
         "CoreJS.constructTarget_reachFrame_of_steps",
+        "CoreJS.reachFrame_rejectDescriptor",
         "CoreJS.reachFrame_prim_defineProperty",
+        "CoreJS.reachFrame_prim_defineProperties",
         "CoreJS.reachFrame_prim_getPrototypeOf",
         "CoreJS.reachFrame_prim_setPrototypeOf",
         "CoreJS.sparseArray_nodes",

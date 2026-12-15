@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
+import { assertCoreJSResult } from "./test262_conformance.mjs";
 
 function parse(source) {
   const file = path.join(process.env.TEST_TMPDIR, "input.js");
@@ -36,3 +38,89 @@ assert.match(mixed.detail, /recording/);
 const unsupported = run("--ast-ecmascript", parse("try { Math.random(); } catch (e) {}"));
 assert.equal(unsupported.end, "unknown");
 assert.match(unsupported.detail, /Math\.random/);
+
+function checkDescriptor(label, source) {
+  const script = `"use strict";\n${source}`;
+  vm.runInNewContext(script, {}, { filename: label });
+  assertCoreJSResult(label, run("--ast-ecmascript", parse(script)));
+}
+
+// A throw uses the intrinsic prototype even under a shadowing binding.
+// Two failures allocate distinct objects, but a rethrow keeps the same one.
+checkDescriptor(
+  "descriptor error identity",
+  `
+  function reject(TypeError) {
+    try { Object.defineProperty({}, "x", { get: 0 }); }
+    catch (e) { return e; }
+    throw "missing rejection";
+  }
+  const first = reject(null);
+  const second = reject(null);
+  if (first === second || first.constructor !== TypeError) throw "wrong identity";
+  if (Object.getPrototypeOf(first) !== TypeError.prototype) throw "wrong prototype";
+  TypeError.prototype.mark = 1;
+  first.mark = 2;
+  try { throw first; }
+  catch (again) {
+    if (again !== first || again.mark !== 2 || second.mark !== 1) throw "wrong alias";
+  }
+`
+);
+
+checkDescriptor(
+  "descriptor rejection order",
+  `
+  const target = {};
+  const sentinel = {};
+  let reads = "";
+  let failure;
+  try {
+    Object.defineProperties(target, {
+      first: { value: 1 },
+      bad: {
+        get get() { reads += "g"; return 0; },
+        get set() { reads += "s"; throw sentinel; }
+      }
+    });
+  } catch (e) { failure = e; }
+  if (reads !== "g" || failure.constructor !== TypeError) throw "late rejection";
+  if (target.hasOwnProperty("first")) throw "early write";
+  try {
+    Object.defineProperty(target, "x", {
+      value: 1, get: undefined,
+      get set() { reads += "s"; throw sentinel; }
+    });
+  } catch (e) { failure = e; }
+  if (reads !== "gs" || failure !== sentinel) throw "masked getter throw";
+`
+);
+
+// Neither an engine-specific message nor a stack trace follows from the realm.
+for (const key of ["message", "stack"]) {
+  const result = run(
+    "--ast-ecmascript",
+    parse(`
+    try { Object.defineProperty({}, "x", { set: false }); }
+    catch (e) { try { e.${key}; } catch (ignored) {} }
+  `)
+  );
+  assert.equal(result.end, "unknown", JSON.stringify(result));
+  assert.match(result.detail, /unobserved own property/);
+}
+
+// A failure while installing a valid descriptor is still opaque. Using
+// that diagnostic as an accessor must not manufacture a second exception.
+const opaque = run(
+  "--ast-ecmascript",
+  parse(`
+    const target = {};
+    Object.defineProperty(target, "x", { value: 1 });
+    try { Object.defineProperty(target, "x", { value: 2 }); }
+    catch (e) {
+      try { Object.defineProperty({}, "y", { get: e }); } catch (ignored) {}
+    }
+  `)
+);
+assert.equal(opaque.end, "unknown", JSON.stringify(opaque));
+assert.match(opaque.detail, /engine error is inspected/);

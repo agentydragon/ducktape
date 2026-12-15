@@ -57,6 +57,11 @@ _TEST262_PROXY_SET_CASES = [
 ]
 
 _TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-3-%d.js" % i
+    for i in range(1, 20)
+] + [
+    "@test262//:test/built-ins/Object/defineProperty/property-description-must-be-an-object-not-bigint.js",
+    "@test262//:test/built-ins/Object/defineProperty/property-description-must-be-an-object-not-symbol.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-14.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-15.js",
     "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-19.js",

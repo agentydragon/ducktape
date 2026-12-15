@@ -36,5 +36,5 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | "--lowering-census" :: rest => CoreJS.LinkedInputCensus.runCensusArgs rest
   | ["--ast", file] => runAst file none
-  | ["--ast-ecmascript", file] => runAst file (some CoreJS.ECMAScriptStartup.world)
+  | ["--ast-ecmascript", file] => runAst file (some (CoreJS.ECMAScriptStartup.world { errorRealm := some .standard }))
   | _ => CoreJS.main args
