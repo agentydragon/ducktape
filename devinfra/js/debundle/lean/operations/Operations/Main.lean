@@ -184,9 +184,11 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
+  -- A stopped execution is a startup failure at every proof strength.
+  -- Report the unsupported operation even when the layout is also too weak.
+  let ⟨completed⟩ ← IO.ofExcept run.certificate
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
-  let ⟨completed⟩ ← IO.ofExcept run.certificate
   -- The shared-fragment proof can run both schedules; bound that work too.
   let transfer := Task.spawn (prio := .dedicated) fun _ => checkStartup completed holds exactProof
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)

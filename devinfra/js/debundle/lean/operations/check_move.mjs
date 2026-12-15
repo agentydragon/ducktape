@@ -71,12 +71,12 @@ export function previewAfterRefusal(args, { level, stop, reason = stop && "unsup
   const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
   assert.equal(strict.guarantee, level);
   assert.equal(strict.reference.end, reason ? "stopped" : "normal");
-  if (reason) assert.equal(strict.reference.reason, reason);
-  if (level === "up-to-stop") {
-    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-  } else {
-    assert.equal(level, "all-outcomes");
+  if (reason) {
+    assert.equal(strict.reference.reason, reason);
     assert.match(strict.reason, /^reference startup stopped at schedule position /);
+    assert.ok(strict.reason.endsWith(reason), strict.reason);
+  } else {
+    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
   }
   const verdict = invoke(["--placement-only", ...args], 0);
   assert.equal(verdict.mode, "placement-only");
