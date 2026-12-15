@@ -94,16 +94,10 @@ runtime coverage.
 
 ## `Reflect.get`
 
-[`test262_proxy_get_test`](BUILD.bazel) runs five unmodified Test262 Proxy `[[Get]]` cases
-through the Lean native JavaScript parser, CoreJS lowering, and interpreter. Node runs the same
-sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../bazel/artifacts.MODULE.bazel)
-fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
-and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
-a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
-propagation through a proxy prototype. The shared minimal harness supplies `assert`,
-`assert.sameValue`, and `assert.throws` for the selected cases. This is bounded positive conformance
-coverage, not a general Test262 runner; it does not cover other Proxy internal methods or
-script-global behavior.
+[`test262_proxy_get_test`](BUILD.bazel) covers trap arguments and receiver,
+abrupt and normal trap returns, forwarding when `get` is absent and getter
+receiver propagation through a proxy prototype. See [Test262 execution](#test262-execution)
+for the inputs and limits of the shared runner.
 
 [`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
 inherited getters, an explicit receiver, an omitted receiver versus explicit
@@ -255,46 +249,76 @@ property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
 targets and keys whose conversion would execute JavaScript remain outside this
 path.
 
-[`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
-shared parser/model harness from the `[[Get]]` subset. Six cases check trap
-arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
-Boolean `false` and `undefined` trap results through `Reflect.set`, and the
-permitted invariant branch for a configurable, non-writable target property.
-The rejecting invariant branch for a non-configurable, non-writable property
-remains outside this JavaScript-level subset: CoreJS cannot inspect the host
-`TypeError` value used by Test262's `assert.throws`. The existing
-[`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
-The subset does not cover every falsey trap result or all descriptor invariant
-branches, and it is not general Test262 coverage.
+[`test262_proxy_set_test`](BUILD.bazel) checks trap arguments and receiver,
+forwarding when `set` is absent, abrupt trap completion, `false` and `undefined`
+trap results through `Reflect.set`, and a successful trap on a configurable,
+non-writable target property. The rejecting invariant for a non-configurable,
+non-writable property is an **unsupported control**. CoreJS stops when
+`assert.throws` inspects the opaque engine error. [`proxy_set_test`](BUILD.bazel)
+checks the rejection directly in the model.
 
 ## Test262 execution
 
-The shared runner executes each selected case as strict code with
-`corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
-world with the standard error realm. It runs the modeled built-ins and rejects
-recordings. Node runs the strict and sloppy controls separately.
+[`_TEST262_SUITES`](BUILD.bazel) selects the required unmodified cases from
+the [SHA-256 pinned Test262 archive](../../../../bazel/artifacts.MODULE.bazel).
+Bazel uses the same paths to declare the tests and generate their inventory.
+Query the whole inventory by omitting both filters, or select by target name
+and archive path prefix.
+
+```sh
+model=//devinfra/js/debundle/lean/model
+bb run "$model:test262_inventory" -- --suite test262_proxy_get_test
+bb run "$model:test262_inventory" -- --prefix test/built-ins/Proxy/set/
+bbr test "$model:test262"
+```
+
+Each JSON row names the suite, full `id` and expectation (`expect`). The
+[runner](test262_conformance.mjs) checks the full paths, so exchanging
+`get/call-parameters.js` and `set/call-parameters.js` fails before execution.
+Every `pass` case must succeed. [`test262_inventory_test`](test262_inventory_test.mjs)
+runs the separate `unsupported` control through that same runner and checks
+the specific CoreJS stop. A newly passing control needs review and promotion
+to a required suite. The inventory makes no claim about unlisted cases.
+
+Each suite writes `test.outputs/test262.jsonl` with the full CoreJS reply
+(`result`) when available, the outcome and any error. To inspect a single
+BuildBuddy invocation, set `invocation` to the Bazel invocation ID and
+`scratch` to a fresh absolute directory.
+
+```sh
+bbapi artifact download "$invocation" test.outputs/test262.jsonl --all -o "$scratch/reports"
+cat "$scratch"/reports/*__test262.jsonl > "$scratch/results.jsonl"
+bb run "$model:test262_inventory" -- --results "$scratch/results.jsonl" --prefix test/built-ins/Proxy/
+```
+
+With `--results`, `observed` contains the reported outcome and raw evidence.
+It is `null` for missing results, including cases after the first failure in
+a suite. The query rejects duplicate rows, unknown suite/ID pairs and
+outcomes inconsistent with their CoreJS replies. The reports are diagnostic.
+The runner always executes the pinned cases.
+
+Node runs strict and sloppy controls in separate realms. The shared harness
+supplies `assert`, `assert.sameValue` and `assert.throws`. The Lean parser
+and `corejs --ast-ecmascript` run the strict script in the standard error
+realm. This subset does not test general script-global behavior.
 [`ast_ecmascript_test`](BUILD.bazel) checks that only the ordinary `--ast`
 replay can satisfy a deliberately incorrect assertion using a recorded
 result, and that missing entropy stops execution even inside a catch clause.
 
-[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
-`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
-checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
-ordinary code units plus isolated lead and trail surrogates. Node runs the same
-sources as an independent strict/sloppy reference. Object-valued index coercion
-remains unsupported.
+Parser rejection, a CoreJS `unknown` result or an unrecorded host call is
+`unsupported`. Failed Node controls and broken tool invocations are
+`harness error`. Other unexpected CoreJS completions after successful Node
+controls are a `genuine mismatch`.
+[`test262_conformance_diagnostics_test`](test262_conformance_diagnostics_test.mjs)
+checks these distinctions and the selected assertions against the pinned harness.
 
-The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
-as `unsupported`; these still fail for every selected case. Node control failures
-and broken parser/CoreJS invocations are reported as `harness error`. If Node's
-strict and sloppy controls pass but CoreJS throws or returns another completion,
-the runner reports a `genuine mismatch`. The
-[`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
+[`test262_string_codepoint_at_test`](BUILD.bazel) checks surrogate-pair decoding,
+ordinary code units and isolated lead and trail surrogates. Object-valued
+index coercion remains unsupported.
 
-[`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
-archive, parser and minimal harness for 25 unmodified cases. Four check changes
-between data and accessor properties, default attributes and permitted updates
-on non-configurable accessors. The other 21 check that
+[`test262_object_define_property_test`](BUILD.bazel) checks changes between
+data and accessor properties, default attributes and permitted updates on
+non-configurable accessors. It also checks that
 [`ToPropertyDescriptor`](https://tc39.es/ecma262/#sec-topropertydescriptor)
 throws a `TypeError` for primitive descriptors, descriptors mixing data and
 accessor fields, and accessors that are neither callable nor `undefined`.
@@ -308,7 +332,7 @@ data/accessor conflict. Reading the engine-specific `message` or `stack` stops
 evaluation. Worlds without a native error snapshot and failures when applying
 a converted descriptor still use opaque diagnostics.
 
-[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+[`test262_object_integrity_test`](BUILD.bazel) checks
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
 `Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
 non-extensible prototype still lets an instance gain its own property. Refused
@@ -316,10 +340,7 @@ additions and deletions throw an engine `TypeError`, so
 [`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
 directly, together with the primitive arguments.
 
-[`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
-pinned Test262 archive. The optional-binding case checks that a throw from a
-bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
-retains its value through loop and catch completion. `S12.14_A18_T6.js` checks
-that a caught ordinary object retains its properties and that mutation through
-the catch binding reaches the original object. The subset does not inspect
-engine-error properties or assert identity for an Error object.
+[`test262_catch_throw_test`](BUILD.bazel) checks propagation out of a
+bindingless catch, primitive values across loop and catch completion, and
+mutation of the original object through a catch binding. It does not check
+engine-error identity.
