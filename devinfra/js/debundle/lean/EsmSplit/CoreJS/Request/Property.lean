@@ -406,10 +406,12 @@ theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
   unfold checkArrayIteratorNext
   refine (reachFrame_getNonProxyObj away root).bind fun obj _ => ?_
-  split <;>
-    first
-    | exact reachFrame_pure r R cells A () trivial
-    | exact reachFrame_unknown r R cells A _ _
+  split
+  · split <;>
+      first
+      | exact reachFrame_pure r R cells A () trivial
+      | exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A) {P : α → Prop}
     (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)

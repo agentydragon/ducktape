@@ -31,7 +31,9 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
       apply inert_bind ?_ fun _ => ?_
       · unfold checkArrayIteratorNext
         apply inert_bind (inert_getNonProxyObj _) fun _ => ?_
-        split <;> first | exact inert_pure _ | exact inert_unknown _
+        split
+        · split <;> first | exact inert_pure _ | exact inert_unknown _
+        · exact inert_unknown _
       · apply inert_bind (inert_getNonProxyObj _) fun obj => ?_
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM
