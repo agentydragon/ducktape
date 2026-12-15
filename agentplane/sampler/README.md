@@ -323,8 +323,23 @@ on-disk block profile; none changes the event format or the cursor used to resum
 
 Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
 worker yields the Session. A larger page can retain more bytes in memory per active worker; the
-exporter reads available events immediately without waiting to fill a page. See the
+exporter reads available events immediately once a worker starts. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
+
+Optional pre-export collection gives a short active-turn backlog time to grow before it occupies
+a worker. Set `history_export_coalesce_window_ms` (0–1,000, default 0) and
+`history_export_coalesce_entries` (1–4,096, default 64, capped at the export page size). The first
+scan that sees fresh pending work starts a fixed window. Reaching the entry threshold, ending or
+changing the active turn, or reaching the deadline makes the Session ready. The deadline bounds
+collection time. Queue wait, retries and RPC time are separate.
+
+For a staging trial, set `history_export_coalesce_window_ms=50` and
+`history_export_coalesce_entries=64` in [the staging Sampler configuration](../../cluster/cdk8s/agentplane/staging.py)
+after the image with these settings is available. Compare against window zero with the page
+size, History byte limits, and workload held fixed. Track committed entries and bytes per append,
+ordinary inserts and packing deletes per cursor, and History WAL per cursor. Measure outbox
+commit to visible History and Thread separately for sparse, busy, first and terminal observations.
+Clear the window setting to end the trial.
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
 `--event-block-level` to match the live writer’s `target_bytes`, `target_entries` and `level`. The

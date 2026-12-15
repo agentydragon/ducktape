@@ -188,6 +188,48 @@ func TestExportSnapshotDescribesTheSameCursorItReturns(t *testing.T) {
 	}
 }
 
+func TestPendingExportPageDistinguishesFreshActiveTurnAndTerminalWork(t *testing.T) {
+	ctx := t.Context()
+	const target = "test-history"
+	store := newTestStore(t)
+	session := exportFixtureSession(t, store)
+	owner, err := store.Claim(ctx, session.ConversationID, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admitExportEvent(ctx, store, session.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := store.NextCommand(ctx, owner, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectPending := func(checkpoint uint64, turnID string) {
+		t.Helper()
+		cursor, err := store.CurrentCursor(ctx, session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending, err := store.PendingSessions(ctx, target, "", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := historyexport.PendingSession{ID: session.ID, Entries: int(cursor - checkpoint), CoalesceTurn: turnID}
+		if len(pending) != 1 || pending[0] != want {
+			t.Fatalf("pending=%v, want [%v]", pending, want)
+		}
+	}
+	expectPending(0, "")
+	if err := store.CommitCheckpoint(ctx, session.ID, target, session.Cursor); err != nil {
+		t.Fatal(err)
+	}
+	expectPending(session.Cursor, turn.ID)
+	if err := store.FinishCommand(ctx, owner, session.ID, turn.ID, TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	expectPending(session.Cursor, "")
+}
+
 func TestHistoryExportBacklogCountsEntriesAfterDestinationCheckpoint(t *testing.T) {
 	store := newTestStore(t)
 	first := exportFixtureSession(t, store)
@@ -439,8 +481,8 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	if err != nil || checkpoint != nil {
 		t.Fatalf("partial quantum checkpoint=%v err=%v", checkpoint, err)
 	}
-	pending, err := store.PendingSessionIDs(ctx, target, "", 16)
-	if err != nil || len(pending) != 1 || pending[0] != session.ID {
+	pending, err := store.PendingSessions(ctx, target, "", 16)
+	if err != nil || len(pending) != 1 || pending[0].ID != session.ID {
 		t.Fatalf("partial quantum pending=%v err=%v", pending, err)
 	}
 	hub, err := wakeups.Listen(ctx, databaseURL, OutboxChannel)
@@ -606,14 +648,14 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	// A fresh exporter gets the committed cursor in its initial ACK.
 	restarted := New(store.DB(), store.operationTimeout, nil)
 	restarted.httpBodyReleaseTarget, restarted.httpBodyDeleteBatch = target, 1
-	if pending, err := restarted.PendingSessionIDs(ctx, target, "", 10); err != nil || len(pending) != 1 || pending[0] != session.ID {
+	if pending, err := restarted.PendingSessions(ctx, target, "", 10); err != nil || len(pending) != 1 || pending[0].ID != session.ID {
 		t.Fatalf("missing pending cleanup after restart: sessions=%v err=%v", pending, err)
 	}
 	if err := historyexport.ExportSession(ctx, restarted, session.ID, target, token, nil, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	checkPending(0)
-	if pending, err := restarted.PendingSessionIDs(ctx, target, "", 10); err != nil || len(pending) != 0 {
+	if pending, err := restarted.PendingSessions(ctx, target, "", 10); err != nil || len(pending) != 0 {
 		t.Fatalf("completed cleanup still pending: sessions=%v err=%v", pending, err)
 	}
 	after := read()

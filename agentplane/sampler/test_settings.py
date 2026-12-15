@@ -149,6 +149,21 @@ def test_journal_paging_only_emitted_when_configured() -> None:
     assert Settings.model_validate({**settings_data(), **paging}).model_dump(include=set(paging)) == paging
 
 
+def test_history_export_coalescing_is_optional_and_bounded() -> None:
+    overrides = {"history_export_coalesce_window_ms": 50, "history_export_coalesce_entries": 96}
+    assert Settings(**settings_data()).model_dump(include=set(overrides)) == {}
+    assert Settings.model_validate({**settings_data(), **overrides}).model_dump(include=set(overrides)) == overrides
+    for invalid in (
+        {"history_export_coalesce_window_ms": -1},
+        {"history_export_coalesce_window_ms": 1001},
+        {"history_export_coalesce_window_ms": 0.5},
+        {"history_export_coalesce_entries": 0},
+        {"history_export_coalesce_entries": 4097},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate({**settings_data(), **invalid})
+
+
 def test_event_block_profile_defaults_stay_omitted_until_customized() -> None:
     defaults = Settings(**settings_data()).model_dump(mode="json", exclude_none=True)
     assert "event_block_profile" not in defaults

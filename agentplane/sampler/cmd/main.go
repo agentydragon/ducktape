@@ -179,6 +179,8 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS, historyexport.Paging{
 				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
 				PendingScanInterval: settings.HTTPBodyGCInterval(),
+				CoalesceWindow:      settings.ExportCoalesceWindow(),
+				CoalesceEntries:     settings.ExportCoalesceEntries(),
 			})
 		})
 	}

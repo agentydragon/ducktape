@@ -336,6 +336,22 @@ class Settings(BaseModel):
     )
     history_export_page_entries: int | None = Field(default=None, gt=0, le=4096, exclude_if=lambda v: v is None)
     history_export_pages_per_turn: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
+    history_export_coalesce_window_ms: int | None = Field(
+        default=None,
+        strict=True,
+        ge=0,
+        le=1000,
+        exclude_if=lambda v: v is None,
+        description="Maximum collection time before queueing fresh active-turn exports. Zero disables it.",
+    )
+    history_export_coalesce_entries: int | None = Field(
+        default=None,
+        strict=True,
+        gt=0,
+        le=4096,
+        exclude_if=lambda v: v is None,
+        description="Pending entries that end a collection window, capped by the export page size. Defaults to 64.",
+    )
     follow_events_page_entries: int | None = Field(default=None, gt=0, le=4096, exclude_if=lambda v: v is None)
     event_block_profile: EventBlockProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     provider_response_header_timeout_seconds: int | None = Field(

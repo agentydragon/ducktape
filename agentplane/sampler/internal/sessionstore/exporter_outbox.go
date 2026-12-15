@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
 // ExportBacklog is the number of Sessions and journal entries still awaiting
@@ -31,6 +32,35 @@ func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (Export
 			LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
 		) pending`, target).Scan(&backlog.PendingSessions, &backlog.PendingEntries)
 	return backlog, err
+}
+
+// PendingSessions includes outstanding handoffs even when a peer has completed the snapshot.
+func (s *Store) PendingSessions(ctx context.Context, target, after string, limit int) ([]historyexport.PendingSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	if limit <= 0 || limit > 4096 {
+		return nil, protocol.ErrInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT ss.id, GREATEST(ss.cursor - COALESCE(cp.cursor, 0), 0),
+		    CASE WHEN cp.cursor > 0 AND NOT ss.blocked THEN COALESCE(ss.active_turn, '') ELSE '' END
+		FROM sampler_session ss
+		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
+		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor
+			OR ($4 AND EXISTS (SELECT 1 FROM sampler_http_body b WHERE b.session_id=ss.id AND b.destination=$1)))
+		ORDER BY ss.id LIMIT $3`, target, after, limit, target == s.httpBodyReleaseTarget && target != "")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sessions []historyexport.PendingSession
+	for rows.Next() {
+		var session historyexport.PendingSession
+		if err := rows.Scan(&session.ID, &session.Entries, &session.CoalesceTurn); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions, rows.Err()
 }
 
 func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyexport.Snapshot, error) {
