@@ -159,11 +159,8 @@ from cluster.cdk8s.github_secrets_sync import (
 from cluster.cdk8s.gitlab import (
     app as gitlab_app,
     bootstrap as gitlab_bootstrap,
-    delivery as gitlab_delivery,
-    demo as gitlab_demo,
     dependencies as gitlab_dependencies,
     flux as gitlab_flux,
-    runner as gitlab_runner,
 )
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
@@ -256,7 +253,6 @@ from devinfra.bazel.workspace import get_build_workspace_directory
 def generate_manifests(root: Path) -> None:
     """Write every converted directory's generated manifests under ``root``."""
     write_generated_readme(root)
-    gitlab_demo.write_manifests(root)
     mesh = nebula_mesh.load(Runfiles.CreateOrRaise().root() / "ducktape/nebula-mesh.json")
     agentplane_staging_resource_chart = agentplane_generation.write_environment_manifests(
         root, staging.LAYOUT, staging.chart
@@ -1488,24 +1484,11 @@ def generate_manifests(root: Path) -> None:
         depends_on=flux.flux_kustomization_depends_on_many(gitlab_app_kustomization),
     )
     gitlab_gitops_artifact = artifact(gitlab_flux.GITOPS_NAME, gitlab_flux.GITOPS_DIR)
-    gitlab_gitops_kustomization = gitlab_flux.gitops(
+    gitlab_flux.gitops(
         flux_chart,
         write_directory(root, gitlab_gitops_artifact, gitlab_flux.gitops_chart),
         gitlab_bootstrap_kustomization,
         crossplane_opentofu_provider_kustomization,
-    )
-    gitlab_integrations_artifact = artifact(gitlab_flux.INTEGRATIONS_NAME, gitlab_flux.INTEGRATIONS_DIR)
-    gitlab_integrations_app = App()
-    gitlab_runner_chart = gitlab_runner.chart(gitlab_integrations_app)
-    flux.flux_kustomization(
-        flux_chart,
-        gitlab_flux.INTEGRATIONS_NAME,
-        write_directory(root, gitlab_integrations_artifact, gitlab_delivery.chart, app=gitlab_integrations_app),
-        timeout="10m",
-        # The source and demo cannot become ready before the manual seed and first image.
-        wait=False,
-        health_checks=flux.health_checks(gitlab_runner_chart, ["HelmRelease"]),
-        depends_on=flux.flux_kustomization_depends_on_many(gitlab_gitops_kustomization),
     )
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
@@ -2520,7 +2503,6 @@ def generate_manifests(root: Path) -> None:
             gitlab_app_artifact,
             gitlab_bootstrap_artifact,
             gitlab_gitops_artifact,
-            gitlab_integrations_artifact,
             forgejo_images_artifact,
             gateway_artifact,
             kyverno_artifact,

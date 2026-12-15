@@ -6,13 +6,3 @@ variable "human_ssh_keys" {
   }))
   default = {}
 }
-
-variable "project_deploy_keys" {
-  description = "Optional project SSH deploy keys keyed by GitLab title."
-  type = map(object({
-    key        = string
-    can_push   = optional(bool, false)
-    expires_at = optional(string)
-  }))
-  default = {}
-}

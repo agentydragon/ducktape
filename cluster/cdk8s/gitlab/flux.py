@@ -13,8 +13,6 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 GITOPS_NAME = "gitlab-gitops"
 GITOPS_DIR = f"{GENERATED_ROOT}/gitlab/gitops"
 KUBERNETES_IDENTITY = "opentofu-gitlab"
-INTEGRATIONS_NAME = "gitlab-integrations"
-INTEGRATIONS_DIR = f"{GENERATED_ROOT}/gitlab/integrations"
 
 
 class SshKey(BaseModel):
@@ -35,6 +33,7 @@ def gitops_chart(app: App) -> Chart:
         }
     )
     identity = opentofu.kubernetes_service_account(chart, KUBERNETES_IDENTITY)
+    # Keep the Acceptance Secret grants until OpenTofu has removed the retired resources.
     for access_id, namespace, reads, writes in (
         (
             "gitlab-secrets",

@@ -1,8 +1,7 @@
 # Production GitLab
 
 GitLab serves `gitlab.allegedly.works` (HTTPS and SSH on port 2223) and
-`registry-gitlab.allegedly.works`. `gitlab`, `gitlab-ci` and `gitlab-demo` hold the
-application, project runner and delivery acceptance workload. The Helm release and
+`registry-gitlab.allegedly.works`. The application runs in the `gitlab` namespace. The Helm release and
 Crossplane Workspace are both named `gitlab`. Its OpenTofu CLI workspace and PostgreSQL
 backend schema are also named `gitlab`. The SSO providers Workspace owns the separate Authentik client,
 application, callback and reflected `gitlab-oidc` Secret.
@@ -21,17 +20,11 @@ See the [repository migration tracker](../../docs/plans/forgejo_to_gitlab_migrat
    schema contain data from a previous installation. Resolve ownership before starting if
    a production name is already in use.
 3. After merge, watch the `gitlab-dependencies`, `gitlab`, `gitlab-bootstrap`, `gitlab-gitops`
-   and `gitlab-integrations` Kustomizations in `ducktape-flux`. Verify the `gitlab` HelmRelease
+   Kustomizations in `ducktape-flux`. Verify the `gitlab` HelmRelease
    is Ready, its migration Job completed, and `Workspace/gitlab` reports Ready and Synced for
    its current generation. Each production Gitaly PVC must bind a 50 GiB SSD PV on a separate
    OVH control-plane node. Query Praefect replica generations and checksums after the first push.
-4. Sign in with Authentik and use an authorized SSH key to run
-   [`cluster/gitlab_acceptance/seed.sh`](../../gitlab_acceptance/seed.sh). It pushes a normal
-   commit to `platform/acceptance`. The project runner tests the Go fixture and publishes to
-   the production registry. Verify the protected-branch pipeline, image digest, Flux image
-   commit and `gitlab-demo/acceptance` readiness. Production GitLab has no dependency on
-   a Forgejo administrator credential.
-5. The Toolbox backup CronJob runs daily at 05:17 UTC and retains 30 archives in
+4. The Toolbox backup CronJob runs daily at 05:17 UTC and retains 30 archives in
    `gitlab-backups`. Verify a completed Job and an archive in that bucket. The separate
    `gitlab-db-backups` bucket receives CNPG backups and WAL. Keep GitLab's Rails encryption
    keys recoverable independently of the archive. Recreate the ESO-backed bootstrap Job
