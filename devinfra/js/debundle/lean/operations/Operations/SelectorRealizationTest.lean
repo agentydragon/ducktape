@@ -1,0 +1,105 @@
+module
+
+import Operations.SelectorRealization
+import Hash.Sha256.Fast
+import Hash.Sha256.Hex
+import NativeJs.Input
+
+open EsmSplit EsmSplit.Approaches.Operations
+open Resolved SelectorReadback SelectorRealization ModuleFiles
+
+private def entry := "entry.mjs"
+
+private def pin (path binding readable : String) : SelectorCandidates.ModuleSpec :=
+  { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
+
+/-- Exercise the printer and independent parser before deciding publication. -/
+private def stage (root : System.FilePath) (label : String) (author : GraphState)
+    (verify : Readback → IO (Except String Unit)) : IO (Except String Unit) := do
+  let parts ← author.checked.parts.mapM fun part => do
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      author.nodes part.file.source (some part.file.name) part.renames.display)
+    pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
+            renames := part.renames } : OutputPart)
+  certifyOutput parts (root / label) (root / "work") verify
+
+private def suite (root : System.FilePath) : IO Unit := do
+  let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
+  let modules := #[pin "left" "a" "first", pin "right" "b" "second"]
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
+  let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
+    { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
+      sourceSha256 := some digest }).mapError (·.reason))
+  let chunk : ChunkPlacement := ⟨"main", entry, placement⟩
+  let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  let attempts := steps.flatMap (·.moves)
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let edits ← IO.ofExcept ((edit run).mapError (·.reason))
+    let strict := SelectorRealization.check initialized [chosen] [] attempts run
+      (SelectorCoverage.noneRefused run) edits
+    IO.ofExcept (← stage root "all" edits.state fun tree => do
+      let ⟨proof⟩ ← IO.ofExcept (strict tree)
+      have _once := proof.once
+      -- The old name restores to the same identity as its alias. Reject the
+      -- stale spelling on the physical side, before trusting restoration.
+      let path := "main/left.mjs"
+      let printed ← IO.FS.readFile (tree.directory / path)
+      unless printed.contains "first" do throw (IO.userError "missing physical alias")
+      let stale ← IO.ofExcept (NativeJs.resolveSource (printed.replace "first" "a"))
+      let tampered := { tree with files := tree.files.insert path stale.program }
+      if (strict tampered).isOk then throw (IO.userError "accepted stale physical spelling")
+      let raw ← IO.ofExcept (GraphRealization.decode input edits.state tree)
+      let installed ← IO.ofExcept (CoreJS.LinkedInput.installTemplates raw edits.state.templates)
+      unless installed.modules.length == raw.modules.length + 1 do
+        throw (IO.userError "expected live template provider")
+      return .ok ())
+    -- A different alias accepted by the ordinary rename checker and printed
+    -- correctly for its own graph is still wrong for the authored selector.
+    let [a, b] := renames run.moves | throw (IO.userError "expected two aliases")
+    let changed := { a with operation := { a.operation with to := "other" } }
+    let wrong ← IO.ofExcept (([changed, b].foldlM Names.push
+      (unchanged run.state facts (renameClaims (renames run.moves)))).mapError (·.reason))
+    let bad ← stage root "changed" wrong.state fun tree => do
+      let _ ← IO.ofExcept (GraphRealization.check input initial wrong.state tree)
+      if (strict tree).isOk then throw (IO.userError "changed physical alias passed")
+      pure ((SelectorRealization.check initialized [chosen] [] attempts run
+        (SelectorCoverage.noneRefused run) wrong tree).map fun _ => ())
+    unless (bad matches .error "unexpected rename log") && !(← (root / "changed").pathExists) do
+      throw (IO.userError "accepted a different alias plan")
+    -- Refuse a missing provider, then rebuild the remaining imports.
+    let retry := { chunk with placement := { placement with imports := [("left", [.module "missing"])] } }
+    let chosen ← IO.ofExcept (SelectorResolution.certify input modules retry receipt)
+    let requests ← IO.ofExcept (Resolved.steps input [retry] [] [])
+    let attempts := requests.flatMap (·.moves)
+    let [first, _] := requests | throw (IO.userError "expected two steps")
+    let start := empty initial []
+    let [remaining] ← IO.ofExcept (Resolved.steps input [retry] [] [⟨"main", "left"⟩]) |
+      throw (IO.userError "expected one remaining step")
+    match refused : start.push first with
+    | .ok _ => throw (IO.userError "accepted missing provider")
+    | .error _ =>
+      match kept : start.push remaining with
+      | .error why => throw (IO.userError why.reason)
+      | .ok subset =>
+        let failed := ((SelectorCoverage.noneRefused start).record refused).advance kept
+        let survivor ← IO.ofExcept ((edit subset).mapError (·.reason))
+        let verify := SelectorRealization.check initialized [chosen] [] attempts subset failed survivor
+        IO.ofExcept (← stage root "subset" survivor.state fun tree => do
+          let ⟨proof⟩ ← IO.ofExcept (verify tree)
+          have _disjoint : ∀ m ∈ failed.moves, SelectorCoverage.key m ∉ subset.moves.map SelectorCoverage.key :=
+            fun _ mem => proof.noLeak mem
+          return .ok ())
+        let leak ← stage root "leak" edits.state fun tree => do
+          let _ ← IO.ofExcept (strict tree)
+          return (verify tree).map fun _ => ()
+        if leak.isOk || (← (root / "leak").pathExists) then
+          throw (IO.userError "published output including the refused owner")
+
+public def main : IO Unit :=
+  IO.FS.withTempDir suite

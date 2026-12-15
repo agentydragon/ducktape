@@ -2732,6 +2732,44 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_selector_realization",
+    testonly = False,
+    srcs = ["Operations/SelectorRealization.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_selector_coverage",
+    ],
+)
+
+lean_proof_test(
+    name = "selector_realization_axioms_test",
+    modules = ["Operations.SelectorRealization"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorRealization.sound",
+        "EsmSplit.Approaches.Operations.SelectorRealization.check",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.pin",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.once",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.noLeak",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.liveCell",
+        "EsmSplit.Approaches.Operations.SelectorRealization.Sound.injective",
+    ],
+    deps = [":operations_selector_realization"],
+)
+
+executable_test(
+    name = "operations_selector_realization_test",
+    src = "Operations/SelectorRealizationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_selector_realization",
+        "//devinfra/js/debundle/lean/native_js:input",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_library(
     name = "operations_spec_yaml",
     testonly = False,
     srcs = ["Operations/SpecYaml.lean"],

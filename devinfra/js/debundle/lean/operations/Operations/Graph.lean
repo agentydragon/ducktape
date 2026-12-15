@@ -726,6 +726,9 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
+theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
+  simp [GraphState.checked]
+
 /-- The deployment guard scans the graph's array. Publication takes the
 originals of precisely the flagged parts of the checked output. -/
 theorem GraphState.noStandIns_iff (state : GraphState) :
@@ -824,6 +827,15 @@ theorem GraphState.rename_programs {state next : GraphState} {facts : GraphModul
   repeat' first | contradiction | split at accepted
   cases accepted
   exact ⟨rfl, rfl⟩
+
+/-- Display edits leave the template registry used by output decoding intact. -/
+theorem GraphState.rename_templates {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.templates = state.templates := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  rfl
 
 /-- Requests may use spellings introduced by earlier requests. Each step
 checks the updated graph, but both installed programs stay fixed. -/
@@ -2208,6 +2220,12 @@ theorem GraphState.applyKeepGoing_context {state next : GraphState} {ops : List 
   have accepted := applyKeepGoing_accepted run
   obtain ⟨_, before, _⟩ := applyAll_installed accepted
   exact ⟨before, applyAll_promises accepted⟩
+
+/-- Every accepted selection still compares against the original graph. -/
+theorem GraphState.applyAll_context {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧ next.promises = state.promises :=
+  ⟨(applyAll_installed accepted).1, (applyAll_installed accepted).2.1, applyAll_promises accepted⟩
 
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
