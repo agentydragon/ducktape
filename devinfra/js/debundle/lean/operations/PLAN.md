@@ -6,6 +6,38 @@ the intended files, and the emitted program preserves observable behavior
 under the stated host and loader assumptions. Check both on the files we
 actually write. A re-export alone earns no credit for placing an implementation.
 
+## Browser-free milestone
+
+Start with an ordinary ESM bundle, move related definitions into modules,
+rename short bindings and load the emitted entry. Require certified startup
+and a consumer comparison with the original. Keep the deployment explicit:
+the [standalone profile](README.md#standalone-ecmascript-deployment) has
+writable globals; a library run with stable ECMAScript promises assumes
+those intrinsics stay intact. A stopped run or a placement preview does not
+count as a successful split.
+
+- [x] [Standalone ledger](examples/ledger/): move the state and the factory
+      into different files. Check a captured write, a live export, a rejected
+      sale and the unchanged opening snapshot through the public entry.
+- [x] [Full package layouts](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
+      exercise Acorn, SemVer and D3 Shape. The [baseline](https://app.buildbuddy.io/invocation/331d4594-fc96-4f57-9b7c-5eff47f04044)
+      loaded 26, 49 and 53 modules respectively. These counts measure the
+      layouts; the consumer checks decide whether they work.
+- [ ] Recover named groups from a complete minified bundle and run a
+      consumer through the split entry.
+- [ ] Cover ordinary built-in reads and replacements in the standalone
+      realm. Check saved references and lexical shadowing.
+- [ ] Extend the production exchange rules for lexical reads and literal
+      allocation. Pair each safe request with a nearby observable conflict.
+- [ ] Exercise live bindings and captured state across a matrix of safe
+      and unsafe schedules. Track unsupported operations separately.
+
+The decision procedure should establish preservation when it succeeds.
+Exact state equality suffices for some exchanges. Other proofs can use
+reachability to hide an unobservable private write. Track those rules as
+research until the production CLI can use them. Keep later API calls in
+the consumer tests distinct from what the startup certificate proves.
+
 ## Progress and next steps (2026-12-14)
 
 **D1 is open.** On [devel at 96d72e0f45](https://github.com/agentydragon/ducktape/commit/96d72e0f45a21a330703d4db57b4951a10574e68), the CLI
