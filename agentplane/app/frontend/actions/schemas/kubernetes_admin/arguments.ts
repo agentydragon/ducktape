@@ -39,5 +39,18 @@ export const resourcesGetArguments: z.ZodObject<ResourceKind & PodTarget> = z.st
 export const resourcesDeleteArguments: z.ZodObject<
   ResourceKind & PodTarget & { gracePeriodSeconds: z.ZodOptional<z.ZodNumber> }
 > = resourcesGetArguments.extend({ gracePeriodSeconds: z.int().nonnegative().optional() });
-export const resourcesListArguments: z.ZodObject<ResourceKind & Selectors & { namespace: OptionalText }> =
-  z.strictObject({ ...resourceKind, namespace, fieldSelector, labelSelector });
+export const resourcesListArguments: z.ZodObject<
+  ResourceKind &
+    Selectors & {
+      namespace: OptionalText;
+      limit: z.ZodOptional<ReturnType<typeof z.int>>;
+      continue: OptionalText;
+    }
+> = z.strictObject({
+  ...resourceKind,
+  namespace,
+  fieldSelector,
+  labelSelector,
+  limit: z.int().nonnegative().optional(),
+  continue: z.string().optional(),
+});
