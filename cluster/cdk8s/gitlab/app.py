@@ -32,8 +32,6 @@ from cluster.cdk8s.vpa_policy import (
 
 NAME = "gitlab"
 NAMESPACE = NAME
-RUNNER_NAMESPACE = "gitlab-ci"
-DEMO_NAMESPACE = "gitlab-demo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/app"
 HOSTNAME = "gitlab.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab.allegedly.works"
