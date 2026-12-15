@@ -17,7 +17,7 @@ abbrev Table := Std.HashMap Id Addr
 
 /-- The fast path in `addr` and the generated map must agree. -/
 def resolves (table : Table) (id : Id) (a : Addr) : Bool :=
-  table.get? id == some a && (integerViewAddress? id).getD a == a
+  table.get? id == some a && (aliases.lookup id).getD a == a
 
 def reservedOwner (a : Addr) : Option Id :=
   (aliases.map Prod.swap).lookup a
@@ -49,7 +49,7 @@ theorem resolve (h : resolves addresses id a) :
   simp only [resolves, Bool.and_eq_true, beq_iff_eq] at h
   refine ⟨h.1, ?_⟩
   unfold addr
-  cases fast : integerViewAddress? id with
+  cases fast : aliases.lookup id with
   | none => rw [h.1]
   | some x => simpa only [fast, Option.getD_some] using h.2
 
@@ -107,13 +107,28 @@ theorem allocated (ok : check addresses) (row : o ∈ objects) :
   obtain ⟨_, _, root, lt⟩ := correspondence ok row
   exact ⟨_, (initial w regions d root).trans (Array.getElem?_eq_getElem lt)⟩
 
+/-- The reserved row also contains slots populated from generated rows. -/
+theorem reservedSlot (root : a.region = 0) (lt : a.index < freshBase) :
+    (initialState w regions d).objAt a = handWritten[a.index]? := by
+  rw [initial w regions d root, builtins_getElem?_handWritten (show a.index < handWritten.size by
+    rw [handWritten_size]; exact lt)]
+
+/-- Both concrete integer-view slots are materialized from the pinned rows.
+The storage backend continues to use its reserved addresses. -/
+theorem integerViewSlots (kind : IntegerViewKind) :
+    (initialState w regions d).objAt (integerViewConstructor kind) =
+      some (materialize kind.identity.handle) ∧
+    (initialState w regions d).objAt (integerViewProto kind) =
+      some (materialize (IntrinsicName.ofPath s!"{kind.name}.prototype")) := by
+  rw [reservedSlot w regions d (a := integerViewConstructor kind) rfl (by cases kind <;> decide),
+    reservedSlot w regions d (a := integerViewProto kind) rfl (by cases kind <;> decide)]
+  cases kind <;> exact ⟨rfl, rfl⟩
+
 theorem aliasSlot (ok : check addresses) (mem : (id, a) ∈ aliases) :
     addr id = a ∧ (initialState w regions d).objAt (addr id) = handWritten[a.index]? := by
   obtain ⟨_, root, lt, _, resolved⟩ := reserved ok mem
   have slot := (resolve resolved).2
-  rw [slot, initial w regions d root, builtins_getElem?_handWritten (show a.index < handWritten.size by
-    rw [handWritten_size]; exact lt)]
-  exact ⟨rfl, rfl⟩
+  exact ⟨slot, by rw [slot]; exact reservedSlot w regions d root lt⟩
 
 theorem freshSlot (ok : check addresses) (mem : o ∈ fresh) :
     (initialState w regions d).objAt (addr o.id) = some o.toObj := by

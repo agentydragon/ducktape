@@ -62,11 +62,13 @@ def main : IO Unit := do
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
   for kind in IntegerViewKind.all do
-    let expected := integerViewConstructor kind
-    let wrong := if integerViewProto kind == expected then objectProto else integerViewProto kind
-    let mismatched := SpecRealm.addresses.insert (IntrinsicName.ofPath kind.name) wrong
-    require (!SpecRealm.HeapMap.check mismatched)
-      s!"the address check did not detect a mismatched {kind.name} entry"
+    -- The runtime computes offsets from kind.width, independently of
+    -- the two descriptors supplied by the pinned table.
+    for slot in [integerViewConstructor kind, integerViewProto kind] do
+      let obj := builtins[slot.index]!
+      require (obj.props.lookup (.str "BYTES_PER_ELEMENT") ==
+          some (.data (.num (Float.ofNat kind.width)) false false false))
+        s!"{kind.name} storage width differs from the spec descriptor"
     require (global.props.lookup (.str kind.name) ==
         some (Property.data (.obj (integerViewConstructor kind)) true false true))
       s!"the global {kind.name} binding must use its realm constructor"

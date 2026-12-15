@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
 
 public section
 
@@ -58,25 +59,15 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
     (s.objAt ctor).bind Obj.code = some (.host kind.identity.handle) ∧
     IntegerViewKind.ofHostHandle? kind.identity.handle = some kind ∧
     IntegerViewKind.ofHostHandle? kind.name = none := by
-  have heap : (initialState W regions display).heap[0]? = some builtins := by
-    simp [initialState, Array.getElem?_append]
-  have atSlot (a : Addr) (root : a.region = 0) (hand : a.index < handWritten.size := by
-        rw [handWritten_size]; first | decide | cases kind <;> decide) :
-      (initialState W regions display).objAt a = handWritten[a.index]? := by
-    simp [State.objAt, root, heap, builtins_getElem?_handWritten hand]
   have record : (initialState W regions display).objAt globalObject = some SpecRealm.globalObjectObj := by
-    rw [atSlot _ rfl]
+    rw [SpecRealm.HeapMap.reservedSlot W regions display (a := globalObject) rfl (by decide)]
     rfl
-  have field' := initialGlobalField kind
-  have proto : (initialState W regions display).objAt (integerViewProto kind) =
-      some (integerViewPrototypeObject kind) := by
-    rw [atSlot _ rfl]
-    cases kind <;> rfl
-  refine ⟨read kind env n record rfl ?_, getProp_ownData (callFn n) proto rfl
-    (w := true) (e := false) (c := true) ?_, ?_, ?_, ?_⟩
-  · exact field'
-  · rfl
-  · rw [atSlot _ rfl]
+  obtain ⟨ctor, proto⟩ := SpecRealm.HeapMap.integerViewSlots W regions display kind
+  refine ⟨read kind env n record rfl (initialGlobalField kind), getProp_ownData (callFn n) proto
+    (w := true) (e := false) (c := true) ?_ ?_, ?_, ?_, ?_⟩
+  · cases kind <;> rfl
+  · cases kind <;> rfl
+  · rw [ctor]
     cases kind <;> rfl
   · cases kind <;> rfl
   · cases kind <;> rfl
