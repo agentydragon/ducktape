@@ -1,11 +1,47 @@
 # Public placement ladder
 
-The goal is to debundle a package so that its output files group the code roughly
-as the upstream authors did. Use the package's release artifact, or build its
-upstream entry point at the pinned revision. Use that revision's source tree
-as the reference for file boundaries. Existing Ducktape fixtures can exercise
-individual operations. Their hand-picked inputs and expected outputs do not
-establish an upstream layout.
+## Library standard
+
+Recover the original JavaScript or TypeScript module tree as closely as the
+surviving code allows. Follow the upstream directory structure and keep each
+file's implementations together. A re-export alone does not recover a definition.
+
+Each rung tests the full user workflow: start with the minified bundle and
+checked-in YAML, run the public CLI, load the emitted entry and use the
+library as a consumer. The harness may prepare the input and compare results.
+Leave selector resolution, dependency planning and emission to debundle.
+
+The ladder is for end-to-end tests and evaluations only. Whenever a rung
+reveals a bug or missing feature, give it a separate unit test with a small,
+standalone fixture independent of the package. Exercise the affected component
+directly. Keep the regression assertions out of the library test.
+
+1. **Use one minified workload per library.** Pin the complete release bundle
+   or minify the complete upstream entry with a pinned build. An unminified
+   companion can help diagnose a failure. Retire the duplicate test once the
+   minified case works.
+2. **Check in the YAML.** Authors can consult source maps, upstream code and
+   generated suggestions. Review the resulting `config.yaml` and module specs.
+   Run [Operations](../../operations/README.md#moves-from-authored-selector-ownership)
+   on the bundle with `--spec-config`, `--modules-root`, the chunk bindings and
+   `--renames=on`. Declare the deployment assumptions. The split must work
+   without source maps, upstream sources, a generated operation log or a
+   package-specific program deciding placement or names.
+3. **Write [portable selectors](../../../docs/selectors.md).** Use the smallest
+   distinctive `source_matches` pattern that selects the intended implementation.
+   Anchor it on stable properties, literals or relationships to other bindings.
+   Leave incidental code open with holes such as `EXPR` or `STMT_LIST`. Give
+   captured bindings meaningful names. Avoid minifier spellings, ordinal lists
+   and copies of long function bodies. Validate against the exact pinned input;
+   review each new pin even when the selectors still match.
+4. **Exercise the public entry.** Require certified startup, a real split
+   reachable from the emitted entry and matching public behavior on the
+   original and split bundles. Report a refusal or placement preview separately.
+   Keep exact file counts and ownership assertions out of the consumer test.
+5. **Measure recovery separately.** Compare against the pinned upstream tree
+   and report where the implementation diverges and why. Source maps can
+   supply independent evidence for this comparison. Count contributing files
+   only, and distinguish bundler helpers from upstream definitions.
 
 For example, if upstream defines a helper and two functions in one file, look
 for those three definitions together in the debundled output. Record members
@@ -38,6 +74,9 @@ boundary for an unbundled static graph exercised through its public entry.
 The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
 ## Strict checks on complete bundles
+
+These runs tested the checker with JSON moves supplied directly or derived
+from source maps. They did not exercise the YAML workflow above.
 
 All three tests passed in the [joint run](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
 To repeat it:
