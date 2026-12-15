@@ -1,18 +1,14 @@
-# llama.cpp built with OpenVINO support (Intel GPU + NPU backends), for rugged's
-# NPU-backed local LLM service (nix/nixos/hosts/rugged/local_llm_npu.nix). Builds
-# upstream's own .devops/openvino.Dockerfile against a pinned llama.cpp release —
-# there is no ducktape-authored Dockerfile here, the build context is upstream's
-# git tree at LLAMA_CPP_REF below.
+# llama.cpp built with OpenVINO support (Intel GPU + NPU backends). Builds upstream's
+# own .devops/openvino.Dockerfile against a pinned llama.cpp release; the build context
+# is upstream's git tree at LLAMA_CPP_REF below.
 #
-# GHCR, not the Forgejo registry: this image is consumed by a Nix-managed host
-# service, not a Flux-tracked cluster workload, so it follows the freecad-test shape in
-# container-images.yml and the runner shape in buildbuddy-remote-runner-image.yml rather
-# than the Forgejo+ImagePolicy shape used by cluster-deployed images (see container-images.yml's
-# header comment for the split). Unlike those two, the resolved digest isn't auto-pinned into
-# devinfra/image_pins.json — that file is for Bazel/bb-consumed pins, and nothing
-# else in this repo shares this image. Take the digest from the job summary and
-# paste it into local_llm_npu.nix's image reference by hand, matching how
-# local_llm_arc.nix already pins its own (third-party) image.
+# Nothing pins or pulls this image. rugged's NPU service (nix/nixos/hosts/rugged/local_llm_npu.nix)
+# runs a Nix-native llama-server instead. The image remains the reference build against
+# Intel's bundled NPU driver stack: the Docker path benchmarked in
+# nix/debug/rugged/hw/llm_npu.md. Take its digest from the job summary.
+#
+# GHCR, not the Forgejo registry: no Flux-tracked cluster workload consumes it (see
+# container-images.yml's header comment for the split).
 #
 # LLAMA_CPP_REF is the only thing that needs to change to pick up a newer
 # llama.cpp/OpenVINO/NPU-driver build.
@@ -62,11 +58,9 @@ jobs:
       - name: Verify the server binary runs
         run: docker run --rm "${{ env.IMAGE }}:${{ github.sha }}" --help
 
-      - name: Report the digest to pin by hand
+      - name: Report the digest
         run: |
           {
-            echo "Pinned digest: \`${{ env.IMAGE }}@${{ steps.build.outputs.digest }}\`"
+            echo "Digest: \`${{ env.IMAGE }}@${{ steps.build.outputs.digest }}\`"
             echo "Built from llama.cpp @ \`${{ env.LLAMA_CPP_REF }}\`"
-            echo ""
-            echo "Paste the digest into nix/nixos/hosts/rugged/local_llm_npu.nix's image reference."
           } >> "$GITHUB_STEP_SUMMARY"
