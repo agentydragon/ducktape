@@ -2688,6 +2688,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_interaction",
+    srcs = ["EsmSplit/CoreJS/Interaction.lean"],
+    module_system = True,
+    deps = [":corejs_job_observation"],
+)
+
+lean_proof_test(
+    name = "interaction_axioms_test",
+    modules = ["EsmSplit.CoreJS.Interaction"],
+    required_theorems = [
+        "CoreJS.Interaction.Visible.jobs",
+        "CoreJS.Interaction.Visible.retained",
+        "CoreJS.Interaction.Visible.errors",
+        "CoreJS.Interaction.Equivalent.ask",
+        "CoreJS.Interaction.Equivalent.finish",
+        "CoreJS.Interaction.Layer.mono",
+        "CoreJS.Interaction.coinduct",
+        "CoreJS.Interaction.Equivalent.of_layer",
+    ],
+    deps = [":corejs_interaction"],
+)
+
+lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
     module_system = True,
