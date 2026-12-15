@@ -168,45 +168,6 @@ def patchByName (r : String) (ks : List String) (key : Option String) :
       | none => none
     else none
 
-private abbrev Copies := List (String × String × List String)
-
-/-- Direct copies of constructors and prototypes in skipped code. Since this
-scan ignores scopes, keep *every* matching initializer, not just the first
-one with the same local spelling. -/
-private partial def copies (n : Node) : Copies :=
-  let below := n.children.toList.flatMap copies
-  match n with
-  | .declarator { id := .identifier id, init := some rhs, .. } =>
-    match memberChain rhs with
-    | some (root, keys) =>
-      if intrinsicGlobals.contains root && (keys.isEmpty || keys == ["prototype"]) then
-        (id.name, root, keys) :: below
-      else below
-    | none => below
-  | _ => below
-
-private abbrev Patches := Array (String × Option String)
-
-private def namedTargets (aliases : Copies) (e : Expr) (key : Option String) : Patches :=
-  match memberChain e with
-  | none => #[]
-  | some (r, ks) =>
-    aliases.foldl (init := (patchByName r ks key).toArray) fun out (name, root, path) =>
-      if name == r then out ++ (patchByName root (path ++ ks) key).toArray else out
-
-/-- The member an assignment, an update or a `delete` changes. Rebinding
-a local copy (as opposed to writing a property) does not patch its source. -/
-private def targetPatches (aliases : Copies) (t : Expr) : Patches :=
-  match unwrap t with
-  | .identifier id => if intrinsicGlobals.contains id.name then #[("global", some id.name)] else #[]
-  | .member m => namedTargets aliases m.object (memberKey m)
-  | _ => #[]
-
-private def patternPatches (aliases : Copies) : Pattern → Patches
-  | .identifier id => targetPatches aliases (.identifier id)
-  | .member m => targetPatches aliases (.member m)
-  | _ => #[]
-
 /-- Both scans use the same mutating positions as applySummary (receiver
 zero, first argument one). An unknown member might select any such row. -/
 def patchingMethod (path : String) : Bool :=
@@ -237,40 +198,199 @@ def callPatch (method target : String) (literal : Option String) :
   else if target.startsWith "env:" || target.startsWith "vendor" then none
   else some (target, none)
 
-/-- The intrinsics a piece of code patches by name, read off its text: a store, an update, a `delete`, a call of
-`Object.defineProperty` and its kin on `Object.prototype`, `Math`, `globalThis.Array`, or a bare assignment to an
-intrinsic global. For code that is not run here (the world may run it at any time, or it is run but not looked into). -/
-private partial def scanPatches (aliases : Copies) (n : Node) : Patches :=
-  let own : Patches :=
-    match n with
-    | .expr (.assign _ left _) => patternPatches aliases left
-    | .expr (.update _ _ argument) => targetPatches aliases argument
-    | .expr (.unary .delete argument) => targetPatches aliases argument
-    | .expr (.call callee arguments _) =>
-      match unwrap callee with
-      | .member m =>
-        let method := (memberKey m).getD "*"
-        let receiver := match unwrap m.object with | .identifier id => id.name | _ => ""
-        let path := receiver ++ "." ++ method
-        if patchingMethod path then
-          match (arguments[0]? : Option Element) with
-          | some (.expr first) =>
-            match memberChain first with
-            | some (name, []) =>
-              if globalObjectName name then
-                (callPatch path ("env:" ++ name) (secondLiteral arguments)).toArray
-              else namedTargets aliases first none
-            | _ => namedTargets aliases first none
-          | _ => #[]
-        else if table["Object.prototype." ++ method]?.any (!·.accessors.isEmpty) then
-          namedTargets aliases m.object none
-        else #[]
-      | _ => #[]
-    | _ => #[]
-  n.children.foldl (fun acc c => acc ++ scanPatches aliases c) own
+private abbrev Patches := Array (String × Option String)
+
+namespace Skipped
+
+/-- Flow insensitive: a write in skipped code can precede a declaration in
+the syntax tree. Keep every candidate even across shadowing or reassignment.
+[BindingInitialization](https://tc39.es/ecma262/#sec-destructuring-binding-patterns-runtime-semantics-bindinginitialization):
+an object binding selects the named member. These expressions describe
+possible origins, never evaluations: getters, computed keys and defaults
+are visited in the original tree, not executed or reordered here. -/
+private abbrev Aliases := Std.HashMap String (List Expr)
+
+private partial def bind (a : Aliases) (pattern : Pattern) (rhs : Expr) : Aliases :=
+  match pattern with
+  | .identifier id => a.insert id.name (rhs :: a.getD id.name [])
+  | .assign p alt => bind (bind a p rhs) p alt
+  | .object props =>
+    props.foldl (fun acc prop =>
+      match prop with
+      | .property key value _ =>
+        let field : MemberProperty := match key with
+          | .identifier id => .identifier id
+          | .computed e => .computed e
+          | .literal l => .computed (.literal l)
+          | .privateName n => .privateName n
+        bind acc value (.member ⟨rhs, field, false⟩)
+      | .rest rest => bind acc rest rhs) a
+  | _ => a
+
+private partial def collect (a : Aliases) (n : Node) : Aliases :=
+  let a := match n with
+    | .declarator { id, init := some rhs, .. } => bind a id rhs
+    | .expr (.assign _ left right) => bind a left right
+    | _ => a
+  n.children.foldl collect a
+
+/-- All paths and all forwarded arguments of one candidate share this
+budget. In particular a cycle or an exponentially branching alias graph
+fails closed, rather than keeping just the candidates seen so far. -/
+private abbrev Scan := StateT Nat Option
+
+private def step : Scan Unit := do
+  let n + 1 ← get | failure
+  set n
+
+private partial def origins (a : Aliases) (e : Expr) : Scan (List Expr) := do
+  step
+  match unwrap e with
+  | .identifier id =>
+    let some values := a[id.name]? | return [e]
+    let mut result := if intrinsicGlobals.contains id.name || globalObjectName id.name then [e] else []
+    for v in values do
+      result := (← origins a v) ++ result
+    return result
+  | .member m =>
+    return (← origins a m.object).map fun obj => .member { m with object := obj }
+  | .conditional _ l r | .logical _ l r =>
+    return (← origins a l) ++ (← origins a r)
+  | .assign _ _ v => origins a v
+  | .sequence exprs =>
+    let some v := exprs.back? | failure
+    origins a v
+  | v => return [v]
+
+
+private def writes (a : Aliases) (obj : Expr) (key : Option String)
+    (method : Option String := none) : Scan Patches := do
+  let mut out := #[]
+  for origin in ← origins a obj do
+    match memberChain origin with
+    | some (root, path) =>
+      if let some name := method then
+        if path.isEmpty && globalObjectName root then
+          out := out ++ (callPatch name ("env:" ++ root) key).toArray
+          continue
+      out := out ++ (patchByName root path (if method.isSome then none else key)).toArray
+    | none => pure ()
+  return out
+
+private def store (a : Aliases) : Pattern → Scan Patches
+  | .identifier id => pure (if intrinsicGlobals.contains id.name then #[("global", some id.name)] else #[])
+  | .member m => writes a m.object (memberKey m)
+  | _ => pure #[]
+
+/-- Keep spread elements intact until a caller actually demands their position. -/
+def dense : List (Option Element) → Option (List Element)
+  | [] => some []
+  | none :: _ => none
+  | some x :: xs => (dense xs).map (x :: ·)
+
+/-- The scan can never silently slide a target over a missing receiver
+or a hole. This also preserves the position of every nested spread. -/
+theorem dense_iff {slots : List (Option Element)} {args : List Element} :
+    dense slots = some args ↔ slots = args.map some := by
+  induction slots generalizing args with
+  | nil => cases args <;> simp [dense]
+  | cons x xs ih =>
+    cases x with
+    | none => cases args <;> simp [dense]
+    | some x =>
+      cases args with
+      | nil => cases h : dense xs <;> simp [dense, h]
+      | cons y ys =>
+        constructor
+        · intro h
+          change (dense xs).map (x :: ·) = some (y :: ys) at h
+          obtain ⟨zs, hit, eq⟩ := Option.map_eq_some_iff.mp h
+          cases eq
+          rw [ih.mp hit]
+          rfl
+        · simp only [List.map_cons, List.cons.injEq, Option.some.injEq]
+          rintro ⟨rfl, tail⟩
+          rw [dense, ih.mpr tail]
+          rfl
+
+/-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation)
+and [CreateListFromArrayLike](https://tc39.es/ecma262/#sec-createlistfromarraylike)
+are distinct. Only dense fresh array expressions with fixed positions
+are unpacked here, under P1 for normal Array iteration. Missing positions,
+holes, aliases to mutable arrays and unknown spreads cannot prove a target
+absent. This is only a may-write scan; all argument subtrees are visited
+even if evaluation might throw before the call. -/
+private def packed (e : Expr) : Scan (List Element) := do
+  let .array es := unwrap e | failure
+  let some args := dense es.toList | failure
+  return args
+
+private partial def takeArg (args : List Element) : Scan (Expr × List Element) := do
+  step
+  match args with
+  | .expr e :: more => return (e, more)
+  | .spread xs :: more => takeArg ((← packed xs) ++ more)
+  | [] => failure
+
+/-- After binding or forwarding the receiver, the *remaining* positions
+are the target's arguments. See [bound [[Call]]](https://tc39.es/ecma262/#sec-bound-function-exotic-objects-call-thisargument-argumentslist),
+[call](https://tc39.es/ecma262/#sec-function.prototype.call),
+[apply](https://tc39.es/ecma262/#sec-function.prototype.apply) and
+[Reflect.apply](https://tc39.es/ecma262/#sec-reflect.apply). -/
+private partial def calls (a : Aliases) (callee : Expr) (args : List Element) : Scan Patches := do
+  let mut out := #[]
+  for fn in ← origins a callee do
+    match fn with
+    | .call binder bound _ =>
+      if let .member b := unwrap binder then
+        if memberKey b == some "bind" then
+          let (_, held) ← takeArg bound.toList
+          out := out ++ (← calls a b.object (held ++ args))
+    | .member m =>
+      let name := (memberKey m).getD "*"
+      let receiver := match unwrap m.object with | .identifier id => id.name | _ => ""
+      let method := receiver ++ "." ++ name
+      if patchingMethod method then
+        let (target, rest) ← takeArg args
+        let key := match rest with | .expr k :: _ => litStr k | _ => none
+        out := out ++ (← writes a target key (some method))
+      else if method == "Reflect.apply" then
+        let (target, more) ← takeArg args
+        let (_, more) ← takeArg more
+        let (xs, _) ← takeArg more
+        out := out ++ (← calls a target (← packed xs))
+      else if name == "call" || name == "apply" then
+        let (_, more) ← takeArg args
+        let forwarded ← if name == "apply" then do
+            let (xs, _) ← takeArg more
+            packed xs
+          else pure more
+        out := out ++ (← calls a m.object forwarded)
+      else if table["Object.prototype." ++ name]?.any (!·.accessors.isEmpty) then
+        out := out ++ (← writes a m.object none)
+    | _ => pure ()
+  return out
+
+
+private def candidate (a : Aliases) : Node → Scan Patches
+  | .expr (.assign _ left _) => store a left
+  | .expr (.update _ _ e) | .expr (.unary .delete e) =>
+    match unwrap e with
+    | .member m => store a (.member m)
+    | .identifier id => store a (.identifier id)
+    | _ => pure #[]
+  | .expr (.call fn args _) => calls a fn args.toList
+  | _ => pure #[]
+
+private partial def scan (a : Aliases) (n : Node) : Patches :=
+  match candidate a n 64 with
+  | none => #[("global", none)]
+  | some (own, _) => n.children.foldl (fun acc c => acc ++ scan a c) own
+
+end Skipped
 
 def textPatches (n : Node) : Array (String × Option String) :=
-  scanPatches (copies n) n
+  Skipped.scan (Skipped.collect {} n) n
 
 /-- `textPatches`, once per piece of code. -/
 unsafe def codePatchesImpl (code : Code) : M (Array (String × Option String)) := do
