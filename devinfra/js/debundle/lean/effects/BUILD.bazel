@@ -140,3 +140,13 @@ js_test(
     name = "prototype_observations_test",
     entry_point = "prototype_observations_test.mjs",
 )
+
+js_test(
+    name = "skipped_patches_test",
+    data = _RUNNER_DATA + ["skipped_patches.mjs"],
+    entry_point = "run.mjs",
+    env = dict(
+        _EFFECTS_CASES_ENV,
+        CASES = "./skipped_patches.mjs",
+    ),
+)

@@ -143,6 +143,7 @@ lean_proof_test(
         "Effects.callPatches_contains",
         "Effects.callPatches_mono",
         "Effects.legacyMatch_pair",
+        "Effects.Skipped.dense_iff",
     ],
     deps = [":effects"],
 )
