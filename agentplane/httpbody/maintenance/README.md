@@ -37,11 +37,11 @@ are deployed and that the [disk inventory](metrics.go) matches the current place
 PostgreSQL, WAL and archives. No cleanup creates a backup. Removing bodies is irreversible
 without a suitable restore point.
 
-Each image selects a full scan of that service. Supply both for a single launch. Sampler
+By default each image selects a full scan of that service. Supply both for a single launch. Sampler
 runs as an init container and must exit successfully before History starts. A failed Sampler
 scan blocks History. Pending handoffs and skipped records can remain after a successful scan.
 Omit one image to run only the other service, for example to repeat History after the final
-legacy capture expires. Each phase loads its own settings and database credentials. Only Sampler
+legacy capture expires. Each phase loads its own settings and database credentials. Only ordinary Sampler
 apply receives the certificate for live acknowledgements from History.
 
 The default is a guarded dry run. To preview, create the reviewed preview Job. For an approved
@@ -93,6 +93,38 @@ stopped run, stop that exact Pod and wait for it to disappear before creating th
 
 Check the Job condition, both summaries and skipped ranges. Verify the result with a fresh
 preview. A restart scans from the beginning and leaves completed replacements intact.
+
+## Clean up a former Sampler ServiceAccount
+
+An old History journal can identify its writer by Kubernetes ServiceAccount even when the
+current Sampler uses a service URI. Preserve that provenance. An ordinary handoff failure
+never enables this mode. Inventory both databases first. Obtain the namespace, name and UID
+from the original writer on the retained History rows. Check which Sessions also exist in
+Sampler. The combined Job handles **one** such Session and then all History Sessions for the
+same writer. Verify that both deployed images support `--legacy-sampler-writer`.
+
+Set `writer` to the reviewed `namespace/name/uid` and `session` to the shared Session UUID.
+Use the same image, guard and Job review procedure as above.
+
+```bash
+legacy=(--legacy-sampler-writer "$writer" --legacy-sampler-session "$session")
+prune_ops render-bulk "${images[@]}" "${legacy[@]}" > "$workdir/legacy-preview.yaml"
+prune_ops render-bulk "${images[@]}" "${legacy[@]}" --apply > "$workdir/legacy-apply.yaml"
+```
+
+Both modes compare the full Sampler Session with the History primary before reporting
+eligibility. Only this Sampler container receives the existing `agentplane_reader` password,
+which grants read access beyond History. It uses a read-only History snapshot and receives
+no workload TLS certificate. Sampler requires matching event contents, source, execution
+Identity, executor and checkpoint. It rechecks the local journal under lock before changing
+any bytes. A mismatch stops the Job before History starts.
+
+Finish Sampler first. Expiry in History can remove the original payload needed for comparison.
+For several shared Sessions run a Sampler-only Job for each with both legacy flags. After
+every shared Session is verified, run History with only `--history-image` and
+`--legacy-sampler-writer` to apply its current retention policy to that writer's journals,
+including those that exist only in History. Compare the selected count with the inventory,
+verify digests and repeat the preview. Run a separate ordinary scan for current service writers.
 
 ## Run an externally monitored Job
 

@@ -10,9 +10,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -23,8 +25,14 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	session := flags.String("session", "", "scan a sampler Session by ID")
 	all := flags.Bool("all", false, "scan all retained sampler Sessions")
 	config := flags.String("config", os.Getenv(samplerConfigEnv), "sampler JSON settings path")
-	apply := flags.Bool("apply", false, "prune inline bodies covered by a live History handoff")
-	dryRun := flags.Bool("dry-run", false, "estimate pruning using only local reads")
+	apply := flags.Bool("apply", false, "prune inline bodies verified in History")
+	dryRun := flags.Bool("dry-run", false, "preview without writing (local checkpoint unless a legacy writer is pinned)")
+	var writer *identitypb.ServiceAccountIdentity
+	flags.Func("legacy-sampler-writer", "compare one Session with the History primary for a former ServiceAccount namespace/name/uid", func(value string) error {
+		var err error
+		writer, err = maintenance.ParseLegacySamplerWriter(value)
+		return err
+	})
 	var guard maintenance.Guard
 	guard.Flags(flags)
 	options := sessionstore.HTTPBodyPruneOptions{BeforeBatch: guard.BeforeBatch}
@@ -35,6 +43,9 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() != 0 || *all == (*session != "") || *apply == *dryRun {
 		return errors.New("select exactly one of --session ID / --all and --dry-run / --apply")
+	}
+	if writer != nil && (*all || !canonicaluuid.Valid(*session)) {
+		return errors.New("--legacy-sampler-writer requires --session with one canonical nonzero UUID")
 	}
 	if err := guard.Validate(*apply); err != nil {
 		return err
@@ -49,8 +60,8 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 		return fmt.Errorf("load sampler settings: %w", err)
 	}
 	destination := settings.HTTPBodyReleaseTarget()
-	if *apply && destination == "" {
-		return errors.New("--apply requires keep_http_bodies_after_export: false and a History target")
+	if (*apply || writer != nil) && destination == "" {
+		return errors.New("--apply and legacy writer comparison require keep_http_bodies_after_export: false and a History target")
 	}
 	databaseURL, err := url.Parse(settings.DatabaseURL)
 	if err != nil {
@@ -67,21 +78,34 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
+	options.Apply = *apply
+	prune := store.PruneLegacyHTTPBodies
 	basis := "checkpoint_estimate"
-	if *apply {
+	if writer != nil {
+		basis = "legacy_writer_comparison"
+		connectCtx, cancel := context.WithTimeout(ctx, settings.DatabaseOperationTimeout())
+		historyDB, err := openAuditHistoryDB(connectCtx)
+		cancel()
+		if err != nil {
+			return err
+		}
+		defer historyDB.Close()
+		prune = func(ctx context.Context, id string, options sessionstore.HTTPBodyPruneOptions) (sessionstore.HTTPBodyPruneResult, error) {
+			return store.PruneLegacyWriterHTTPBodies(ctx, historyDB, id, writer, options)
+		}
+	} else if *apply {
 		basis = "live_handoff"
 		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, settings.HistoryTokenFile, settings.HistoryTLS, settings.HistoryExportTimeout())
 		if err != nil {
 			return err
 		}
 		defer probe.Close()
-		options.Apply = true
 		options.ConfirmHandoff = func(ctx context.Context, id string) (uint64, error) {
 			return probe.Cursor(ctx, store, id)
 		}
 	}
 	run := func(id string) error {
-		result, err := store.PruneLegacyHTTPBodies(ctx, id, options)
+		result, err := prune(ctx, id, options)
 		level := slog.InfoContext
 		if err != nil || result.PendingFragments > 0 || result.OversizedSources > 0 || result.UnfitBlocks > 0 {
 			level = slog.WarnContext

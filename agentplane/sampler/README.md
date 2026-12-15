@@ -265,14 +265,14 @@ central-sampler prune-http-bodies --config PATH --session ID --apply --guard-fil
 central-sampler prune-http-bodies --config PATH --all --apply --guard-file PATH
 ```
 
-Dry runs read the Sampler database only. Reported eligibility and payload byte savings use the
-local export checkpoint for the configured release destination. The estimates can differ from
-a live acknowledgement. Apply requires `keep_http_bodies_after_export: false`, a configured
+By default dry runs read the Sampler database only. They estimate eligibility and savings from
+the local export checkpoint for the configured destination. The estimates can differ from a
+live acknowledgement. Ordinary apply requires `keep_http_bodies_after_export: false`, a configured
 History target with verified History Ingress TLS, and a fresh
 [maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
 rate apply to both modes.
 
-Apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
+Ordinary apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
 Sampler service. The lookup checks the retained Session, source ID, executor and execution
 Identity, including UIDs. It works after the Identity retires. History returns only the durable
 prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
@@ -283,13 +283,28 @@ or unavailable receiver leaves the bytes in Sampler. Never substitute the local 
 this proof. The regular exporter still delegates to the live Identity and owns all uploads and
 checkpoint advancement.
 
-Apply changes one ordinary row or one APB block per transaction. It compresses replacements
+Ordinary apply changes one row or one APB block per transaction. It compresses replacements
 before taking the Session lock, then checks the original bytes under the lock. The scan restarts
 at the beginning on a new invocation and skips fragments already reduced to digests. Review the
 logs for pending fragments, oversized sources, blocks whose replacements could not fit the APB
 limit, and failed Sessions before declaring the cleanup complete. Compare `source_bytes` and
 `replacement_bytes` for the changed journal payloads. These byte counts exclude PostgreSQL
 table overhead, WAL, and filesystem reclamation.
+
+#### Former ServiceAccount writer
+
+For the [one-time ServiceAccount cleanup](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount),
+add `--legacy-sampler-writer=namespace/name/uid` and use `--session UUID`. Both modes require
+body release and a read-only login for the corresponding History primary in
+`AGENTPLANE_HISTORY_DATABASE_URL`. They compare the entire quiescent Session directly,
+including each inline payload. The comparison stops at 1,024 events or 8 MiB of encoded
+input per database. A partial match authorizes no writes.
+
+Apply rechecks the local Session, checkpoint, pending bodies and original storage in one
+guarded transaction. It replaces only the inline HTTP bytes. A repeat run accepts a local
+digest if History still holds the matching original and all other fields agree. Complete
+this step before expiring those bytes in History. The regular audit, RPC and export paths
+never use the historical writer pin.
 
 ## APB v1 journal repacking and verification
 

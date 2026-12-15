@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"text/template"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/google/uuid"
 )
 
@@ -23,6 +25,7 @@ var jobYAML string
 
 type phase struct {
 	Name, Service, Image, Session string
+	LegacyWriter                  string
 	Sampler, All, Apply, Bulk     bool
 	Rate, ArchiveFloor            int64
 }
@@ -48,8 +51,23 @@ func (j job) write(out io.Writer) error {
 
 func renderBulk(out io.Writer, args []string) error {
 	flags := flag.NewFlagSet("render-bulk", flag.ContinueOnError)
-	sampler := flags.String("sampler-image", "", "include all Sampler Sessions using this deployed image")
-	history := flags.String("history-image", "", "include all History Sessions using this deployed image")
+	sampler := flags.String("sampler-image", "", "include Sampler using this deployed image")
+	history := flags.String("history-image", "", "include History using this deployed image")
+	var legacyWriter, legacySession string
+	flags.Func("legacy-sampler-writer", "restrict cleanup to the historical ServiceAccount namespace/name/uid", func(value string) error {
+		if _, err := maintenance.ParseLegacySamplerWriter(value); err != nil {
+			return err
+		}
+		legacyWriter = value
+		return nil
+	})
+	flags.Func("legacy-sampler-session", "one Sampler Session UUID for the historical ServiceAccount comparison", func(value string) error {
+		if !canonicaluuid.Valid(value) {
+			return errors.New("expected a canonical nonzero Session UUID")
+		}
+		legacySession = value
+		return nil
+	})
 	apply := flags.Bool("apply", false, "prune eligible bodies, default is dry-run")
 	deadline := flags.Int64("deadline-seconds", 48*60*60, "total Job deadline including pauses")
 	rate := flags.Int64("bytes-per-second", 1<<20, "source bytes per second")
@@ -69,6 +87,9 @@ func renderBulk(out io.Writer, args []string) error {
 		*reserve <= 0 || *reserve > (math.MaxInt64>>30)-8 {
 		return errors.New("provide deployed image(s) and positive deadline, rate and backup reserve")
 	}
+	if (legacySession != "") != (legacyWriter != "" && *sampler != "") {
+		return errors.New("--legacy-sampler-session is required exactly when combining --legacy-sampler-writer and --sampler-image")
+	}
 	j := job{Deadline: *deadline}
 	for _, p := range []phase{
 		{Name: "sampler", Service: "central-sampler", Image: *sampler, Sampler: true},
@@ -80,7 +101,11 @@ func renderBulk(out io.Writer, args []string) error {
 		if err := p.validateImage(); err != nil {
 			return err
 		}
-		p.All, p.Bulk, p.Apply = true, true, *apply
+		p.LegacyWriter = legacyWriter
+		if p.Sampler {
+			p.Session = legacySession
+		}
+		p.All, p.Bulk, p.Apply = p.Session == "", true, *apply
 		p.Rate, p.ArchiveFloor = *rate, (*reserve+8)<<30
 		if j.Main.Image != "" {
 			first := j.Main

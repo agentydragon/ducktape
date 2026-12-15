@@ -285,7 +285,8 @@ func newJournalAuditHistoryDB(t *testing.T) *sql.DB {
 	postgres.Exec(t, db, `
 		CREATE TABLE session_history (
 			id uuid PRIMARY KEY, source_id text, last_cursor bigint NOT NULL, feed_state bytea,
-			writer_service_uri text, execution_identity_name text, execution_identity_uid text,
+			writer_service_uri text, writer_namespace text, writer_name text, writer_uid text, writer_identity_uid text,
+			execution_identity_name text, execution_identity_uid text,
 			sandbox_namespace text, sandbox_name text, sandbox_uid text
 		);
 		CREATE TABLE session_event (

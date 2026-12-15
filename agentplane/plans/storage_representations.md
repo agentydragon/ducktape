@@ -213,10 +213,10 @@ backup was December 13. Continuous archiving was healthy at launch. Check both p
 summaries, skipped ranges and subsequent backup coverage before declaring completion.
 Do not add preview estimates to committed savings.
 
-Sampler estimates from its
-local checkpoint during preview. Release only the prefix confirmed by live History, even if a
-restore moved History behind that checkpoint. Apply requires the receiver to confirm the recorded
-writer, Session, journal source, executor and original Identity including UIDs. A mismatch
+Ordinary Sampler previews use the local checkpoint. Release only the prefix confirmed by live
+History, even if a restore moved History behind that checkpoint. Apply requires the receiver
+to confirm the recorded writer, Session, journal source, executor and original Identity
+including UIDs. A mismatch
 must leave the bytes in Sampler. A same-name successor cannot act as the original Identity.
 The lookup cannot bind a writer, reopen a seal or advance a cursor. Check History expiry
 independently. Repeat both previews and verify the event and digest checks after each run.
@@ -235,14 +235,18 @@ Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesys
    pressure but cannot reserve space for future writes.
 2. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
    changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
-   scans. History applies the current retention window from each original capture. Repeat the
+   scans. For a [former ServiceAccount writer](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount),
+   verify and release every overlapping Sampler Session before running History expiry for that
+   exact writer UID. Include History-only Sessions in the inventory. History applies the
+   current retention window from each original capture. Repeat the
    full scan once the last inline capture has aged out of the seven-day staging window.
 3. **Prove completion before removing readers.** Independently audit ordinary rows and packed
    blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
    unresolved skips. Verify detached formats separately. Check supported rollback images and
    restores. Keep a compatible restore image for older backups until they expire.
 4. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
-   Job renderer, publishers, guards, legacy converters and readers, and their dedicated tests
+   former ServiceAccount selector and one-Session comparison, Job renderer and its reader
+   credential reference, publishers, guards, legacy converters and readers, and their dedicated tests
    and documentation. Remove the Job's Mimir egress policies. Reconcile the temporary
    `http_body_monitor` role to `ensure: absent` before removing the managed role and credentials.
    Remove obsolete database support with forward migrations. Preserve

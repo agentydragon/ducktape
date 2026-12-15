@@ -124,7 +124,7 @@ func (s *Store) AuditJournalHistory(ctx context.Context, historyDB *sql.DB, opti
 		SessionListTruncated: truncated,
 	}
 	for _, id := range ids {
-		session, err := s.auditJournalSession(ctx, historyDB, id, options)
+		session, err := s.auditJournalSession(ctx, historyDB, id, options, nil)
 		if err != nil {
 			return JournalAuditResult{}, fmt.Errorf("audit sampler Session %q: %w", id, err)
 		}
@@ -224,7 +224,7 @@ type auditHeader struct {
 	interrupt     bool
 }
 
-func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id string, o JournalAuditOptions) (JournalAuditSession, error) {
+func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id string, o JournalAuditOptions, legacy *legacyWriterComparison) (JournalAuditSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	options := postgres.SnapshotOptions()
@@ -242,6 +242,16 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	header, err := readAuditHeader(ctx, samplerTx, id)
 	if err != nil {
 		return JournalAuditSession{}, err
+	}
+	if legacy != nil {
+		legacy.header = header
+		var replica bool
+		if err := historyTx.QueryRowContext(ctx, "SELECT pg_is_in_recovery()").Scan(&replica); err != nil {
+			return JournalAuditSession{}, err
+		}
+		if replica {
+			return JournalAuditSession{}, errors.New("legacy HTTP comparison requires the History primary")
+		}
 	}
 	result := JournalAuditSession{
 		SessionID: id, HistoryProtection: "absent",
@@ -277,7 +287,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pendingBody); err != nil {
 		return JournalAuditSession{}, err
 	}
-	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through)
+	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through, legacy)
 	if err != nil {
 		return JournalAuditSession{}, err
 	}
@@ -376,7 +386,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			if originMismatch {
 				break
 			}
-			if cursor := auditInlineBodyCursor(entries); cursor != 0 {
+			if cursor := auditInlineBodyCursor(entries); legacy == nil && cursor != 0 {
 				result.Blocker, result.BlockedAt = "inline_diagnostic_payload", cursor
 				selected = selected[:i]
 				break
@@ -423,7 +433,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 					result.BlockedAt = cursor
 					break
 				}
-				if !sameAuditEntry(local, remote) {
+				if !sameAuditEntry(local, remote) && (legacy == nil || !matchesReleasedHTTPBody(local, remote)) {
 					matched = false
 					result.HistoryMismatchedEntries++
 					result.Blocker, result.BlockedAt = "history_entry_mismatch", cursor
@@ -432,6 +442,11 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			}
 			if !matched {
 				break
+			}
+			if legacy != nil {
+				legacy.sources = append(legacy.sources, repackStorage{
+					first: record.first, last: record.last, block: record.kind == "block", payload: localPayloads[record.first],
+				})
 			}
 			result.ExactMatchedEntries += int64(record.last - record.first + 1)
 			result.ExactMatchedEncodedBytes += record.storedBytes
@@ -521,18 +536,19 @@ type auditHistoryMetadata struct {
 	cursor uint64
 }
 
-func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64) (auditHistoryMetadata, string, error) {
+func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64, legacy *legacyWriterComparison) (auditHistoryMetadata, string, error) {
 	identity, executor := h.configuration.GetExecutionIdentity(), h.configuration.GetExecutor().GetTarget()
 	if h.sourceID == "" || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
 		executor == nil || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
+	var writerNamespace, writerName, writerUID, writerIdentityUID sql.NullString
 	var source, writer, ownerName, ownerUID, sandboxNS, sandboxName, sandboxUID sql.NullString
 	var cursor int64
 	var feedState []byte
 	err := tx.QueryRowContext(ctx, `SELECT source_id,last_cursor,feed_state,writer_service_uri,execution_identity_name,execution_identity_uid,
-		sandbox_namespace,sandbox_name,sandbox_uid FROM session_history WHERE id=$1::uuid`, h.id).
-		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &sandboxNS, &sandboxName, &sandboxUID)
+		sandbox_namespace,sandbox_name,sandbox_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid FROM session_history WHERE id=$1::uuid`, h.id).
+		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &sandboxNS, &sandboxName, &sandboxUID, &writerNamespace, &writerName, &writerUID, &writerIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auditHistoryMetadata{}, "history_session_missing", nil
 	}
@@ -543,7 +559,13 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 		return auditHistoryMetadata{}, "history_cursor_invalid", nil
 	}
 	meta := auditHistoryMetadata{found: true, cursor: uint64(cursor)}
-	if !source.Valid || source.String != h.sourceID || !writer.Valid || writer.String != journalAuditWriter ||
+	writerMatches := writer.Valid && writer.String == journalAuditWriter
+	if legacy != nil {
+		account := legacy.writer.GetAccount()
+		writerMatches = !writer.Valid && !writerIdentityUID.Valid && writerNamespace.String == account.GetNamespace() &&
+			writerName.String == account.GetName() && writerUID.String == legacy.writer.GetUid()
+	}
+	if !source.Valid || source.String != h.sourceID || !writerMatches ||
 		!ownerName.Valid || ownerName.String != identity.GetName() || !ownerUID.Valid || ownerUID.String != identity.GetUid() ||
 		!sandboxNS.Valid || sandboxNS.String != executor.GetNamespace() || !sandboxName.Valid || sandboxName.String != executor.GetName() ||
 		!sandboxUID.Valid || sandboxUID.String != executor.GetUid() {
