@@ -20,6 +20,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Host.Dispatch
 public import Lean.Data.Json
+public import Std.Data.HashMap.Lemmas
 
 public section
 
@@ -66,6 +67,8 @@ inductive Frame where
 structure State where
   /-- Ordered calls observed during synchronous startup. -/
   calls : Array String := #[]
+  /-- Replacements by intrinsic identity and property key, local to this realm. -/
+  memberWrites : Std.HashMap (String × String) WVal := {}
   memory : TypedArrays.Memory := { littleEndian := true }
   imports : Array JSString := #[]
   boundFunctions : BoundFunctions.State := {}
@@ -161,8 +164,12 @@ def errorConstructor (config : Config) (name : String) : Option HostValue := do
   (NativeErrorKind.all.find? (·.name == name)).map fun k => .identity k.identity
 
 def hostRef (config : Config) : HostRef → State → Option (HostValue × State)
-  | .property "Array.prototype.values" "call", s => some (.identity IntrinsicName.functionCall, s)
   | .property owner key, s =>
+    -- World.observeRef gives direct answers priority. Defer replaced slots to
+    -- hostGetValue so the old native identity cannot mask a handed object.
+    if s.memberWrites[(owner, key)]?.isSome then none
+    else if owner == "Array.prototype.values" && key == "call" then some (.identity IntrinsicName.functionCall, s)
+    else
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
     value.map (·, s)
@@ -177,12 +184,23 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
 def boundIdentities (s : State) : List String :=
   BoundFunctions.identities s.boundFunctions
 
+/-- [OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+and [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) for the reference
+realm's own writable Math methods selected by `referenceMathMember?` (default
+[attributes](https://tc39.es/ecma262/#sec-ecmascript-standard-built-in-objects)).
+The receiver is the owner. Only the value changes; descriptor redefinition
+and deletion are unsupported. Key conversion and RHS evaluation have already
+run in the evaluator. No prototype walk, getter, setter or value conversion
+can intervene here. Store the value itself, leaving earlier references intact. -/
 def hostSet (owner key : String) (value : HostWrite) (s : State) : Option (HostResult × State) := do
+  if (referenceMathMember? owner key).isSome then
+    return (.ret .undef, {s with memberWrites := s.memberWrites.insert (owner, key) value.value})
   let .prim value := value | none
   (TypedArrays.write owner key value s.memory).map fun (result, memory) => (result, {s with memory})
 
 def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
-  (if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"))
+  (s.memberWrites[(owner, key)]?.orElse fun _ =>
+   if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"))
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
@@ -446,6 +464,14 @@ the same driver. Neither model supplies the ambient binding premises. -/
     (bareStart config allowCompilation)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
+
+/-- The actual reference world observes the latest write even if a direct
+native answer was available before it, without advancing the state again. -/
+theorem observe_member_write (config : Config) (compile : Bool) (s : RealmState)
+    (owner key : String) (value : HostWrite) (supported : (referenceMathMember? owner key).isSome) :
+    ∃ next, (world config compile).hostSet owner key value s = some (.ret .undef, next) ∧
+      (world config compile).observeRef (.property owner key) next = some (.inr value.value, next) := by
+  simp [World.observeRef, world, hostSet, supported, hostRef, hostGetValue]
 
 end CoreJS.ECMAScriptStartup
 

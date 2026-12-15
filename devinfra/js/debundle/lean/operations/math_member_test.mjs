@@ -152,3 +152,32 @@ test("strict startup calls stored trigonometric functions and a square root", ()
   assert.deepEqual(before.exports, { x: 3, negativeY: true });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 });
+
+test("a computed Math write changes live reads but preserves the saved function", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-write-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const saved = Math.sqrt;
+    const alias = Math;
+    const key = "sq" + "rt";
+    const replacement = x => x + 30;
+    alias[key] = replacement;
+    var live = Math.sqrt;
+    if (live !== replacement || live === saved || Math[key](9) !== 39) throw 1;
+    Math.sqrt = 7;
+    export const result = [saved(9), live(9), alias[key], Math.cos(0)];
+    if (result[0] !== 3 || result[1] !== 39 || result[2] !== 7 || result[3] !== 1) throw 2;
+    `
+  );
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { result: [3, 39, 7, 1] });
+  const { verdict, out } = runOperations(standard, 0, "saved.mjs", 0, source);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+
+  const hoist = runOperations(standard, 5, "live.mjs", 1, source);
+  assert.equal(hoist.verdict.status, "rejected");
+  assert.equal(existsSync(hoist.out), false);
+});
