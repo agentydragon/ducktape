@@ -70,6 +70,78 @@ def Observes (r : Res W Unit) (exit : Exit) (obs : Snapshot W) : Prop :=
   | .unknown _ s => exit = .stop ∧ snapshot s .undef = obs
   | _ => False
 
+/-- Before the drain even a normal result may have pending work.
+A completed run can still have pending work on an abrupt exit. -/
+inductive Checkpoint where
+  | beforeDrain
+  | completed
+
+/-- Normal observations retain the entire state, as required by normal
+equivalence. Abrupt observations keep exactly the two rooted heap views. -/
+inductive Observation (W : World) where
+  | normal (final : State W)
+  | abrupt (exit : Exit) (effects : Snapshot W)
+
+def Observation.jobs : Observation W → Array Job
+  | .normal s => s.jobs
+  | .abrupt _ effects => effects.jobs
+
+def ObservesAt (point : Checkpoint) (r : Res W Unit) : Observation W → Prop
+  | .normal s => r = .ok () s ∧ (point = .completed → s.jobs = #[])
+  | .abrupt exit effects => Observes r exit effects
+
+variable {point : Checkpoint} {r : Res W Unit} {obs : Observation W}
+
+theorem ObservesAt.not_fuel (seen : ObservesAt point r obs) : r ≠ .fuel := by
+  rintro rfl
+  cases obs <;> simp [ObservesAt, Observes] at seen
+
+theorem ObservesAt.not_violated (seen : ObservesAt point r obs) (promise : String) :
+    r ≠ .violated promise := by
+  rintro rfl
+  cases obs <;> simp [ObservesAt, Observes] at seen
+
+/-- Equality of the recorded FIFO is array equality, not membership:
+even a duplicate of an already queued job is observable. -/
+theorem ObservesAt.jobs (seen : ObservesAt point r obs) :
+    match r with
+    | .ok _ s | .throw _ s | .unknown _ s => obs.jobs = s.jobs
+    | _ => False := by
+  cases obs with
+  | normal s => obtain ⟨rfl, _⟩ := seen; rfl
+  | abrupt exit effects =>
+    cases r <;> simp only [ObservesAt, Observes] at seen
+    all_goals first | contradiction | exact congrArg Snapshot.jobs seen.2.symm
+
+/-- The same queued activation retains its captures for a throw, an engine
+error or a model stop, regardless of the synchronous roots. -/
+theorem snapshot_pendingCell {s : State W} {kind capability handler arg obj frames promise rejected frame cell binding}
+    (queued : Job.reaction kind capability (some (.obj handler)) arg ∈ s.jobs)
+    (found : s.objAt handler = some obj)
+    (saved : obj.code = some (.awaitContinuation frames promise rejected))
+    (paused : frame ∈ frames) (capture : HeapNode.cell cell ∈ Frame.nodes frame)
+    (live : s.cellAt cell = some binding) (v : Val) :
+    (snapshot s v).retained (.cell cell) = some (.inr binding) := by
+  have root : Retained s (.obj handler) :=
+    .root queued (by simp [Job.nodes, Val.nodes])
+  have kept : Retained s (.cell cell) := root.edge (.obj found (by
+    have member : HeapNode.cell cell ∈ frames.flatMap Frame.nodes := List.mem_flatMap.mpr ⟨frame, paused, capture⟩
+    simp [Obj.nodes, saved, Code.nodes, member]))
+  change retainedView s _ = _
+  rw [retainedView, ite_eq_left kept]
+  simp [content, live]
+
+/-- Legacy model stops do not constrain the FIFO. Only embed a legacy
+stop as an empty snapshot if this particular stop has no queued work. -/
+theorem stop_empty {out world view}
+    (empty : ∀ why s, r = .unknown why s → s.jobs = #[]) :
+    ObservesAt point r (.abrupt .stop ⟨out, world, view, #[], fun _ => none⟩) ↔
+      r.StopsWith out world view := by
+  cases r with
+  | throw v s => cases v <;> simp [ObservesAt, Observes, Val.engineError, snapshot_empty, Res.StopsWith, and_assoc]
+  | unknown why s => simp [ObservesAt, Observes, snapshot_empty, Res.StopsWith, empty why s rfl, and_assoc]
+  | _ => simp [ObservesAt, Observes, Res.StopsWith]
+
 def Reaches (w : World) (d : Display) (p : Program) (exit : Exit) (obs : Snapshot w) : Prop :=
   ∃ n, Observes (runProgram w d n p) exit obs
 

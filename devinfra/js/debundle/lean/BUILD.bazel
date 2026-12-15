@@ -2623,6 +2623,11 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.LinkedBehavior.JobObservation.retainedView_empty",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_empty",
+        "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_fuel",
+        "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_violated",
+        "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
+        "CoreJS.LinkedBehavior.JobObservation.snapshot_pendingCell",
+        "CoreJS.LinkedBehavior.JobObservation.stop_empty",
         "CoreJS.LinkedBehavior.JobObservation.reaches_iff",
         "CoreJS.LinkedBehavior.JobObservation.user_empty",
         "CoreJS.LinkedBehavior.JobObservation.engine_empty",
