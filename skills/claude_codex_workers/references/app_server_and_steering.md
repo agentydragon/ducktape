@@ -12,7 +12,7 @@ The skill's own `codex exec` recipe uses the owner's login and needs none of tha
 A Codex worker is a subprocess. **It cannot push a message into the orchestrator's (Claude Code's)
 process.** The orchestrator only regains control on one of: a user message, a **background Bash task
 exiting**, a **`Monitor` stdout line**, a scheduled trigger, or a PR webhook. So every "hear from the
-worker" below is one of those three local mechanisms — there is no fourth. "Send to the worker" is a
+worker" below is a background-task exit or a `Monitor` line. "Send to the worker" is a
 launch prompt, a `resume`, or (app-server) a `turn/start` / `turn/steer`.
 
 | Need                                         | Send to worker                                            | Hear back                                          |
@@ -134,8 +134,8 @@ verified against 0.150.1:
 
 ## Coordination patterns (higher level)
 
-- **Fan-out**: N workers = N app-server threads (or N `codex exec` in N git worktrees). Keep one
-  worktree per worker so file edits don't collide (~8–10 concurrent is the practical ceiling).
+- **Fan-out**: N workers = N app-server threads (or N `codex exec` in N clones; not git worktrees, see
+  `SKILL.md` § Launch). Keep one clone per worker so file edits don't collide (~8–10 concurrent is the practical ceiling).
 - **Architect/worker**: orchestrator (Fable) writes a spec, worker (Luna) implements, orchestrator
   reviews the diff and either resumes with fixes or accepts. The single-writer rule: workers propose,
   one integrator commits.
