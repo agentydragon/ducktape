@@ -4,6 +4,7 @@ import Operations.StartupTransfer
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
 import Operations.ProtocolBranching
+import Operations.ReentryConfirm
 import Operations.ReentryPaths
 import Operations.ReentryTree
 import Operations.RegistrationCut
@@ -636,6 +637,81 @@ def exercise : IO Unit := do
 
 end Repeated
 
+namespace Confirmation
+
+open ReentryPaths ReentryConfirm
+
+private inductive Fault where
+  | none | drift | unknown
+  deriving BEq
+
+private def scripts := [[true, false], [false, true]]
+
+private def host (fault : Fault := .none) : TreePrefix.Host where
+  resolve := (driver .none).resolve
+  talk := fun path msg s =>
+    let ask := fun arg => (CoreJS.Request.call (.handle 0) (.prim .undef) [.prim (.bool arg)],
+      s ++ [ReentryTree.event arg])
+    let first := path.head? == some (.returned (.bool true))
+    let fail := path.getLast? == some ReentryPaths.expired
+    match msg, s with
+    | .host "register" (.prim .undef) [.handle 0] false, [] => ask first
+    | .threw (.prim (.str "delivery")), ["call true"] => ask false
+    | .value (.prim (.bool false)), ["call false"] => ask true
+    | .threw (.prim (.str "delivery")), ["call false", "call true"]
+    | .value (.prim (.bool false)), ["call true", "call false"] =>
+      if path.getLast? == some (decision true) then (.throw (.prim (.str "closed")), s ++ ["closed"])
+      else (.done (.prim (.bool true)), s ++ ["done"])
+    | .host "adjust" (.prim .undef) [.prim .null] false, _ => (.done (.prim .null), s)
+    | .host "adjust" (.prim .undef) [.prim (.bool v)] false, _ =>
+      (.done (.prim (.bool (if fault == .drift && fail then !v else v))), s)
+    | .host "confirm" (.prim .undef) [.handle 0] false, _ =>
+      if fault == .unknown && fail then (.unknown "no confirmation", s)
+      else if fail then (.throw (.prim (.str "expired")), s ++ ["expired"])
+      else (.done (.prim (.str "accepted")), s ++ ["accepted"])
+    | _, _ => (.unknown "unexpected request", s)
+
+def exercise (wrong : Bool) : IO Unit := do
+  let text := "export const marker = true; export let live = null; export let twin = null; " ++
+    "function receive(next) { " ++ (if wrong then "twin" else "live") ++
+    " = next; if (next) throw 'delivery'; return next; } " ++
+    "const saved = register; const finish = confirm; export const result = saved(receive); " ++
+    "export const stamp = adjust(live); export const answer = finish(receive); export { live as current };"
+  let approved := host .none
+  let world := approved.world (Route.mk [true, false] (some ReentryPaths.accept)).path
+  stage text world (units := [1, 2, 3]) fun state _ files => do
+    let d := state.startupDisplay
+    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
+    let reached ← reachRegistration state.installed (w := world) (display := d)
+    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    match found : state.before.modules.find? (·.name == state.entry) with
+    | none => throw (IO.userError "missing entry")
+    | some original =>
+      match resolved : EntryExports.resolve original.name pair.before.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let some live := cells.lookup "live" | throw (IO.userError "missing live")
+        let k : Contract := ⟨reached.address, 0, live⟩
+        let ⟨alias⟩ ← IO.ofExcept (aliases k cells)
+        let paths := (routes scripts).map Route.path
+        let inspect := fun h => ReentryConfirm.check cut h d 96 count k scripts
+        if wrong then
+          unless inspect approved paths matches .error "wrong captured live cell" do
+            throw (IO.userError "accepted a callback writing the wrong cell")
+          return
+        let ⟨all⟩ ← IO.ofExcept (inspect approved paths)
+        have _installed := all.installed files files.installed pair (List.mem_of_find?_eq_some found) resolved alias
+        unless inspect approved paths.tail matches .error "incomplete protocol" do
+          throw (IO.userError "accepted a missing registration throw")
+        unless inspect (host .unknown) paths matches .error _ do throw (IO.userError "accepted unknown")
+        for route in routes scripts do
+          let _ ← IO.ofExcept (ReentryConfirm.runRoute cut (host .drift) d 96 count k route)
+        unless inspect (host .drift) paths matches .error "different confirmation point" do
+          throw (IO.userError "accepted a write depending on a future confirmation reply")
+
+end Confirmation
+
 public def main : IO Unit := do
   exercise false
   exercise true
@@ -648,3 +724,5 @@ public def main : IO Unit := do
   CallbackPaths.exercise false
   CallbackPaths.exercise true
   Repeated.exercise
+  Confirmation.exercise false
+  Confirmation.exercise true

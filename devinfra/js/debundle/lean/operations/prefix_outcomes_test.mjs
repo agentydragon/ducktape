@@ -498,3 +498,71 @@ test("the host can recover and reenter the same callback before registration end
     assert.deepEqual(await play(true, false, true), [["delivery", true, false], returned]);
   }
 });
+
+test("confirmation sees the registered callback after two deliveries", async () => {
+  const input = temp();
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(
+    entry,
+    `import { host, register, adjust, confirm } from "./host.mjs";
+    export const marker = true;
+    export let live = null;
+    export let twin = null;
+    function receive(next) {
+      live = next;
+      if (next) throw "delivery";
+      return next;
+    }
+    host.read = () => live;
+    const saved = register;
+    const finish = confirm;
+    export const result = saved(receive);
+    export const stamp = adjust(live);
+    export const answer = finish(receive);
+    export { live as current };`
+  );
+  writeFileSync(
+    path.join(input, "host.mjs"),
+    `export const host = { first: true, mode: "accepted", reports: [] };
+    export function register(callback) {
+      host.saved = callback;
+      for (const arg of [host.first, !host.first]) {
+        try { host.reports.push([callback(arg), host.read()]); }
+        catch (reason) { host.reports.push([reason, host.read()]); }
+      }
+      if (host.mode === "closed") throw "closed";
+      return true;
+    }
+    export function adjust(value) { host.stamp = value; return value; }
+    export function confirm(callback) {
+      host.same = callback === host.saved;
+      if (host.mode === "expired") throw "expired";
+      return "accepted";
+    }`
+  );
+  const out = splitConfirmation(entry, [2, 3, 4]);
+  for (const tree of [input, out]) {
+    for (const first of [false, true]) {
+      for (const mode of ["closed", "accepted", "expired"]) {
+        const root = temp();
+        cpSync(tree, root, { recursive: true });
+        const { host } = await import(pathToFileURL(path.join(root, "host.mjs")));
+        Object.assign(host, { first, mode });
+        const start = import(pathToFileURL(path.join(root, "entry.mjs")));
+        if (mode === "accepted") {
+          const api = await start;
+          assert.deepEqual([api.result, api.answer, api.current, api.stamp], [true, mode, !first, !first]);
+        } else {
+          await assert.rejects(start, (reason) => reason === mode);
+        }
+        assert.deepEqual(
+          host.reports,
+          [first, !first].map((arg) => [arg ? "delivery" : false, arg])
+        );
+        assert.equal(host.stamp, mode === "closed" ? undefined : !first);
+        assert.equal(host.same, mode === "closed" ? undefined : true);
+        assert.equal(host.read(), !first);
+      }
+    }
+  }
+});
