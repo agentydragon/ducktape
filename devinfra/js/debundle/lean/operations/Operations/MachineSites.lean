@@ -14,13 +14,13 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior
 
 variable {w : World}
 
-private theorem read_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
+theorem read_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
     (k : List Frame) :
     (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) t := by
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
-private theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
+theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
     (Machine.run true (n+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) =
       (initVar env x v >>= fun _ => pure .normal) := by
   let complete (m : M w Unit) :=
@@ -32,7 +32,7 @@ private theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
   simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases m s <;> rfl
 
-private theorem applyCall (env : Env) (x : Name) (m : M w Val) (n : Nat) :
+theorem applyCall (env : Env) (x : Name) (m : M w Val) (n : Nat) :
     ((Next.over [.declStmt env .const x] <$> guarded (do give (.val (← m)))) >>=
       Machine.run true (n+3) >>= Ret.flow?) =
     (m >>= fun v => initVar env x v >>= fun _ => pure .normal) := by

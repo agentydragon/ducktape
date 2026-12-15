@@ -2459,6 +2459,9 @@ lean_proof_test(
     name = "machine_sites_axioms_test",
     modules = ["Operations.MachineSites"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSites.read_ok",
+        "EsmSplit.Approaches.Operations.MachineSites.finish",
+        "EsmSplit.Approaches.Operations.MachineSites.applyCall",
         "EsmSplit.Approaches.Operations.MachineSites.initializer",
         "EsmSplit.Approaches.Operations.MachineSites.Found.run",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.before",
@@ -5266,8 +5269,12 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_machine_checkpoint",
+        ":operations_machine_exchange",
+        ":operations_machine_sites",
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
-        "//devinfra/js/debundle/lean:corejs_writable_global",
     ],
 )
 
@@ -5275,6 +5282,12 @@ lean_proof_test(
     name = "intrinsic_move_axioms_test",
     modules = ["Operations.IntrinsicMove"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.IntrinsicMove.AtCall.before",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.Transfer.same",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.Transfer.production",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.globalSame",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.lexical",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.starts",
         "EsmSplit.Approaches.Operations.IntrinsicMove.Fresh.steps",
         "EsmSplit.Approaches.Operations.IntrinsicMove.Transfer.observed",
         "EsmSplit.Approaches.Operations.IntrinsicMove.installed",
