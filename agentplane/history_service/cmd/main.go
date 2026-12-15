@@ -44,6 +44,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -174,9 +175,14 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	defer hub.Close()
 
+	appendMetrics, err := storage.NewAppendMetrics(otel.Meter("agentplane/history-service"))
+	if err != nil {
+		return fmt.Errorf("configure History append metrics: %w", err)
+	}
 	ingressOptions := storage.Options{
 		SettleDeltas:        c.Ingress.SettleDeltas,
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
+		AppendMetrics:       appendMetrics,
 	}
 	if c.Ingress.HTTPBodyRetention != nil {
 		policy, err := storage.ParseHTTPBodyRetention(*c.Ingress.HTTPBodyRetention)

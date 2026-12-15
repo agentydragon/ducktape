@@ -335,6 +335,46 @@ HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notifi
 commit together. The change uses the existing block format and leaves historical repacking
 to the separate maintenance command.
 
+### Append and packing metrics
+
+The live History Service emits append metrics through its OpenTelemetry meter. In Mimir, select
+`job="agentplane/history-service"`; the service resource is `service.name="history-service"` in
+`service.namespace="agentplane"`.
+
+- `agentplane_history_append_entries` (`{event}`) and
+  `agentplane_history_append_wire_bytes` (`By`) record one sample per successful append that
+  advances the cursor. Replays are excluded. Entries later elided by settlement still count as
+  fresh cursor advances. Wire bytes sum the serialized incoming `EventEntry` sizes before HTTP
+  body normalization. Labels: `writer` (`runner`, `sampler`, `service`, `unknown`) and `trigger`
+  (`sampler_batch`, `entry_limit`, `byte_limit`, `heartbeat`, `runner_drain`, `eof`, `seal`,
+  `unknown`).
+- `agentplane_history_pack_fresh_entries`, `agentplane_history_pack_fresh_wire_bytes`,
+  `agentplane_history_pack_old_entries` and `agentplane_history_pack_old_wire_bytes` histogram
+  the per-kind input at each packing cut. Fresh bytes are serialized stored frames; old bytes
+  use `octet_length(payload)`, the same sizes used by partial-seal gates. Each has only a bounded
+  `kind` label for one of the 29 concrete packable EventKinds. Unspecified and unknown kinds are
+  omitted.
+- `agentplane_history_pack_cuts_total` (`{cut}`) records one mutually exclusive `outcome` per
+  evaluated cut, by `kind`: `packing_disabled`, `oversized_frame`, `full_sealed`, `partial_sealed`,
+  `partial_below_half_target`, `partial_too_few_fresh`, `partial_old_bytes_exceed_fresh`,
+  `partial_input_over_limit`, `partial_size_rejected`, `full_compression_rejected`,
+  `partial_encode_error`, `full_encode_error`, `old_tail_read_error`, or `old_tail_changed`.
+  These report packing decisions attempted, including an append transaction that later rolls
+  back.
+- `agentplane_history_storage_events_total` (`{event}`) counts committed operations by `kind`
+  and `operation`: `ordinary_insert`, `packed_fresh`, `packed_old_tail_delete`, `settled_fresh`,
+  or `settlement_survivor_insert`. `packed_fresh` counts logical entries represented by blocks;
+  `packed_old_tail_delete` counts prior ordinary rows deleted by a successful pack. Settlement
+  survivors have their own operation and are not included in `ordinary_insert`.
+
+The explicit histogram bounds group append sizes around the configured entry and byte caps and
+the packing limits: entries through 1,024, append bytes through 8 MiB, per-cut entries through
+256, and per-cut bytes through 8 MiB. With 29 concrete kinds, four writer values, eight trigger
+values, 14 cut outcomes, and five storage operations, these eight metric families produce at most
+2,743 classic Prometheus series per replica (including histogram buckets, sum and count, before
+runtime and resource metrics). Counters include `_total` in their instrument names; Alloy has
+`add_metric_suffixes=false`, so it does not append another counter suffix.
+
 ### Online historical repack
 
 Deploy reader support to every History replica before starting an apply run.

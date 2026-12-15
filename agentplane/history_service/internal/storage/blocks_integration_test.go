@@ -11,7 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -130,7 +133,12 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 }
 
 func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T) {
-	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t), SettleDeltas: true})
+	provider, reader := metrics.New(t)
+	appendMetrics, err := NewAppendMetrics(provider.Meter("history-storage-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(testDB(t), Options{AppendMetrics: appendMetrics, EventPackers: repackTestPackers(t), SettleDeltas: true})
 	sessionID := opened(t, store)
 	chunks := make([]string, 80)
 	for index := range chunks {
@@ -151,6 +159,21 @@ func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T)
 	assertEntries(t, page.Entries, want...)
 	if len(page.Settlements) != 1 || page.Settlements[0].ChunkCount != 80 {
 		t.Fatalf("settlements: %v", page.Settlements)
+	}
+	storageMetric := metrics.Collect(t, reader)["agentplane_history_storage_events_total"]
+	storageEvents, ok := storageMetric.Data.(metricdata.Sum[int64])
+	if !ok {
+		t.Fatalf("storage events metric = %+v", storageMetric)
+	}
+	var settlementSurvivors int64
+	for _, point := range storageEvents.DataPoints {
+		operation, exists := point.Attributes.Value(attribute.Key("operation"))
+		if exists && operation.AsString() == storageOperationSettlementSurvivorInsert {
+			settlementSurvivors += point.Value
+		}
+	}
+	if settlementSurvivors == 0 {
+		t.Fatal("settlement did not report any packed-block survivor writes")
 	}
 	reads, err := store.ReadSequences(t.Context(), sessionID, []uint64{3, prefix[len(prefix)-1].Cursor}, 10)
 	if err != nil || !reads.Reads[0].Unstored || !proto.Equal(reads.Reads[1].NextEntry, prefix[len(prefix)-1]) {
