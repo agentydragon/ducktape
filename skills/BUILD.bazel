@@ -20,7 +20,6 @@ py_library(
     name = "skills_registry",
     srcs = ["skills_registry.py"],
     visibility = ["//devinfra/ci:__pkg__"],
-    deps = ["@pypi//pydantic"],
 )
 
 py_library(

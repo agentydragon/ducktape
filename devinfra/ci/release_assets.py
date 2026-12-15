@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from devinfra.buildbuddy.ci.bes import Output, merge, read
-from skills.skills_registry import SkillsRegistry
+from skills.skills_registry import parse_skills
 
 #: `bb remote build` materializes an output the stream reports at `path` here.
 BB_OUT_PREFIX = "bb-out/"
@@ -48,7 +48,7 @@ def parse_releases(artifact_targets_json: str, skills_registry_json: str) -> lis
     ]
     # One release per deployable skill; skills/skills_registry.json is the SSOT.
     # Their `<name>_frontmatter_test` already runs in bazel-ci, so tests stays empty.
-    skills = SkillsRegistry.model_validate_json(skills_registry_json).skills
+    skills = parse_skills(skills_registry_json)
     rows.extend(Release(pkg=skill.pkg, assets=((skill.target, skill.filename),)) for skill in skills)
     return rows
 
