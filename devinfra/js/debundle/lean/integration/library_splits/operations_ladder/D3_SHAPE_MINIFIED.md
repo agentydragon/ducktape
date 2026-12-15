@@ -1,5 +1,17 @@
 # Splitting minified D3 Shape
 
+To inspect the recovered files, run this from the repository root with a new
+output directory:
+
+```sh
+bb run //devinfra/js/debundle/lean/integration/library_splits:operations_ladder -- "$PWD/recovered-d3" d3-shape-minified
+```
+
+Compare `recovered-d3/bundle.mjs` with the modules reachable from
+`recovered-d3/d3_shape_minified/split/entry.mjs`. The proposed edits are in
+`recovered-d3/operations.json`, alongside the deployment contract.
+To run the same [replay](d3_shape_minified.mjs) as a test:
+
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/library_splits:operations_d3_shape_minified_test --test_output=all
 ```
