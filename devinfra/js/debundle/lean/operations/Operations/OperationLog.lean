@@ -32,9 +32,9 @@ private def parseChild (json : Json) : Except String MoveOperation := do
   checkFields "move" moveFields json
   parseMove json
 
-private def parsePhase (json : Json) : Except String StartupPhase := do
+private def parsePhase (source : String) (json : Json) : Except String MoveOperation := do
   checkFields "phase" ["target", "units"] json
-  return { target := ← json.getObjValAs? String "target", units := ← json.getObjValAs? (List Nat) "units" }
+  return { source, target := ← json.getObjValAs? String "target", units := ← json.getObjValAs? (List Nat) "units" }
 
 /-- Import lists for modules that exist before the request. -/
 private def declaredImports (json : Json) : Except String (List (String × List String)) := do
@@ -72,7 +72,7 @@ private def parse (json : Json) : Except String Operation := do
     let source ← json.getObjValAs? String "source"
     let phases ← json.getObjValAs? (Array Json) "phases"
     if phases.isEmpty then throw "expected at least one startup phase"
-    return .phases source (← numbered "phase" phases parsePhase)
+    return .batch (← numbered "phase" phases (parsePhase source)) [] .preserve
   | "batch" =>
     checkFields "batch" ["op", "moves", "imports"] json
     let moves ← json.getObjValAs? (Array Json) "moves"

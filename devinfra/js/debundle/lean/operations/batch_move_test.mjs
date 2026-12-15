@@ -259,13 +259,45 @@ test("a batch move that cannot be planned is implicated by position", () => {
   assert.deepEqual(verdict.refusal.implicated, [3]);
 });
 
+test("a stale second selection refuses the whole group and leaves its first target free", () => {
+  const source = "entry.mjs";
+  const data = { target: "data.mjs", units: [0, 1] };
+  const stale = { op: "phases", source, phases: [data, { target: "again.mjs", units: [1] }] };
+  const retry = { op: "phases", source, phases: [data] };
+  const { verdict, out } = certified("retry-group", [stale, retry], entry, ["--keep-going"]);
+  assert.deepEqual(verdict.accepted, [2]);
+  assert.deepEqual(verdict.checks, [{ operation: 2, ids: [2], request: retry }]);
+  const [failure] = verdict.refused;
+  assert.equal(failure.operation, 1);
+  assert.deepEqual(failure.request, stale);
+  assert.deepEqual(failure.implicated, [2]);
+  assert.match(failure.reason, /^phase 2: source unit 1 belongs to .data\.mjs./);
+  assert.deepEqual(tree(out), tree(certified("retry-alone", [retry]).out));
+});
+
 test("startup phases infer both binding imports and effect-only predecessors", () => {
   const phases = [
     { target: "data.mjs", units: [0, 1] },
     { target: "ready.mjs", units: [2] },
     { target: "late.mjs", units: [3] },
   ];
-  const { out } = certified("phases", [{ op: "phases", source: "entry.mjs", phases }]);
+  const source = "entry.mjs";
+  const request = { op: "phases", source, phases };
+  const { out, verdict } = certified("phases", [request]);
+  assert.deepEqual(verdict.checks, [{ operation: 1, ids: [1], request }]);
+  const declared = certified("explicit-edges", [
+    {
+      op: "batch",
+      moves: [
+        { source, ...phases[0], importOrder: [] },
+        { source, ...phases[1], importOrder: ["data.mjs"] },
+        { source, ...phases[2], importOrder: ["ready.mjs", "data.mjs"] },
+      ],
+      // The entry also keeps the direct request for the side-effect module.
+      imports: { [source]: ["late.mjs", "data.mjs", "ready.mjs"] },
+    },
+  ]);
+  assert.deepEqual(tree(out), tree(declared.out));
   assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
 
   const reversed = split("reversed-phases", [

@@ -519,18 +519,27 @@ leaves the remaining entry body as their consumer.
 ]
 ```
 
-Each phase selects original file ordinals from the same current owner. The
-planner infers named imports from the final placement and makes each phase
-import its predecessor, using a bare import when only its effects matter.
+The CLI translates `phases` to one [batch](#batches) with an exact startup
+order requirement. Each child selects original file ordinals from the same
+current owner. Selections may include expression statements without a binding
+and need not be contiguous. The batch planner infers named imports from the
+final placement and makes each target import its predecessor, using a bare
+import when only its effects matter.
+
 The source module keeps its previous requests and imports the last phase
 before its remaining body. A non-entry original module can also have phases
 after its body. Each static importer requests the final continuation just
 before the original module, preserving the original named bindings. A
 continuation needs a reachable static importer and cannot silently extend
 a previously declared importer list.
+
 The checker compares the startup sequence of source unit IDs before and after
-the operation, including units in other modules. A different sequence reports
-the first changed position. The usual linking, live export, module location
+the batch, including units in other modules. Even a legal exchange of two
+independent literals fails this check. The refusal reports the first changed
+position relative to the last accepted layout. With `--keep-going`, the whole
+batch occupies one log position and a refused batch leaves no targets behind.
+
+The usual linking, live export, module location
 and emitted-source checks also apply. For ordinary imports and calls, the
 original syntax executes in the destination module, with the same lookup,
 receiver and argument order.
@@ -1396,12 +1405,13 @@ resolver before a move runs:
   `import_order` ([why](../docs/import_cycles.md#evaluation-order)). The schedule check decides
   whether that order preserves the source's behavior.
 
-For a batch with entirely inferred imports, if the derived order fails or
-changes startup order, the [phase planner](#startup-phases) also tries the
-owners in original executable order. It keeps each owner's target and
-selected units intact. If the phase layout and the rebuilt batch both pass
-the graph checks with the original order, the batch uses those imports.
-Otherwise the original result stands. Explicit `imports:` or `chunk_imports:`
+For a batch with entirely inferred imports, source order is a preference.
+If the derived order fails or changes startup order, the [batch planner](#startup-phases)
+also proposes edges in source order. It keeps each owner's target and selected
+units intact. The checker accepts the proposal only if the whole batch passes
+and preserves the original startup order. Otherwise the original result stands.
+For example, owners of units `[0, 2]` and `[1]` can keep a proven exchange
+without splitting the first owner. Explicit `imports:` or `chunk_imports:`
 prevent this retry.
 
 The steps form one [batch](#batches); `--sequential` checks each step as its

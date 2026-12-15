@@ -19,10 +19,11 @@ def requestJson : Operation → Json
   | .move move => moveJson move
   | .rename r => Json.mkObj [("op", .str "rename"), ("module", .str r.module),
       ("binding", .str r.binding), ("to", .str r.to)]
-  | .phases source phases => Json.mkObj [("op", .str "phases"), ("source", .str source),
-      ("phases", Lean.toJson (phases.map fun p =>
+  -- Keep the exact-order request replayable with the original CLI spelling.
+  | .batch (first :: rest) [] .preserve => Json.mkObj [("op", .str "phases"), ("source", .str first.source),
+      ("phases", Lean.toJson ((first :: rest).map fun p =>
         Json.mkObj [("target", .str p.target), ("units", Lean.toJson p.units)]))]
-  | .batch moves imports => Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (moves.map moveJson)),
+  | .batch moves imports _ => Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (moves.map moveJson)),
       ("imports", Json.mkObj (imports.map fun (name, order) => (name, Lean.toJson order)))]
 
 /-- One checked transition, potentially covering several authored requests.
