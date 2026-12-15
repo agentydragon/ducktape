@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -35,16 +35,17 @@ def integerViewBaseConstructorObject : Obj :=
       [fixedProperty "prototype" (.obj integerViewBase)] ++
       hostMembers "TypedArray" ["from", "of"] }
 
+/-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
+and [their prototypes](https://tc39.es/ecma262/#sec-properties-of-the-typedarray-prototype-objects)
+for the integer views supported by this runtime. CreateIntrinsics populates
+reserved slots before user code runs. The generated rows keep property
+order and resolve both links through the same addresses as global lookup.
+Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  { proto := some integerViewBase,
-    props := [constructorLink (integerViewConstructor kind),
-      fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  SpecRealm.materialize (IntrinsicName.ofPath s!"{kind.name}.prototype")
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  { proto := some integerViewBaseConstructor, code := some (.host kind.identity.handle),
-    props := nativeFunctionProperties kind.name 3 ++
-      [fixedProperty "prototype" (.obj (integerViewProto kind)),
-       fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  SpecRealm.materialize kind.identity.handle
 
 end CoreJS
 

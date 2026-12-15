@@ -41,15 +41,6 @@ def addresses : Std.HashMap Id Addr :=
   let fresh := fresh.mapIdx fun i o => (o.id, (⟨0, freshBase + i⟩ : Addr))
   Std.HashMap.ofList (aliases ++ fresh)
 
-/-- Hand-written constructor addresses that have pinned global binding rows. -/
-def integerViewAddress? (id : Id) : Option Addr :=
-  match id with
-  | "%Uint8Array%" => some (integerViewConstructor .uint8)
-  | "%Uint16Array%" => some (integerViewConstructor .uint16)
-  | "%Int32Array%" => some (integerViewConstructor .int32)
-  | "%Uint32Array%" => some (integerViewConstructor .uint32)
-  | _ => none
-
 -- For `panic!` on a broken alias.
 instance : Inhabited Addr := ⟨objectProto⟩
 instance : Inhabited WellKnownSymbol := ⟨.iterator⟩
@@ -57,7 +48,7 @@ instance : Inhabited Obj := ⟨{ proto := none, props := [] }⟩
 
 /-- The extractor resolves every intrinsic a row names (`intrinsics/extract.mjs`), so a miss is a broken alias. -/
 def addr (id : Id) : Addr :=
-  match integerViewAddress? id with
+  match aliases.lookup id with
   | some a => a
   | none =>
     match addresses.get? id with
@@ -87,7 +78,7 @@ theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object
 independent table check lives in `SpecRealm/HeapTest.lean`. -/
 theorem addr_integerViewConstructor (kind : IntegerViewKind) :
     addr (IntrinsicName.ofPath kind.name) = integerViewConstructor kind := by
-  cases kind <;> simp [addr, integerViewAddress?, IntegerViewKind.name, IntrinsicName.ofPath]
+  simp only [addr, integerViewConstructorAlias]
 
 def wellKnown (member : String) : WellKnownSymbol :=
   match WellKnownSymbol.ofSpecMember? member with

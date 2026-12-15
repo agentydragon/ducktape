@@ -921,7 +921,10 @@ lean_library(
     name = "corejs_writable_global",
     srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
     module_system = True,
-    deps = [":corejs_class_parents"],
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_runtime_ecmascript_spec_realm_heap_map",
+    ],
 )
 
 lean_proof_test(
@@ -3811,7 +3814,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_typed_array_prototypes",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/TypedArrays/Prototypes.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
@@ -3966,6 +3969,7 @@ lean_proof_test(
         "CoreJS.SpecRealm.HeapMap.freshSlot",
         "CoreJS.SpecRealm.HeapMap.functionSlot",
         "CoreJS.SpecRealm.HeapMap.injective",
+        "CoreJS.SpecRealm.HeapMap.integerViewSlots",
         "CoreJS.SpecRealm.HeapMap.materialized",
         "CoreJS.SpecRealm.HeapMap.placed",
         "CoreJS.SpecRealm.HeapMap.reserved",
