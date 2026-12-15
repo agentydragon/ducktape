@@ -8,6 +8,7 @@ py_library(
     visibility = [
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/github_exporter:__pkg__",
+        "//cluster/cdk8s/gitlab:__pkg__",
         "//cluster/cdk8s/platform_sessions:__pkg__",
     ],
     deps = [

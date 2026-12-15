@@ -297,6 +297,27 @@ spec:
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
+  valuesFrom:
+    - kind: Secret
+      name: gitlab-registry-notifications
+      optional: true
+      valuesKey: values.yaml
+---
+apiVersion: notification.toolkit.fluxcd.io/v1
+kind: Receiver
+metadata:
+  name: registry
+  namespace: gitlab
+spec:
+  resources:
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.events.exists(e, e.action == 'push' && e.target.repository == 'agentydragon/ducktape/github-graphql-rate-exporter')
+      kind: ImageRepository
+      name: github-graphql-rate-exporter
+      namespace: flux-system
+  secretRef:
+    name: gitlab-registry-webhook
+  type: generic
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
