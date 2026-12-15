@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphRealization
+public import Operations.GraphTrace
 public import Operations.SelectorCoverage
 
 public section
@@ -290,6 +291,22 @@ structure Installed (sources : List (SelectorResolution.Checked input)) (exclude
   staged : Staged sources excluded attempts run failed plan tree actual
   full : input.standIns = []
   read : reinstall actual plan.names.state.templates = .ok output
+
+theorem Staged.files {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+    (staged : Staged sources excluded attempts run failed plan tree actual)
+    (full : input.standIns = []) :
+    Installed sources excluded attempts run failed plan tree actual plan.names.state.layout.installed :=
+  ⟨staged, full, staged.installed full⟩
+
+/-- Full placement supplies the installation equality, never the startup
+witness. Only a strict report can discharge that obligation for certification. -/
+theorem Installed.readback {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled}
+    {actual placementOnly}
+    (files : Installed sources excluded attempts run failed plan tree actual plan.names.state.layout.installed)
+    (matched : placementOnly = false → MatchedStartup plan.names.state.promises plan.names.state.installed
+      plan.names.state.layout.installed plan.names.state.startupDisplay) :
+    plan.names.state.Readback placementOnly actual :=
+  plan.names.state.readback files.staged.intent.graph.decoded files.read matched
 
 theorem Installed.target {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual output}
     (files : Installed sources excluded attempts run failed plan tree actual output) :

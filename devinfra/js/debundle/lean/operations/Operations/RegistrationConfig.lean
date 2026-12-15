@@ -189,17 +189,16 @@ theorem selected {sources excluded attempts failed tree actual index keepGoing e
       plan.names.state.layout.installed plan.names.state.startupDisplay)
     (v : Checked plan.names.state config) (shared : v.Shared) :
     Selected index keepGoing expected plan config actual := by
-  have installed := staged.installed full
-  have read : plan.names.state.Readback false actual :=
-    plan.names.state.readback staged.intent.graph.decoded installed (fun _ => matched)
-  refine ⟨pinned, installed, matched, v, v.readback read, ?_⟩
+  have read := (staged.files full).readback (placementOnly := false) (fun _ => matched)
+  have observed := v.readback read
+  refine ⟨pinned, read.installed, matched, v, observed, ?_⟩
   cases v with
   | pair => exact False.elim shared
   | one _ single =>
     change plan.names.state.startupDisplay =
       [(single.evidence.checked.scalar, single.evidence.checked.printed)] at shared
     simp only [Checked.Registered, shared]
-    exact single.readback read _ installed
+    exact observed _ read.installed
 
 end EsmSplit.Approaches.Operations.RegistrationConfig
 
