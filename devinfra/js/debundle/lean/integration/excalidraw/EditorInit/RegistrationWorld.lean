@@ -90,18 +90,14 @@ intrinsic construction/stack access have new behavior. -/
     sealed := base.sealed, absentRootKeys := base.absentRootKeys
     hostObject := base.hostObject, hostTypeof := base.hostTypeof, hostInObject := base.hostInObject
     step := fun n t a => liftPage (base.step n t a)
-    errorInstance := fun owner s => base.errorInstance owner s.pageState
     integerElement := fun backing index s => base.integerElement backing index s.pageState
     hostRef := fun r => liftOpt (base.hostRef r)
     globalTypeof := fun n => liftOpt (base.globalTypeof n)
     hostIn := fun o k => liftOpt (base.hostIn o k)
     hostGetValue := fun o k s =>
       if o == "window" && k == slot then some (s.slot, s) else liftOpt (base.hostGetValue o k) s
-    hostSetHandle := fun o k h fn s =>
-      if o == "window" && k == slot then some (.ret .undef, {s with slot := .handle h})
-      else liftOpt (base.hostSetHandle o k h fn) s
     hostSet := fun o k v s =>
-      if o == "window" && k == slot then some (.ret .undef, {s with slot := .prim v})
+      if o == "window" && k == slot then some (.ret .undef, {s with slot := v.value})
       else liftOpt (base.hostSet o k v) s
     talk := fun msg s => talk msg s fun _ => liftPage (base.talk msg) s }
 

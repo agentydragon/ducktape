@@ -85,16 +85,16 @@ def worldArgs (name : String) (this : Val) (args : List Val) :
   pure (this, ← args.mapM Val.primitive?)
 
 /-- What the world gave back, as the model's result. -/
-def fromWorld (s : State W) : HostResult → Res W Val
-  | .ret v => .ok v.val s
-  | .throw v => .throw v.val s
-  | .error kind msg => .throw (.error kind msg) s
-  | .unknown why => .unknown (.world why) s
+def fromWorld : HostResult → M W Val
+  | .ret v => fun s => .ok v.val s
+  | .throw v => fun s => .throw v.val s
+  | .error kind msg => fun s => .throw (.error kind msg) s
+  | .unknown why => fun s => .unknown (.world why) s
 
 /-- A normal evaluator result from a host interaction requires a concrete
 `HostResult.ret` reply. Throws, engine errors, and declines remain distinct. -/
 theorem fromWorld_accepted_iff {s : State W} {result : HostResult} {value : Val} {next : State W} :
-    fromWorld s result = .ok value next ↔
+    fromWorld result s = .ok value next ↔
       ∃ reply, result = .ret reply ∧ value = reply.val ∧ next = s := by
   cases result <;> simp [fromWorld, eq_comm]
 
@@ -112,11 +112,51 @@ def importAccepted : HostResult → M W Val
   | .ret _ => pure .undef
   | _ => unknown "the host did not accept a dynamic import request"
 
+/-- Commit precisely the private state of one reply before decoding it.
+Unavailable operations leave the entire evaluator state untouched. -/
+def worldAnswer {α β : Type} (op : HostInteraction α) (decode : α → M W β) : M W β := fun s =>
+  match W.respond op s.world.state with
+  | .ok (value, state) => decode value { s with world := { s.world with state } }
+  | .error why => .unknown why s
+
+theorem worldAnswer_unavailable {α β : Type} {op : HostInteraction α} (decode : α → M W β)
+    {s : State W} {why : UnknownReason} (missing : W.respond op s.world.state = .error why) :
+    worldAnswer op decode s = .unknown why s := by
+  simp [worldAnswer, missing]
+
+theorem worldAnswer_success_iff {α β : Type} (op : HostInteraction α) (decode : α → M W β)
+    {s next : State W} {value : β} :
+    worldAnswer op decode s = .ok value next ↔
+      ∃ reply state, W.respond op s.world.state = .ok (reply, state) ∧
+        decode reply { s with world := { s.world with state } } = .ok value next := by
+  cases answer : W.respond op s.world.state with
+  | error why => simp [worldAnswer, answer]
+  | ok result =>
+    obtain ⟨reply, state⟩ := result
+    simp [worldAnswer, answer]
+    constructor
+    · exact fun h => ⟨reply, state, ⟨rfl, rfl⟩, h⟩
+    · rintro ⟨_, _, ⟨rfl, rfl⟩, h⟩
+      exact h
+
+/-- A successful primitive call, write or typeof must have returned its
+actual primitive. Only the world's private state can have changed. -/
+theorem worldAnswer_return_iff (op : HostInteraction HostResult) {s next : State W} {value : Val} :
+    worldAnswer op fromWorld s = .ok value next ↔
+      ∃ p state, W.respond op s.world.state = .ok (.ret p, state) ∧
+        value = p.val ∧ next = { s with world := { s.world with state } } := by
+  rw [worldAnswer_success_iff]
+  simp only [fromWorld_accepted_iff]
+  constructor
+  · rintro ⟨_, state, reply, p, rfl, val, updated⟩
+    exact ⟨p, state, reply, val, updated⟩
+  · rintro ⟨p, state, reply, val, updated⟩
+    exact ⟨_, state, reply, p, rfl, val, updated⟩
+
 /-- Ask the world to start loading the module at `target`. The request changes only the
 world's private state; the load and its reactions run in later jobs, outside this model. -/
-def requestImport (target : String) : M W Val := fun s =>
-  let (result, state) := W.step "import()" .undef [.str target] s.world.state
-  importAccepted result { s with world := { s.world with state } }
+def requestImport (target : String) : M W Val :=
+  worldAnswer (.call "import()" .undef [.str target]) importAccepted
 
 /-! ## The world, stage two: opaque code
 
@@ -126,10 +166,13 @@ an object only by its position there, so it can reach only what it was handed an
 that throws is told to the world as a throw, which it may catch.
 -/
 
-/-- One step of the world. -/
-def talk (told : Told) : M W Request := fun s =>
-  let (req, state) := W.talk told s.world.state
-  .ok req { s with world := { s.world with state } }
+/-- The next request in a conversation sees the state left by its last step. -/
+def talk (told : Told) : M W Request :=
+  worldAnswer (.message told) pure
+
+theorem talk_apply (told : Told) (s : State W) :
+    talk told s = .ok (W.talk told s.world.state).1
+      { s with world := { s.world with state := (W.talk told s.world.state).2 } } := rfl
 
 /-- The world's name for a value. An object the world has not been handed before goes on the end of its list. -/
 def toW (v : Val) : M W WVal :=
@@ -163,59 +206,55 @@ def fromW : WVal → M W Val
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 
-/-- Interpret an optional stateful world answer while keeping its state private. -/
-abbrev worldAnswer {α : Type} (observe : W.σ → Option (α × W.σ)) (decode : α → M W Val)
-    (missing : UnknownReason) : M W Val := fun s =>
-  match observe s.world.state with
-  | some (value, state) => decode value { s with world := { s.world with state } }
-  | none => .unknown missing s
+/-- Direct observations grant no access to heap objects. Only a represented
+property value can consult the table of previously handed objects. -/
+def decodeHostRef : HostValue ⊕ WVal → M W Val
+  | .inl value => pure value.val
+  | .inr value => fromW value
 
 def readHostRef (ref : HostRef) : M W Val :=
-  let decode : HostValue ⊕ WVal → M W Val
-    | .inl value => pure value.val
-    | .inr value => fromW value
-  worldAnswer (W.observeRef ref) decode (.unansweredHostRef ref)
+  worldAnswer (.read ref) decodeHostRef
+
+theorem readHostRef_direct (s : State W) {ref : HostRef} {value : HostValue} {state : W.σ}
+    (answer : W.hostRef ref s.world.state = some (value, state)) :
+    readHostRef ref s = .ok value.val { s with world := { s.world with state } } := by
+  simp [readHostRef, worldAnswer, World.respond, World.observeRef, answer, decodeHostRef, pure]
+
+theorem readHostRef_missing (s : State W) {ref : HostRef}
+    (missing : W.observeRef ref s.world.state = none) :
+    readHostRef ref s = .unknown (.unansweredHostRef ref) s := by
+  apply worldAnswer_unavailable
+  simp [World.respond, missing]
 
 /-- A successful ambient read has an actual legal observation reply. An
 unavailable reference cannot be accepted as a value. -/
 theorem readHostRef_success_has_reply {ref : HostRef} {s : State W} {value : Val} {next : State W}
     (accepted : readHostRef ref s = .ok value next) :
     ∃ answer state, W.RefReply ref s.world.state answer state := by
-  unfold readHostRef worldAnswer at accepted
-  cases observed : W.observeRef ref s.world.state with
-  | none => simp [observed] at accepted
-  | some answer =>
-    exact ⟨answer.1, answer.2, (World.observeRef_reply_iff W ref _ _ _).mp observed⟩
+  unfold readHostRef at accepted
+  obtain ⟨answer, state, reply, _⟩ := (worldAnswer_success_iff _ _).mp accepted
+  refine ⟨answer, state, (World.observeRef_reply_iff W ref _ _ _).mp ?_⟩
+  cases observed : W.observeRef ref s.world.state <;> simp [World.respond, observed] at reply
+  exact congrArg some reply
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
-def observeHostIn (name key : String) : M W Val := fun s =>
-  if W.hostInObject name then
-    worldAnswer (W.hostIn name key) (fun present => pure (.bool present))
-      (.model s!"unsupported host in {key} in {name}") s
-  else
-    unknown s!"unclassified host in {key} in {name}" s
+def observeHostIn (name key : String) : M W Val :=
+  worldAnswer (.has name key) fun present => pure (.bool present)
 
-def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
-  match W.hostSet owner key value s.world.state with
-  | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown (.model s!"a property of host value {owner} is written") s
-
-def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
-  match W.hostSetHandle owner key handle callable s.world.state with
-  | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => unknown s!"an object is written to a property of host value {owner}" s
+def writeHostProperty (owner key : String) (value : HostWrite) : M W Val :=
+  worldAnswer (.write owner key value) fromWorld
 
 def setHostProperty (owner key : String) (value : Val) : M W Unit := do
   match value with
   | .obj addr =>
     let callable := (← getNonProxyObj addr).code.isSome
     match ← toW (.obj addr) with
-    | .handle handle => discard (writeHostHandle owner key handle callable)
+    | .handle handle => discard (writeHostProperty owner key (.handle handle callable))
     | _ => unknown "a modeled object crosses the host property boundary without a handle"
   | value =>
     match value.primitive? with
-    | some primitive => discard (writeHostProperty owner key primitive)
+    | some primitive => discard (writeHostProperty owner key (.prim primitive))
     | none => unknown "a nonprimitive value is written to a host property"
 
 /-- The binding at position `i` of what the code was handed. A name that the program does not declare is the host's,

@@ -42,6 +42,15 @@ def addresses : Std.HashMap Id Addr :=
   let fresh := fresh.mapIdx fun i o => (o.id, (⟨0, freshBase + i⟩ : Addr))
   Std.HashMap.ofList (aliases ++ fresh)
 
+/-- Hand-written constructor addresses that have pinned global binding rows. -/
+def integerViewAddress? (id : Id) : Option Addr :=
+  match id with
+  | "%Uint8Array%" => some (integerViewConstructor .uint8)
+  | "%Uint16Array%" => some (integerViewConstructor .uint16)
+  | "%Int32Array%" => some (integerViewConstructor .int32)
+  | "%Uint32Array%" => some (integerViewConstructor .uint32)
+  | _ => none
+
 -- For `panic!` on a broken alias.
 instance : Inhabited Addr := ⟨objectProto⟩
 instance : Inhabited WellKnownSymbol := ⟨.iterator⟩
@@ -49,9 +58,18 @@ instance : Inhabited Obj := ⟨{ proto := none, props := [] }⟩
 
 /-- The extractor resolves every intrinsic a row names (`intrinsics/extract.mjs`), so a miss is a broken alias. -/
 def addr (id : Id) : Addr :=
-  match addresses.get? id with
+  match integerViewAddress? id with
   | some a => a
-  | none => panic! s!"no address for intrinsic {id}"
+  | none =>
+    match addresses.get? id with
+    | some a => a
+    | none => panic! s!"no address for intrinsic {id}"
+
+/-- The handwritten integer-view constructors are exactly the corresponding
+aliases in the generated realm address table. -/
+theorem addr_integerViewConstructor (kind : IntegerViewKind) :
+    addr (IntrinsicName.ofPath kind.name) = integerViewConstructor kind := by
+  cases kind <;> simp [addr, integerViewAddress?, IntegerViewKind.name, IntrinsicName.ofPath]
 
 def wellKnown (member : String) : WellKnownSymbol :=
   match WellKnownSymbol.ofSpecMember? member with
@@ -77,6 +95,12 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
+/-- Keep the runtime's established dispatch name for the modeled Array Iterator
+method while its object identity remains the spec table's intrinsic address. -/
+def dispatchIdentity : Id → Id
+  | "%ArrayIteratorPrototype.next%" => "ArrayIterator.prototype.next"
+  | id => id
+
 /-- A built-in function's `"length"` and `"name"` come first, as CreateBuiltinFunction defines them. -/
 def Object.toObj (o : Object) : Obj :=
   let props := o.properties.map Property.toEntry
@@ -86,13 +110,20 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host o.id),
+      code := some (.host (dispatchIdentity o.id)),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }
   | .boolean b => { base with kind := .primitiveWrapper (.bool b) }
   | .number bits => { base with kind := .primitiveWrapper (.num (Float.ofBits bits)) }
   | .array | .immutablePrototype => panic! s!"{o.id} needs its hand-written object (`aliases`)"
+
+/-- Materialize an aliased object from its spec row. Its address is still the
+reserved alias address, and references in the row resolve through `addr`. -/
+def materialize (id : Id) : Obj :=
+  match objects.find? (·.id == id) with
+  | some row => row.toObj
+  | none => panic! s!"no spec object {id}"
 
 /-- The objects at `freshBase` onward. -/
 def freshObjects : Array Obj :=

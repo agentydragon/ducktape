@@ -81,6 +81,21 @@ compare(
 
 compare(
   `"use strict";
+  const receiver = {};
+  function callback(first, last) {
+    this.result = String.fromCharCode(first, last);
+    throw this;
+  }
+  try {
+    callback.apply(receiver, { length: 2, 0: 66, 1: 65 });
+  } catch (error) {
+    console.log(error === receiver, receiver.result);
+  }`,
+  ["true BA"]
+);
+
+compare(
+  `"use strict";
   const target = {};
   const source = { value: 7 };
   const list = {

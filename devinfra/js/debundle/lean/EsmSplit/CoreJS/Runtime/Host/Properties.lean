@@ -170,21 +170,6 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
 
-/-- An Error without an own message inherits from the same prototype the
-program can mutate via the active realm's constructor. -/
-def snapshotErrorProto : Option ErrorRealmSnapshot → Addr
-  | none => errorProto
-  | some .chromium => chromiumErrorProto
-  | some .node => errorFamilyProto true none
-  | some .standard => errorFamilyProto false none
-
-def readHostMember (name k : String) : M W Val := do
-  match ← errorOwnString name (.str k) with
-  | none => readObservedRef (.property name k)
-  | some (some message) => pure (.str message)
-  | some none =>
-    getFrom (fun _ _ _ => unknown "accessor on Error prototype") (snapshotErrorProto W.errorRealm) (.host name) (.str k)
-
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
@@ -216,7 +201,7 @@ def hostMember (name k : String) : M W Val :=
         -- fixed on the intrinsic constructor. Its methods remain writable.
         else if name == CollectionKind.set.identity && k == "prototype" then
           pure (.obj (collectionProto .set))
-        else readHostMember name k
+        else readObservedRef (.property name k)
 
 end CoreJS
 

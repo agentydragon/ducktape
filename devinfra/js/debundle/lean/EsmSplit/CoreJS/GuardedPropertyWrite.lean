@@ -54,8 +54,8 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       cases field : o.props.lookup (.str key) with
       | none => rfl
       | some p =>
-        simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
-          findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
+        cases p <;> simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
+          findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field, unknown] at lookup
   have get : getNonProxyObj receiver s = .ok o s := by simp [getNonProxyObj, present, plain]
   have noProxyLookup : proxyLookup s receiver (.str key) = none := by
     cases found : proxyLookup s receiver (.str key) with

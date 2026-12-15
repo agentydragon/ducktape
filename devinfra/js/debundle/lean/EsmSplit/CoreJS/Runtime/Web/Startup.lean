@@ -66,8 +66,7 @@ inductive Frame where
 
 structure State extends ECMAScriptStartup.State where
   events : Events := {}
-  expandoValues : List ((String × String) × WVal) := []
-  callableExpandos : List (String × String) := []
+  expandoValues : List ((String × String) × HostWrite) := []
   channels : MessageChannels.State := {}
   mutationObservers : MutationObserver.State := {}
   microtasks : Array WVal := #[]
@@ -80,19 +79,16 @@ structure RealmState (Input : Type) extends toWindow : State where
 
 abbrev Next := HostDispatch.Next State Frame
 
-def State.expando? (s : State) (owner key : String) : Option WVal :=
+def State.expando? (s : State) (owner key : String) : Option HostWrite :=
   s.expandoValues.lookup (owner, key)
 
 def Config.allowsExpando (config : Config) (owner key : String) (kind : ExpandoKind) : Bool :=
   config.expandos.any fun e => e.owner == owner && e.key == key && e.kind == kind
 
-def setExpando (s : State) (owner key : String) (value : WVal) (callable : Bool) :
-    HostResult × State :=
+def setExpando (s : State) (owner key : String) (value : HostWrite) : HostResult × State :=
   let slot := (owner, key)
-  let callableExpandos := s.callableExpandos.filter (· != slot)
   (.ret .undef, {s with
-    expandoValues := (slot, value) :: s.expandoValues.filter (fun entry => entry.1 != slot)
-    callableExpandos := if callable then slot :: callableExpandos else callableExpandos})
+    expandoValues := (slot, value) :: s.expandoValues.filter (fun entry => entry.1 != slot)})
 
 def tracePortAssignment (s : State) (assignment : HostResult × MessageChannels.State) :
     HostResult × State :=
@@ -221,21 +217,25 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
     if let some value := ECMAScriptStartup.errorConstructor config.toConfig name then return (value, s)
   (config.readOnlyRefs.lookup r).map (·, s)
 
-def windowSet (config : Config) (owner key : String) (value : Primitive) (s : State) :
-    Option (HostResult × State) :=
-  ((DOM.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
-    match MessageChannels.setPrimitive s.channels owner key value with
-    | some assignment => some (tracePortAssignment s assignment)
-    | none =>
-      if config.allowsExpando owner key .primitive then some (setExpando s owner key (.prim value) false)
-      else none
+def windowSet (config : Config) (owner key : String) (value : HostWrite) (s : State) :
+    Option (HostResult × State) := do
+  if let .prim primitive := value then
+    if let some (result, dom) := DOM.write s.dom owner key primitive then
+      return (result, {s with dom})
+  if let some assignment := MessageChannels.setHandler s.channels owner key value then
+    return tracePortAssignment s assignment
+  let kind := match value with
+    | .prim _ => ExpandoKind.primitive
+    | .handle .. => ExpandoKind.handle
+  guard (config.allowsExpando owner key kind)
+  return setExpando s owner key value
 
 def windowGetValue (config : Config) (owner key : String) (s : State) : Option (WVal × State) :=
   ((DOM.readValue s.dom owner key).orElse fun _ =>
     (MessageChannels.getHandler s.channels owner key).orElse fun _ =>
       ((config.readOnlyValues.lookup (owner, key)).map WVal.prim).orElse fun _ =>
         if config.expandos.any (fun e => e.owner == owner && e.key == key) then
-          some ((s.expando? owner key).getD (.prim .undef))
+          some (((s.expando? owner key).map HostWrite.value).getD (.prim .undef))
         else none).map (·, s)
 
 def windowObject (config : Config) (name : String) : Option HostObjectIdentity :=
@@ -260,7 +260,6 @@ continuation stack, so calls can cross the boundary in either direction. -/
   σ := RealmState Input
   init := {input := services.initial}
   errorRealm := config.errorRealm
-  errorInstance := fun owner s => HostErrors.lookup s.errors owner
   hostRef := fun r s =>
     ((ECMAScriptStartup.hostRef config.toConfig r s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowRef config r s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
@@ -268,13 +267,6 @@ continuation stack, so calls can cross the boundary in either direction. -/
   hostSet := fun owner key value s =>
     ((ECMAScriptStartup.hostSet owner key value s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowSet config owner key value s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
-  hostSetHandle := fun owner key handle isCallable s =>
-    let result := match MessageChannels.setHandle s.channels owner key handle isCallable with
-      | some assignment => some (tracePortAssignment s.toWindow assignment)
-      | none =>
-        if config.allowsExpando owner key .handle then some (setExpando s.toWindow owner key (.handle handle) isCallable)
-        else none
-    result.map fun (v, window) => (v, {s with toWindow := window})
   hostGetValue := fun owner key s =>
     ((ECMAScriptStartup.hostGetValue owner key s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
@@ -294,7 +286,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
   talk := HostDispatch.talk
     (fun msg s =>
       ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
-      ((ECMAScriptStartup.start services callable msg s.toWindow.toState s.input).map fun next =>
+      ((ECMAScriptStartup.start config.toConfig services callable msg s.toWindow.toState s.input).map fun next =>
         next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
         (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)
     (fun frame msg s =>

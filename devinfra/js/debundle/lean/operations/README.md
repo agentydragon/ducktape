@@ -1786,6 +1786,8 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   non-function, say) went uncaught. CoreJS's message for it is model text, not
   the engine's operand-specific one, so no certificate equates two such throws.
   `end: threw` is left for values the program throws.
+  An uncaught [allocated error object](../model/README.md#error-identities)
+  gives `end: threw`, including the supported Node `BigInt` failures.
 
 When a host reference goes unanswered, `cause` stays `reference-world` and
 `reference.unansweredHostRef` identifies the request: a `binding` with a

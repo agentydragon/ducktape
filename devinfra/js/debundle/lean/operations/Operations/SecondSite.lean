@@ -118,8 +118,7 @@ theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
       change (world spec second).hostRef (.binding v.host) Stage.waiting = _
       simp [world, v.nextHost]
     have read : readHostRef (.binding v.host) inner = .ok (.host confirmation) t := by
-      simp only [readHostRef, worldAnswer, World.observeRef, lookup]
-      rfl
+      exact readHostRef_direct inner lookup
     rw [readObservedRef, M.bind_apply, read]
     rfl
   have arguments : evalArgs (n + 8) v.env [.var v.arg] t = .ok [.obj c.fn] t := by

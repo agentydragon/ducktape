@@ -59,6 +59,7 @@ private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (ca
       | undef => exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
       | _ => exact framed _ _ hg hb
     | named key _ _ _ => exact reachFrame_displayName key
+    | unobserved => exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_primitiveResult {r R cells A} (v : Val) (hv : SafeVal A v)
     {next : M W Val} (hn : ReachFrame G r R cells A (SafeVal A) next) :

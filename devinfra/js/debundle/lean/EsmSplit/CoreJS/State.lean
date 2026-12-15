@@ -50,13 +50,6 @@ structure State (W : World) where
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
 
-/-- Which side of the model boundary stopped evaluation. -/
-inductive UnknownReason where
-  | model (message : String)
-  | world (message : String)
-  | unansweredHostRef (ref : HostRef)
-  deriving BEq
-
 def UnknownReason.message : UnknownReason → String
   | .model message | .world message => message
   | .unansweredHostRef ref =>

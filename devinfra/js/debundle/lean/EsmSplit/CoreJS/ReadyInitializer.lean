@@ -293,6 +293,7 @@ private theorem applyDesc_configurable {cur : Option Property}
         ↓reduceIte, hd, Option.getD_some]
       split
       all_goals exact DescResult.some (by simp [Property.configurable])
+    | unobserved => cases conf
     | named key w e c =>
       simp only [Property.configurable] at conf
       subst conf

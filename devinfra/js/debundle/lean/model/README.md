@@ -200,6 +200,28 @@ lexical blocks, intervening allocations and mutations on the original inputs.
 For a timeout, inspect `progress.log` in Bazel's undeclared outputs. It records
 Node case labels, CoreJS batches, and module-order subprocess boundaries.
 
+### Error identities
+
+In an explicit error realm, calling or directly constructing `Error`,
+`TypeError` or `RangeError` with no argument, `undefined` or a string allocates
+a fresh heap object. The instance inherits from the realm's live prototype.
+Only a string argument creates an own `message` property. Without a snapshot,
+only the default `Error` prototype is available. Message coercion, options,
+alternate new targets and observations of the host-dependent `stack` property
+remain outside this model. This includes queries that need all own keys.
+
+The Node reference realm additionally models the exact `TypeError` messages for
+`BigInt(null)`, `BigInt(undefined)` and `BigInt()`. The native continuation throws
+the same object the evaluator allocated. Other conversion failures still use
+diagnostics or stop before unsupported conversion. The Node messages are a
+reference-world assumption and imply no browser guarantee.
+
+[`operations:string_call_test`](../operations/string_call_test.mjs) checks both
+the input and emitted modules in Node, including catch mutation, rethrow and
+distinct equal-message exceptions. [The allocator proof](../EsmSplit/CoreJS/Runtime/ECMAScript/Error/Identity.lean)
+checks freshness, preservation of earlier handles and the heap record visible
+to the existing throw observer.
+
 ### Async calls
 
 `linked_async_differential_test` compares linked functions and arrows with
@@ -266,7 +288,7 @@ They check configurable data-to-accessor and accessor-to-data changes, including
 the resulting default attributes, plus the permitted `set: undefined` and
 `get: undefined` updates on non-configurable accessors. Rejections that require
 Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
-model still treats engine-error identity and properties as unknown.
+model still treats these descriptor failures as opaque diagnostics.
 
 [`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and

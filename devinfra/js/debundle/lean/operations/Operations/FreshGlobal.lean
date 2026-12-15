@@ -48,16 +48,8 @@ theorem specialize_slot {ps keys compile key} (ok : compatible ps keys compile =
   · cases w.hostRef (.binding key) s <;> rfl
   · cases w.hostRef (.property "globalThis" key) s <;> rfl
 
-private inductive Slot where
-  | prim (value : Primitive)
-  | handle (id : Nat) (callable : Bool)
-
-private def Slot.value : Slot → WVal
-  | .prim p => .prim p
-  | .handle id _ => .handle id
-
 /-- The evaluator supplies callability when handing an object to the host. -/
-private def Slot.tag : Slot → String
+private def slotTag : HostWrite → String
   | .prim .undef => "undefined"
   | .prim .null => "object"
   | .prim (.num _) => "number"
@@ -66,16 +58,16 @@ private def Slot.tag : Slot → String
   | .prim (.str _) => "string"
   | .handle _ callable => if callable then "function" else "object"
 
-private abbrev Slots := List (String × Slot)
+private abbrev Slots := List (String × HostWrite)
 
 /-- Bare identifiers use HostValue, which cannot name a handed object.
 A missing binding must not yield the value of a present undefined slot. -/
-private def binding : Option Slot → Option HostValue
+private def binding : Option HostWrite → Option HostValue
   | some (.prim .undef) => some .undef
   | some (.prim (.num n)) => some (.number n.toBits)
   | _ => none
 
-private def store (slots : Slots) (key : String) (value : Slot) : Slots :=
+private def store (slots : Slots) (key : String) (value : HostWrite) : Slots :=
   (key, value) :: slots.filter (fun p => p.1 != key)
 
 private def owns (keys : List String) (owner key : String) : Bool :=
@@ -94,11 +86,10 @@ def world (base : World) (keys : List String) : World where
   step := fun f t args s => let (v, next) := base.step f t args s.1; (v, next, s.2)
   talk := fun msg s => let (v, next) := base.talk msg s.1; (v, next, s.2)
   integerElement := fun a n s => base.integerElement a n s.1
-  errorInstance := fun owner s => base.errorInstance owner s.1
   globalTypeof := fun name s =>
     if name == "globalThis" then some (.ret (.str "object"), s)
     else if owns keys "globalThis" name then
-      some (.ret (.str (JSString.text (((s.2.lookup name).map Slot.tag).getD "undefined"))), s)
+      some (.ret (.str (JSString.text (((s.2.lookup name).map slotTag).getD "undefined"))), s)
     else (base.globalTypeof name s.1).map fun (v, next) => (v, next, s.2)
   hostObject := fun name =>
     if name == "globalThis" then some { identity := name } else base.hostObject name
@@ -114,14 +105,11 @@ def world (base : World) (keys : List String) : World where
       else (base.hostRef ref s.1).map fun (v, next) => (v, next, s.2)
     | _ => (base.hostRef ref s.1).map fun (v, next) => (v, next, s.2)
   hostGetValue := fun owner key s =>
-    if owns keys owner key then some (((s.2.lookup key).map Slot.value).getD (.prim .undef), s)
+    if owns keys owner key then some (((s.2.lookup key).map HostWrite.value).getD (.prim .undef), s)
     else (base.hostGetValue owner key s.1).map fun (v, next) => (v, next, s.2)
   hostSet := fun owner key value s =>
-    if owns keys owner key then some (.ret .undef, s.1, store s.2 key (.prim value))
+    if owns keys owner key then some (.ret .undef, s.1, store s.2 key value)
     else (base.hostSet owner key value s.1).map fun (v, next) => (v, next, s.2)
-  hostSetHandle := fun owner key handle callable s =>
-    if owns keys owner key then some (.ret .undef, s.1, store s.2 key (.handle handle callable))
-    else (base.hostSetHandle owner key handle callable s.1).map fun (v, next) => (v, next, s.2)
   hostInObject := fun owner => owner == "globalThis" || base.hostInObject owner
   hostIn := fun owner key s =>
     if owns keys owner key then some ((s.2.lookup key).isSome, s)
@@ -150,15 +138,13 @@ def without (base : World) (names : List String) : World :=
     hostIn := fun owner key s =>
       if owner == "globalThis" && absent key then some (false, s) else base.hostIn owner key s
     hostSet := fun owner key value s =>
-      if owner == "globalThis" && absent key then none else base.hostSet owner key value s
-    hostSetHandle := fun owner key handle callable s =>
-      if owner == "globalThis" && absent key then none else base.hostSetHandle owner key handle callable s }
+      if owner == "globalThis" && absent key then none else base.hostSet owner key value s }
 
 /-- In every host state, typeof observes absence without resolving a value.
 No ordinary write, including a callable handle, can preserve a stale answer. -/
 theorem absent_integrity (base : World) (names : List String) (name : String)
     (valid : optionalHost name = true) (mem : name ∈ names)
-    (s : (without base names).σ) (value : Primitive) (handle : Nat) (callable : Bool) :
+    (s : (without base names).σ) (value : HostWrite) :
     let w := without base names
     eligible name = false ∧
       w.hostRef (.binding name) s = none ∧
@@ -166,7 +152,6 @@ theorem absent_integrity (base : World) (names : List String) (name : String)
       w.observeRef (.property "globalThis" name) s = some (.inl .undef, s) ∧
       w.hostIn "globalThis" name s = some (false, s) ∧
       w.hostSet "globalThis" name value s = none ∧
-      w.hostSetHandle "globalThis" name handle callable s = none ∧
       (.str name, "absent global prototype:" ++ name) ∈ w.absentRootKeys := by
   have disjoint : eligible name = false := by
     simp [optionalHost] at valid
@@ -189,7 +174,7 @@ theorem handle_readback (base : World) (keys : List String) (key : String)
     (valid : eligible key = true) (mem : key ∈ keys)
     (s : (world base keys).σ) (handle : Nat) (callable : Bool) :
     let w := world base keys
-    ∃ next, w.hostSetHandle "globalThis" key handle callable s = some (.ret .undef, next) ∧
+    ∃ next, w.hostSet "globalThis" key (.handle handle callable) s = some (.ret .undef, next) ∧
       w.observeRef (.property "globalThis" key) next = some (.inr (.handle handle), next) ∧
       w.hostIn "globalThis" key next = some (true, next) ∧
       w.hostRef (.binding key) next = none ∧
@@ -197,7 +182,7 @@ theorem handle_readback (base : World) (keys : List String) (key : String)
   have ne : key ≠ "globalThis" := by
     intro eq
     simp [eligible, eq] at valid
-  simp [World.observeRef, world, owns, ne, valid, mem, store, Slot.value, Slot.tag, binding] <;> cases callable <;> rfl
+  simp [World.observeRef, world, owns, ne, valid, mem, store, HostWrite.value, slotTag, binding] <;> cases callable <;> rfl
 
 end EsmSplit.Approaches.Operations.FreshGlobal
 

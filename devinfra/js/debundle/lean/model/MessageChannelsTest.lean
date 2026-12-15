@@ -19,8 +19,7 @@ private def host : World where
     | _, _ => none
   hostObject := MessageChannels.identity?
   hostGetValue := fun owner key state => (MessageChannels.getHandler state owner key).map (·, state)
-  hostSet := fun owner key value state => MessageChannels.setPrimitive state owner key value
-  hostSetHandle := fun owner key handle callable state => MessageChannels.setHandle state owner key handle callable
+  hostSet := fun owner key value state => MessageChannels.setHandler state owner key value
 
 private def channel (name : String) : Stmt :=
   .decl .const name (.new (.prim (.globalRef "MessageChannel") []) [])

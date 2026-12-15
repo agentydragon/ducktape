@@ -80,7 +80,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       | some view, some index =>
         let n ← lift (toNumber v)
         if let some i := index.filter (· < view.length) then
-          discard (writeHostProperty view.backing (toString i) (.num n))
+          discard (writeHostProperty view.backing (toString i) (.prim (.num n)))
       | _, _ => setFromWith call a base k v
   | .str s =>
     let k ← toKey key

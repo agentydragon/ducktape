@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Object.Properties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section
 
@@ -13,8 +14,9 @@ variable {W : World}
 def checkArrayIteratorNext : M W Unit := do
   let proto ← getNonProxyObj arrayIteratorProto
   match proto.props.lookup (.str "next") with
-  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
-    pure ()
+  | some (.data (.obj address) ..) =>
+    if address == arrayIteratorNextAddr then pure ()
+    else unknown "array iterator next differs from the modeled intrinsic"
   | _ =>
     unknown "array iterator next differs from the modeled intrinsic"
 

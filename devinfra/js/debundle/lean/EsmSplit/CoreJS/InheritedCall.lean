@@ -19,7 +19,7 @@ theorem getProp_toString_call_iff {W : World} {s t : State W} {v : Val} (call : 
         fn.props.lookup (.str "call") = some (.data (.host IntrinsicName.functionCall) w e c) := by
   have read : readObservedRef (.property Object.prototypeToStringHandle "call") s =
       .ok (.host IntrinsicName.functionCall) s := by
-    simp only [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed]
+    simp only [readObservedRef, M.bind_apply, readHostRef_direct s observed]
     cases W.errorRealm.isSome <;> rfl
   have route : observedHostProperty Object.prototypeToStringHandle "call" = false := by
     have other : Object.prototypeToStringHandle.startsWith "window." = false :=

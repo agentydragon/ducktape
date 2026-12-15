@@ -150,10 +150,12 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
 private theorem Holds.afterGlobalRead {s t : State w} (h : Holds p s)
     (read : readObservedRef (.binding name) s = .ok v t) : Holds p t := by
   cases observed : w.hostRef (.binding name) s.world.state with
-  | none => simp [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed] at read
+  | none =>
+    have missing : w.observeRef (.binding name) s.world.state = none := by simp [World.observeRef, observed]
+    simp [readObservedRef, M.bind_apply, readHostRef_missing s missing] at read
   | some pair =>
     obtain ⟨value, state⟩ := pair
-    simp only [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed, pure] at read
+    simp only [readObservedRef, M.bind_apply, readHostRef_direct s observed] at read
     cases functionToString : (value.val == .host IntrinsicName.functionPrototypeToString) <;>
       simp only [functionToString, Bool.false_eq_true, ↓reduceIte] at read
     all_goals (

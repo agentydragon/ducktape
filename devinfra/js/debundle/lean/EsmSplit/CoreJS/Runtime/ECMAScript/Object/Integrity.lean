@@ -16,6 +16,7 @@ enumerable flag of each own property. -/
 def Property.freeze : Property → Property
   | .data v _ enumerable _ => .data v false enumerable false
   | .accessor g s enumerable _ => .accessor g s enumerable false
+  | .unobserved => .unobserved
   | .named name _ enumerable _ => .named name false enumerable false
 
 def Obj.freeze (o : Obj) : Obj :=
@@ -25,6 +26,7 @@ def Obj.freeze (o : Obj) : Obj :=
 def Property.seal : Property → Property
   | .data v writable enumerable _ => .data v writable enumerable false
   | .accessor g s enumerable _ => .accessor g s enumerable false
+  | .unobserved => .unobserved
   | .named name writable enumerable _ => .named name writable enumerable false
 
 def Obj.seal (o : Obj) : Obj :=
@@ -52,10 +54,12 @@ frozen. Opaque objects may be proxies and stay on the host-call route. -/
 def objectFreeze (arg : Val) : M W Val := do
   match arg with
   | .obj a =>
-    if ((← getNonProxyObj a).integerView.any (·.length != 0)) then
-      unknown "freezing a nonempty typed array"
-    writeObj a Obj.freeze
-    pure arg
+    let o ← getNonProxyObj a
+    if o.hasUnobserved then unknown "freezing unobserved own properties"
+    else if o.integerView.any (·.length != 0) then unknown "freezing a nonempty typed array"
+    else
+      writeObj a Obj.freeze
+      pure arg
   | .host _ | .error .. => unknown "Object.freeze requires the opaque object's internal methods"
   | _ => pure arg
 
@@ -90,12 +94,15 @@ def integrityCall (call : IntegrityCall) (arg : Val) : M W Val := do
       pure (if reflect then .bool true else arg)
     | .isExtensible _ => pure (.bool o.extensible)
     | .seal =>
-      if o.integerView.any (·.length != 0) then unknown "sealing a nonempty typed array"
-      writeObj a Obj.seal
-      pure arg
+      if o.hasUnobserved then unknown "sealing unobserved own properties"
+      else if o.integerView.any (·.length != 0) then unknown "sealing a nonempty typed array"
+      else
+        writeObj a Obj.seal
+        pure arg
     | .test level =>
-      if o.integerView.any (·.length != 0) then unknown "testing the integrity of a nonempty typed array"
-      pure (.bool (o.testIntegrity level))
+      if o.hasUnobserved then unknown "testing integrity of unobserved own properties"
+      else if o.integerView.any (·.length != 0) then unknown "testing the integrity of a nonempty typed array"
+      else pure (.bool (o.testIntegrity level))
   | .host _ | .error .. => unknown "an integrity operation requires the opaque object's internal methods"
   | _ =>
     match call with

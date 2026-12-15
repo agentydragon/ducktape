@@ -20,13 +20,11 @@ private def host : World where
     | .property "container" "reserved", s => some (.undef, s)
     | _, _ => none
   hostSet := fun
-    | "container", "ready", .bool ready, s => some (.ret .undef, {s with ready})
-    | _, _, _, _ => none
-  hostSetHandle := fun
-    | "container", "content", _, true, s => some (.error .type "expected an ordinary object", s)
-    | "container", "content", handle, false, s =>
+    | "container", "ready", .prim (.bool ready), s => some (.ret .undef, {s with ready})
+    | "container", "content", .handle _ true, s => some (.error .type "expected an ordinary object", s)
+    | "container", "content", .handle handle false, s =>
       some (.ret (.bool false), {s with content := some handle})
-    | _, _, _, _, _ => none
+    | _, _, _, _ => none
   hostGetValue := fun
     | "container", "content", s => some ((s.content.map WVal.handle).getD (.prim .undef), s)
     | "container", "ready", s => some (.prim (.bool s.ready), s)
@@ -166,9 +164,9 @@ private def writableObject : World where
   hostGetValue := fun
     | IntrinsicName.object, "hasOwn", s => some ((s.map WVal.handle).getD (.host Object.hasOwnHandle), s)
     | _, _, _ => none
-  hostSetHandle := fun
-    | IntrinsicName.object, "hasOwn", handle, true, _ => some (.ret .undef, some handle)
-    | _, _, _, _, _ => none
+  hostSet := fun
+    | IntrinsicName.object, "hasOwn", .handle handle true, _ => some (.ret .undef, some handle)
+    | _, _, _, _ => none
 
 private def checkSavedHasOwn : IO Unit := do
   let ctor := Expr.prim (.globalRef "Object") []
