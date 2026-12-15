@@ -626,7 +626,7 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=f"{name}-{suffix}",
                     template=name,
-                    acting_identity=identity_pb2.IdentitySelector(uid=identity["uid"]),
+                    acting_identity_uid=identity["uid"],
                     bootstrap=bootstrap,
                     harness_store_uid=state.request.uid,
                     workspace_volume_uid=workspace.request.uid,
