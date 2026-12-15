@@ -1003,12 +1003,15 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
 /-- IDs index the original graph's flattened nodes, independently of evaluation
 order. A comma-separated declaration shares one statement span across units;
 use the individual declarator. Synthetic units have no source range. -/
-private def locateSource (nodes : Array ESTree.TopLevel) (unit : ScheduleUnit) : ScheduleUnit := Id.run do
-  let some node := nodes[unit.id]? | return unit
+def unitRange (nodes : Array ESTree.TopLevel) (id : Nat) : Option (Nat × Nat) := do
+  let node ← nodes[id]?
   let span := match ESTreeUnits.declarators node with
     | #[d] => d.span <|> node.span
     | _ => node.span
-  return { unit with source := { unit.source with range := span.map fun s => (s.start, s.stop) } }
+  span.map fun s => (s.start, s.stop)
+
+private def locateSource (nodes : Array ESTree.TopLevel) (unit : ScheduleUnit) : ScheduleUnit :=
+  { unit with source := { unit.source with range := unitRange nodes unit.id } }
 
 private def ScheduleFailure.withSources (failure : ScheduleFailure) (nodes : Array ESTree.TopLevel) :
     ScheduleFailure :=
