@@ -1,7 +1,7 @@
 module
 
 public import Operations.SuspendExchange
-public import Operations.MachineCheckpoint
+public import Operations.MachineSites
 
 @[expose] public section
 
@@ -31,7 +31,7 @@ theorem globalCall {e e' : Env} {x arg : Name}
   apply M.bind_congr _ (fun _ => rfl)
   let dst (env : Env) := [Frame.declStmt env kind x]
   let callStack (env : Env) := Frame.callCallee env [.var arg] :: dst env
-  apply OrderedGlobalRead.resumeRead (prim (Machine.call true (n+3)) (.globalRef binding) [])
+  apply OrderedGlobalRead.resumeRead (MachineSites.Kind.global.resolve (n+3) e binding)
     (callStack e) (callStack e') (n+3)
   · intro f
     let argv (env : Env) := Frame.argHead env false [] :: Frame.callArgs f .undef :: dst env
@@ -52,13 +52,32 @@ theorem globalCall {e e' : Env} {x arg : Name}
       | 0 | 1 | 2 | _+3 => rfl
   · intro err; rfl
 
-def globalInitializer : Stmt → Bool
+/-- Congruence at the callback boundary does not require reaching the
+call. Include short bounds, failed lookups and abrupt calls, and preserve
+the callee cell for lexical resolution. -/
+theorem callback {e e' : Env} (site : MachineSites.Kind) (kind : DeclKind) (x f arg : Name)
+    (agree : Agree (Stmt.decl kind x (.call (site.callee f) [.var arg])).free e e') (n : Nat) :
+    (Machine.execStmt true (n+8) e (.decl kind x (.call (site.callee f) [.var arg])) : M w Flow) =
+      Machine.execStmt true (n+8) e' (.decl kind x (.call (site.callee f) [.var arg])) := by
+  have dest := agree.vars x (by simp [Stmt.free])
+  have read := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
+  cases site with
+  | global => exact globalCall dest read kind f n
+  | lexical =>
+    exact OrderedCall.declaration dest
+      (agree.vars f (by simp [Stmt.free, MachineSites.Kind.callee, Expr.free]))
+      (.inr ⟨arg, rfl, read⟩) kind (n+6)
+
+def callbackInitializer (lexical : Bool) : Stmt → Bool
+  | .decl _ _ (.call (.var _) [.var _]) => lexical
   | .decl _ _ (.call (.prim (.globalRef _) []) [.var _]) => true
   | _ => false
 
+def globalInitializer := callbackInitializer false
+
 def scopesOk : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
-  | u :: us, v :: vs => (compatible [u] [v] || globalInitializer u.stmt) && scopesOk us vs
+  | u :: us, v :: vs => (callbackInitializer true u.stmt || compatible [u] [v]) && scopesOk us vs
   | _, _ => false
 
 theorem suffix {us vs : List LinkedUnit} (same : SameUnits us vs) (ok : scopesOk us vs)
@@ -70,20 +89,23 @@ theorem suffix {us vs : List LinkedUnit} (same : SameUnits us vs) (ok : scopesOk
     simp only [scopesOk, Bool.and_eq_true, Bool.or_eq_true] at ok
     have first : (Machine.runUnits true (m+8) [u] : M world Unit) =
         Machine.runUnits true (m+8) [v] := by
-      rcases ok.1 with ordinary | extra
-      · exact run_same (.cons head .nil) ordinary m
+      rcases ok.1 with extra | ordinary
+      case inr => exact run_same (.cons head .nil) ordinary m
       obtain ⟨id, stmt, env⟩ := u
       obtain ⟨id', stmt', env'⟩ := v
       obtain ⟨ids, stmts, agree⟩ := head
       dsimp only [LinkedUnit.id, LinkedUnit.stmt] at ids stmts extra
       subst id'; subst stmt'
-      unfold globalInitializer at extra
+      unfold callbackInitializer at extra
       split at extra
-      · rename_i kind x binding arg
-        simp only [Machine.runUnits]
-        rw [globalCall
-          (agree.vars x (by simp [Stmt.free]))
-          (agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs]))]
+      · rename_i kind x f arg
+        have h := callback (w := world) .lexical kind x f arg agree m
+        simp only [MachineSites.Kind.callee, LinkedUnit.env] at h
+        simp only [Machine.runUnits, h]
+      · rename_i kind x f arg
+        have h := callback (w := world) .global kind x f arg agree m
+        simp only [MachineSites.Kind.callee, LinkedUnit.env] at h
+        simp only [Machine.runUnits, h]
       · contradiction
     change (Machine.runUnits true (m+8) ([u] ++ us) : M world Unit) =
       Machine.runUnits true (m+8) ([v] ++ vs)
@@ -102,43 +124,61 @@ theorem beforeOfExchange {n : Nat} (c : SuspendExchange.Checked p q n) (w : Worl
     (c.pair.after.forWorld w d).equation]
   exact c.beforeDrain w d
 
-/-- Use the static part of SuspendExchange.checkPrefix. Unlike a
-reached-state exchange, this script works at every supported bound.
-The cut goes through the last displaced executable unit. -/
-def check (p q : Program) : Except String (Checked p q) := do
-  let pair ← checkProbePair p q
-  let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
-    | throw "changed public cells"
+/-- Cut after the last displaced executable unit. Unmatched units are
+still checked by the suffix proof. -/
+def exchangeCount (us vs : List LinkedUnit) : Nat :=
+  (us.zip vs).zipIdx.foldl (fun k ((a,b),i) => if a.id == b.id then k else i+1) 0
+
+/-- The reusable part of an exchange. The caller proves the prefix
+either statically for every bound or just at the requested bound. -/
+structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
+  ready : pair.before.ready = pair.after.ready
+  root : pair.before.ready.region = 0
+  tail : MachineExchange.EqualRuns ((active pair.before).drop count) ((active pair.after).drop count)
+
+def schedule (pair : CheckedProbePair p q) (count : Nat) :
+    Except String (PLift (Schedule pair count)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
     | throw "changed link state"
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0))
     | throw "non-root region"
   let us := active pair.before
   let vs := active pair.after
-  let count := (us.zip vs).zipIdx.foldl (fun k ((a,b),i) => if a.id == b.id then k else i+1) 0
-  if same : (us.take count).map LinkedUnit.id = (vs.take count).map LinkedUnit.id then
+  if (us.take count).map LinkedUnit.id == (vs.take count).map LinkedUnit.id then
     throw "expected an exchange"
-  else
-    let some ⟨prefixEq⟩ := MachineExchange.checkStatic? (us.take count) (vs.take count)
-      | throw "unsupported static exchange"
-    let some ⟨tail⟩ := sameUnits? (us.drop count) (vs.drop count) | throw "changed suffix"
-    if scopes : compatible (us.drop count) (vs.drop count) then
-      return ⟨pair.sameExports publicNames, fun w d n =>
-        beforeOfExchange (n := n) ⟨pair, ready, root, count, same,
-          fun v display => congrFun (prefixEq v n) (linkState v display pair.before.ready),
-          tail, scopes⟩ w d⟩
-    let .isTrue ok := (inferInstance : Decidable (scopesOk (us.drop count) (vs.drop count) = true))
-      | throw "unsupported suffix scope"
-    return ⟨pair.sameExports publicNames, by
-      intro w d n
-      have initial : (linkState w d pair.before.ready).region = 0 := root
-      simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d,
-        ← ready]
-      rw [filter_inert (n+6) (unitsOf pair.before.linked) _ initial,
-        filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
-      change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
-      rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-        MachineExchange.append, MachineExchange.append, prefixEq w n, suffix tail ok w n]⟩
+  let some ⟨tail⟩ := sameUnits? (us.drop count) (vs.drop count) | throw "changed suffix"
+  let .isTrue ok := (inferInstance : Decidable (scopesOk (us.drop count) (vs.drop count) = true))
+    | throw "unsupported suffix scope"
+  return ⟨ready, root, suffix tail ok⟩
+
+theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
+    (c : Schedule pair count)
+    (exchanged : SuspendExchange.EqualPrefix pair.before.ready n
+      ((active pair.before).take count) ((active pair.after).take count)) (w : World) (d : Display) :
+    beforeJobs w d (n+8) p = beforeJobs w d (n+8) q := by
+  have initial : (linkState w d pair.before.ready).region = 0 := c.root
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d,
+    ← c.ready]
+  rw [filter_inert (n+6) (unitsOf pair.before.linked) _ initial,
+    filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
+  let us := active pair.before
+  let vs := active pair.after
+  change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
+  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
+    MachineExchange.append, MachineExchange.append, c.tail w n, M.bind_apply, M.bind_apply, exchanged w d]
+
+def check (p q : Program) : Except String (Checked p q) := do
+  let pair ← checkProbePair p q
+  let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
+    | throw "changed public cells"
+  let us := active pair.before
+  let vs := active pair.after
+  let count := exchangeCount us vs
+  let ⟨checked⟩ ← schedule pair count
+  let some ⟨direct⟩ := MachineExchange.checkStatic? (us.take count) (vs.take count)
+    | throw "unsupported static exchange"
+  return ⟨pair.sameExports publicNames, fun w d n =>
+    checked.before (n := n) (fun v display => congrFun (direct v n) (linkState v display pair.before.ready)) w d⟩
 
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
     Machine.runProgram true w d fuel p =
@@ -160,15 +200,15 @@ theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
   simpa only [Nat.sub_add_cancel h] using c.before w d (fuel-8)
 
 theorem runAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q := by
-  simpa only [Nat.sub_add_cancel h] using c.run w d (fuel-8)
+    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+  MachineCheckpoint.transfer (c.beforeAt w d fuel h)
 
 end Checked
 
 
 /-- A throw returns the synchronous state, even when a later host
 checkpoint drains jobs. Normal startup includes that drain. -/
-def ending (error : Option Val) (paused final : State w) : Res w Unit :=
+abbrev ending (error : Option Val) (paused final : State w) :=
   MachineCheckpoint.ending error paused final
 
 structure Observed (p : Program) (w : World) (d : Display) (fuel : Nat)
