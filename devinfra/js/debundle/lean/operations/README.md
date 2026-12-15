@@ -1993,9 +1993,14 @@ The same ECMAScript table records the standard values of the writable static met
 [Math](https://tc39.es/ecma262/#sec-function-properties-of-the-math-object) and
 [String](https://tc39.es/ecma262/#sec-properties-of-the-string-constructor) used during startup.
 The native call catalog (`hostNamespaces`) supplies behavior once a lookup returns a known function.
-Other startup reads are limited to the rows listed in the ECMAScript table.
 
-The current checker assumes these reads stay stable throughout initialization.
+The reference realm supplies `Math.atan2`, `Math.cos`, `Math.sin` and `Math.sqrt`
+without promising stable property reads. Assigning a primitive or a modeled object
+to one of those slots changes subsequent reads through every alias of that Math
+object. A [computed write through an alias](math_member_test.mjs) replaces
+`sqrt` twice while a saved reference still calls the original function.
+
+The current checker assumes the reads in the premise table stay stable throughout initialization.
 For example, JavaScript allows `Object.defineProperty = replacement`. A host
 where a later read returns the replacement does not satisfy the promise.
 The schedule checker drops the observation for a property when the linked source has a top-level assignment or deletion through its global or a copied lexical alias. A computed key can invalidate every observed property on that receiver. Assignment to a global binding does not lower; an unmodeled host-property
