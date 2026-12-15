@@ -66,6 +66,7 @@ from agentplane.sampler.settings import (
     AuthConfig,
     ChatCompactionConfig,
     ChatCompactionReplacement,
+    ChatSamplingConfig,
     ConnectionConfig,
     ModelConfig,
     ResponsesConfig,
@@ -871,6 +872,11 @@ def environment() -> Environment:
                         replacement=ChatCompactionReplacement(
                             role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
                         ),
+                    ),
+                    # Qwen's model card recommends top_p=.95 and top_k=20 for thinking mode;
+                    # omit neutral defaults. https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+                    chat_sampling=(
+                        ChatSamplingConfig(top_p=0.95, top_k=20) if route in TABBY_FLASH_NEXT_CHAT_ROUTES else None
                     ),
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat

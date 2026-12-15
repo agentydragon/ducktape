@@ -24,6 +24,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
+from agentplane.sampler.settings import ChatSamplingConfig
 from cluster.cdk8s.agentplane import (
     central_sampler,
     central_sampler_workload,
@@ -36,7 +37,11 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+)
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
 
@@ -113,6 +118,13 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
+    qwen_chat_ids = {
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+    }
+    assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == qwen_chat_ids
+    assert all(
+        config["models"][model_id]["chat_sampling"] == {"top_p": 0.95, "top_k": 20} for model_id in qwen_chat_ids
+    )
     assert config["context_compatibility_groups"] == {
         "anthropic-api-claude5": [
             "anthropic-api/ant-messages/claude-opus-5-5",
@@ -344,6 +356,14 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
+        if route in TABBY_FLASH_NEXT_CHAT_ROUTES:
+            assert model.chat_sampling == ChatSamplingConfig(top_p=0.95, top_k=20)
+        else:
+            assert model.chat_sampling is None
+    qwen_chat_ids = {
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+    }
+    assert {model_id for model_id, model in models.items() if model.chat_sampling is not None} == qwen_chat_ids
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:

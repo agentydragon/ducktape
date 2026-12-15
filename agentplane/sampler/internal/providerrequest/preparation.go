@@ -100,18 +100,22 @@ func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparatio
 
 func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
+	sampling := chatcompletions.SamplingConfig{}
+	if p.ModelConfig.ChatSampling != nil {
+		sampling = *p.ModelConfig.ChatSampling
+	}
 	if profile == "" {
 		tools, err := toolcontract.ModelSurface(p.ModelConfig.ExecEncoding)
 		if err != nil {
 			return Recipe{}, err
 		}
-		profile, system, err = chatcompletions.PrepareRequest(store, p.ModelConfig.ProviderModel, p.SessionEffort, snapshot.Instructions, tools)
+		profile, system, err = chatcompletions.PrepareRequest(store, p.ModelConfig.ProviderModel, p.SessionEffort, sampling, snapshot.Instructions, tools)
 		if err != nil {
 			return Recipe{}, err
 		}
 	} else {
 		var err error
-		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.ModelConfig.ProviderModel, p.SessionEffort)
+		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.ModelConfig.ProviderModel, p.SessionEffort, sampling)
 		if err != nil {
 			return Recipe{}, err
 		}

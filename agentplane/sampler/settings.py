@@ -198,6 +198,20 @@ class ChatCompactionConfig(BaseModel):
     replacement: ChatCompactionReplacement
 
 
+class ChatSamplingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Neutral provider defaults are omitted; only explicit tuning parameters belong here.
+    top_p: float | None = Field(default=None, ge=0, le=1)
+    top_k: int | None = Field(default=None, gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def at_least_one_parameter(self) -> Self:
+        if self.top_p is None and self.top_k is None:
+            raise ValueError("at least one sampling parameter is required")
+        return self
+
+
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -214,6 +228,7 @@ class ModelConfig(BaseModel):
     responses: ResponsesConfig | None = None
     anthropic_messages: AnthropicMessagesConfig | None = None
     chat_compaction: ChatCompactionConfig | None = None
+    chat_sampling: ChatSamplingConfig | None = None
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
 
@@ -272,6 +287,8 @@ class ModelConfig(BaseModel):
             raise ValueError("model provider_model must not be empty")
         if self.chat_compaction is not None and self.api != "chat_completions":
             raise ValueError("chat_compaction requires the chat_completions API")
+        if self.chat_sampling is not None and self.api != "chat_completions":
+            raise ValueError("chat_sampling requires the chat_completions API")
         if self.api == "responses":
             if self.responses is None:
                 raise ValueError("responses settings are required for the responses API")

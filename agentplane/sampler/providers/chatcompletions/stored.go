@@ -13,13 +13,14 @@ const (
 )
 
 type requestProfile struct {
-	Model           string         `json:"model"`
-	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
-	Tools           []tool         `json:"tools,omitempty"`
-	Stream          bool           `json:"stream"`
-	ToolChoice      string         `json:"tool_choice,omitempty"`
-	MaxTokens       int            `json:"max_tokens,omitempty"`
-	StreamOptions   *streamOptions `json:"stream_options,omitempty"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	SamplingConfig
+	Tools         []tool         `json:"tools,omitempty"`
+	Stream        bool           `json:"stream"`
+	ToolChoice    string         `json:"tool_choice,omitempty"`
+	MaxTokens     int            `json:"max_tokens,omitempty"`
+	StreamOptions *streamOptions `json:"stream_options,omitempty"`
 }
 
 type streamOptions struct {
@@ -38,7 +39,7 @@ type toolDefinition struct {
 }
 
 // PrepareRequest stores the reusable request options and the system-message prefix.
-func PrepareRequest(store content.ContentWriter, model, effort string, instructions *string, surface protocol.ToolSurface) (content.ContentID, content.ContentID, error) {
+func PrepareRequest(store content.ContentWriter, model, effort string, sampling SamplingConfig, instructions *string, surface protocol.ToolSurface) (content.ContentID, content.ContentID, error) {
 	if !json.Valid(surface.Parameters) {
 		return "", "", protocol.ErrInvalid
 	}
@@ -47,7 +48,8 @@ func PrepareRequest(store content.ContentWriter, model, effort string, instructi
 		system += "\n\n" + *instructions
 	}
 	profileID, err := content.PutJSON(store, profileKind, requestProfile{
-		Model: model, ReasoningEffort: effort, Stream: true, StreamOptions: &streamOptions{IncludeUsage: true},
+		Model: model, ReasoningEffort: effort, SamplingConfig: sampling,
+		Stream: true, StreamOptions: &streamOptions{IncludeUsage: true},
 		Tools: []tool{{Type: "function", Function: toolDefinition{Name: "exec", Description: surface.Description, Parameters: surface.Parameters}}},
 	})
 	if err != nil {
@@ -59,17 +61,19 @@ func PrepareRequest(store content.ContentWriter, model, effort string, instructi
 
 // PrepareNextProfile updates the retained profile for new requests. Already
 // committed attempts still render their original profile on retry or inspection.
-func PrepareNextProfile(store content.ReadWriter, id content.ContentID, model, effort string) (content.ContentID, error) {
+func PrepareNextProfile(store content.ReadWriter, id content.ContentID, model, effort string, sampling SamplingConfig) (content.ContentID, error) {
 	profile, err := content.GetJSON[requestProfile](store, id, profileKind)
 	if err != nil {
 		return "", err
 	}
-	if profile.StreamOptions != nil && profile.StreamOptions.IncludeUsage && profile.ReasoningEffort == effort && profile.Model == model {
+	if profile.StreamOptions != nil && profile.StreamOptions.IncludeUsage && profile.ReasoningEffort == effort &&
+		profile.Model == model && profile.SamplingConfig.Equal(sampling) {
 		return id, nil
 	}
 	profile.StreamOptions = &streamOptions{IncludeUsage: true}
 	profile.ReasoningEffort = effort
 	profile.Model = model
+	profile.SamplingConfig = sampling
 	return content.PutJSON(store, profileKind, profile)
 }
 

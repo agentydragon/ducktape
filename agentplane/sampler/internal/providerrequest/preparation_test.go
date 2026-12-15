@@ -268,6 +268,63 @@ func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.
 	}
 }
 
+func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	topP, topK := 0.95, 20
+	base := samplersettings.ModelConfig{
+		API: protocol.APIStyleChatCompletions, ProviderModel: "qwen", ExecEncoding: protocol.ExecEncodingJSON,
+	}
+	snapshot := Snapshot{API: base.API}
+	first, err := Prepare(memory, snapshot, Preparation{ModelConfig: base, SessionEffort: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	configured := base
+	configured.ChatSampling = &chatcompletions.SamplingConfig{TopP: &topP, TopK: &topK}
+	snapshot.PreviousProfileID, snapshot.PreviousFirstID = first.ProfileID, first.PrefixIDs[0]
+	next, err := Prepare(memory, snapshot, Preparation{ModelConfig: configured, SessionEffort: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name    string
+		recipe  Recipe
+		wantTop bool
+	}{{"retained request without sampling", first, false}, {"new request with sampling", next, true}} {
+		t.Run(test.name, func(t *testing.T) {
+			wire, err := Render(memory, base.API, test.recipe.ProfileID, test.recipe.PrefixIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var request map[string]json.RawMessage
+			if err := json.Unmarshal(wire, &request); err != nil {
+				t.Fatal(err)
+			}
+			if test.wantTop {
+				var gotTopP float64
+				var gotTopK int
+				if err := json.Unmarshal(request["top_p"], &gotTopP); err != nil || gotTopP != topP {
+					t.Fatalf("top_p = %v, error = %v; request %s", gotTopP, err, wire)
+				}
+				if err := json.Unmarshal(request["top_k"], &gotTopK); err != nil || gotTopK != topK {
+					t.Fatalf("top_k = %v, error = %v; request %s", gotTopK, err, wire)
+				}
+			} else if _, hasTopP := request["top_p"]; hasTopP {
+				t.Fatalf("unexpected top_p: %s", wire)
+			} else if _, hasTopK := request["top_k"]; hasTopK {
+				t.Fatalf("unexpected top_k: %s", wire)
+			}
+			for _, neutral := range []string{"temperature", "min_p", "presence_penalty", "repetition_penalty"} {
+				if _, exists := request[neutral]; exists {
+					t.Fatalf("neutral parameter %q should be omitted: %s", neutral, wire)
+				}
+			}
+		})
+	}
+}
+
 func TestChatModelSwitchUpdatesNewRequestWithoutChangingRetainedRequest(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	config := samplersettings.ModelConfig{API: protocol.APIStyleChatCompletions, ProviderModel: "old-model", ExecEncoding: protocol.ExecEncodingJSON}

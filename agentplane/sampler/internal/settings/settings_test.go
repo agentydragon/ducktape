@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
@@ -977,6 +978,30 @@ func TestContextGroupMembership(t *testing.T) {
 		if err := s.Validate(); err == nil {
 			t.Errorf("accepted invalid membership %v", groups)
 		}
+	}
+}
+
+func TestChatSamplingValidation(t *testing.T) {
+	topP, topK := 0.95, 20
+	config := ModelConfig{
+		Connection: "tabby", ProviderModel: "qwen", API: protocol.APIStyleChatCompletions,
+		ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{"medium"},
+		ChatSampling: &chatcompletions.SamplingConfig{TopP: &topP, TopK: &topK},
+	}
+	if err := config.Validate(); err != nil {
+		t.Fatalf("valid chat sampling config: %v", err)
+	}
+
+	invalid := config
+	invalid.ChatSampling = &chatcompletions.SamplingConfig{}
+	if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "at least one sampling parameter") {
+		t.Fatalf("empty sampling config error = %v", err)
+	}
+	invalid = config
+	invalid.API = protocol.APIStyleResponses
+	invalid.Responses = responses.Config{Dialect: responses.DialectStandard}
+	if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "requires the chat_completions API") {
+		t.Fatalf("sampling API mismatch error = %v", err)
 	}
 }
 

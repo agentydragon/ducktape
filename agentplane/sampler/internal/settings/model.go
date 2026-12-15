@@ -42,6 +42,7 @@ type ModelConfig struct {
 	Responses                    responses.Config                  `json:"responses,omitzero"`
 	AnthropicMessages            *anthropic.Config                 `json:"anthropic_messages,omitempty"`
 	ChatCompaction               *chatcompletions.CompactionConfig `json:"chat_compaction,omitempty"`
+	ChatSampling                 *chatcompletions.SamplingConfig   `json:"chat_sampling,omitempty"`
 	ExecEncoding                 protocol.ExecEncoding             `json:"exec_encoding"`
 	ExtraHeaders                 map[string]string                 `json:"extra_headers,omitempty"`
 	ReasoningEfforts             []string                          `json:"reasoning_efforts"`
@@ -101,6 +102,14 @@ func (c ModelConfig) Validate() error {
 		}
 		if err := c.ChatCompaction.Validate(); err != nil {
 			return invalidSettingWithCause("chat_compaction", "settings are invalid", err)
+		}
+	}
+	if c.ChatSampling != nil {
+		if c.API != protocol.APIStyleChatCompletions {
+			return invalidSetting("chat_sampling", "requires the chat_completions API")
+		}
+		if err := c.ChatSampling.Validate(); err != nil {
+			return invalidSettingWithCause("chat_sampling", "settings are invalid", err)
 		}
 	}
 	switch c.API {

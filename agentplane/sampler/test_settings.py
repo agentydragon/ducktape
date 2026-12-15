@@ -68,6 +68,23 @@ def test_context_compatibility_group_requires_one_api_shape() -> None:
         Settings.model_validate(data)
 
 
+def test_chat_sampling_is_nonempty_and_chat_completions_only() -> None:
+    data = settings_data()
+    model = data["models"]["fixture-model"]
+    model.update(api="chat_completions", exec_encoding="json", chat_sampling={"top_p": 0.95, "top_k": 20})
+    del model["responses"]
+    Settings.model_validate(data)
+
+    model["chat_sampling"] = {}
+    with pytest.raises(ValidationError, match="at least one sampling parameter"):
+        Settings.model_validate(data)
+
+    model["chat_sampling"] = {"top_p": 0.95, "top_k": 20}
+    model.update(api="responses", responses={"dialect": "standard"})
+    with pytest.raises(ValidationError, match="chat_sampling requires the chat_completions API"):
+        Settings.model_validate(data)
+
+
 @pytest.mark.parametrize(
     ("groups", "error"),
     [
