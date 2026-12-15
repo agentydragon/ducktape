@@ -25,7 +25,7 @@ import {
   VolumeSchema,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
@@ -51,7 +51,7 @@ const CREATED = {
 };
 const CREATED_INVENTORY = testSandbox(CREATED.name, CREATED.uid);
 CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
-CREATED_INVENTORY.observedState!.phase = SandboxPhase.CREATING;
+CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
 // What the app serves when its configuration leaves the new-Sandbox defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
@@ -217,7 +217,7 @@ it("keeps the creation form and reports rejection without navigating", async () 
 
 it("lets a suspended sandbox be deleted", () => {
   const suspended = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
-    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
   });
   expect(sandboxSummary(suspended)).toEqual({ label: "Suspended", kind: "suspended" });
   expect(deletable(suspended)).toBe(true);
@@ -225,7 +225,7 @@ it("lets a suspended sandbox be deleted", () => {
 
 it("keeps lifecycle actions unavailable until the controller reports a mode", async () => {
   const unknown = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
-    observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: SandboxPhase.UNSPECIFIED },
+    observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
   });
   const onAct = vi.fn();
   const container = await renderWithMantine(<SuspendResume sandbox={unknown} onAct={onAct} />);

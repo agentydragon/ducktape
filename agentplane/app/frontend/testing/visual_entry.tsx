@@ -140,7 +140,7 @@ import {
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   EnvironmentResourcesSchema,
   EnvironmentResourceWarning_Reason,
@@ -663,11 +663,11 @@ function autosuspendStarting(): void {
       }),
       observedState: {
         ...ready.observedState,
-        phase: SandboxPhase.CREATING,
+        phase: EnvironmentPhase.CREATING,
         idleSuspendAt: undefined,
         autosuspendBlockers: [],
       },
-      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined, sandboxStatus: {} },
+      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined, recordStatus: {} },
     })
   );
   const countdownThread = mapThread;
@@ -3087,7 +3087,7 @@ const visualHarness = {
       ["Bootstrapped", "BootstrapSucceeded", "The bootstrap ran to success", 242],
       ["Ready", "Connected", "The controller recently observed this incarnation", 45],
     ] as const;
-    diagnostics.sandboxStatus = {
+    diagnostics.recordStatus = {
       conditions: conditions.map(([type, reason, message, seconds]) => ({
         type,
         reason,

@@ -1,8 +1,8 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
-  SandboxPhase,
-  SandboxPodSchema,
+  EnvironmentPhase,
+  EnvironmentPodSchema,
   EnvironmentDescriptorSchema,
   OperatingMode,
   ReadinessSchema,
@@ -33,9 +33,9 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   const sandbox = testSandbox(name, uid);
   sandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
-  sandbox.observedState!.phase = SandboxPhase.RUNNING;
-  sandbox.kubernetesDiagnostics!.sandboxStatus = { conditions: [{ type: "Ready", status: "True" }] };
-  sandbox.kubernetesDiagnostics!.pod = create(SandboxPodSchema, {
+  sandbox.observedState!.phase = EnvironmentPhase.RUNNING;
+  sandbox.kubernetesDiagnostics!.recordStatus = { conditions: [{ type: "Ready", status: "True" }] };
+  sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
     namespace: sandbox.target!.namespace,
     uid: `${uid}-pod`,
@@ -53,8 +53,8 @@ export function suspendedSandbox(name: string, uid: string): EnvironmentDescript
   const sandbox = testSandbox(name, uid);
   sandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.NOT_READY, reason: "Suspended" });
-  sandbox.observedState!.phase = SandboxPhase.SUSPENDED;
-  sandbox.kubernetesDiagnostics!.sandboxStatus = {};
+  sandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
+  sandbox.kubernetesDiagnostics!.recordStatus = {};
   return sandbox;
 }
 

@@ -23,7 +23,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_transport import sandbox_status
+from agentplane.system_tests.driver.environment_transport import record_status
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
@@ -325,7 +325,7 @@ async def preserves_live_guest(
     status = await wait_for_checkpoint(1)
     stopped = await environment.get_environment(view.target)
     assert stopped.observed_state.suspended_by == "Idle", stopped.observed_state
-    stopped_status = sandbox_status(stopped)
+    stopped_status = record_status(stopped)
     assert stopped_status["firecrackerSuspension"]["phase"] == "Checkpointing", stopped_status
     pod_json = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))
     assert pod_json["metadata"]["uid"] == pod.uid
@@ -336,7 +336,7 @@ async def preserves_live_guest(
     resumed = await wait_until_running(environment, view.target)
     await _wait_for_served_certificate(cluster, pod.name, thaw_credential)
     assert resumed.kubernetes_diagnostics.pod.uid == pod.uid
-    resumed_status = sandbox_status(await environment.get_environment(view.target))
+    resumed_status = record_status(await environment.get_environment(view.target))
     assert resumed_status["firecrackerSuspension"]["phase"] == "Released", resumed_status
     restored: session_pb2.EnvironmentRuntimeStatus = await AsyncRetrying(
         stop=stop_after_delay(RUNNER_READY_SECONDS),

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
@@ -13,7 +13,7 @@ import { threadView } from "./testing/state";
 function sandbox(name: string, uid = `00000000-0000-4000-8000-${name.padStart(12, "0")}`): EnvironmentDescriptor {
   const value = testSandbox(name, uid);
   value.observedState!.operatingMode = OperatingMode.RUNNING;
-  value.observedState!.phase = SandboxPhase.CREATING;
+  value.observedState!.phase = EnvironmentPhase.CREATING;
   return value;
 }
 
@@ -30,7 +30,7 @@ it("groups threads by exact Sandbox identity, newest thread first fixing each gr
   const oldest = thread("t-oldest", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
   const suspended = sandbox("sb-b");
   suspended.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  suspended.observedState!.phase = SandboxPhase.SUSPENDED;
+  suspended.observedState!.phase = EnvironmentPhase.SUSPENDED;
   const sandboxes = { "sb-a": sandbox("sb-a"), "sb-b": suspended };
 
   const groups = groupThreads([newest, middle, oldest], sandboxes, false, null);

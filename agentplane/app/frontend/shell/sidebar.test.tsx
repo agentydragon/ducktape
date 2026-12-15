@@ -5,7 +5,7 @@ import type * as ThreadClientModule from "../sessions/client";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
@@ -347,8 +347,8 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   await pushThreadChange(stream);
   await pushSandboxChanges(sandboxStream, [
     sandbox("test-sandbox", {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
-      kubernetesDiagnostics: { pod: undefined, sandboxStatus: {} },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
+      kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
     }),
     sandbox("test-threadless", { kubernetesDiagnostics: { pod: undefined } }),
   ]);
@@ -495,7 +495,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
     {
       "demo-a1b2": sandbox("demo-a1b2"),
       "prod-x7f2": sandbox("prod-x7f2", {
-        observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+        observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
         kubernetesDiagnostics: { pod: undefined },
       }),
     }
@@ -533,17 +533,17 @@ it.each([
   [
     "a suspended Sandbox",
     {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
       kubernetesDiagnostics: { pod: undefined },
     },
     "suspended",
   ],
   [
     "a running Sandbox with no Pod yet",
-    { observedState: { phase: SandboxPhase.CREATING }, kubernetesDiagnostics: { pod: undefined } },
+    { observedState: { phase: EnvironmentPhase.CREATING }, kubernetesDiagnostics: { pod: undefined } },
     "pending",
   ],
-  ["a Sandbox being deleted", { observedState: { phase: SandboxPhase.TEARING_DOWN } }, "gone"],
+  ["a Sandbox being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
 ] as const)("marks a group's Sandbox by its status: %s", async (_name, overrides, status) => {
   const box = sandbox("test-marked", overrides);
   await render([], { [box.target!.name]: box });
@@ -553,7 +553,7 @@ it.each([
 it("renders only a suspended Sandbox's name in its icon's gray, not the link blue", async () => {
   const running = sandbox("test-running");
   const suspended = sandbox("test-suspended", {
-    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
   });
   await render([], { [running.target!.name]: running, [suspended.target!.name]: suspended });

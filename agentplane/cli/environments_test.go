@@ -321,11 +321,11 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 	}
 }
 
-func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
 	if r.ActingIdentityUid != "owner" || r.HarnessStoreUid != "state" || r.WorkspaceVolumeUid != "tree" || r.Template != "pod" {
 		return nil, status.Error(codes.InvalidArgument, "wrong attachment request")
 	}
-	return &identitypb.EnvironmentTarget{Name: r.Name, Uid: "new"}, nil
+	return &environmentpb.CreateEnvironmentResponse{Name: r.Name, Uid: "new"}, nil
 }
 
 func TestCreateWithIndependentVolumes(t *testing.T) {

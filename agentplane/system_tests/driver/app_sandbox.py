@@ -194,12 +194,12 @@ def record_launch_transitions(span: trace.Span, view: environment_service_pb2.En
         if view.kubernetes_diagnostics.HasField("pod") and view.kubernetes_diagnostics.pod.HasField("status")
         else None
     )
-    sandbox_status = (
-        MessageToDict(view.kubernetes_diagnostics.sandbox_status)
-        if view.kubernetes_diagnostics.HasField("sandbox_status")
+    record_status = (
+        MessageToDict(view.kubernetes_diagnostics.record_status)
+        if view.kubernetes_diagnostics.HasField("record_status")
         else None
     )
-    for source, status in (("sandbox", sandbox_status), ("pod", pod_status)):
+    for source, status in (("sandbox", record_status), ("pod", pod_status)):
         for condition in _dicts((status or {}).get("conditions")):
             at = condition.get("lastTransitionTime")
             if condition.get("status") == "True" and isinstance(at, str):
@@ -265,8 +265,8 @@ async def wait_until_running(
                     view = observed
                     last_view = view
                     last_status = (
-                        MessageToDict(view.kubernetes_diagnostics.sandbox_status)
-                        if view.kubernetes_diagnostics.HasField("sandbox_status")
+                        MessageToDict(view.kubernetes_diagnostics.record_status)
+                        if view.kubernetes_diagnostics.HasField("record_status")
                         else {}
                     )
                     if (

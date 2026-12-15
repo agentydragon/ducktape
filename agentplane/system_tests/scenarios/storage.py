@@ -22,7 +22,7 @@ from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
-from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, record_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_platform import (
@@ -124,7 +124,7 @@ async def _condition(
     def holds(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
         return any(
             entry["type"] == condition and entry["status"] == "True"
-            for entry in sandbox_status(view).get("conditions", [])
+            for entry in record_status(view).get("conditions", [])
         )
 
     async with asyncio.TaskGroup() as tasks:
@@ -136,7 +136,7 @@ async def _condition(
 
 
 async def _incarnation(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> dict:
-    incarnation = sandbox_status(await environment.get_environment(target))["incarnation"]
+    incarnation = record_status(await environment.get_environment(target))["incarnation"]
     assert isinstance(incarnation, dict)
     return incarnation
 
@@ -273,7 +273,7 @@ async def _volumes(
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
     assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
-    binding = sandbox_status(await environment.get_environment(target))["volumes"]["workspace"]
+    binding = record_status(await environment.get_environment(target))["volumes"]["workspace"]
     assert binding["name"] == workspace["metadata"]["name"]
     assert binding["uid"] == workspace["metadata"]["uid"]
     assert binding["layout"] == json.loads(record)["layout"]

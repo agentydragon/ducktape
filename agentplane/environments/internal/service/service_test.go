@@ -882,12 +882,12 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 		len(got.GetKubernetesDiagnostics().GetPod().GetOwnerReferences()) != 1 || !got.GetKubernetesDiagnostics().GetPod().GetOwnerReferences()[0].GetController() {
 		t.Fatalf("current Pod projection = %v", got.GetKubernetesDiagnostics().GetPod())
 	}
-	incarnation, ok := got.GetKubernetesDiagnostics().GetSandboxStatus().AsMap()["incarnation"].(map[string]any)
+	incarnation, ok := got.GetKubernetesDiagnostics().GetRecordStatus().AsMap()["incarnation"].(map[string]any)
 	if !ok || incarnation["uid"] != "pod-uid-current" {
-		t.Fatalf("raw Sandbox status = %v", got.GetKubernetesDiagnostics().GetSandboxStatus())
+		t.Fatalf("raw Sandbox status = %v", got.GetKubernetesDiagnostics().GetRecordStatus())
 	}
 	if got.GetObservedState().GetReadiness().GetState() != environmentpb.ReadinessState_READINESS_STATE_READY ||
-		got.GetObservedState().GetPhase() != environmentpb.SandboxPhase_SANDBOX_PHASE_RUNNING || got.GetObservedState().GetSuspendedBy() != "Idle" ||
+		got.GetObservedState().GetPhase() != environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING || got.GetObservedState().GetSuspendedBy() != "Idle" ||
 		got.GetConfiguration().GetIdleSuspendAfter().AsDuration() != 3*time.Minute || got.GetObservedState().GetIdleSuspendAt().AsTime() != idleSuspendAt.Time {
 		t.Fatalf("Sandbox status projection = %v", got)
 	}

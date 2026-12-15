@@ -117,8 +117,9 @@ func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *envir
 		return proto.CloneOf(b.ResumeResponse), nil
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()},
-		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
+		Target:         &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()},
+		EnvironmentUid: request.GetEnvironmentUid(),
+		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
 

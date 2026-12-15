@@ -57,7 +57,7 @@ func TestSandboxPodViewPreservesOwnerReferences(t *testing.T) {
 		{APIVersion: "v1", Kind: "Sandbox", Name: "worker", UID: "sandbox-uid", Controller: &controller},
 		{APIVersion: "batch/v1", Kind: "Job", Name: "cleanup", UID: "job-uid"},
 	}}}
-	view, err := sandboxPodView(pod)
+	view, err := environmentPodView(pod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,18 +94,18 @@ func TestPhaseFollowsControllerModeIncarnationAndDeletionProgress(t *testing.T) 
 		deleting   bool
 		stopStage  observedstate.StopStage
 		sealed     bool
-		want       environmentpb.SandboxPhase
+		want       environmentpb.EnvironmentPhase
 	}{
-		{name: "awaiting controller", want: environmentpb.SandboxPhase_SANDBOX_PHASE_UNSPECIFIED},
-		{name: "creating", mode: sandboxapi.OperatingModeRunning, want: environmentpb.SandboxPhase_SANDBOX_PHASE_CREATING},
-		{name: "running", mode: sandboxapi.OperatingModeRunning, incarnated: true, want: environmentpb.SandboxPhase_SANDBOX_PHASE_RUNNING},
-		{name: "suspending", mode: sandboxapi.OperatingModeSuspended, incarnated: true, want: environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDING},
-		{name: "suspended", mode: sandboxapi.OperatingModeSuspended, want: environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDED},
-		{name: "RAM suspended with retained launcher", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageStopped, want: environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDED},
-		{name: "quiescing suspension", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageQuiescing, want: environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING},
-		{name: "quiescing deletion", deleting: true, want: environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING},
-		{name: "sealed deletion", deleting: true, sealed: true, want: environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN},
-		{name: "deleting workload", deleting: true, stopStage: observedstate.StopStageDeleting, want: environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN},
+		{name: "awaiting controller", want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_UNSPECIFIED},
+		{name: "creating", mode: sandboxapi.OperatingModeRunning, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING},
+		{name: "running", mode: sandboxapi.OperatingModeRunning, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING},
+		{name: "suspending", mode: sandboxapi.OperatingModeSuspended, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDING},
+		{name: "suspended", mode: sandboxapi.OperatingModeSuspended, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
+		{name: "RAM suspended with retained launcher", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageStopped, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
+		{name: "quiescing suspension", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageQuiescing, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING},
+		{name: "quiescing deletion", deleting: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING},
+		{name: "sealed deletion", deleting: true, sealed: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN},
+		{name: "deleting workload", deleting: true, stopStage: observedstate.StopStageDeleting, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			resource := testSandbox("worker", test.mode)

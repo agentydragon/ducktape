@@ -8,7 +8,7 @@ import {
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
-  SandboxPhase,
+  EnvironmentPhase,
 } from "../../../environments/v1/environment_service_pb";
 
 import { displayableError } from "../transport/client";
@@ -184,7 +184,7 @@ function StatusItem({
  * containers. An item starts open when something in it is not as it should be.
  */
 function KubernetesStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const sandboxConditions = rawConditions(sandbox.kubernetesDiagnostics?.sandboxStatus);
+  const sandboxConditions = rawConditions(sandbox.kubernetesDiagnostics?.recordStatus);
   const podConditions = rawConditions(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
   const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
   const unmet = (conditions: RawCondition[]): boolean => conditions.some((condition) => condition.status !== "True");
@@ -487,7 +487,7 @@ function EnvironmentRuntimeDiagnostics({
   useEffect(() => {
     if (!active) return;
     if (
-      sandbox.observedState?.phase === SandboxPhase.SUSPENDED ||
+      sandbox.observedState?.phase === EnvironmentPhase.SUSPENDED ||
       sandbox.observedState?.operatingMode === OperatingMode.SUSPENDED
     ) {
       setOutcome({ target, state: { kind: "suspended" } });

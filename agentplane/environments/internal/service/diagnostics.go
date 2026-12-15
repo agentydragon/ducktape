@@ -57,7 +57,7 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 		return nil, status.Error(codes.Aborted, "environment incarnation changed")
 	}
 	return &environmentpb.GetRuntimeDiagnosticsResponse{
-		Target: proto.CloneOf(target), IncarnationUid: incarnation,
+		Target: proto.CloneOf(target), EnvironmentUid: target.GetUid(), IncarnationUid: incarnation,
 		ObservedAt: timestamppb.New(time.Now().UTC()), Status: snapshot,
 	}, nil
 }

@@ -19,7 +19,7 @@ service EnvironmentService {
   rpc ListEnvironmentTemplates(google.protobuf.Empty) returns (ListEnvironmentTemplatesResponse) {
     option (google.api.http) = {get: "/v1/environment-templates"};
   }
-  rpc CreateEnvironment(CreateEnvironmentRequest) returns (agentplane.proto.EnvironmentTarget) {
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (google.api.http) = {post: "/v1/environments" body: "*"};
   }
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
@@ -158,6 +158,14 @@ message EnvironmentLaunchOrigin {
   agentplane.proto.Identity caller_identity = 4;
 }
 
+// Tags match EnvironmentTarget, which CreateEnvironment returned before: replicas of either form interoperate.
+message CreateEnvironmentResponse {
+  // CLEANUP(added 2026-12-15): remove once every client runs the release that ignores it (PR 2c gate).
+  string namespace = 1;
+  string name = 2;
+  string uid = 3;
+}
+
 message ListEnvironmentTemplatesResponse {
   repeated string names = 1;
 }
@@ -210,6 +218,7 @@ message WatchEnvironmentsResponse {
     google.protobuf.Empty snapshot_complete = 2;
     EnvironmentDescriptor upsert = 3;
     // Deleted or no longer visible; the UID fences same-name replacement.
+    // CLEANUP(added 2026-12-15): narrow to a UID-only message once every client reads only `uid` (PR 2c gate).
     agentplane.proto.EnvironmentTarget removed = 4;
   }
 }
@@ -238,7 +247,9 @@ message GetRuntimeDiagnosticsRequest {
 }
 
 message GetRuntimeDiagnosticsResponse {
+  // CLEANUP(added 2026-12-15): remove once every client reads `environment_uid` (PR 2b) and runs it (PR 2c gate).
   agentplane.proto.EnvironmentTarget target = 1;
+  string environment_uid = 5;
   // The workload Pod UID used by the fenced read, distinct from the Sandbox UID.
   string incarnation_uid = 2;
   // When Environments completed this live read; this is not a cached current-Session view.
@@ -259,7 +270,9 @@ message BatchGetEnvironmentResourceSummariesResponse {
 }
 
 message EnvironmentResourceSummary {
+  // CLEANUP(added 2026-12-15): remove once every client reads `environment_uid` (PR 2b) and runs it (PR 2c gate).
   agentplane.proto.EnvironmentTarget target = 1;
+  string environment_uid = 5;
   ResourceStatus status = 2;
   repeated EnvironmentResourceWarning warnings = 3;
   // Only a fresh sample for this resource can clear its previous pressure warning.
@@ -267,7 +280,9 @@ message EnvironmentResourceSummary {
 }
 
 message EnvironmentResources {
+  // CLEANUP(added 2026-12-15): remove once every client reads `environment_uid` (PR 2b) and runs it (PR 2c gate).
   agentplane.proto.EnvironmentTarget target = 1;
+  string environment_uid = 4;
   ResourceStatus status = 2;
   repeated ResourceReading readings = 3;
 }
@@ -419,7 +434,7 @@ message EnvironmentConfiguration {
   TextFact instructions = 3;
   repeated RuntimeConfiguration configurations = 4;
   Availability configurations_availability = 5;
-  SandboxBinding binding = 6;
+  EnvironmentBinding binding = 6;
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
@@ -434,7 +449,7 @@ message EnvironmentObservedState {
   Readiness readiness = 1;
   google.protobuf.Timestamp observed_at = 2;
   OperatingMode operating_mode = 3;
-  SandboxPhase phase = 4;
+  EnvironmentPhase phase = 4;
   string stop_stage = 5;
   // The current Sandbox workload incarnation is not the Sandbox UID in target.
   string runtime_incarnation_uid = 6;
@@ -459,12 +474,17 @@ message EnvironmentActions {
 
 // Raw Kubernetes projections retained for diagnosis and exact live-incarnation inspection.
 message KubernetesDiagnostics {
-  google.protobuf.Struct sandbox_status = 1;
-  SandboxPod pod = 2;
+  // The Environment record's status, as the Environments database holds it.
+  google.protobuf.Struct record_status = 1;
+  EnvironmentPod pod = 2;
 }
 
 message EnvironmentDescriptor {
+  // CLEANUP(added 2026-12-15): remove once every client reads `uid` and `name` (PR 2b) and runs it (PR 2c gate).
   agentplane.proto.EnvironmentTarget target = 1;
+  string uid = 34;
+  // Unique among live Environments; the UID tells an Environment from a later one of the same name.
+  string name = 35;
   agentplane.proto.ServiceAccountIdentity execution_account = 2;
   reserved 3 to 27;
   reserved
@@ -500,7 +520,9 @@ enum ResumeOutcome {
 }
 
 message ResumeEnvironmentResponse {
+  // CLEANUP(added 2026-12-15): remove once every client reads `environment_uid` (PR 2b) and runs it (PR 2c gate).
   agentplane.proto.EnvironmentTarget target = 1;
+  string environment_uid = 6;
   ResumeOutcome outcome = 2;
   // Generation observed after the guarded request, when the target still exists.
   optional int64 wake_generation = 3;
@@ -530,13 +552,13 @@ message WakeEnvironmentResponse {
   agentplane.proto.WakeAssessment wake = 1;
 }
 
-message SandboxBinding {
+message EnvironmentBinding {
   reserved 1;
   reserved "session_defaults";
   string bootstrap = 2;
 }
 
-message SandboxPod {
+message EnvironmentPod {
   string name = 1;
   string namespace = 2;
   string uid = 3;
@@ -552,21 +574,21 @@ message SandboxPod {
 // deletion was asked for, whether it is to run, whether an incarnation exists, and whether its
 // Sessions are sealed. A Sandbox in QUIESCING or TEARING_DOWN takes no new Sessions or commands and
 // cannot be suspended or resumed; its Sessions can still be read until it is deleted.
-enum SandboxPhase {
-  SANDBOX_PHASE_UNSPECIFIED = 0;
+enum EnvironmentPhase {
+  ENVIRONMENT_PHASE_UNSPECIFIED = 0;
   // To run, and no incarnation exists yet.
-  SANDBOX_PHASE_CREATING = 1;
+  ENVIRONMENT_PHASE_CREATING = 1;
   // To run, with an incarnation.
-  SANDBOX_PHASE_RUNNING = 2;
+  ENVIRONMENT_PHASE_RUNNING = 2;
   // Not to run, and its incarnation is still going.
-  SANDBOX_PHASE_SUSPENDING = 3;
+  ENVIRONMENT_PHASE_SUSPENDING = 3;
   // Not to run, and no incarnation exists; the state volume is kept.
-  SANDBOX_PHASE_SUSPENDED = 4;
+  ENVIRONMENT_PHASE_SUSPENDED = 4;
   // Being deleted, waiting for its runner to seal every Session and its ingress to acknowledge each
   // seal. Stays here while the runner is unreachable, for the operator to decide.
-  SANDBOX_PHASE_QUIESCING = 5;
+  ENVIRONMENT_PHASE_QUIESCING = 5;
   // Being deleted, every Session sealed: its Pod or VM and its state volume are being removed.
-  SANDBOX_PHASE_TEARING_DOWN = 6;
+  ENVIRONMENT_PHASE_TEARING_DOWN = 6;
 }
 
 // What Sandboxes naming the template start from. Names are unique; the UID tells a template from a later one of the

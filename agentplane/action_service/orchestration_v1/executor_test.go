@@ -328,7 +328,7 @@ type competingLaunchEnvironment struct {
 	environmentpb.EnvironmentServiceClient
 }
 
-func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest, options ...grpc.CallOption) (*identitypb.EnvironmentTarget, error) {
+func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.CreateEnvironmentResponse, error) {
 	if request.GetActingIdentityUid() == "" {
 		return nil, status.Error(codes.FailedPrecondition, "launch omitted its Identity UID")
 	}

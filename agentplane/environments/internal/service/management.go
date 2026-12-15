@@ -5,8 +5,6 @@ import (
 	"errors"
 	"log/slog"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/management"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -84,7 +82,7 @@ func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *emptypb.Empty
 	return &environmentpb.ListEnvironmentTemplatesResponse{Names: names}, nil
 }
 
-func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
 	if request.GetLaunchOrigin() != nil && (request.GetHarnessStoreUid() != "" || request.GetWorkspaceVolumeUid() != "") {
 		return nil, status.Error(codes.PermissionDenied, "only direct managers may attach independent volumes")
 	}
@@ -99,7 +97,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if created.GetNamespace() != s.namespace || created.GetName() != request.GetName() || created.GetUid() == "" {
 		return nil, status.Error(codes.Unavailable, "created environment identity is incomplete")
 	}
-	return created, nil
+	return &environmentpb.CreateEnvironmentResponse{Namespace: created.GetNamespace(), Name: created.GetName(), Uid: created.GetUid()}, nil
 }
 
 func (s *Service) mutateEnvironment(

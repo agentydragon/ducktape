@@ -34,7 +34,7 @@ from agentplane.system_tests.driver.environment_transport import (
     EnvironmentServiceClient,
     is_ready,
     is_stopped,
-    sandbox_status,
+    record_status,
 )
 from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -783,7 +783,7 @@ async def _wakes_only_opted_in_sandbox(
             timeout_s=BOUND_SECONDS,
         )
         assert stopped.configuration.running
-        assert sandbox_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
+        assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
         evidence["initial_incarnation"] = initial_incarnation
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET

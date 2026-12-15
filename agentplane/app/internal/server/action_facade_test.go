@@ -53,11 +53,11 @@ type generatedEnvironmentService struct {
 	diagnosticsCookie   []string
 }
 
-func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.created = request
-	return &identitypb.EnvironmentTarget{Namespace: "agentplane", Name: request.GetName(), Uid: "sandbox-uid"}, nil
+	return &environmentpb.CreateEnvironmentResponse{Namespace: "agentplane", Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
