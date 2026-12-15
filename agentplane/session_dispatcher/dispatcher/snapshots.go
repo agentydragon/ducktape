@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -20,6 +21,13 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		SessionId: row.SessionID, PlacementGeneration: row.PlacementGeneration,
 		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment},
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
+	}
+	attachment := result.Status.Activity.GetObserved().GetEnvironmentHosted().GetHarness()
+	switch attachment.GetState() {
+	case harnesshostpb.HarnessAttachment_STATE_ATTACHED:
+		result.Status.HarnessReady = proto.Bool(true)
+	case harnesshostpb.HarnessAttachment_STATE_STARTING, harnesshostpb.HarnessAttachment_STATE_DETACHED:
+		result.Status.HarnessReady = proto.Bool(false)
 	}
 	if row.ExecutionIdentity != nil {
 		result.Identity = proto.CloneOf(row.ExecutionIdentity)
