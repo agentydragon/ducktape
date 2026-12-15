@@ -14,11 +14,11 @@ from python.runfiles import Runfiles
 pytest_plugins = ("util.playwright",)
 
 ORIGIN = "https://agentplane.test:9443"
-SESSION_PATH = "/sandboxes/synthetic-sandbox/sessions?private=synthetic-private-value"
+SESSION_PATH = "/environment-uids/synthetic-sandbox-uid/sessions?private=synthetic-private-value"
 SAME_ORIGIN = ORIGIN + SESSION_PATH
 CROSS_ORIGIN = "https://unrelated.test/trace-probe"
 TRACE_ENDPOINT = ORIGIN + "/telemetry/v1/traces"
-SPAN_NAME = "GET /sandboxes/{name}/sessions"
+SPAN_NAME = "POST /environment-uids/{sandbox_uid}/sessions"
 
 
 def _trace_payload(request: Request) -> ExportTraceServiceRequest:
@@ -74,7 +74,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
 
     async with page.expect_request(_has_probe_span, timeout=20_000) as export:
         async with page.expect_request(lambda request: request.url == SAME_ORIGIN) as same_origin:
-            await page.evaluate("(url) => fetch(new Request(url))", SAME_ORIGIN)
+            await page.evaluate("(url) => fetch(new Request(url, { method: 'POST' }))", SAME_ORIGIN)
         async with page.expect_request(lambda request: request.url == CROSS_ORIGIN) as cross_origin:
             await page.evaluate("(url) => fetch(url)", CROSS_ORIGIN)
 
@@ -87,6 +87,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
     assert request.headers["content-type"] == "application/x-protobuf"
     body = request.post_data_buffer
     assert body is not None
+    assert b"synthetic-sandbox-uid" not in body
     assert b"synthetic-private-value" not in body
     for resource in _trace_payload(request).resource_spans:
         resource_attributes = {item.key: item.value.string_value for item in resource.resource.attributes}
@@ -98,7 +99,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
                 assert span.trace_id.hex() == trace_id
                 assert span.span_id.hex() == span_id
                 attributes = {item.key: item.value for item in span.attributes}
-                assert attributes["url.full"].string_value == "/sandboxes/{name}/sessions"
+                assert attributes["url.full"].string_value == "/environment-uids/{sandbox_uid}/sessions"
                 assert attributes["server.address"].string_value == ""
                 assert attributes["server.port"].int_value == 0
                 return
