@@ -2,8 +2,8 @@
 
 Historical configurations, measurements, and operational notes from before the
 current program. Preserve these tables as evidence, but do not append current
-campaign results by hand. <PLAN.md> owns the measurement conventions and
-<results.md> owns current comparisons.
+campaign results by hand. [Experiment records](README.md#experiment-records) holds the
+recording conventions and <results.md> owns current comparisons.
 
 ## Configurations
 
@@ -198,7 +198,7 @@ measurements, not quality.
 ## Legacy proposed benchmark suite
 
 This is design history, not the active plan. <PLAN.md> defines the current
-experiment order and measurement conventions. The commands below are
+experiment order. The commands below are
 illustrative historical entry points, not supported repository workflows.
 
 ### Suite 1: Smoke throughput (~10 min/config)
@@ -313,7 +313,7 @@ NVMe-vs-HDD-storage-class question.
 
 ## Where new results belong
 
-Follow <PLAN.md> § "Experiment records and deployment". Each new run gets a `runs/<run-id>/`
+Follow <README.md#experiment-records>. Each new run gets a `runs/<run-id>/`
 directory with the manifests/scripts that ran and a `README.md` recording the
 numbers; add a row to <results.md> rather than editing these historical tables.
 

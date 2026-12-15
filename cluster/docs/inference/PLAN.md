@@ -47,7 +47,7 @@ the September measurements below are separate from these historical results.
 
 Other hubs: `x/local_llm/`, `x/benchmark_ollama/`, `props/docs/local_llm_evaluation/`,
 and `cluster/docs/inference/model_comparison/`. Props local measurements were CPU-only in an older web environment,
-not measurements of the two 5090s. Existing inference `PLAN.md` already favors lightweight run records over a new framework.
+not measurements of the two 5090s.
 
 Audit cautions:
 
@@ -387,17 +387,3 @@ selection before observing new outcomes; expand only under a declared budget.
 No promised tokens/s for new models; no claimed IQ2/IQ3 capability retention; no hardware-purchase recommendation yet.
 Illustrative decode-only arithmetic: 10,000 output tokens take ~56 minutes at 3 tok/s or ~17 minutes at 10 tok/s,
 before prefill, tools, retries, and additional turns. Actual agent jobs can generate far more tokens.
-
-## Experiment records and deployment
-
-Keep one dated `runs/<run-id>/` directory per experiment, with its exact launch configuration,
-measurements, anomalies, and verdict. Pin the runtime commit or image digest and checkpoint revision.
-Add a source-linked row to <results.md>; preserve accepted historical measurements. Use `local` for
-measured results, `local~` for smoke probes, `ext` for comparable external evidence, and `ext?` when
-precision, runtime, or task protocol differs. Avoid a new evaluation framework or generated report pipeline.
-
-Use ad-hoc Kubernetes workloads where the runtime fits that environment; use host runs for experiments
-requiring direct storage/cache control. Promote only a selected configuration to Flux and LiteLLM, then
-verify tool calls and a representative coding task through the intended agent client. This PR records
-research, experiment recipes and captured responses. It changes no deployed workload
-or storage allocation; production routing is a separate decision.
