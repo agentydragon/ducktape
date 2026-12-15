@@ -31,10 +31,9 @@ reads](../sampler/internal/sessionstore/content_request.go) ·
 
 ### Duplicate `Admit` and `SamplerAdmin.GetCommand`
 
-New command rows reconstruct the original admission event from the command payload, admission sequence,
-origin and timestamp. Legacy rows with NULL admission metadata still read that exact journal entry.
-Backfill from the original entry under the Session lock and verify equivalence before advancing past
-any such admission. A payload conflict for the same command ID must still fail. [Admission and
+Duplicate admission and command lookup reconstruct the original event from the command row alone.
+Migration 0050 requires the source ID and timestamp alongside the payload and admission sequence.
+A payload conflict for the same command ID must still fail. [Admission and
 checkpoint](../sampler/internal/sessionstore/admission.go)
 
 ### Unfinished sampling reconciliation
@@ -172,7 +171,7 @@ evidence used in blocked-Session recovery, including multi-fragment records.
 
 1. **Ship readers and an additive migration with deletion disabled.** Update Sampler exporters,
    admin reads and maintenance, History protected reads, and the compatible rollback
-   images. Backfill command admission metadata or record ineligibility. Demonstrate old/new
+   images. Demonstrate old/new
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.
 2. **Preview on retained data.** Report eligible rows, blocks and encoded bytes; quantify
@@ -182,7 +181,7 @@ evidence used in blocked-Session recovery, including multi-fragment records.
    preview results to choose the tail and batch limits.
 3. **Exercise failure boundaries in real PostgreSQL integration tests.** Compare original
    events and operator reads byte-for-byte for opaque payloads and structurally for protobuf
-   fields. Include legacy admissions, sampling projection versus reverse scan, retry request
+   fields. Include duplicate admissions without a local journal, sampling projection versus reverse scan, retry request
    reconstruction, lost-owner settlement, recent tail reads with History down, and cross-floor
    pagination when GC or packing races a follower. Inject a crash after the History commit
    before the export reply or before the local GC commit, peer export racing a stale stream,

@@ -72,6 +72,21 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
+Migration 0050 requires the original admission source ID and timestamp on every command.
+Before upgrading a restored database, check for missing values with the following query.
+
+```sql
+SELECT count(*) FROM sampler_command
+WHERE admission_origin_source_id IS NULL
+   OR admission_event_at_seconds IS NULL
+   OR admission_event_at_nanos IS NULL;
+```
+
+If any rows need repair, keep the previous metadata-writing release and its journal available.
+Under the Session lock, recover each admission from the original event at its admission sequence.
+Verify the source, command ID, payload and reconstructed event before filling the missing fields.
+The migration fails on incomplete data. Only roll back to releases that write all three fields.
+
 For the effect payload backfill and JSONB column retirement, see the
 [rollout guide](docs/effect_json_rollout.md).
 

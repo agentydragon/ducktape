@@ -272,8 +272,9 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		return result, nil
 	}
 
-	legacyAdmission, pendingBody, err := auditLocalDependencies(ctx, samplerTx, id, through)
-	if err != nil {
+	var pendingBody sql.NullInt64
+	if err := samplerTx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body
+		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pendingBody); err != nil {
 		return JournalAuditSession{}, err
 	}
 	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through)
@@ -325,10 +326,6 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			if count > o.MaxEntriesPerSession-int(result.ExactMatchedEntries)-pageEntries ||
 				record.storedBytes > o.MaxEncodedBytesPerSession-result.ExactMatchedEncodedBytes-pageBytes {
 				result.InspectionTruncated, result.Blocker, result.BlockedAt = true, "inspection_budget", record.first
-				break
-			}
-			if legacyAdmission.Valid && uint64(legacyAdmission.Int64) >= record.first && uint64(legacyAdmission.Int64) <= record.last {
-				result.Blocker, result.BlockedAt = "legacy_command_admission_dependency", uint64(legacyAdmission.Int64)
 				break
 			}
 			if pendingBody.Valid && uint64(pendingBody.Int64) >= record.first && uint64(pendingBody.Int64) <= record.last {
@@ -517,18 +514,6 @@ func auditQuiescenceReasons(h auditHeader) []string {
 		reasons = append(reasons, "pending_interrupt")
 	}
 	return reasons
-}
-
-func auditLocalDependencies(ctx context.Context, tx *sql.Tx, id string, through uint64) (sql.NullInt64, sql.NullInt64, error) {
-	var legacy, pending sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT min(admission) FROM sampler_command
-		WHERE session_id=$1 AND admission<=$2 AND admission_origin_source_id IS NULL`, id, through).Scan(&legacy)
-	if err != nil {
-		return legacy, pending, err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body
-		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pending)
-	return legacy, pending, err
 }
 
 type auditHistoryMetadata struct {
