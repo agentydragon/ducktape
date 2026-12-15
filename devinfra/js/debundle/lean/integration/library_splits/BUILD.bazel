@@ -293,6 +293,7 @@ _OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + _NATIVE_PARSE_DATA + [
     "operations_ladder/d3_shape.json",
     "operations_ladder/d3_shape.mjs",
     "source_ownership.mjs",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
 ]
 
 _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
@@ -315,6 +316,18 @@ js_test(
     data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA,
     entry_point = "operations_ladder/d3_shape_test.mjs",
     env = _OPERATIONS_D3_SHAPE_ENV | _NATIVE_PARSE_ENV,
+    no_copy_to_bin = _D3_SHAPE_SOURCES,
+)
+
+js_test(
+    name = "operations_d3_shape_minified_test",
+    size = "small",
+    data = _OPERATIONS_LADDER_DATA + _OPERATIONS_D3_SHAPE_DATA + [
+        "entry_graph.mjs",
+        "operations_ladder/d3_shape_private_names.json",
+    ],
+    entry_point = "operations_ladder/d3_shape_minified_test.mjs",
+    env = _OPERATIONS_D3_SHAPE_ENV | _NATIVE_PARSE_ENV | {"NODE_OPTIONS": "--experimental-vm-modules"},
     no_copy_to_bin = _D3_SHAPE_SOURCES,
 )
 

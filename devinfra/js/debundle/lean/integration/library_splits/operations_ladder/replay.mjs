@@ -53,5 +53,5 @@ export async function replay(
   console.log(name, verdict.modules.length, "modules");
   const graph = await load(path.join(out, outputEntry));
   assert.deepEqual(observe(graph.api), original);
-  return { verdict, out };
+  return { verdict, out, graph };
 }

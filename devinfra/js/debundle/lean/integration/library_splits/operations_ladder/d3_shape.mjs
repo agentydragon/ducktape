@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build, version } from "esbuild";
+import { topLevelStatements } from "../../../frontend/scope_metadata.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
 import { attribute } from "../source_ownership.mjs";
 import { replay } from "./replay.mjs";
@@ -39,13 +40,14 @@ function bindingReferences(body) {
   }
   body.forEach(visit);
 
-  return reads.map(([use, name]) => {
+  const refs = reads.map(([use, name]) => {
     assert(defs.has(name), "missing definition: " + name);
     return { use, name, definition: defs.get(name) };
   });
+  return { defs, refs };
 }
 
-export async function replayD3Shape(output, sourceFiles = false) {
+export async function buildD3Shape(output, { minify = false } = {}) {
   assert.equal(version, "0.28.2");
   const root = path.join(output, "d3-sources");
   const inputs = [
@@ -56,6 +58,7 @@ export async function replayD3Shape(output, sourceFiles = false) {
     absWorkingDir: root,
     entryPoints: [upstreamEntry],
     bundle: true,
+    minify,
     format: "esm",
     platform: "neutral",
     mainFields: ["module", "main"],
@@ -79,41 +82,51 @@ export async function replayD3Shape(output, sourceFiles = false) {
 
   const source = bundle.outputFiles.find((f) => f.path.endsWith(".mjs")).text;
   const map = JSON.parse(bundle.outputFiles.find((f) => f.path.endsWith(".map")).text);
-  const entryName = sourceFiles ? "entry.mjs" : outputEntry;
-  const moduleName = (file) => (sourceFiles ? file + ".mjs" : file.replace(/^d3-shape\//, "").replace(/\.js$/, ".mjs"));
   const input = path.join(output, "bundle.mjs");
   writeFileSync(input, source);
   const parsed = parseModule(input);
   assert.equal(parsed.body.at(-1).type, "ExportNamedDeclaration");
-  let operations = new URL("./d3_shape.json", import.meta.url);
+  return { source, map, metafile: bundle.metafile, parsed };
+}
+
+export function mappedLayout({ source, map, metafile, parsed }) {
+  const units = topLevelStatements(parsed);
+  const { rows } = attribute("d3-shape", source, units, map, metafile);
+  const owners = rows.map(({ classification, originals }, i) => {
+    if (i === units.length - 1) {
+      assert.equal(classification, "generated");
+      return "entry.mjs";
+    }
+    assert.equal(classification, "source_file");
+    return originals[0].file + ".mjs";
+  });
+  const order = [...new Set(owners.slice(0, -1))];
+  const { defs, refs } = bindingReferences(units.map((u) => u.node));
+  const moves = order.map((target) => ({
+    source: "entry.mjs",
+    target,
+    units: owners.flatMap((owner, i) => (owner === target ? [i] : [])),
+    importOrder: order.filter(
+      (to) => to !== target && refs.some((r) => owners[r.use] === target && owners[r.definition] === to)
+    ),
+  }));
+  const homes = new Map(Array.from(defs, ([binding, i]) => [binding, owners[i]]));
+  return { moves, homes };
+}
+
+export async function replayD3Shape(output, sourceFiles = false) {
+  const bundle = await buildD3Shape(output);
+  const entryName = sourceFiles ? "entry.mjs" : outputEntry;
+  let operations;
   if (sourceFiles) {
-    const units = parsed.body.map((node) => ({ node, start: node.start, end: node.end }));
-    const { rows } = attribute("d3-shape", source, units, map, bundle.metafile);
-    const owners = rows.map(({ classification, originals }, i) => {
-      if (i === parsed.body.length - 1) {
-        assert.equal(classification, "generated");
-        return entryName;
-      }
-      assert.equal(classification, "source_file");
-      return moduleName(originals[0].file);
-    });
-    const order = [...new Set(owners.slice(0, -1))];
-    const refs = bindingReferences(parsed.body);
-    const moves = order.map((target) => ({
-      source: entryName,
-      target,
-      units: owners.flatMap((owner, i) => (owner === target ? [i] : [])),
-      importOrder: order.filter(
-        (to) => to !== target && refs.some((r) => owners[r.use] === target && owners[r.definition] === to)
-      ),
-    }));
+    const { moves } = mappedLayout(bundle);
     operations = path.join(output, "source-files.json");
     writeFileSync(operations, JSON.stringify(moves));
   }
   return replay(
     output,
     "d3_shape",
-    source,
+    bundle.source,
     "a4b7d66db2dfa93ad77a6912cf088851cd8987b26c0e913d44c270ce314850f5",
     (api) =>
       api.line()([
@@ -124,7 +137,7 @@ export async function replayD3Shape(output, sourceFiles = false) {
     {
       flags: ["--host-promise", "ecmascript"],
       outputEntry: entryName,
-      operations: sourceFiles ? operations : undefined,
+      operations,
     }
   );
 }
