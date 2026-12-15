@@ -335,8 +335,9 @@ inherits from the live `TypeError.prototype`.
 rethrow and getter order with Node. An invalid `get` prevents the `set` read.
 If reading `set` throws, that exception takes precedence over the final
 data/accessor conflict. Reading the engine-specific `message` or `stack` stops
-evaluation. Worlds without a native error snapshot and failures when applying
-a converted descriptor still use opaque diagnostics.
+evaluation. A refused ordinary update after conversion also raises a fresh
+`TypeError` for `Object.defineProperty`, while `Reflect.defineProperty` returns
+`false`. Worlds without a native error snapshot still use opaque diagnostics.
 
 [`test262_object_integrity_test`](BUILD.bazel) checks
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and

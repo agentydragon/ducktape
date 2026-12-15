@@ -95,6 +95,40 @@ theorem toDesc_primitive_fresh (call : Call W) (value : Primitive) (s : State W)
     cases value <;> exact step
   rw [toDesc, M.bind_apply, input]
 
+/-- A refused ordinary update preserves the effects of descriptor conversion.
+Reflect returns false at that state. Object allocates its TypeError there,
+preserving all prior objects (including any earlier batch definitions). -/
+theorem rejectedUpdate (call : Call W) (target : Addr) (key input : Val)
+    (s t : State W) {k d original objs proto}
+    (converted : toKey key s = .ok k s)
+    (read : toDesc call input s = .ok d t)
+    (ordinary : getNonProxyObj target t = .ok original t)
+    (present : (original.props.lookup k).isNone = false)
+    (notArray : original.array = false)
+    (supported : (ownIndexWrite original k).isNone = false)
+    (refused : applyDesc (original.props.lookup k) d = .ok none)
+    (row : t.heap[t.region]? = some objs)
+    (found : prototype? W.errorRealm (some .type) = some proto) :
+    defineProperty call true [.obj target, key, input] s = .ok (.bool false) t ∧
+    ∃ a u, defineProperty call false [.obj target, key, input] s = .throw (.obj a) u ∧
+      a.region = t.region ∧ t.objAt a = none ∧
+      (u.objAt a).bind Obj.proto = some proto ∧
+      ∀ b o, t.objAt b = some o → u.objAt b = some o := by
+  obtain ⟨a, u, raised, region, fresh, atObj, kept, _⟩ :=
+    raiseNative_fresh (α := Val) .type t (.unobserved s!"cannot redefine property: {k}") row found
+  refine ⟨?_, a, u, ?_, region, fresh, ?_, kept⟩
+  · simp only [defineProperty, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, definitionTarget, requireObj, pure_bind, M.bind_apply, converted, read,
+      defineOwnWith, ordinary, present, Bool.and_false, notArray, Bool.false_and,
+      supported, Bool.false_eq_true, ↓reduceIte, refused, lift]
+    rfl
+  · simp only [defineProperty, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, definitionTarget, requireObj, pure_bind, M.bind_apply, converted, read,
+      defineOwnWith, ordinary, present, Bool.and_false, notArray, Bool.false_and,
+      supported, Bool.false_eq_true, ↓reduceIte, refused, lift]
+    exact raised
+  · rw [atObj]; rfl
+
 end CoreJS.Error
 
 end

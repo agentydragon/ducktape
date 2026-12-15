@@ -272,11 +272,13 @@ def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
   else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
-/-- `DefinePropertyOrThrow` on the object at `a`. -/
-def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
+/-- Ordinary [[DefineOwnProperty]]. A refusal is separate from an abrupt
+completion. Only a successful validation reaches the supplied write. -/
+def defineOwnWith {α : Type} (a : Addr) (k : PropertyKey) (d : Desc)
+    (reject : String → M W α) (commit : (Obj → Obj) → M W α) : M W α := do
   let original ← getNonProxyObj a
   if !original.extensible && (original.props.lookup k).isNone then
-    throwErr .type "cannot add property to a non-extensible object"
+    reject "cannot add property to a non-extensible object"
   else if original.array && k == .str "length" && d.value.isSome then
     unknown "array length value is changed"
   else
@@ -285,10 +287,14 @@ def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit := do
     else
       match ← lift (applyDesc (original.props.lookup k) d) with
       | some p =>
-        writeObj a fun o =>
+        commit fun o =>
             { o with props := defineOwnProps ((ownIndexWrite original k).getD none) o k p }
       | none =>
-        throwErr .type s!"cannot redefine property: {k}"
+        reject s!"cannot redefine property: {k}"
+
+/-- Internal writes retain their existing opaque rejection. -/
+def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit :=
+  defineOwnWith a k d (throwErr .type) (writeObj a)
 
 /-- `CreateDataPropertyOrThrow`. -/
 def createData (a : Addr) (k : PropertyKey) (v : Val) : M W Unit :=

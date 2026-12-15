@@ -586,6 +586,9 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   by_cases native : callee = .host Object.definePropertiesHandle
   · subst callee
     exact primitive .defineProperties args ha
+  by_cases reflected : callee = .host IntrinsicName.reflectDefineProperty
+  · subst callee
+    exact primitive .reflectDefineProperty args ha
   by_cases define : callee = .host Object.definePropertyHandle
   · subst callee
     exact primitive .defineProperty args ha
@@ -604,11 +607,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         fun same => reflectedSet (congrArg Val.host same)
       have different : name ≠ Object.definePropertiesHandle :=
         fun same => native (congrArg Val.host same)
+      have notReflected : name ≠ IntrinsicName.reflectDefineProperty :=
+        fun same => reflected (congrArg Val.host same)
       have notDefine : name ≠ Object.definePropertyHandle :=
         fun same => define (congrArg Val.host same)
       have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
         fun same => read (congrArg Val.host same)
-      simp [callFn, notReflectGet, notReflectSet, different, notDefine, notRead]
+      simp [callFn, notReflectGet, notReflectSet, different, notReflected, notDefine, notRead]
     | _ => rfl
   rw [regular]
   apply reachFrame_withArgumentsTag away (callFn n) prev callee this ht

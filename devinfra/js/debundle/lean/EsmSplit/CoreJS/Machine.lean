@@ -730,6 +730,8 @@ def call (suspends : Mode) : Nat → Val → Val → List Val → M W Val
     reflectedGetWith (fun run => run) (call suspends n) args
   | n + 1, .host Object.definePropertyHandle, _, args =>
     prim (call suspends n) .defineProperty args
+  | n + 1, .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (call suspends n) .reflectDefineProperty args
   | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (call suspends n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>

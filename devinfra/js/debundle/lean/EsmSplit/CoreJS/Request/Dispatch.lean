@@ -807,7 +807,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away (nativeErrorsFramed objects intrinsic) objects root _ _ (safe_arg safe 0)
   | hasOwnProperty => exact reachFrame_hasOwnProperty away (nativeErrorsFramed objects intrinsic) _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
-  | defineProperty => exact reachFrame_prim_defineProperty away call hf root arrayRoot objects intrinsic args safe
+  | defineProperty => exact reachFrame_prim_defineProperty away call false hf root arrayRoot objects intrinsic args safe
+  | reflectDefineProperty => exact reachFrame_prim_defineProperty away call true hf root arrayRoot objects intrinsic args safe
   | defineProperties => exact reachFrame_prim_defineProperties away call hf root arrayRoot objects intrinsic args safe
 
 theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)

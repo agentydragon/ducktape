@@ -432,7 +432,7 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
     (hb : Extends base s) (ha : base.objAt a = none) : (defineOwn a k d s).Keeps base := by
-  unfold defineOwn
+  unfold defineOwn defineOwnWith
   refine keeps_bind ((inert_getNonProxyObj a).keeps hb) fun o s1 _ hb1 => ?_
   split
   · exact (inert_throwErr _ _).keeps hb1

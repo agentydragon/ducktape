@@ -109,18 +109,21 @@ for (const key of ["message", "stack"]) {
   assert.match(result.detail, /unobserved own property/);
 }
 
-// A failure while installing a valid descriptor is still opaque. Using
-// that diagnostic as an accessor must not manufacture a second exception.
-const opaque = run(
-  "--ast-ecmascript",
-  parse(`
-    const target = {};
-    Object.defineProperty(target, "x", { value: 1 });
-    try { Object.defineProperty(target, "x", { value: 2 }); }
-    catch (e) {
-      try { Object.defineProperty({}, "y", { get: e }); } catch (ignored) {}
-    }
-  `)
+// A valid descriptor can still be refused. Reusing the caught TypeError
+// as a getter fails during conversion and must produce a different object.
+checkDescriptor(
+  "refused update and non-callable getter",
+  `
+  const target = {};
+  Object.defineProperty(target, "x", { value: 1 });
+  const update = { value: 2 };
+  if (Reflect.defineProperty(target, "x", update) !== false) throw "expected refusal";
+  let first;
+  let second;
+  try { Object.defineProperty(target, "x", update); } catch (e) { first = e; }
+  if (!first || first.constructor !== TypeError) throw "missing update rejection";
+  try { Object.defineProperty(target, "y", { get: first }); } catch (e) { second = e; }
+  if (!second || second.constructor !== TypeError || first === second) throw "wrong getter rejection";
+  if (target.x !== 1 || target.hasOwnProperty("y")) throw "unexpected write";
+`
 );
-assert.equal(opaque.end, "unknown", JSON.stringify(opaque));
-assert.match(opaque.detail, /engine error is inspected/);

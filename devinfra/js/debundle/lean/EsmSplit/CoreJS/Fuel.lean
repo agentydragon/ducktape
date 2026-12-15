@@ -478,10 +478,13 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
         · by_cases define : name = Object.definePropertyHandle
           · subst name
             exact prim_le ih.callLe .defineProperty args
+          by_cases reflected : name = IntrinsicName.reflectDefineProperty
+          · subst name
+            exact prim_le ih.callLe .reflectDefineProperty args
           by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
           · subst name
             exact prim_le ih.callLe .getOwnPropertyDescriptor args
-          simpa [callFn, reflectSet, reflectGet, special, define, read] using
+          simpa [callFn, reflectSet, reflectGet, special, define, reflected, read] using
             withArgumentsTag_le ih.callLe (.host name) this
               (withKeyReflection_le ih.callLe (.host name) (args.headD .undef) (regular (.host name)))
   | _ => exact regular _

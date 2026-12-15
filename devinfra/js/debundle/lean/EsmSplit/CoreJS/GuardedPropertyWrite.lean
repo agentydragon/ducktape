@@ -81,7 +81,7 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
   simp only [inspectReceiver, M.bind_apply, get, noView]
   rw [dispatch]
   simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup,
-    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible, Bool.not_true, ordinary, noView,
+    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, defineOwnWith, extensible, Bool.not_true, ordinary, noView,
     Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite,
     Option.isNone_some, Option.getD_some]
   simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]

@@ -526,6 +526,8 @@ theorem call_succ_eq (n : Nat) (callee this : Val) (args : List Val) :
     · subst name; rfl
     by_cases reflectGet : name = IntrinsicName.reflectGet
     · subst name; rfl
+    by_cases reflected : name = IntrinsicName.reflectDefineProperty
+    · subst name; rfl
     by_cases define : name = Object.definePropertyHandle
     · subst name; rfl
     by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor

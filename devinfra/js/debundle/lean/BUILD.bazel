@@ -4274,6 +4274,13 @@ lean_library(
 )
 
 executable_test(
+    name = "corejs_runtime_ecmascript_object_definition_test",
+    src = "EsmSplit/CoreJS/Runtime/ECMAScript/Object/DefinitionTest.lean",
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+executable_test(
     name = "corejs_error_failure_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/Error/FailureTest.lean",
     module_system = True,
@@ -4291,6 +4298,7 @@ lean_proof_test(
         "CoreJS.Error.perform_newError",
         "CoreJS.Error.raiseNative_fresh",
         "CoreJS.Error.raiseType_fresh",
+        "CoreJS.Error.rejectedUpdate",
         "CoreJS.Error.thrown_view",
         "CoreJS.Error.toDesc_primitive_fresh",
     ],
@@ -5124,6 +5132,7 @@ lean_proof_test(
         "CoreJS.errorPrototype_accessible",
         "CoreJS.nativeErrorsFramed",
         "CoreJS.reachFrame_reflectedGetWith",
+        "CoreJS.reachFrame_defineOwnWith",
         "CoreJS.reachFrame_prim_defineProperty",
         "CoreJS.reachFrame_prim_defineProperties",
         "CoreJS.reachFrame_prim_getPrototypeOf",

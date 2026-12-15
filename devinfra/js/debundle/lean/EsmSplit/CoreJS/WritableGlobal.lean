@@ -145,7 +145,7 @@ private theorem store {s : State W} {o : Obj} {old : Val} (key : String) (v : Va
     direct, get, noView]
   rw [setFromWith, setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
   simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverOutcome,
-    get, field, defineOwn, ordinary, ownIndexWrite, noView,
+    get, field, defineOwn, defineOwnWith, ordinary, ownIndexWrite, noView,
     Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte]
   change ((writeObj globalObject (replace key v) >>= fun _ => pure SetOutcome.applied) >>=
