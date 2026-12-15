@@ -127,6 +127,14 @@ spec:
             config:
               key: config
               secret: gitlab-backups-s3cfg
+          registry:
+            database:
+              backupUser: registry
+              password:
+                backupPasswordKey: password
+                restorePasswordKey: password
+                secret: registry-db-credentials
+              restoreUser: registry
         extraVolumeMounts: |
           - name: gitlab-bootstrap
             mountPath: /opt/gitlab-bootstrap

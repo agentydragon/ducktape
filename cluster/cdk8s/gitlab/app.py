@@ -283,6 +283,18 @@ def _values() -> dict[str, object]:
                         "extraArgs": "--maximum-backups 30",
                     },
                     "objectStorage": {"backend": "s3", "config": {"secret": BACKUP_S3CFG_SECRET, "key": "config"}},
+                    # Dumps the registry's tag index beside its blobs; the role owns the database.
+                    "registry": {
+                        "database": {
+                            "backupUser": REGISTRY_DATABASE,
+                            "restoreUser": REGISTRY_DATABASE,
+                            "password": {
+                                "secret": REGISTRY_PASSWORD.name,
+                                "backupPasswordKey": "password",
+                                "restorePasswordKey": "password",
+                            },
+                        }
+                    },
                 },
                 # GitLab renders these with `tpl` as YAML text, not a values list.
                 "extraVolumes": (
