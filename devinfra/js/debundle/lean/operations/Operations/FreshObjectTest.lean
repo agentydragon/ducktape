@@ -31,20 +31,54 @@ public def main : IO Unit := do
     | throw (IO.userError "failed to observe inherited constructor identity")
 
   let replacement := Expr.var "replacement"
-  let body := [save, .decl .const "replacement" (.obj []),
-    .expr (.assign (.member (.prim .globalObject []) (.str "Object")) replacement),
+  let input := Expr.var "input"
+  let replace := Expr.assign (.member (.prim .globalObject []) (.str "Object")) replacement
+  let body := [save, .decl .const "replacement" (.obj []), .decl .const "input" (.obj []),
+    -- Resolve the constructor before the second argument overwrites its binding.
+    expect "re-read global" (.new binding [input, replace]) input,
     expect "stale binding" binding replacement, expect "wrong inherited value" inherited saved,
     expect "wrong call result" (.callMethod (.obj []) (.str "constructor") [replacement]) replacement,
+    .decl .const "alias" (.new saved [input]),
+    .expr (.assign (.member (.var "alias") (.str "key")) (.num 7)),
+    expect "lost alias" (.get input (.str "key")) (.num 7),
     .decl .const "Child" (.derived (.fixed "Child") false saved [] none),
-    expect "lost new target" (.get (.new (.var "Child") [replacement]) (.str "constructor")) (.var "Child"),
+    .decl .const "child" (.new (.var "Child") [input]),
+    expect "lost new target" (.get (.var "child") (.str "constructor")) (.var "Child"),
+    .expr (.assign (.member (.var "child") (.str "key")) (.num 8)),
+    expect "derived alias" (.get input (.str "key")) (.num 7),
     .expr (.assign (.member (.get saved (.str "prototype")) (.str "constructor")) replacement),
     expect "stale prototype" inherited replacement]
-  let .ok () _ ← run w body | throw (IO.userError "global and prototype writes must be independent")
+  match ← run w body with
+  | .ok () _ => pure ()
+  | .throw (.str why) _ => throw (IO.userError s!"Object construction: {why}")
+  | _ => throw (IO.userError "Object construction did not complete")
   let .throw (.str "wrong inherited value") _ ← run w body false
     | throw (IO.userError "mixed constructor survived replacement")
 
-  -- A closed world cannot answer native construction. Do not infer support
-  -- for new Object from the identity of an ordinary call.
-  let .unknown (.world "host value %Object% is constructed") _ ←
-    run World.probe [save, .expr (.new saved [.obj []])]
-    | throw (IO.userError "unexpected result for unmodeled Object construction")
+  let fresh := [save, .decl .const "first" (.new saved []),
+    .expr (.assign (.member (.var "first") (.str "key")) (.bool true)),
+    expect "wrong prototype" (.get (.var "first") (.str "constructor")) saved,
+    expect "reused object" (.get (.new saved [.null]) (.str "key")) .undef,
+    expect "undefined prototype" (.get (.new saved [.undef]) (.str "constructor")) saved]
+  let .ok () _ ← run w fresh | throw (IO.userError "nullish construction must allocate")
+
+  -- Boxing requires internal slots. A plain object would give a false success.
+  let .unknown (.model "Object requires a supported object identity") _ ←
+    run w [save, .expr (.new saved [.num 1])]
+    | throw (IO.userError "unexpected result for primitive boxing")
+
+  -- The heritage link and spec constructor carry identical host code.
+  -- A distinct heap new target must still supply its own prototype.
+  let .ok () s ← run w [] | throw (IO.userError "empty link failed")
+  let ctor := Val.obj FreshObject.ctor
+  let link := Val.obj objectConstructorLink
+  let .ok (.obj result) t := Machine.construct true 32 ctor link [ctor] s
+    | throw (IO.userError "distinct target did not construct")
+  unless (s.objAt result).isNone && (t.objAt result).any (·.proto == some objectProto) do
+    throw (IO.userError "equal code confused with equal heap identity")
+  let .unknown (.model "direct Object construction requires the intrinsic heap constructor") _ :=
+    Machine.construct true 32 link link [ctor] s
+    | throw (IO.userError "heritage link impersonated the intrinsic")
+  let .unknown (.world "unimplemented host constructor %Object%") _ :=
+    Machine.construct true 32 (.host IntrinsicName.object) ctor [ctor] s
+    | throw (IO.userError "host new target confused with the heap constructor")

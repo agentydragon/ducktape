@@ -135,6 +135,22 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)
 
+/-- [Map](https://tc39.es/ecma262/#sec-map-iterable) and
+[Set](https://tc39.es/ecma262/#sec-set-iterable) via a derived constructor's
+`super()`. Only their resolved constructor links enter this path. With no
+arguments, no adder or iterator is read. OrdinaryCreateFromConstructor
+first reads the original new target's prototype (including any getter and
+abrupt completion), then allocates fresh empty internal slots. Stop if
+GetPrototypeFromConstructor would need a realm fallback. -/
+def constructCollectionParent (call : Call W) (name : String) (newTarget : Val) (args : List Val) :
+    M W Val := do
+  if args.isEmpty then
+    let proto ← getProp call newTarget (.str "prototype")
+    let .obj parent := proto | unknown "collection subclass requires an object prototype"
+    let kind := if name == CollectionKind.map.identity then CollectionKind.map else .set
+    return .obj (← alloc { collectionObject kind with proto := some parent })
+  else unknown "collection subclass arguments are not modeled"
+
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
 properties are fixed; a different new target goes to the world. -/

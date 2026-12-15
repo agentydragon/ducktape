@@ -1946,6 +1946,8 @@ lean_library(
     deps = [
         ":corejs_class_origin",
         ":corejs_eval",
+        ":corejs_frame",
+        ":corejs_machine",
     ],
 )
 
@@ -1958,6 +1960,11 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.callFn_object",
         "CoreJS.callFn_object_unclassified",
+        "CoreJS.constructTarget_derived_object",
+        "CoreJS.constructTarget_object",
+        "CoreJS.construct_heap_object",
+        "CoreJS.construct_object_alias",
+        "CoreJS.construct_object_nullish",
         "CoreJS.hostAnswers_object",
         "CoreJS.objectIdentityEligible_iff",
         "CoreJS.objectIdentityEligible_put",
@@ -5058,6 +5065,7 @@ lean_proof_test(
         "CoreJS.State.objectCount_pos_of_objAt",
         "CoreJS.getProp_ownData",
         "CoreJS.classParents_collections",
+        "CoreJS.constructTarget_derived_collection",
         "CoreJS.classParents_ownPrototype",
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",

@@ -64,11 +64,72 @@ for (const name of ["Map", "Set"]) {
     assert.match(verdict.reason, /property lookup reaches a host constructor/);
   });
 
-  test(`subclass construction cannot silently construct an ordinary ${name}`, () => {
-    for (const body of ["", "constructor() { super(); }"]) {
-      const { verdict } = split(`class Child extends ${name} { ${body} } new Child();`, 1);
-      assert.match(verdict.reason, /host constructor capability/);
+  test(`empty ${name} subclasses use the most-derived prototype and collection storage`, async () => {
+    const { files } = split(`
+      class Cache extends ${name} {}
+      const item = new Cache();
+      if (Object.getPrototypeOf(item) !== Cache.prototype || item.constructor !== Cache) throw 1;
+      const second = new Cache();
+      if (item.has(7)) throw 2;
+      ${name === "Map" ? "second.set(7, 42)" : "second.add(7)"};
+      if (!second.has(7) || item.has(7)) throw 3;
+      export { Cache, item, second };
+    `);
+    for (const file of files) {
+      const { Cache, item, second } = await import(pathToFileURL(file));
+      assert.equal(Object.getPrototypeOf(item), Cache.prototype);
+      assert.equal(item.constructor, Cache);
+      assert.equal(item.size, 0);
+      assert.equal(second.size, 1);
+      assert.equal(second.has(7), true);
+      assert.ok(item instanceof (name === "Map" ? Map : Set));
     }
+  });
+
+  test(`explicit super keeps the ${name} parent and forwards the final new target`, async () => {
+    const { files } = split(`
+      let Parent = ${name};
+      class Child extends Parent {
+        constructor() { super(); }
+        get ${name === "Map" ? "set" : "add"}() { throw 1; }
+      }
+      Parent = class Replacement {};
+      class Leaf extends Child {}
+      class Other extends Parent {}
+      const item = new Leaf();
+      if (Object.getPrototypeOf(item) !== Leaf.prototype || item.constructor !== Leaf) throw 2;
+      if (item.has(0)) throw 3;
+      if (Object.getPrototypeOf(new Other()) !== Other.prototype) throw 4;
+      export { Leaf, item, Other };
+    `);
+    for (const file of files) {
+      const { Leaf, item, Other } = await import(pathToFileURL(file));
+      const base = name === "Map" ? Map : Set;
+      assert.equal(Object.getPrototypeOf(item), Leaf.prototype);
+      assert.equal(item.constructor, Leaf);
+      assert.equal(item.size, 0);
+      assert.ok(item instanceof base);
+      assert.ok(!(new Other() instanceof base));
+    }
+  });
+
+  test(`${name} subclass propagates throws before and after construction`, async () => {
+    for (const body of ["super(fail());", "super(); fail();"]) {
+      const { files, verdict } = split(
+        `function fail() { throw 7; }
+         class Child extends ${name} { constructor() { ${body} } }
+         new Child();`,
+        1
+      );
+      assert.equal(verdict.reference.end, "threw");
+      await assert.rejects(import(pathToFileURL(files[0])), (value) => value === 7);
+    }
+  });
+
+  test(`${name} subclass arguments require iterable semantics`, () => {
+    const { verdict } = split(`class Child extends ${name} {} new Child([]);`, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reason, /collection subclass arguments are not modeled/);
   });
 
   test(`a lexical ${name} binding takes precedence over the intrinsic`, () => {

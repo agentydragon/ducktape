@@ -1075,7 +1075,35 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           · exact smaller target (.obj p) vs safeTarget parent hvs
       have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
-      | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
+      | host name =>
+        simp only []
+        split
+        · simp only [constructDirectObject]
+          split
+          · exact reachFrame_unknown r R cells A _ _
+          split
+          · refine (allocate _ ?_).bind fun a ha =>
+              reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+            simpa [Obj.nodes] using root
+          · apply reachFrame_objectIdentity away
+            cases args with
+            | nil => simp [SafeVal, Val.nodes]
+            | cons v rest => exact safeArgs v (by simp)
+        split
+        · unfold constructCollectionParent
+          split
+          · apply (reachFrame_getProp away (callFn n) getter root arrayRoot intrinsic target (.str "prototype")
+              safeTarget).bind
+            intro proto hp
+            cases proto <;> try exact reachFrame_unknown r R cells A _ _
+            case obj parent =>
+              refine (allocate _ fun node h => ?_).bind fun a ha =>
+                reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+              split at h <;>
+                simp [collectionObject, Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData,
+                  Obj.mapValueCursor, Obj.proxy] at h <;> subst node <;> exact safeVal_obj.1 hp
+          · exact reachFrame_unknown r R cells A _ _
+        · exact reachFrame_hostNew conversation name target args safeTarget safeArgs
       | awaitResume | awaitContinuation => exact reachFrame_typeError "not a constructor"
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs

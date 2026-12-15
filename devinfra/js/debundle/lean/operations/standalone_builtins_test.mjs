@@ -108,11 +108,23 @@ assert.deepEqual(gated.reference.unansweredHostRef, { kind: "binding", name: "Ob
 runInNewContext(`
   const saved = Object;
   const replacement = {};
-  Object = replacement;
+  const input = {};
+  if (new Object(input, Object = replacement) !== input) throw "re-read global";
   if (Object !== replacement || ({}).constructor !== saved) throw "wrong binding";
   if (({}).constructor(replacement) !== replacement || new saved(replacement) !== replacement) throw "wrong result";
+  const alias = new saved(input);
+  alias.key = 7;
+  if (input.key !== 7) throw "lost alias";
   class Child extends saved {}
-  if (new Child(replacement).constructor !== Child) throw "lost new target";
+  const child = new Child(input);
+  if (child.constructor !== Child) throw "lost new target";
+  child.key = 8;
+  if (input.key !== 7) throw "derived alias";
+  const first = new saved();
+  first.key = true;
+  if (first.constructor !== saved || new saved(null).key !== undefined ||
+      new saved(undefined).constructor !== saved) throw "wrong allocation";
+  if (new saved(1).valueOf() !== 1) throw "wrong boxing";
   saved.prototype.constructor = replacement;
   if (({}).constructor !== replacement) throw "stale prototype";
 `);

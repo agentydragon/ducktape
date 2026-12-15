@@ -50,6 +50,30 @@ theorem classParents_collections (call : Call W) (s : State W) :
       ↓reduceIte, read]
     rfl
 
+/-- A default subclass dispatches through its current parent link. Allocation
+uses the prototype of the original new target and the state *after* reading
+it, even when a getter changed that state. -/
+theorem constructTarget_derived_collection {s t : State W} {child parent proto : Addr} {c p : Obj}
+    {k : CollectionKind} (supported : k = .map ∨ k = .set)
+    (classAt : s.objAt child = some c) (plain : c.proxy = none) (derived : c.code = some .derived)
+    (link : c.proto = some parent) (baseAt : s.objAt parent = some p) (direct : p.proxy = none)
+    (base : p.code = some (.host k.identity)) (n : Nat) (target : Val)
+    (read : getProp (callFn n) target (.str "prototype") s = .ok (.obj proto) t) :
+    constructTarget (n + 2) target (.obj child) [] s =
+      (do return Val.obj (← alloc { collectionObject k with proto := some proto })) t := by
+  have capable : isConstructor (.obj parent) s = .ok true s := by
+    simp only [isConstructor, M.bind_apply, getNonProxyObj, baseAt, direct, Option.isSome_none,
+      Bool.false_eq_true, ↓reduceIte, base]
+    rcases supported with rfl | rfl <;> rfl
+  have dispatch : constructTarget (n + 2) target (.obj child) [] s =
+      constructCollectionParent (callFn n) k.identity target [] s := by
+    simp only [constructTarget, M.bind_apply, getNonProxyObj, classAt, plain, derived,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, link, constructParent, capable, baseAt, direct, base]
+    rcases supported with rfl | rfl <;> rfl
+  rw [dispatch]
+  simp only [constructCollectionParent, List.isEmpty_nil, ↓reduceIte, M.bind_apply, read]
+  rcases supported with rfl | rfl <;> rfl
+
 theorem State.objectCount_pos_of_objAt {s : State W} {a : Addr} {o : Obj}
     (hObj : s.objAt a = some o) : 0 < s.objectCount := by
   unfold State.objAt at hObj

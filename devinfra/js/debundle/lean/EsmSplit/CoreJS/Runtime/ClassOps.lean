@@ -20,7 +20,8 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.host name) =>
       if name == "Function.prototype" then
         pure false
-      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome then
+      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome ||
+          name == CollectionKind.map.identity || name == CollectionKind.set.identity then
         pure true
       else
         unknown "host constructor capability"
@@ -31,8 +32,7 @@ def isConstructor (v : Val) : M W Bool := do
   | .host name =>
     -- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
     -- checks the evaluated identity, before reading its prototype. These
-    -- intrinsic constructors also work through aliases. Their heap links
-    -- above still stop super construction: collection newTarget is unmodeled.
+    -- intrinsic constructors also work through aliases.
     if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity ||
         name == CollectionKind.map.identity || name == CollectionKind.set.identity then pure true
     else unknown "host constructor capability"
