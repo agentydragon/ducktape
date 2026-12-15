@@ -16,8 +16,10 @@ structure Evidence (p : Plan) (tree : Readback) (key : SourcePresentation.Key) w
   text : String
   derived : SourcePresentation.expected? p .final key = some text
   bounded : CallablePromotion.Bounded [(key, text)]
-  physical : ∃ src dst, CallableSource.locations? p.input p.initial p.final tree key.1 =
-    some (src, dst) ∧ CallableSource.raw? dst key.1 key.2 = some text
+  input : CallableSource.Location
+  output : CallableSource.Location
+  located : CallableSource.locations? p.input p.initial p.final tree key.1 = some (input, output)
+  raw : CallableSource.raw? output key.1 key.2 = some text
 
 def prepare (p : Plan) (tree : Readback) (key : SourcePresentation.Key) :
     Except String (Evidence p tree key) := do
@@ -33,13 +35,13 @@ def prepare (p : Plan) (tree : Readback) (key : SourcePresentation.Key) :
         return ⟨checked.strict p.initialized p.moved, text, derived, bounded, src, dst, located, exactText⟩
       else throw "physical presentation mismatch"
 
-variable {p : Plan} {tree : Readback} {key : SourcePresentation.Key}
+variable {W : World} {p : Plan} {tree : Readback} {key : SourcePresentation.Key}
 
 /-- Intercept only the actual intrinsic at a returned call. All other
 callees, including own toString overrides, keep the stock recursive route. -/
-def dispatch (v : Option (Evidence p tree key)) (n : Nat) : Call World.probe :=
+def dispatch (v : Option (Evidence p tree key)) (n : Nat) : Call W :=
   fun callee this args s =>
-    let ordinary := RecursiveSource.call (W := World.probe) (p := p) (tree := tree) none n
+    let ordinary := RecursiveSource.call (W := W) (p := p) (tree := tree) none n
     match v with
     | some evidence =>
       if n > 0 ∧ callee = .obj functionToString then
@@ -52,7 +54,21 @@ def dispatch (v : Option (Evidence p tree key)) (n : Nat) : Call World.probe :=
       else ordinary callee this args s
     | none => ordinary callee this args s
 
-theorem dispatch_exact (v : Evidence p tree key) {n this args s value t}
+/-- At the intrinsic, the current closure selects the site. No argument
+or external string can redirect a live read to a different declaration. -/
+theorem dispatch_at (v : Evidence p tree key) {s : State W} {addr : Addr}
+    (shown : s.display = p.final.startupDisplay) (method : SourcePresentation.authentic s = true)
+    (site : keyAt? s addr = some key) (n : Nat) (args : List Val) :
+    dispatch (some v) (n + 1) (.obj functionToString) (.obj addr) args s = .ok (.str v.text) s := by
+  simp [dispatch, shown, method, site]
+
+theorem dispatch_wrongOrigin (v : Evidence p tree key) {s : State W} {addr : Addr}
+    (wrong : keyAt? s addr ≠ some key) (n : Nat) (args : List Val) :
+    dispatch (some v) (n + 1) (.obj functionToString) (.obj addr) args s =
+      .unknown (.model "unverified startup receiver") s := by
+  simp [dispatch, wrong]
+
+theorem dispatch_exact (v : Evidence p tree key) {n this args} {s : State W} {value t}
     (ok : dispatch (some v) (n + 1) (.obj functionToString) this args s = .ok value t) :
     t = s ∧ s.display = p.final.startupDisplay ∧
     (∃ method, s.objAt functionToString = some method ∧ method.proxy = none ∧
@@ -71,7 +87,7 @@ theorem dispatch_exact (v : Evidence p tree key) {n this args s value t}
       obtain ⟨shown, auth, site⟩ := valid
       obtain ⟨o, f, env, fields, live⟩ := keyAt_closure site
       simp only [Res.ok.injEq] at ok
-      refine ⟨ok.2.symm, shown, ?_, ⟨addr, o, f, env, fields, rfl, live⟩, ok.1.symm, v.derived, v.physical⟩
+      refine ⟨ok.2.symm, shown, ?_, ⟨addr, o, f, env, fields, rfl, live⟩, ok.1.symm, v.derived, _, _, v.located, v.raw⟩
       unfold SourcePresentation.authentic at auth
       split at auth
       · rename_i method found
@@ -83,8 +99,6 @@ theorem dispatch_exact (v : Evidence p tree key) {n this args s value t}
     · contradiction
 
 open LiveClosureSource
-
-variable {W : World}
 
 /-- Enter the existing expression rule only for a single returned expression.
 Three ticks pay for the statement list, return and root expression. -/
@@ -107,7 +121,7 @@ private theorem body_stock (n : Nat) :
 
 /-- One helper level below a const initializer. Keep ordinary closure
 selection, parameter binding, proxy resolution and method lookup. -/
-def invoke (v : Option (Evidence p tree key)) : Nat → Call World.probe
+def invoke (v : Option (Evidence p tree key)) : Nat → Call W
   | 0 => callFn 0
   | n + 1 => fun callee this args =>
     match callee with
@@ -117,14 +131,25 @@ def invoke (v : Option (Evidence p tree key)) : Nat → Call World.probe
       (converse n) callee this args
     | _ => callFn (n + 1) callee this args
 
-theorem run_stock (d : Display) (n : Nat) (program : Program) :
+/-- Physical files can veto the input presentation. Two valid readbacks
+of the same plan and site induce exactly the same call semantics. -/
+theorem invoke_unique {other : Readback} (v : Evidence p tree key) (u : Evidence p other key) :
+    invoke (W := W) (some v) = invoke (some u) := by
+  have text := Option.some.inj (v.derived.symm.trans u.derived)
+  have same : dispatch (W := W) (some v) = dispatch (some u) := by
+    funext n callee this args s
+    simp only [dispatch, text, RecursiveSource.call_stock]
+  funext n
+  cases n <;> simp only [invoke, same]
+
+theorem run_stock (W : World) (d : Display) (n : Nat) (program : Program) :
     run (invoke (p := p) (tree := tree) (key := key) none) d n program =
-      runProgram World.probe d n program := by
+      runProgram W d n program := by
   have disabled (m : Nat) :
-      dispatch (p := p) (tree := tree) (key := key) none m = callFn m := by
+      dispatch (W := W) (p := p) (tree := tree) (key := key) none m = callFn m := by
     funext callee this args s
     simp only [dispatch, RecursiveSource.call_stock]
-  have same : invoke (p := p) (tree := tree) (key := key) none = callFn := by
+  have same : invoke (W := W) (p := p) (tree := tree) (key := key) none = callFn := by
     funext m callee this args
     cases m with
     | zero => rfl
@@ -146,7 +171,7 @@ def check (p : Plan) (tree : Readback) (key : SourcePresentation.Key) (fuel : Na
       (LinkedInput.installTemplates · p.final.templates) with
   | .error why => throw why
   | .ok program =>
-    let execute := run (invoke (some v)) p.final.startupDisplay fuel
+    let execute := run (invoke (W := World.probe) (some v)) p.final.startupDisplay fuel
     let ⟨state, left, right⟩ ← SourceEvidenceReplay.agree (execute p.initial.installed) (execute program)
     return ⟨v, state, left, by rw [Except.ok.inj (v.realized.installed.symm.trans hd)]; exact right⟩
 

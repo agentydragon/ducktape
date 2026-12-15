@@ -3216,7 +3216,10 @@ lean_proof_test(
     modules = ["Operations.StartupPresentation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupPresentation.Checked.normal",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_at",
         "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_exact",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_wrongOrigin",
+        "EsmSplit.Approaches.Operations.StartupPresentation.invoke_unique",
         "EsmSplit.Approaches.Operations.StartupPresentation.run_stock",
     ],
     deps = [":operations_startup_presentation"],
@@ -3246,6 +3249,51 @@ js_test(
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         "STARTUP_RUNNER": "$(rootpath :startup_presentation_runner)",
     },
+)
+
+lean_library(
+    name = "operations_shared_presentation",
+    testonly = True,
+    srcs = ["Operations/SharedPresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_move",
+        ":operations_source_replay_world",
+        ":operations_startup_presentation",
+    ],
+)
+
+lean_proof_test(
+    name = "shared_presentation_axioms_test",
+    modules = ["Operations.SharedPresentation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPresentation.check",
+        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.preserves",
+        "EsmSplit.Approaches.Operations.SharedPresentation.inspect",
+        "EsmSplit.Approaches.Operations.SharedPresentation.orderedReadback",
+        "EsmSplit.Approaches.Operations.SharedPresentation.stale",
+        "EsmSplit.Approaches.Operations.SharedPresentation.Client.reflection",
+    ],
+    deps = [":operations_shared_presentation"],
+)
+
+test_runner(
+    name = "shared_presentation_runner",
+    src = "Operations/SharedPresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_reference",
+        ":operations_shared_presentation",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "shared_presentation_test",
+    data = [":shared_presentation_runner"],
+    entry_point = "shared_presentation_test.mjs",
+    env = {"SHARED_RUNNER": "$(rootpath :shared_presentation_runner)"},
 )
 
 lean_library(

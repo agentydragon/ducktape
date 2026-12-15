@@ -58,7 +58,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       return accept
     let v ← IO.ofExcept (prepare p tree key)
     for program in [p.initial.installed, p.final.layout.installed] do
-      let execute := LiveClosureSource.run (invoke (some v))
+      let execute := LiveClosureSource.run (invoke (W := World.probe) (some v))
       let result := execute p.final.startupDisplay fuel program
       if kind == .wrong then
         let .unknown (.model "unverified startup receiver") _ := result |
@@ -68,7 +68,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     if kind == .wrong || kind == .fuel then return accept
     let witness ← IO.ofExcept checked
     if kind == .stale then
-      let stale := LiveClosureSource.run (invoke (some v)) [] fuel p.final.layout.installed
+      let stale := LiveClosureSource.run (invoke (W := World.probe) (some v)) [] fuel p.final.layout.installed
       let .unknown (.model "unverified startup receiver") _ := stale |
         throw (IO.userError "expected stale display refusal")
       return (SourceEvidenceReplay.agree (.ok () witness.state) stale).map fun _ => ()

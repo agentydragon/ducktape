@@ -97,7 +97,7 @@ theorem View.installed (v : View r mode name) :
   · obtain ⟨o, f, env, fields, h⟩ := keyAt_closure v.after
     exact ⟨c, o, f, env, fields, hc, vc, h⟩
 
-def authentic (s : State World.probe) : Bool :=
+def authentic {W : World} (s : State W) : Bool :=
   match s.objAt functionToString with
   | some method => match method.proxy, method.code with
     | none, some (.host id) => id == IntrinsicName.functionPrototypeToString

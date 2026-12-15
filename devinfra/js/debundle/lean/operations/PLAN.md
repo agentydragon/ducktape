@@ -217,9 +217,18 @@ JavaScript to the input under that same presentation and host policy.
 Matching the original observations requires realizing the original
 presentation or proving the differences cannot affect behavior.
 
-Today [bounded replay](Operations/SourceEvidenceReplay.lean) tests identical
-text only. Next, test changed text through [live dispatch](Operations/LiveClosureSource.lean),
-including aliases, getters, overrides and throws. Only the live intrinsic
+[SharedPresentation](Operations/SharedPresentation.lean) proves a test-only
+case for one ordinary function declaration in a fully decoded, ordered graph.
+It derives the final text from the accepted edits and checks the identifier
+and exact slice in the reread file. Both installations use the same display
+and [startup dispatcher](Operations/StartupPresentation.lean) in any world
+at any fuel. One completed or throwing source run with no pending jobs can
+then witness both reads on the live export. The [Node control](shared_presentation_test.mjs)
+checks a shadowed parameter, a branch on source text and a thrown TypeError.
+The stack label is a Node observation only.
+
+The dispatcher handles a returned call one helper below a const initializer.
+Extend this to more call sites, getters and multiple origins. Only the live intrinsic
 and a receiver of proven origin justify a source lookup. Keep native,
 opaque and host callables under their own contracts. Branches and key
 lookups must use the actual strings. The [opt-in reporter](README.md#diagnostic-frames-after-a-split)
