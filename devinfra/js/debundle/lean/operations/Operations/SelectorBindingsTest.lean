@@ -1,8 +1,9 @@
 module
 
+import Operations.DecisionSequence
+import Operations.MachineFamily
 import Operations.SelectorBindings
 import Operations.SelectorSpec
-import Operations.StartupTransfer
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import NativeJs.Input
@@ -46,13 +47,14 @@ private def reached {w} (result : Res w Unit) (refused : Bool) :
 private def exercise {initial existing mode input sources excluded attempts}
     {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
     {tree actual} (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = []) (proveSchedule : Bool) (answer : Request) (refused : Bool) (expected : Float) :
+    (full : input.standIns = [])
+    (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed)
+    (answer : Request) (refused : Bool) (expected : Float) :
     Except String Unit := do
   let d := plan.names.state.startupDisplay
   let w := host answer
   let [⟨original, member⟩] := initial.before.modules.attach | throw "expected one original"
   let l := (← checkLink initial.installed).forWorld w d
-  let r := (← checkLink plan.names.state.layout.installed).forWorld w d
   let ⟨output, read⟩ ← DisplayMove.result (actual >>= (LinkedInput.installTemplates · plan.names.state.templates))
   let out := (← checkLink output).forWorld w d
   let ⟨ids, names⟩ ← SelectorBindings.resolve l original.name "current" "send"
@@ -71,14 +73,8 @@ private def exercise {initial existing mode input sources excluded attempts}
   let [values, cell] := run.moves.attach | throw "expected both owners"
   let ⟨_name⟩ ← checkPin staged full v source pin cell
   if (checkPin staged full v source pin values).isOk then throw "accepted wrong callback owner"
-  if proveSchedule then
-    let some ⟨units⟩ := transferUnits [] l r 248 | throw "unproved schedule"
-    have same : beforeJobs w d 256 initial.installed =
-        beforeJobs w d 256 plan.names.state.layout.installed := by
-      simp only [beforeJobs, M.bind_apply, l.equation, r.equation]
-      exact units
-    have _proof := SelectorBindings.checkpoint staged full read l out member names same hit v
-    pure ()
+  have same := family.before w d 248
+  have _proof := SelectorBindings.checkpoint staged full read l out member names same hit v
   unless published == ids && v.value == .num expected do throw "changed export"
   let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
     | throw "missing accepted name"
@@ -101,7 +97,7 @@ private def exercise {initial existing mode input sources excluded attempts}
   if (reached (beforeJobs (host (.unknown "no answer")) d 256 initial.installed) false).isOk then
     throw "accepted unknown answer"
 
-private def suite (root out : System.FilePath) (source : String) (proveSchedule : Bool) : IO Unit := do
+private def suite (root out : System.FilePath) (source : String) (direct : Bool) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
   let .isTrue full := (inferInstance : Decidable (input.standIns = [])) | throw (IO.userError "partial input")
@@ -141,17 +137,20 @@ private def suite (root out : System.FilePath) (source : String) (proveSchedule 
       | throw "stale selector"
     let ⟨physical⟩ ← GraphRealization.check input initial final tree
     let ⟨staged⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ physical.decoded
-    exercise staged full proveSchedule (.done (.prim (.bool true))) false 7
-    exercise staged full proveSchedule (.done (.prim (.bool false))) false 2
-    exercise staged full proveSchedule (.throw (.prim (.str "refused"))) true 7)
+    let family ← MachineFamily.check initial.installed final.layout.installed
+    if direct then
+      let read := staged.installed full
+      let ⟨_all⟩ ← DecisionSequence.check staged full read family
+      pure ()
+    exercise staged full family (.done (.prim (.bool true))) false 7
+    exercise staged full family (.done (.prim (.bool false))) false 2
+    exercise staged full family (.throw (.prim (.str "refused"))) true 7)
 
 public def main (args : List String) : IO Unit := do
   let [root, out] := args | throw (IO.userError "expected fixture and output roots")
   let source ← IO.FS.readFile (System.FilePath.mk root / entry)
-  -- The open fixture exercises public resolution and both machine runs.
-  -- Local forwarders let the existing direct-call rule prove the transfer
-  -- too, while preserving the host requests and the noncontiguous moves.
-  suite root out source false
+  -- Check both schedules. Only the original has direct host call sites.
+  suite root out source true
   let forwarded := (source.replace "register(receive)" "save(receive)").replace "decide(grant)" "ask(grant)"
   suite root (System.FilePath.mk out / "forward") (forwarded ++
-    "\nfunction save(fn) { return register(fn); }\nfunction ask(n) { return decide(n); }\n") true
+    "\nfunction save(fn) { return register(fn); }\nfunction ask(n) { return decide(n); }\n") false
