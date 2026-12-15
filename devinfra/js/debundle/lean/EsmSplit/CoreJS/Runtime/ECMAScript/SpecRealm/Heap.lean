@@ -77,6 +77,12 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
+/-- Keep the runtime's established dispatch name for the modeled Array Iterator
+method while its object identity remains the spec table's intrinsic address. -/
+def dispatchIdentity : Id → Id
+  | "%ArrayIteratorPrototype.next%" => "ArrayIterator.prototype.next"
+  | id => id
+
 /-- A built-in function's `"length"` and `"name"` come first, as CreateBuiltinFunction defines them. -/
 def Object.toObj (o : Object) : Obj :=
   let props := o.properties.map Property.toEntry
@@ -86,13 +92,20 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host o.id),
+      code := some (.host (dispatchIdentity o.id)),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }
   | .boolean b => { base with kind := .primitiveWrapper (.bool b) }
   | .number bits => { base with kind := .primitiveWrapper (.num (Float.ofBits bits)) }
   | .array | .immutablePrototype => panic! s!"{o.id} needs its hand-written object (`aliases`)"
+
+/-- Materialize an aliased object from its spec row. Its address is still the
+reserved alias address, and references in the row resolve through `addr`. -/
+def materialize (id : Id) : Obj :=
+  match objects.find? (·.id == id) with
+  | some row => row.toObj
+  | none => panic! s!"no spec object {id}"
 
 /-- The objects at `freshBase` onward. -/
 def freshObjects : Array Obj :=

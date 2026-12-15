@@ -19,6 +19,24 @@ def main : IO Unit := do
   for o in SpecRealm.objects do
     let a := SpecRealm.addr o.id
     require (a.region == 0 && a.index < builtins.size) s!"{o.id} is outside the initial heap"
+  let arrayIterator := builtins[arrayIteratorProto.index]!
+  let arrayIteratorNextAddr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
+  let arrayIteratorNext := builtins[arrayIteratorNextAddr.index]!
+  require (arrayIterator.proto == some iteratorProto)
+    "%ArrayIteratorPrototype% must use the spec prototype link"
+  require (arrayIterator.props.lookup (.str "next") ==
+      some (Property.data (.obj arrayIteratorNextAddr) true false true))
+    "%ArrayIteratorPrototype%.next must reference its spec intrinsic object"
+  require (arrayIterator.props.lookup (.symbol (.wellKnown .toStringTag)) ==
+      some (Property.data (.str "Array Iterator") false false true))
+    "%ArrayIteratorPrototype% must retain its spec tag descriptor"
+  require (arrayIteratorNext.props.lookup (.str "name") ==
+      some (Property.data (.str "next") false false true))
+    "the saved Array Iterator next function must keep its spec name"
+  require (match arrayIteratorNext.code with
+      | some (.host "ArrayIterator.prototype.next") => true
+      | _ => false)
+    "the spec next function must retain its modeled host behavior"
   -- A fresh object's own keys are its row's, after a built-in function's "length" and "name".
   for o in SpecRealm.fresh do
     let obj := builtins[(SpecRealm.addr o.id).index]!

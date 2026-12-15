@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section
 
@@ -19,7 +20,7 @@ def NativeArrayIteration (s : State W) : Prop :=
   (∃ o, s.objAt arrayProto = some o ∧ o.proxy = none ∧
     o.props.lookup arrayIteratorKey = some (.data (.host "Array.prototype.values") true false true)) ∧
   (∃ o, s.objAt arrayIteratorProto = some o ∧ o.proxy = none ∧
-    o.props.lookup (.str "next") = some (.data (.host "ArrayIterator.prototype.next") true false true))
+    o.props.lookup (.str "next") = some (.data arrayIteratorNextValue true false true))
 
 theorem NativeArrayIteration.extend {s t : State W} (h : NativeArrayIteration s)
     (keep : ∀ a o, s.objAt a = some o → t.objAt a = some o) : NativeArrayIteration t := by
@@ -48,9 +49,12 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
   | some p, some q =>
     match hm : p.props.lookup arrayIteratorKey, hn : q.props.lookup (.str "next") with
     | some (.data (.host "Array.prototype.values") true false true),
-        some (.data (.host "ArrayIterator.prototype.next") true false true) =>
-      if ordinary : p.proxy = none ∧ q.proxy = none then
-        some ⟨⟨⟨p, hp, ordinary.1, hm⟩, ⟨q, hq, ordinary.2, hn⟩⟩⟩
+        some (.data (.obj next) true false true) =>
+      if hNext : next = arrayIteratorNextAddr then
+        if ordinary : p.proxy = none ∧ q.proxy = none then
+          some ⟨⟨⟨p, hp, ordinary.1, hm⟩,
+            ⟨q, hq, ordinary.2, by simpa [arrayIteratorNextValue, hNext] using hn⟩⟩⟩
+        else none
       else none
     | _, _ => none
   | _, _ => none
@@ -102,7 +106,8 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     simp only [getOrdinaryFromWith, M.bind_apply, found]
     rfl
   have next : checkArrayIteratorNext s = .ok () s := by
-    simp only [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]
+    simp [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, hn,
+      arrayIteratorNextValue]
     rfl
   simp only [getIterator, M.bind_apply, method, requireIteratorObject]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl

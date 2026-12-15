@@ -1727,7 +1727,10 @@ lean_library(
     name = "corejs_dense_array_spread",
     srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
     module_system = True,
-    deps = [":corejs_class_parents"],
+    deps = [
+        ":corejs_class_parents",
+        ":corejs_runtime_ecmascript_array_prototype",
+    ],
 )
 
 lean_library(
@@ -3296,7 +3299,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_prototype",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Prototype.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [
+        ":corejs_realm_layout",
+        ":corejs_runtime_ecmascript_spec_realm_heap",
+    ],
 )
 
 lean_library(
@@ -3632,7 +3638,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_snapshot",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Snapshot.lean"],
     module_system = True,
-    deps = [":corejs_runtime_object_properties"],
+    deps = [
+        ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_object_properties",
+    ],
 )
 
 lean_library(
@@ -4104,6 +4113,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_iterator",
+        ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_error_calls",
         ":module_order",
     ],
@@ -4309,6 +4319,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ClassOrigin",
         "EsmSplit.CoreJS.FactoryFrame",
         "EsmSplit.CoreJS.ClassParents",
+        "EsmSplit.CoreJS.DenseArraySpread",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
         "EsmSplit.CoreJS.Frame",
@@ -4343,6 +4354,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot",
         "EsmSplit.CoreJS.Schedule",
         "EsmSplit.CoreJS.Scope",
+        "EsmSplit.CoreJS.SetConstructorFrame",
         "EsmSplit.CoreJS.Split",
         "EsmSplit.CoreJS.StateMatch",
         "EsmSplit.CoreJS.StatementFrame",
@@ -4369,6 +4381,9 @@ lean_proof_test(
         "CoreJS.reachFrame_objectHasOwn",
         "CoreJS.reachFrame_readSet",
         "CoreJS.denseArrayIndices_bounded",
+        "CoreJS.DenseStringSnapshot.iterate",
+        "CoreJS.NativeArrayIteration.extend",
+        "CoreJS.NativeArrayIteration.ofProps",
         "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",
         "CoreJS.reachFrame_toWList",
@@ -4421,6 +4436,7 @@ lean_proof_test(
         "CoreJS.classParents_extends",
         "CoreJS.classParents_replay",
         "CoreJS.plainClassMembers_fieldInits",
+        "CoreJS.intrinsicSet_extends",
         "CoreJS.evalMembers_plain_keeps",
         "CoreJS.local_evalMembers_plain",
         "CoreJS.finishDerived_plain_keeps",
@@ -4573,6 +4589,7 @@ lean_proof_test(
         ":corejs_cell_footprint_examples",
         ":corejs_class_origin",
         ":corejs_class_parents",
+        ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",
         ":corejs_frame",
@@ -4603,6 +4620,7 @@ lean_proof_test(
         ":corejs_runtime_ecmascript_array_snapshot",
         ":corejs_schedule",
         ":corejs_scope",
+        ":corejs_set_constructor_frame",
         ":corejs_split",
         ":corejs_state_match",
         ":corejs_statement_frame",
