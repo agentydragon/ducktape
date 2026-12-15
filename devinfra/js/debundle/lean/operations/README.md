@@ -73,6 +73,13 @@ For other layouts the [shared machine fragment](../EsmSplit/CoreJS/MachineShared
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
+To find a unit in a minified bundle, read `unit.source.module` and take
+`text.slice(...unit.source.range)` in JavaScript. The optional range gives
+half-open UTF-16 offsets in that original file. For `const x = 1, y = 2;`,
+the second unit points to `y = 2`. Other statements use their full span.
+Synthetic units have no range. The same lookup works for the units in
+`refusal.scheduleFailure` and the exchange inventory below.
+
 Pass `--report-exchanges` to replay the entire adjacent exchange script when the
 layout reached that check and earned a weaker guarantee. In
 `allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
