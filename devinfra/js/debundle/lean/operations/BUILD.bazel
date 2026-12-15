@@ -311,6 +311,7 @@ lean_library(
     srcs = ["Operations/RegistrationFrame.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_kept_pivot",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_move_local",
@@ -328,6 +329,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
         "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.thrown",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.trans",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain?",
     ],
     deps = [":operations_registration_frame"],
 )
