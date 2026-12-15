@@ -39,7 +39,7 @@ func consumeActivity(ctx context.Context, client harnesshostpb.HarnessHostClient
 	// Only connection establishment and headers have a deadline; the event stream stays live.
 	headerTimeout := time.AfterFunc(timeout, cancel)
 	defer headerTimeout.Stop()
-	stream, err := client.WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{})
+	stream, err := client.WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{IncludeContinuation: true})
 	if err != nil {
 		return err
 	}

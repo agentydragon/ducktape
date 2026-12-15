@@ -152,21 +152,23 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 	if !owner.Central {
 		uid = owner.lease.Key[0]
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT session_id,spec,activity,activity_epoch::text FROM session WHERE $1 OR sandbox_uid=$2 ORDER BY session_id`, owner.Central, uid)
+	rows, err := tx.QueryContext(ctx, `SELECT session_id,spec,native_continuation,activity,activity_epoch::text FROM session WHERE $1 OR sandbox_uid=$2 ORDER BY session_id`, owner.Central, uid)
 	if err != nil {
 		return err
 	}
 	type candidate struct {
 		id       string
 		activity []byte
+		pin      []byte
+		harness  sessionpb.Harness
 		epoch    sql.NullString
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var id string
-		var specBytes, activity []byte
+		var specBytes, activity, pin []byte
 		var epoch sql.NullString
-		if err := rows.Scan(&id, &specBytes, &activity, &epoch); err != nil {
+		if err := rows.Scan(&id, &specBytes, &pin, &activity, &epoch); err != nil {
 			rows.Close()
 			return err
 		}
@@ -180,7 +182,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 			wanted = placement.CentralSampler
 		}
 		if placement.PlacementOf(spec) == wanted {
-			candidates = append(candidates, candidate{id, activity, epoch})
+			candidates = append(candidates, candidate{id: id, activity: activity, epoch: epoch, pin: pin, harness: spec.GetPlacement().GetEnvironmentHosted().GetHarness()})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -211,6 +213,34 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 			}
 			if update.GetSessionId() != row.id || !owner.Matches(update) {
 				return errors.New("HarnessHost Session does not match placement")
+			}
+			if pin := update.GetEnvironmentHosted().GetContinuation(); pin != nil {
+				// Never copy private identifiers into public SessionActivity.
+				update = proto.CloneOf(update)
+				update.GetEnvironmentHosted().Continuation = nil
+				uid, err := uuid.Parse(pin.HarnessStoreUid)
+				if err != nil || uid == uuid.Nil || uid.String() != pin.HarnessStoreUid || pin.Harness != row.harness {
+					return errors.New("invalid native continuation")
+				}
+				current := &harnesshostpb.NativeContinuation{}
+				if err := proto.Unmarshal(row.pin, current); err != nil {
+					return err
+				}
+				// A watch can fill in the first native ID, never replace the store or conversation.
+				if row.pin != nil && (current.HarnessStoreUid != pin.HarnessStoreUid || current.Harness != pin.Harness ||
+					(current.NativeSessionId != "" && current.NativeSessionId != pin.NativeSessionId)) {
+					activity.Kind = &dispatcherpb.SessionActivity_Unknown_{Unknown: &dispatcherpb.SessionActivity_Unknown{Reason: dispatcherpb.SessionActivity_Unknown_STREAM_LOST}}
+					break
+				}
+				if !proto.Equal(current, pin) {
+					data, err := proto.Marshal(pin)
+					if err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, `UPDATE session SET native_continuation=$2 WHERE session_id=$1`, row.id, data); err != nil {
+						return err
+					}
+				}
 			}
 			activity.Kind = &dispatcherpb.SessionActivity_Observed{Observed: update}
 		}

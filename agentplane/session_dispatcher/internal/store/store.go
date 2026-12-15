@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -239,6 +240,7 @@ type Dispatch struct {
 }
 
 type Session struct {
+	Continuation                       *harnesshostpb.NativeContinuation
 	ActivityLive                       bool
 	Activity                           []byte
 	Version                            int64
@@ -606,7 +608,7 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
 	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
 	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at, archived_at,
+	closed_at, archived_at, native_continuation,
 	(SELECT p.generation FROM session_placement p WHERE p.session_id=session.session_id
 	 AND p.environment_name=session.sandbox_name AND p.environment_uid=session.sandbox_uid)`
 
@@ -616,15 +618,21 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
-	var spec, blockerBytes, wakeBytes []byte
+	var spec, blockerBytes, wakeBytes, pin []byte
 	var service serviceProof
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
 		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
-		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &o.PlacementGeneration)
+		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &pin, &o.PlacementGeneration)
 	if err != nil {
 		return nil, err
+	}
+	if pin != nil {
+		o.Continuation = &harnesshostpb.NativeContinuation{}
+		if err := proto.Unmarshal(pin, o.Continuation); err != nil {
+			return nil, err
+		}
 	}
 	if identityName.Valid != identityUID.Valid {
 		return nil, errors.New("Session execution identity is incomplete")
