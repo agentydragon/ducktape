@@ -1238,16 +1238,16 @@ private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Al
     | _, _ => none
   | _ => none
 
-private def literalOrRecordUnit (u : LinkedUnit) : Bool :=
+private def aliasPartner (u : LinkedUnit) : Bool :=
   match u.stmt with
-  | .decl _ _ (.obj _) => true
+  | .decl _ _ (.obj _) | .decl _ _ (.func _) | .decl _ _ (.regexp _) => true
   | .decl _ _ e => e.isLiteral
   | _ => false
 
 /-- An initialized alias can cross a local initializer whose region cannot write the alias source. -/
 private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (literalOrRecordUnit b || closureUnit b)
+  guard (aliasPartner b)
   let alias ← alias? ready a
   if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true then
     let ⟨other⟩ ← uniform? ready b

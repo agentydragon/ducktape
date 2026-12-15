@@ -17,13 +17,10 @@ test("creating a reader captures the cell without observing the regex yet", asyn
   await checkCapture("const read = () => item; const item = /word/g; export { read, item };", 1);
 });
 
-test("aliasing a hoisted reader crosses a scalar but currently blocks a regex", async () => {
+test("aliasing a hoisted reader can cross a scalar or regex without invoking it", async () => {
   const prefix = "function get() { return item; } const read = get;";
   await checkCapture(prefix + " const item = 5; export { read, item };", 2);
-  // The alias never invokes get. This is a proof gap, unlike the eager read below.
-  const source = prefix + " const item = /word/g; export { read, item };";
-  const refused = refuseMove(source, [2]);
-  assert.match(refused.reason, /linked state already exposes the region/);
+  await checkCapture(prefix + " const item = /word/g; export { read, item };", 2);
 });
 
 test("an early call or write would change access to an uninitialized binding", () => {
