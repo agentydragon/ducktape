@@ -113,6 +113,22 @@ If lag rises, check wire-to-projection and the storage phases. A high completion
 lag alone can include network buffering. For a single thread, use the
 [journal matching procedure](stream_latency.md) to correlate exact attempts.
 
+## Automatic native recovery
+
+- `sampler_native_recoveries_total` counts committed automatic recovery boundaries after
+  uncertain native execution, including uncertain interrupt cleanup.
+- `sampler_native_recovery_abandonments_total` counts the records retired in those transactions by
+  `kind` (`intent`, `cell`, `process`). One effect may have both an intent and a handle.
+- `sampler_native_recovery_successful_turns_total` counts the first completed turn in a Session
+  after one or more such recoveries. The pending marker survives owner changes and interrupted or
+  failed turns. The three counters start when this instrumentation is deployed.
+- `sampler_blocked_sessions` counts all currently blocked Sessions, including preexisting blocks.
+
+All four instruments read committed PostgreSQL state. Each replica reports the same shared
+totals. Take the maximum across replicas for each series, grouping by `kind` for abandonments.
+The [Sampler dashboard](https://grafana.allegedly.works/d/agentplane) shows these totals and the
+current block count. Use the [recovery runbook](blocked_session_recovery.md) to investigate a block.
+
 ## History export backlog
 
 When `history_target` is configured, the Sampler exports these aggregate

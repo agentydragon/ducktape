@@ -13,6 +13,40 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
+func TestRecoveryMetrics(t *testing.T) {
+	provider, reader := metrics.New(t)
+	snapshot := RecoveryStats{
+		Recoveries: 2, SuccessfulTurns: 1, BlockedSessions: 5,
+		AbandonedIntents: 6, AbandonedCells: 3, AbandonedProcesses: 4,
+	}
+	registration, err := RegisterRecovery(provider.Meter("test"), func(context.Context) (RecoveryStats, error) {
+		return snapshot, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registration.Unregister()
+	instruments := metrics.Collect(t, reader)
+	abandonments := instruments["sampler_native_recovery_abandonments_total"].Data.(metricdata.Sum[int64])
+	delete(instruments, "sampler_native_recovery_abandonments_total")
+	want := map[string]int64{"intent": 6, "cell": 3, "process": 4}
+	for _, point := range abandonments.DataPoints {
+		kind, ok := point.Attributes.Value("kind")
+		if !ok || point.Attributes.Len() != 1 || want[kind.AsString()] != point.Value {
+			t.Fatalf("abandonments: unexpected sample %+v", point)
+		}
+		delete(want, kind.AsString())
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing abandonment samples: %v", want)
+	}
+	scalars := metrics.ScalarValues(t, instruments)
+	if scalars["sampler_native_recoveries_total"] != 2 || scalars["sampler_native_recovery_successful_turns_total"] != 1 ||
+		scalars["sampler_blocked_sessions"] != 5 {
+		t.Fatalf("unexpected recovery metrics: %v", scalars)
+	}
+}
+
 func TestJavaScriptSendJournal(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := t.Context()

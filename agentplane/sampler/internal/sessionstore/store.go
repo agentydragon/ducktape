@@ -75,6 +75,10 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 
 func (s *Store) DB() *sql.DB { return s.db }
 
+const sessionColumns = `id, conversation_id, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
+	source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
+	awaiting_native_recovery_turn`
+
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
 	return s.transactionWithTiming(ctx, operation, nil, nil, f)
 }
@@ -368,8 +372,7 @@ func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadIte
 			return nil, nil, err
 		}
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
-		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
@@ -381,8 +384,7 @@ func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, err
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
-		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
@@ -397,7 +399,7 @@ func scanSession(row rowScanner) (*Session, error) {
 	var setupState int32
 	err := row.Scan(&session.ID, &session.ConversationID, &session.OwnerKey, &session.Configuration,
 		&session.Model, &session.Effort, &session.SourceID, &cursor, &activeTurn, &activeCommand,
-		&session.WorkspacePrepared, &setupState, &session.SetupStarted, &session.Blocked, &blockedReason)
+		&session.WorkspacePrepared, &setupState, &session.SetupStarted, &session.Blocked, &blockedReason, &session.awaitingNativeRecoveryTurn)
 	if err != nil {
 		return nil, err
 	}

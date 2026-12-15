@@ -12,11 +12,23 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+func (s *Store) RecoveryStats(ctx context.Context) (samplermetrics.RecoveryStats, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	var stats samplermetrics.RecoveryStats
+	err := s.db.QueryRowContext(ctx, `SELECT recoveries, abandoned_intents, abandoned_cells, abandoned_processes,
+		successful_turns, (SELECT count(*) FROM sampler_session WHERE blocked)
+		FROM sampler_native_recovery_totals`).Scan(&stats.Recoveries, &stats.AbandonedIntents, &stats.AbandonedCells,
+		&stats.AbandonedProcesses, &stats.SuccessfulTurns, &stats.BlockedSessions)
+	return stats, err
+}
 
 const (
 	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Recreate required JavaScript state in a new exec cell before relying on it."
@@ -906,6 +918,12 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	}); err != nil {
 		return false, err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET recoveries=recoveries+1,
+		abandoned_intents=abandoned_intents+$1, abandoned_cells=abandoned_cells+$2, abandoned_processes=abandoned_processes+$3`,
+		len(intents), len(cells), len(processes)); err != nil {
+		return false, err
+	}
+	session.awaitingNativeRecoveryTurn = true
 	// Fence late completions before queued input can run on a fresh logical host.
 	if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET generation=generation+1,code_session_epoch=code_session_epoch+1,
 		code_host_instance=NULL,owner=NULL,lease_until=NULL WHERE id=$1`, conversation.ID); err != nil {

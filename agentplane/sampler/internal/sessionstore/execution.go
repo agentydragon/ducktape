@@ -165,9 +165,9 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 
 func persistSession(ctx context.Context, tx *sql.Tx, session *Session) error {
 	_, err := tx.ExecContext(ctx, `UPDATE sampler_session SET model=$2,effort=$3,active_turn=$4,active_command=$5,
-		workspace_prepared=$6,setup_state=$7,setup_started=$8,blocked=$9,blocked_reason=$10,cursor=$11 WHERE id=$1`,
+		workspace_prepared=$6,setup_state=$7,setup_started=$8,blocked=$9,blocked_reason=$10,cursor=$11,awaiting_native_recovery_turn=$12 WHERE id=$1`,
 		session.ID, session.Model, session.Effort, nullableString(session.ActiveTurn), nullableString(session.ActiveCommand),
-		session.WorkspacePrepared, int32(session.SetupState), session.SetupStarted, session.Blocked, nullableString(session.BlockedReason), session.Cursor)
+		session.WorkspacePrepared, int32(session.SetupState), session.SetupStarted, session.Blocked, nullableString(session.BlockedReason), session.Cursor, session.awaitingNativeRecoveryTurn)
 	return err
 }
 

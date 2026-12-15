@@ -100,8 +100,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, request.SessionId); err != nil {
 			return err
 		}
-		existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort,
-			source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+		existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 			FROM sampler_session WHERE id=$1`, request.SessionId))
 		if err == nil {
 			if existing.OwnerKey != ownerKey {
@@ -183,8 +182,7 @@ func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, 
 }
 
 func getSession(ctx context.Context, q protectionQueryer, id, ownerKey string) (*Session, error) {
-	session, err := scanSession(q.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort, source_id, cursor,
-		active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason FROM sampler_session WHERE id=$1`, id))
+	session, err := scanSession(q.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sampler_session WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}

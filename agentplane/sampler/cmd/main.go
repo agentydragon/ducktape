@@ -32,6 +32,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -118,6 +119,11 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("logs_directory", err)
 	}
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
+	recoveryMetrics, err := samplermetrics.RegisterRecovery(otel.Meter("agentplane/sampler/recovery"), store.RecoveryStats)
+	if err != nil {
+		return atStartupStage("recovery_metrics", err)
+	}
+	defer recoveryMetrics.Unregister()
 	if settings.HistoryTarget != "" {
 		registration, err := exportmetrics.Register(otel.Meter("agentplane/sampler/export"), func(ctx context.Context) (exportmetrics.Backlog, error) {
 			backlog, err := store.HistoryExportBacklog(ctx, settings.HistoryTarget)

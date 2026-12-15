@@ -9,6 +9,7 @@ go_library(
         "schema/0049_compressed_http_body.sql",
         "schema/0050_require_command_admission.sql",
         "schema/0051_journal_protection.sql",
+        "schema/0052_native_recovery_metrics.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

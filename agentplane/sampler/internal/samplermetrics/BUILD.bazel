@@ -4,6 +4,7 @@ go_library(
     name = "samplermetrics",
     srcs = [
         "metrics.go",
+        "recovery.go",
         "request.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics",

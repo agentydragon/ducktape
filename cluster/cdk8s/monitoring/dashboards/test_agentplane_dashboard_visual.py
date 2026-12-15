@@ -33,6 +33,7 @@ def _samples() -> str:
                 "sampler_pending_provider_events",
                 "sampler_history_export_pending_sessions",
                 "sampler_history_export_pending_entries",
+                "sampler_blocked_sessions",
                 "cnpg_backends_total",
                 "kube_pod_container_status_restarts_total",
             }:
@@ -177,6 +178,13 @@ def _samples() -> str:
     series("cnpg_backends_total", ns + ',datname="central_sampler",state="active"', 10)
     series("sampler_history_export_pending_sessions", job, 3)
     series("sampler_history_export_pending_entries", job, 27)
+    for instance in (active, idle):
+        labels = f'{job},instance="{instance}"'
+        series("sampler_native_recoveries_total", labels, 1, counter=True)
+        series("sampler_native_recovery_successful_turns_total", labels, 0.8, counter=True)
+        series("sampler_blocked_sessions", labels, 3)
+        for kind, total in [("intent", 3), ("cell", 2), ("process", 1)]:
+            series("sampler_native_recovery_abandonments_total", f'{labels},kind="{kind}"', total, counter=True)
     return "\n".join([*lines, "# EOF", ""])
 
 
@@ -234,6 +242,9 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
                 panel = page.get_by_role("region", name=title, exact=True)
                 await expect(panel.get_by_text(replica, exact=True)).to_be_visible()
         for title, legends in [
+            ("Automatic native recovery", ("Recoveries", "First successful turn")),
+            ("Abandonments during native recovery", ("intent", "cell", "process")),
+            ("Blocked Sampler Sessions", ("Blocked Sessions",)),
             ("Provider content rows · 5 min", ("working_set", "database")),
             ("Provider content · fraction of rows reused", ("Rows reused",)),
             ("Provider renders · cache reuse · 5 min", ("cold", "miss", "hit")),
