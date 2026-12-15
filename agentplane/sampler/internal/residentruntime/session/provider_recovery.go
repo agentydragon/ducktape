@@ -167,7 +167,8 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	expected := sessionstore.ProviderRequestIntent(frontier.Kind, connection, config).ProviderRequest
 	stored := frontier.ProviderRequest
 	if expected.API != stored.API || expected.Connection != stored.Connection || expected.ProviderModel != stored.ProviderModel ||
-		expected.Method != stored.Method || expected.URL != stored.URL || !maps.Equal(expected.Headers, stored.Headers) {
+		expected.Method != stored.Method || expected.URL != stored.URL || !maps.Equal(expected.Headers, stored.Headers) ||
+		samplersettings.ValidateExtraHeaders(stored.ExtraHeaders) != nil {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider route changed during recovery")
 	}
 	if !sessionstore.ProviderRequestProjectionMatches(config, stored) {
@@ -250,7 +251,7 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 }
 
 func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, adapter protocolAdapter,
-	wire []byte, compact bool,
+	wire []byte, extraHeaders map[string]string, compact bool,
 ) (*sampleResult, error) {
 	connection, err := r.settings.Connection(session.Model)
 	if err != nil {
@@ -268,6 +269,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(model))
 	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 	defer stop()
+	hooks.ExtraHeaders = extraHeaders
 	hooks.OmitHTTPBodyCapture = r.settings.SkipHTTPBodyCapture()
 	if n := r.settings.ProviderBatchEvents; n != nil {
 		hooks.BatchEvents = *n

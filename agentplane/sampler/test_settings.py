@@ -244,6 +244,28 @@ def test_provider_attempt_policy_overrides() -> None:
             Settings.model_validate({**settings_data(), **invalid})
 
 
+def test_model_extra_headers() -> None:
+    data = settings_data()
+    assert "extra_headers" not in Settings.model_validate(data).models["fixture-model"].model_dump()
+    model = data["models"]["fixture-model"]
+    model["extra_headers"] = {"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
+    assert Settings.model_validate(data).models["fixture-model"].model_dump()["extra_headers"] == model["extra_headers"]
+    for headers in (
+        {"Authorization": "secret"},
+        {"x-api-key": "secret"},
+        {"agentplane-delegation-bin": "actor"},
+        {"x-litellm-spend-logs-metadata": "actor"},
+        {"x-codex-beta-features": "override"},
+        {"content-type": "text/plain"},
+        {"bad name": "a"},
+        {"option": "trailing "},
+        {"option": "value\r\ninjected: value"},
+    ):
+        model["extra_headers"] = headers
+        with pytest.raises(ValidationError, match="extra_headers"):
+            Settings.model_validate(data)
+
+
 def test_model_response_header_timeout_validation() -> None:
     data = settings_data()
     data["models"]["fixture-model"]["response_header_timeout_seconds"] = 360

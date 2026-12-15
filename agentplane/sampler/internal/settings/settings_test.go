@@ -1437,3 +1437,23 @@ func TestProviderBatchSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraHeaders(t *testing.T) {
+	model := fixtureSettings().Models["test-model"]
+	model.ExtraHeaders = map[string]string{"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
+	if err := model.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Authorization", "authorization", "x-api-key", "cookie", "agentplane-delegation-bin", "x-agentplane-session-id", "x-litellm-spend-logs-metadata", "baggage", "connection", "content-length", "anthropic-beta", "x-codex-beta-features", "x-openai-internal-codex-responses-lite", "X-Codex-Exclude", "bad name"} {
+		model.ExtraHeaders = map[string]string{name: "sensitive"}
+		if err := model.Validate(); err == nil || strings.Contains(err.Error(), "sensitive") {
+			t.Errorf("invalid header %q: %v", name, err)
+		}
+	}
+	for _, value := range []string{"", " padded", "trailing ", "a\r\nb: c", "a\x00b"} {
+		model.ExtraHeaders = map[string]string{"option": value}
+		if err := model.Validate(); err == nil {
+			t.Errorf("accepted value %q", value)
+		}
+	}
+}

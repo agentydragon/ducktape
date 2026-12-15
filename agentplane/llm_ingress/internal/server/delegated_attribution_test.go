@@ -58,6 +58,7 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	server := serveIngressTestHandler(t, handler)
 	headers := delegatedHeaders(t, identity, sessionProvenance("00000000-0000-4000-8000-000000000077"))
 	headers.Del("Authorization")
+	headers.Set("x-codex-exclude", "tools,usage.attribution")
 	for _, tc := range []struct {
 		name, actor string
 		bearer      bool
@@ -123,6 +124,9 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	}
 	if forwarded[0].headers.Get(auth.DelegationMetadataKey) != "" || forwarded[0].headers.Get("Authorization") != "Bearer "+testBackendKey {
 		t.Fatalf("actor credential or envelope forwarded: %v", forwarded[0].headers)
+	}
+	if got := forwarded[0].headers.Get("x-codex-exclude"); got != "tools,usage.attribution" {
+		t.Fatalf("forwarded x-codex-exclude = %q", got)
 	}
 	verifiedBaggage, err := baggage.Parse(forwarded[0].headers.Get("baggage"))
 	if err != nil {

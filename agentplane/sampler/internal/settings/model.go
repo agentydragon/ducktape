@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,10 +43,43 @@ type ModelConfig struct {
 	AnthropicMessages            *anthropic.Config                 `json:"anthropic_messages,omitempty"`
 	ChatCompaction               *chatcompletions.CompactionConfig `json:"chat_compaction,omitempty"`
 	ExecEncoding                 protocol.ExecEncoding             `json:"exec_encoding"`
+	ExtraHeaders                 map[string]string                 `json:"extra_headers,omitempty"`
 	ReasoningEfforts             []string                          `json:"reasoning_efforts"`
 }
 
+// Extra headers are public request metadata. Reserve authentication, delegation,
+// tracing, HTTP framing and the provider adapters' own protocol headers.
+var (
+	extraHeaderName  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	extraHeaderValue = regexp.MustCompile(`^[ -~]+$`)
+)
+
+func ValidateExtraHeaders(headers map[string]string) error {
+	for name, value := range headers {
+		reserved := strings.HasPrefix(name, "x-agentplane-") || strings.HasPrefix(name, "agentplane-") ||
+			strings.HasPrefix(name, "x-litellm-") || strings.HasPrefix(name, "x-forwarded-")
+		switch name {
+		case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token", "x-access-token",
+			"host", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer", "transfer-encoding",
+			"content-type", "content-length", "content-encoding", "accept-encoding", "expect", "forwarded",
+			"traceparent", "tracestate", "baggage", "anthropic-version", "anthropic-beta",
+			"x-openai-internal-codex-responses-lite", "x-codex-beta-features":
+			reserved = true
+		}
+		if reserved || !extraHeaderName.MatchString(name) {
+			return invalidSetting("extra_headers", "expected a lowercase, non-reserved provider header name")
+		}
+		if !extraHeaderValue.MatchString(value) || strings.TrimSpace(value) != value {
+			return invalidSetting("extra_headers", "expected a nonempty printable ASCII value without surrounding whitespace")
+		}
+	}
+	return nil
+}
+
 func (c ModelConfig) Validate() error {
+	if err := ValidateExtraHeaders(c.ExtraHeaders); err != nil {
+		return err
+	}
 	if c.ResponseHeaderTimeoutSeconds != nil && (*c.ResponseHeaderTimeoutSeconds <= 0 || int64(*c.ResponseHeaderTimeoutSeconds) > maxExecutorInitializeTimeoutSeconds) {
 		return invalidSetting("response_header_timeout_seconds", "must be positive and fit in time.Duration")
 	}

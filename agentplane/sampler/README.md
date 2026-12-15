@@ -489,6 +489,7 @@ nested tools, executor, effect journal and History export.
     "native-code-model": {
       "connection": "responses-ingress",
       "provider_model": "native-code-model",
+      "extra_headers": { "x-codex-exclude": "tools,usage.attribution" },
       "api": "responses",
       "responses": { "dialect": "lite" },
       "exec_encoding": "freeform",
@@ -515,6 +516,21 @@ nested tools, executor, effect journal and History export.
   }
 }
 ```
+
+Each model may set `extra_headers` for sampling and compaction. The default is empty. Use lowercase
+names and printable ASCII values without surrounding whitespace. These headers appear in the
+ConfigMap, dispatch evidence and request inspection. Keep secrets in connection auth. Sampler
+reserves authentication, delegation, tracing, transport and adapter protocol headers. Retries
+reuse the headers committed with the request. Fresh requests, including those rebuilt after host
+loss, use the current route settings.
+
+The example asks Codex to omit echoed tool definitions and per-item attribution from the response.
+The request still supplies tools and Sampler still uses aggregate token counts. Proxies may filter
+headers and providers may ignore them. To check a route, stream the same Responses Lite request
+with and without the header, including one identifiable tool in `additional_tools`. Check the
+tool list in every response snapshot and `usage.attribution` in `response.completed`. Confirm the
+control contains both, the configured call omits both and the latter still has `usage.total_tokens`.
+Sampler records whatever the provider sends.
 
 The Go implementation separates native protocol adapters into `providers/anthropic/`, `providers/responses/`
 and `providers/chatcompletions/` packages. Each depends on `protocol/` for content, tool invocations,

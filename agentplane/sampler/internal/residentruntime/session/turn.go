@@ -248,7 +248,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	preparation := requestPreparation(config, session, metadata, false)
 	request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config)
 	policy := runtimeProviderAttemptPolicy(r.settings, config, frontier)
-	var step samplingStep
+	step := samplingStep{extraHeaders: request.ExtraHeaders}
 	if frontier != nil {
 		step.recovery = conversation.Transcript
 	}
@@ -257,6 +257,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	} else if frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionHostLoss {
 		step.id, step.wire, err = r.store.BeginSamplingAfterHostLoss(ctx, owner, session.ID, frontier.IntentID, request, preparation, policy)
 	} else {
+		step.extraHeaders = frontier.ProviderRequest.ExtraHeaders
 		step.id, step.wire, err = r.store.BeginSamplingRetry(ctx, owner, frontier.IntentID, policy)
 	}
 	if err != nil {
@@ -266,10 +267,11 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 }
 
 type samplingStep struct {
-	id       string
-	wire     []byte
-	snapshot *sessionstore.ProviderAttemptSnapshot
-	recovery protocol.Context // Only retries without a prepared snapshot use the read transcript.
+	extraHeaders map[string]string
+	id           string
+	wire         []byte
+	snapshot     *sessionstore.ProviderAttemptSnapshot
+	recovery     protocol.Context // Only retries without a prepared snapshot use the read transcript.
 }
 
 // Stay under controlledAdvance's interrupt subscription while successive
@@ -305,7 +307,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 	config := r.settings.Models[session.Model]
 	intentID, wire, snapshot := step.id, step.wire, step.snapshot
 	requestCtx := samplermetrics.WithRequest(ctx, intentID)
-	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, false)
+	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, step.extraHeaders, false)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +395,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),
 	}
-	var step samplingStep
+	step := samplingStep{extraHeaders: next.Request.ExtraHeaders}
 	step.id, step.wire, step.snapshot, err = r.store.FinishToolAndBeginSampling(ctx, owner, intentID, call, result, next)
 	if err != nil && (step.snapshot != nil || errors.As(err, new(*sessionstore.ProviderAdvanceReadError))) {
 		return samplingStep{}, &deferredProviderError{cause: err}

@@ -14,6 +14,12 @@ import (
 // body bytes. The caller owns status handling and closes the returned body.
 func Do(client *http.Client, request *http.Request, requestIDHeader string, sink protocol.EvidenceSink, hooks protocol.ProviderHooks) (*http.Response, error) {
 	ctx := request.Context()
+	for name, value := range hooks.ExtraHeaders {
+		if _, exists := request.Header[http.CanonicalHeaderKey(name)]; exists {
+			return nil, protocol.ErrInvalid
+		}
+		request.Header.Set(name, value)
+	}
 	samplermetrics.RequestStart(ctx)
 	// A failed evidence write may need to interrupt an overlapping body read.
 	transportCtx, cancel := context.WithCancel(ctx)

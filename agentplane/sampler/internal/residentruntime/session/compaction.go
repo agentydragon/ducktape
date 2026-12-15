@@ -66,17 +66,19 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	policy := runtimeProviderAttemptPolicy(r.settings, config, frontier)
 	var intentID string
 	var wire []byte
+	extraHeaders := request.ExtraHeaders
 	if frontier == nil {
 		intentID, wire, err = r.store.BeginCompaction(ctx, owner, request, original, plan.Preparation, policy)
 	} else if frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionHostLoss {
 		intentID, wire, err = r.store.BeginCompactionAfterHostLoss(ctx, owner, session.ID, frontier.IntentID, request, original, plan.Preparation, policy)
 	} else {
+		extraHeaders = frontier.ProviderRequest.ExtraHeaders
 		intentID, wire, err = r.store.BeginCompactionRetry(ctx, owner, frontier.IntentID, original, policy)
 	}
 	if err != nil {
 		return &deferredProviderError{cause: err}
 	}
-	result, err := r.sampleProvider(ctx, owner, session, intentID, adapter, wire, true)
+	result, err := r.sampleProvider(ctx, owner, session, intentID, adapter, wire, extraHeaders, true)
 	if err != nil {
 		return err
 	}
