@@ -29,6 +29,7 @@ resource "gitlab_group" "platform" {
   visibility_level = "private"
 }
 
+# GitLab uses a zero projects limit to disable personal-namespace project creation.
 resource "gitlab_user" "agentydragon" {
   name              = data.kubernetes_secret_v1.oidc.data["name"]
   username          = data.kubernetes_secret_v1.oidc.data["username"]
@@ -37,7 +38,7 @@ resource "gitlab_user" "agentydragon" {
   is_admin          = false
   can_create_group  = false
   skip_confirmation = true
-  projects_limit    = 0
+  projects_limit    = 100
 }
 
 resource "gitlab_user_identity" "agentydragon" {
