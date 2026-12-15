@@ -16,11 +16,6 @@ service EgressRules {
 
 message GetRulesRequest {}
 
-// An Identity in the proxy's policy namespace.
-message IdentitySubject {
-  string name = 1;
-}
-
 // Everything the sandbox may reach, as the proxy would decide it right now.
 message GetRulesResponse {
   // Whom this view is of.
