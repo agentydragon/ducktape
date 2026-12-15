@@ -249,27 +249,22 @@
           hostname,
           enableGui ? true,
           isNixOS ? false,
-          isK8sWorker ? false,
-          extraModules ? [ ],
         }:
         home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
 
-          modules =
-            sharedHmModules
-            ++ [
-              ./nix/home/hosts/${hostname}.nix
-              {
-                _module.args = hmCommonArgs // {
-                  inherit
-                    enableGui
-                    isNixOS
-                    isK8sWorker
-                    ;
-                };
-              }
-            ]
-            ++ extraModules;
+          modules = sharedHmModules ++ [
+            ./nix/home/hosts/${hostname}.nix
+            {
+              _module.args = hmCommonArgs // {
+                inherit
+                  enableGui
+                  isNixOS
+                  ;
+                isK8sWorker = false;
+              };
+            }
+          ];
         };
 
       mkNixos =
@@ -279,21 +274,12 @@
           # guests can keep their module beside the component's other recipes.
           hostModule ? ./nix/nixos/hosts/${hostname},
           username ? "agentydragon",
-          homeManagerHost ? hostname,
           hardwareModule ? null,
-          # Per-host nixpkgs/home-manager override; defaults to the shared inputs.
-          # The system's `pkgs` comes from `nixosSystem`'s own nixpkgs (base.nix
-          # sets allowUnfree; no module pins `nixpkgs.pkgs`).
-          # Defaults reference `inputs.*`, NOT the bare names — `nixpkgs ? nixpkgs`
-          # would self-reference the formal arg and infinitely recurse.
-          nixpkgs ? inputs.nixpkgs,
-          home-manager ? inputs.home-manager,
-          extraModules ? [ ],
           # Component guests can opt into package groups from the root flake.
           extraSpecialArgs ? { },
           # Inline home-manager config: if set, HM is activated during NixOS
-          # activation (no hm-bootstrap.nix needed). Requires the HM host
-          # config module path (e.g., ./nix/home/hosts/nixos-vm.nix).
+          # activation. `module` is the HM host config module path
+          # (e.g., ./nix/home/hosts/wyrm2.nix).
           inlineHomeManager ? null,
           # Whether to include home-manager at all. Bootstrap images set this
           # false to keep the closure tiny — the real host config takes over
@@ -319,7 +305,6 @@
               inputs
               hostname
               username
-              homeManagerHost
               ;
             inherit pkgsUnstable;
             # These project packages are passed only to hosts that opt into them.
@@ -369,8 +354,7 @@
               ]
             else
               [ ]
-          )
-          ++ extraModules;
+          );
         };
       inherit (pkgs) lib;
       ducktapePkgs = import ./nix/packages {
@@ -539,7 +523,6 @@
         wyrm2 = mkNixos {
           hostname = "wyrm2";
           username = "agentydragon";
-          homeManagerHost = "wyrm2";
           hardwareModule = ./nix/nixos/modules/vm-hardware.nix;
           inlineHomeManager = {
             enableGui = true;
