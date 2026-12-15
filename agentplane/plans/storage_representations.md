@@ -454,6 +454,27 @@ accounted for 152 KiB/s, `session_history` 78, `thread_history_summary` 56 and
 accounted for 68 and 66 KiB/s. These short-window rates include index writes
 and do not isolate the effects of packing.
 
+A longer sample from 21:07 to 22:52 UTC on December 15 showed higher write rates.
+The cluster generated 1,139 KiB/s with no counter resets. Database statement counters
+attributed 491 KiB/s to `sandbox_service`, 280 to Sampler, 55 to Notifications and 11 to
+Egress. The same top-100 comparison over 6,268 seconds gave the following rates.
+The rows are subsets of the database figures. They exclude cluster WAL that PostgreSQL
+does not attribute to those statements.
+
+| Database          | First table in statement | WAL KiB/s |
+| ----------------- | ------------------------ | --------: |
+| `sandbox_service` | `session_event`          |       192 |
+| `sandbox_service` | `session_history`        |        74 |
+| `sandbox_service` | `session_event_block`    |        70 |
+| `sandbox_service` | `thread_history_summary` |        57 |
+| `central_sampler` | `sampler_event`          |        86 |
+| `central_sampler` | `sampler_event_block`    |        85 |
+| `central_sampler` | `sampler_intent`         |        43 |
+
+At that rate the cluster generates 3.91 GiB of raw WAL per hour before archive compression
+and replication. Compare event and block writes together in the next controlled batching
+trial. The two windows had different traffic and cannot establish a regression.
+
 #### Why ordinary rows still churn
 
 The [Sampler exporter](../sampler/historyexport/exporter.go) reads the available prefix for
@@ -633,6 +654,46 @@ The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and ea
 | 102453   |                                   111.3 |                 1,157.4 |
 | 103656   |                                    78.6 |                    89.6 |
 | 103711   |                                    71.7 |                   228.4 |
+
+**December 15 follow-up, 22:53 UTC.** Moving one replica each of two Langfuse volumes
+to `102453` redistributed 31.25 GiB. All copies passed the post-move checks. The source
+servers [temporarily left the topology during deletion](https://github.com/agentydragon/ducktape/issues/24930#issuecomment-7752353123).
+Available space was then 90.3, 91.3 and 85.1 GiB in table order. The last disk still
+blocked the Job. Moving data alone cannot keep up with growth.
+
+SeaweedFS volume metrics at 22:53 UTC gave the following estimates across both copies.
+Subtract `deleted_bytes` from `normal` before comparing snapshots. Summing all disks
+cancels completed moves. A sample during a move can double-count the copy in transit.
+
+| Collection                | Live GiB | Change over 8 h | Change over 24 h | Change over 7 d |
+| ------------------------- | -------: | --------------: | ---------------: | --------------: |
+| Agentplane staging backup |    667.4 |           +16.0 |           +266.3 |          +445.6 |
+| Langfuse                  |  1,974.9 |           +14.4 |            +61.0 |          +352.8 |
+
+The staging bucket held about 334 GiB before replication. Its 24-hour increase includes
+a successful base backup. Do not extrapolate that burst as a steady WAL rate. At 22:52 UTC
+the primary reported 13,816 archived segments and 141 failures, most recently at 10:33 UTC.
+
+A filer listing at 23:02 UTC found 196.1 GiB in 20,633 WAL archive objects and completed
+bases of 57.7 GiB (December 13) and 79.1 GiB (December 15). December 14 had only backup
+metadata. Separately, 84 multipart parts totaling 1.68 GiB dated from that failed
+upload window. Verify the upload ID and inactivity through S3 before considering an abort.
+Keep recovery-window changes separate from multipart cleanup.
+
+**Competing demand from Langfuse.** The bucket held about 987 GiB before replication.
+Its only top-level prefix was `events/`. A metadata sample found objects from every month
+from June through December in two directory layouts. The bucket size gauge read 510, 396
+and 305 GiB at offsets of 30, 60 and 90 days. Those historical sizes show how much data
+was present then. They cannot establish how many of those objects still exist today.
+Only 0.11 GiB across replicas was already marked deleted, so vacuum alone offers little.
+
+The single Langfuse project had no retention period. In the deployed version,
+[the scheduler](https://github.com/langfuse/langfuse/blob/v4.91.0/worker/src/ee/dataRetention/handleDataRetentionSchedule.ts)
+requires an enterprise license and [the worker](https://github.com/langfuse/langfuse/blob/v4.91.0/worker/src/ee/dataRetention/handleDataRetentionProcessingJob.ts)
+coordinates deletion of logged ingestion objects and ClickHouse references. Before proposing
+a cutoff, inventory bytes by object age across both layouts and check which objects still
+support retries, replay and trace reads. Test retrieval on a disposable project after expiry.
+Keep exports and media outside any ingestion policy.
 
 Budget each disk through the next daily base backup. Include retained bases, live and
 [rewrite WAL](#wal-during-historical-cleanup), compression, replica placement and temporary
