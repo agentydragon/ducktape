@@ -142,6 +142,7 @@ lean_proof_test(
     required_theorems = [
         "Effects.callPatches_contains",
         "Effects.callPatches_mono",
+        "Effects.spreadArgs_patch",
         "Effects.legacyMatch_pair",
     ],
     deps = [":effects"],

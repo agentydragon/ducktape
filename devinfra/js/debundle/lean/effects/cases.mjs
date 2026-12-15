@@ -750,6 +750,53 @@ console.log(w);
     reorders: [{ order: [0, 1, 2, 4, 3, 5], behavior: "differs" }],
   },
   {
+    name: "an aliased Reflect.apply forwards an aliased intrinsic setter",
+    premises: {},
+    source: `
+function install() { const apply = Reflect.apply, set = Reflect.set; apply(set, null, [Array, "isArray", () => false]); }
+install();
+const result = Array.isArray([]);
+console.log(result);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs", stdoutDiffers: true }],
+  },
+  {
+    name: "Reflect.apply reads inherited indices on the list and calls with the explicit receiver",
+    premises: {},
+    source: `
+const receiver = {};
+const proto = { get 0() { return this.argument; } };
+const list = { __proto__: proto, argument: 9, length: 1 };
+function assign(value) { this.n = value; }
+Reflect.apply(assign, receiver, list);
+const result = receiver.n;
+console.log(result);
+`,
+    reorders: [
+      { order: [1, 0, 2, 3, 4, 5, 6], behavior: "same", accepted: true },
+      { order: [0, 1, 2, 3, 5, 4, 6], behavior: "differs", stdoutDiffers: true },
+    ],
+  },
+  {
+    name: "apply converts length and reads inherited indices even when the target ignores arguments",
+    premises: {},
+    source: `
+const meter = { length: 0, index: 0 };
+const proto = { get 0() { this.meter.index++; return 1; } };
+const list = { __proto__: proto, meter, length: { valueOf() { meter.length++; return 1; } } };
+function noop() {}
+Reflect.apply(noop, null, list);
+const indexed = meter.index;
+noop.apply(null, list);
+const converted = meter.length;
+console.log(indexed, converted);
+`,
+    reorders: [
+      { order: [0, 1, 2, 3, 5, 4, 6, 7, 8], behavior: "differs", stdoutDiffers: true },
+      { order: [0, 1, 2, 3, 4, 5, 7, 6, 8], behavior: "differs", stdoutDiffers: true },
+    ],
+  },
+  {
     name: "Reflect.apply",
     source: `
 const o = { n: 0 };

@@ -573,6 +573,17 @@ def fanOut : Nat :=
 def spreadArity : Nat :=
   16
 
+/-- Both spread and apply can put any of the joined elements in the first
+position inspected by `noteCallPatches`. Later formals reuse the last slot. -/
+def spreadArgs (elements : AV) := List.replicate spreadArity elements
+
+theorem spreadArgs_patch {heap : Array Obj} {method target p} {elements : AV}
+    {c : Nat} {ob : Obj} (mem : c ∈ elements.toList) (ref : c ≥ 2) (atCode : heap[c - 1]? = some ob)
+    (builtin : ob.kind = .builtin target) (patch : callPatch method target none = some p) :
+    p ∈ callPatches heap method ((spreadArgs elements).headD #[]) none := by
+  change p ∈ callPatches heap method elements none
+  exact callPatches_contains mem ref atCode builtin patch
+
 def widen (v : AV) : M AV := do
   if v.size ≤ avCap then
     return v
@@ -830,7 +841,7 @@ partial def worldValue (what : String) : M Unit :=
 /-- Read properties of `c` and its prototypes. A getter runs with the original receiver, which `Reflect.get` can
 supply separately from the lookup target. -/
 partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none)
-    (seen : List Nat := []) : M AV := do
+    (seen : List Nat := []) (arrayLike : Bool := false) : M AV := do
   let recv := receiver.getD #[c]
   if c == 0 then
     match key with
@@ -865,12 +876,19 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
       recBuiltinRead path key
     match key with
     | none =>
+      -- The standard Array and Object prototypes have no numeric properties.
+      -- Their reads are still recorded above for intrinsic invalidation.
+      if arrayLike && (path == "Array.prototype" || path == "Object.prototype") then return #[]
       -- Keep the world alternative. The extra unknown builtin follows copies
       -- of a computed member and lets noteCallPatches see its possible targets.
       if patchNamespace path then
         return AV.top.join (AV.ofObj (← builtinObj (path ++ ".*")))
       return AV.top
     | some k =>
+      -- [Array.prototype](https://tc39.es/ecma262/#sec-properties-of-the-array-prototype-object)
+      -- has an own numeric length. Keep the read above, but it cannot
+      -- introduce conversion hooks under the intrinsic premise.
+      if arrayLike && path == "Array.prototype" && k == "length" then return AV.prim
       let child := path ++ "." ++ k
       if path.startsWith "vendor:" then
         if (← get).prem.vendor.contains (child.drop 7).toString then
@@ -884,7 +902,7 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
           return AV.ofObj (← builtinObj pp)
         | none =>
           return #[]
-      else if table.contains child then
+      else if child == "Reflect.apply" || table.contains child then
         return AV.prim.join (AV.ofObj (← builtinObj child))
       -- the state of the environment: reading it is an effect, and the value is the world's
       else if path.startsWith "env:" then
@@ -967,7 +985,7 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
     | none, _ =>
       pure ()
     for p in ob.proto do
-      r := r.join (← getVal p key (some recv) (o :: seen))
+      r := r.join (← getVal p key (some recv) (o :: seen) arrayLike)
     return r
 partial def getAV (a : AV) (key : Option String) (receiver : Option AV := none) : M AV := do
   -- a value that is a primitive for certain has the prototype of a string, a number, a boolean, a symbol or a bigint; one
@@ -1430,16 +1448,44 @@ partial def callBuiltin (path : String) (thisV : AV) (args : List AV) (fr : Fr) 
       return AV.ofObj o
     | none =>
       return ← worldCall (thisV :: args)
-  -- `f.call(t, …)`, `f.apply(t, args)`, `f.bind(t, …)`: the receiver is the function
-  if path == "Function.prototype.call" || path == "Function.prototype.apply" then
-    -- a level of the call chain, or a value that holds this function would recurse for ever
-    if fr.depth ≥ maxDepth then
+  -- [Reflect.apply](https://tc39.es/ecma262/#sec-reflect.apply) takes its target
+  -- as the first argument; [Function.prototype.apply](https://tc39.es/ecma262/#sec-function.prototype.apply)
+  -- takes it from the receiver. Both test callability before accessing the list.
+  if path == "Function.prototype.call" || path == "Function.prototype.apply" || path == "Reflect.apply" then
+    tick
+    if (← isBroke) || fr.depth ≥ maxDepth then
+      -- A forwarding chain can conceal an intrinsic store even when the
+      -- immediate arguments are not themselves intrinsic objects.
+      patchIntrinsic path none "unresolved forwarding at the call limit"
       return ← worldCall (thisV :: args)
     let deeper : Fr := { fr with depth := fr.depth + 1 }
     if path == "Function.prototype.call" then
       return ← callAll thisV (args[0]?.getD #[]) (args.drop 1) false deeper site
-    let a ← contentsOf (args[1]?.getD #[])
-    return ← callAll thisV (args[0]?.getD #[]) (List.replicate spreadArity a) false deeper site
+    let reflect := path == "Reflect.apply"
+    let (target, rest) := if reflect then (args[0]?.getD #[], args.drop 1) else (thisV, args)
+    let fns ← hookFns target
+    if fns.isEmpty then
+      setWorld "apply of a non-callable target"
+      return #[]
+    let receiver := rest[0]?.getD #[]
+    let list := rest[1]?.getD #[]
+    -- [CreateListFromArrayLike](https://tc39.es/ecma262/#sec-createlistfromarraylike)
+    -- converts length before indexed Gets. As for spread, join all possible
+    -- positions, including inherited getters called on the original list.
+    -- Null/undefined contribute no object (empty list for Function.apply only).
+    let objects := list.filter (· != 0)
+    if objects.isEmpty then
+      if reflect then
+        setWorld "Reflect.apply requires an argument object"
+        return #[]
+      return ← callAll fns receiver [] false deeper site
+    for c in objects do
+      let length ← getVal c (some "length") (arrayLike := true)
+      convert [length] deeper (mixHash site 89)
+    let mut elements : AV := #[]
+    for c in objects do
+      elements := elements.join (← getVal c none (arrayLike := true))
+    return ← callAll fns receiver (spreadArgs elements) false deeper site
   if path == "Function.prototype.bind" then
     let o ←
       alloc (.bound thisV (args[0]?.getD #[]) (args.drop 1))
@@ -1817,7 +1863,7 @@ partial def evalArgs (fr : Fr) (args : Array Element) : M (List AV) := do
         rest := rest.join v
       else
         out := out ++ [v]
-  return if spread then out ++ List.replicate spreadArity rest else out
+  return if spread then out ++ spreadArgs rest else out
 /-- Whether the object or what it inherits holds a value under a key the analysis does not know. -/
 partial def mayHaveComputedKey (o : Nat) (seen : List Nat := []) : M Bool := do
   if seen.contains o then
