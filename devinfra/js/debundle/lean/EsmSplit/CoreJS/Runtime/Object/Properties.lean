@@ -73,12 +73,14 @@ JavaScript property miss: the world could not supply the value. -/
 inductive PropertyResult where
   | known (descriptor : Option Property)
   | missingBacking
+  | unobserved
 
 /-- [TypedArray [[GetOwnProperty]]](https://tc39.es/ecma262/#sec-typedarray-getownproperty).
 Invalid indices terminate the walk without asking for bytes. An in-bounds
 index requires evidence for that particular view in the current world. -/
 def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResult :=
   match o.props.lookup key with
+  | some .unobserved => some .unobserved
   | some p => some (.known (some p))
   | none =>
     match o.integerView, integerIndex key with
@@ -140,6 +142,7 @@ def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
     if hostConstructorLookup s a k then unknown "property lookup reaches a host constructor" s
     else match findProp s s.objectCount a k with
       | .known p => .ok p s
+      | .unobserved => unknown "unobserved own property" s
       | .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Forward one internal method when GetMethod can be resolved without a
@@ -196,10 +199,11 @@ def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Prop
   | some cur =>
     let e := d.enumerable.getD cur.enumerable
     let c := d.configurable.getD cur.configurable
-    if !cur.configurable && (d.configurable == some true || e != cur.enumerable) then
+    if !cur.configurable && cur != .unobserved && (d.configurable == some true || e != cur.enumerable) then
       pure none
     else
       match cur with
+      | .unobserved => throw (.unknown "defining an unobserved own property")
       | .data v w _ _ =>
         if isAccessor then
           pure
@@ -327,6 +331,7 @@ abbrev getOrdinaryFromWith {m : Type → Type} [Monad m] (sync : {α : Type} →
     pure .undef
   | some (.accessor getter ..) =>
     call getter base []
+  | some .unobserved => sync (unknown "unobserved own property")
   | some (.named key ..) =>
     return .str ((← sync getState).display.render key)
 
@@ -342,6 +347,7 @@ def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
     match propertyAt s o k with
     | none => .ok none s
     | some (.known p) => .ok p s
+    | some .unobserved => unknown "unobserved own property" s
     | some .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Synchronous [[GetOwnProperty]] for an already converted key. Forward
@@ -664,6 +670,7 @@ def deleteProp (base key : Val) : M W Val := do
     else match o.props.lookup k with
     | none =>
       pure (.bool true)
+    | some .unobserved => unknown "deleting an unobserved own property"
     | some p =>
       if p.configurable then
         writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
@@ -720,7 +727,8 @@ alias. A for-in level with no enumerable strings only contributes shadowing,
 which does not depend on the order of its keys. -/
 def getForKeyOrder (a : Addr) (forInLoop : Bool := false) : M W Obj := do
   let o ← getNonProxyObj a
-  if a == collectionProto .set &&
+  if o.hasUnobserved then unknown "unobserved own keys"
+  else if a == collectionProto .set &&
       (!forInLoop || o.props.any fun (key, prop) => key.string?.isSome && prop.enumerable) then
     unknown "Set.prototype own-key order is not modeled"
   else pure o
@@ -763,7 +771,7 @@ def readProxyKeys (call : Call W) (source : Addr) : Nat → Nat → M W (List Pr
 /-- The [[OwnPropertyKeys]] invariants (§10.5.11). For ordinary objects and arrays, props includes even
 non-enumerable keys such as array length. -/
 def checkProxyKeys (target : Obj) (keys : List PropertyKey) : Except Abort (List PropertyKey) := do
-  if target.integerView.isSome || target.code.isSome then
+  if target.hasUnobserved || target.integerView.isSome || target.code.isSome then
     throw (.unknown "unsupported Proxy ownKeys target")
   for (key, desc) in target.props do
     if (!target.extensible || !desc.configurable) && !keys.contains key then

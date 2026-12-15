@@ -745,6 +745,7 @@ private theorem reachFrame_readMapEntryProperty {r R cells A} (away : Away r R A
       change ReachFrame G r R cells A (SafeVal A)
         (unknown "Map entry Get requires an effectful accessor call")
       exact reachFrame_unknown r R cells A _ _
+    | unobserved => exact reachFrame_unknown r R cells A _ _
     | named name writable enumerable configurable =>
       change ReachFrame G r R cells A (SafeVal A) (unknown "Map entry Get reaches a named binding")
       exact reachFrame_unknown r R cells A _ _

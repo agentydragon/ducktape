@@ -269,6 +269,7 @@ def readMapEntryProperty (address : Addr) (key : String) : M W Val := do
   | some (.data value ..) => pure value
   | some (.accessor ..) => unknown "Map entry Get requires an effectful accessor call"
   | some (.named ..) => unknown "Map entry Get reaches a named binding"
+  | some .unobserved => unknown "unobserved own property"
 
 def readMapPair (entry : Val) : M W (SetKey × Val) := do
   let address ← match entry with

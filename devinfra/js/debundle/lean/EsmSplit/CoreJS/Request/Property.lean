@@ -195,7 +195,8 @@ private theorem propertyAt_nodes {s : State W} {o : Obj} {key p node}
     (found : propertyAt s o key = some (.known (some p))) (edge : node ∈ p.nodes) : node ∈ o.nodes := by
   unfold propertyAt at found
   split at found
-  · rename_i q h
+  · cases found
+  · rename_i q _ h
     cases found
     exact ownProperty_nodes h edge
   · split at found
@@ -349,7 +350,7 @@ theorem reachFrame_lookupProp {r R cells A} (away : Away r R A) {a : Addr} (ha :
     | none => exact ⟨by simp, hs⟩
     | some hitValue =>
       cases hitValue with
-      | missingBacking => exact hs
+      | missingBacking | unobserved => exact hs
       | known descriptor =>
         refine ⟨fun p hp => ?_, hs⟩
         subst descriptor
@@ -444,7 +445,7 @@ theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A
           apply framed
           intro node edge
           exact ownSafe node (ownProperty_nodes found (by simpa [Property.nodes] using edge))
-        | accessor | named => exact reachFrame_unknown r R cells A _ _
+        | accessor | named | unobserved => exact reachFrame_unknown r R cells A _ _
     · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_readDenseArrayWith {r R cells A α} (away : Away r R A)
@@ -500,6 +501,7 @@ private theorem reachFrame_getOrdinaryFrom {r R cells A} (away : Away r R A) (ca
         exact reachFrame_pure r R cells A (P := SafeVal A) Val.undef (by simp [SafeVal, Val.nodes])
       all_goals exact framed _ _ hg hb
     | named key => exact reachFrame_displayName key
+    | unobserved => exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
     {addr : Addr} (ha : A (.obj addr)) (k : PropertyKey) :
@@ -523,7 +525,7 @@ theorem reachFrame_readOwnProperty {r R cells A} (away : Away r R A)
     | none => exact ⟨by simp, hs⟩
     | some hit =>
       cases hit with
-      | missingBacking => exact hs
+      | missingBacking | unobserved => exact hs
       | known descriptor =>
         refine ⟨fun p found n edge => ?_, hs⟩
         subst descriptor
@@ -936,6 +938,7 @@ private theorem applyDesc_nodes {A : HeapNode → Prop} (d : Desc) (hd : SafeDes
   | some old =>
     have oldNodes := ho old rfl
     cases old with
+    | unobserved => cases h
     | data v w e c =>
       have vv : SafeVal A v := oldNodes
       simp [applyDesc, bind, Except.bind, pure, Except.pure] at h
@@ -1257,6 +1260,7 @@ theorem reachFrame_ordinarySetOutcome {r R cells A} (away : Away r R A) (call : 
   | some p =>
     have hp := accessible p rfl
     cases p with
+    | unobserved => exact define
     | data _ writable | named _ writable =>
       cases writable
       · exact reachFrame_pure r R cells A _ trivial
@@ -1390,6 +1394,7 @@ private theorem reachFrame_ordinarySetWithOutcome {r R cells A} (away : Away r R
   | some property =>
     have hp := accessible property rfl
     cases property with
+    | unobserved => exact define
     | data _ writable | named _ writable =>
       cases writable
       · exact reachFrame_pure r R cells A (P := fun _ => True)
@@ -2056,6 +2061,7 @@ private theorem descriptorObject_safe {A : HeapNode → Prop} (root : A (.obj ob
     rcases edge with rfl | edge
     · exact root
     · exact shownSafe n edge
+  case unobserved => subst n; exact root
 
 private theorem reachFrame_fromPropertyDescriptor {r R cells A}
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))

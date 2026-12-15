@@ -94,6 +94,7 @@ def Property.descriptorObject (p : Property) (shown : Val) : Obj :=
   let fields := match p with
     | .data v writable .. => [("value", v), ("writable", .bool writable)]
     | .accessor getter setter .. => [("get", getter), ("set", setter)]
+    | .unobserved => [] -- readOwnProperty stops before conversion.
     | .named _ writable .. => [("value", shown), ("writable", .bool writable)]
   let fields := fields ++ [("enumerable", .bool p.enumerable), ("configurable", .bool p.configurable)]
   { proto := some objectProto, props := fields.map fun (k, v) => (.str k, .data v true true true) }
