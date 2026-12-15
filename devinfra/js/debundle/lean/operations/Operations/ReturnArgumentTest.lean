@@ -69,6 +69,12 @@ private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
   let .unknown (.model "stale callable display") _ :=
       LiveClosureSource.run (invoke cert.view) [] 120 cert.candidate | throw (IO.userError "stale display accepted")
   let ⟨state, _, _⟩ ← IO.ofExcept (SourceEvidenceReplay.agree a b)
+  if control == "wrapper" then
+    let .ok linked _ := link cert.candidate (initialState World.probe cert.candidate.regions p.final.startupDisplay)
+      | throw (IO.userError "link failed")
+    let .str (.text text) ← exported linked state "result" | throw (IO.userError "missing result")
+    let .str (.text custom) ← exported linked state "custom" | throw (IO.userError "missing override")
+    return .ok (text ++ "|" ++ custom)
   let before ← origin cert state p.initial.installed
   let after ← origin cert state cert.candidate
   unless before == after do throw (IO.userError "export changed")
@@ -96,7 +102,7 @@ public def main (args : List String) : IO Unit := do
       IO.FS.writeFile (root / "result") result
       return .ok ()
     | .error why => return .error why
-  if control == "normal" then IO.ofExcept verdict
+  if control == "normal" || control == "wrapper" then IO.ofExcept verdict
   else
     let .error reason := verdict | throw (IO.userError "unexpected promotion")
     IO.FS.writeFile (root / "result") reason

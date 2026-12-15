@@ -12,7 +12,7 @@ variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
 /-- The binary site consumes the same tick as evalExpr. Both operands
 use stock evaluation. Only calls made during conversion get the reader. -/
-def binary (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
+@[expose] def binary (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
     (left right : Expr) : M W Val := do
   let x ← evalExpr n env left
   applyBinary (RecursiveSource.call source n) op x (← evalExpr n env right)
