@@ -349,8 +349,8 @@ def chart(app: App) -> Chart:
         ],
         values=_values(),
     )
-    # Generic because Flux has no receiver type for registry notifications. The filter keeps
-    # a push to one image from rescanning the others.
+    # Generic because Flux has no receiver type for registry notifications. No `filter`: Flux
+    # decodes only `application/json` bodies, and the registry sends its own events media type.
     Receiver(
         chart,
         "registry-receiver",
@@ -359,14 +359,7 @@ def chart(app: App) -> Chart:
             type=ReceiverSpecType.GENERIC,
             secret_ref=ReceiverSpecSecretRef(name=REGISTRY_WEBHOOK_SECRET),
             resources=[
-                ReceiverResource.image_repository(
-                    name,
-                    namespace=image_automation.NAMESPACE,
-                    filter=(
-                        "req.events.exists(e, e.action == 'push' && "
-                        f"e.target.repository == 'agentydragon/ducktape/{name}')"
-                    ),
-                )
+                ReceiverResource.image_repository(name, namespace=image_automation.NAMESPACE)
                 for name in image_automation.GITLAB_IMAGES
             ],
         ),

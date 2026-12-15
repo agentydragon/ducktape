@@ -311,7 +311,6 @@ metadata:
 spec:
   resources:
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.events.exists(e, e.action == 'push' && e.target.repository == 'agentydragon/ducktape/github-graphql-rate-exporter')
       kind: ImageRepository
       name: github-graphql-rate-exporter
       namespace: flux-system
