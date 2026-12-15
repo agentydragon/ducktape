@@ -119,8 +119,7 @@ def world (base : World) (keys : List String) : World where
 inherited key or writable scratch slot belongs to this set. -/
 def optionalHost (name : String) : Bool :=
   !eligible name &&
-    (["navigator", "document", "window", "process", "global", "self"].contains name ||
-      (name.startsWith "__" && name.contains '-' && name.endsWith "__"))
+    ["navigator", "document", "window", "process", "global", "self", "__core-js_shared__"].contains name
 
 /-- A separate reference condition, not an ambient binding promise.
 Reject writes through aliases as well as assignments of handed objects.

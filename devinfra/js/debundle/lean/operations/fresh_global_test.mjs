@@ -146,7 +146,7 @@ test("only the selected host name is missing in the isolated reference realm", (
   check(body, [...fresh, "--reference-absent-global", "document"], /typeof navigator/);
   assert.throws(() => runInNewContext("void navigator;"), { name: "ReferenceError" });
   check("void navigator;", absent, /host reference navigator/);
-  for (const key of ["JSON", "globalThis", "__cache", "toString", "anotherName"]) {
+  for (const key of ["JSON", "globalThis", "__cache", "toString", "anotherName", "__example-store__"]) {
     check(body, [...fresh, "--reference-absent-global", key], /optional host global/);
   }
   check(body, [...absent, "--reference-fresh-global", "navigator"], /private fresh global/);
@@ -178,14 +178,14 @@ test("explicitly absent realm aliases and private registry on a recovered global
   const flags = [
     ...isolated,
     permission,
-    ...["self", "global", "__example-store__"].flatMap((key) => ["--reference-absent-global", key]),
+    ...["self", "global", "__core-js_shared__"].flatMap((key) => ["--reference-absent-global", key]),
   ];
   const root = 'const root = Function("return this")();';
   const body =
     root +
     `
     if (typeof self !== "undefined" || typeof global !== "undefined") throw 1;
-    if ("__example-store__" in root || root["__example-store__"] !== undefined) throw 2;
+    if ("__core-js_shared__" in root || root["__core-js_shared__"] !== undefined) throw 2;
   `;
   runInNewContext(body);
   const out = check(body, flags);
@@ -199,8 +199,8 @@ test("explicitly absent realm aliases and private registry on a recovered global
   await entry.evaluate();
   assert.equal(entry.namespace.seed, 4);
   check(body, flags.slice(0, -2), /host|property/i);
-  check(root + 'root["__example-store__"] = 1;', flags, /host|property/i);
-  check('Object.prototype["__example-store__"] = 1;', flags, /absent global prototype/);
+  check(root + 'root["__core-js_shared__"] = 1;', flags, /host|property/i);
+  check('Object.prototype["__core-js_shared__"] = 1;', flags, /absent global prototype/);
   check("void self;", flags, /host reference self/);
 });
 

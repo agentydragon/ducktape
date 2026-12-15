@@ -1882,9 +1882,7 @@ Omitting compilation permission still stops a Function constructor call.
 For a clean realm that lacks an optional host global, use
 `--reference-absent-global NAME` (repeatable). This selects an absence
 condition for `navigator`, `window`, `document`, `process`, `global`, `self` or
-a private property key starting and ending in `__` and containing a hyphen
-(such as `__example-store__`) in the reference run only. The hyphen excludes
-standard identifiers and inherited legacy names such as `__proto__`.
+the exact property key `__core-js_shared__` in the reference run only.
 The verdict lists the selected names in `referenceAbsentGlobals`.
 Check the intended realm: a fresh Node VM context may lack `navigator`
 even when an ordinary Node ES module can read it.

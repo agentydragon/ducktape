@@ -84,26 +84,31 @@ const lodashHost = [
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
 const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
-const run = spawnSync(
-  process.env.OPERATIONS,
-  [
-    ...flags,
-    "--spec-config",
-    path.join(spec, "config.yaml"),
-    "--modules-root",
-    path.join(spec, "modules"),
-    "--chunk",
-    `main=${library}.mjs`,
-    input,
-    out,
-  ],
-  { encoding: "utf8" }
-);
-assert.ifError(run.error);
-assert.equal(run.status, library === "lodash" ? 1 : 0, run.stdout + run.stderr);
-const verdict = JSON.parse(run.stdout);
+function split(options, output, status) {
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [
+      ...options,
+      "--spec-config",
+      path.join(spec, "config.yaml"),
+      "--modules-root",
+      path.join(spec, "modules"),
+      "--chunk",
+      `main=${library}.mjs`,
+      input,
+      output,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, status, run.stdout + run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+const verdict = split(flags, out, library === "lodash" ? 1 : 0);
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.guarantee, "all-outcomes");
+let emitted = out;
 if (library === "lodash") {
   // Builtin function source is implementation-defined. The reference world
   // cannot supply it; even an exact movement proof must leave no output.
@@ -126,28 +131,35 @@ if (library === "lodash") {
   });
   assert.deepEqual(structuredClone(api.chunk([1, 2, 3], 2)), baseline.value.chunks);
   assert.deepEqual(structuredClone(api.groupBy([1, 2, 3], (n) => n % 2)), baseline.value.groups);
+
+  // Separate placement smoke only. Never use these files as strict output.
+  emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
+  const preview = split(["--placement-only"], emitted, 0);
+  assert.equal(preview.status, "accepted");
+  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.certificateStartup, undefined);
 } else {
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-
-  const entry = path.join(out, path.basename(input));
-  const observe = library === "zod" ? observeZodRealm : undefined;
-  const graph = await entryGraph(entry, { observe });
-  assert.ok(graph.modules.size > 1, "entry did not load a split");
-  if (library === "zod") {
-    assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.referenceErrorRealm, "node");
-    assert.equal(verdict.referenceStringCompilation, true);
-    assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
-    assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
-
-    const original = await entryGraph(input, { observe });
-    // Compare plain results across realms without requiring shared prototypes.
-    const expected = structuredClone(zodSmoke(original.api));
-    assert.deepEqual(expected, [{ name: "sample" }, false]);
-    assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
-    assert.deepEqual(baseline.value, expected);
-  }
-  // Also exercise ordinary Node ESM, separately from the isolated host promises.
-  assert.deepEqual(await smoke(library, entry), baseline);
 }
+
+const entry = path.join(emitted, path.basename(input));
+const observe = library === "zod" ? observeZodRealm : undefined;
+const graph = await entryGraph(entry, { observe });
+assert.ok(graph.modules.size > 1, "entry did not load a split");
+if (library === "zod") {
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.referenceErrorRealm, "node");
+  assert.equal(verdict.referenceStringCompilation, true);
+  assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
+  assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
+
+  const original = await entryGraph(input, { observe });
+  // Compare plain results across realms without requiring shared prototypes.
+  const expected = structuredClone(zodSmoke(original.api));
+  assert.deepEqual(expected, [{ name: "sample" }, false]);
+  assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
+  assert.deepEqual(baseline.value, expected);
+}
+// Also exercise ordinary Node ESM, separately from the isolated host promises.
+assert.deepEqual(await smoke(library, entry), baseline);
