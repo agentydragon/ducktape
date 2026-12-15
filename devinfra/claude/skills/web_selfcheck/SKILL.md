@@ -149,7 +149,7 @@ BuildBuddy invocation tags after a real `bbr` invocation.
 cd /home/user/ducktape
 START_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 TEST_BRANCH="selfcheck/$(date +%s)"
-TEST_FILE=/home/user/ducktape/selfcheck-tmp.txt   # kebab-case: avoids the filename-convention hook
+TEST_FILE=/home/user/ducktape/selfcheck-tmp.txt
 trap 'git checkout -q "$START_BRANCH"; git branch -D "$TEST_BRANCH" 2>/dev/null; rm -f "$TEST_FILE"' EXIT
 git checkout -q -b "$TEST_BRANCH"
 printf 'selfcheck %s\n' "$(date -Iseconds)" > "$TEST_FILE"
@@ -308,15 +308,9 @@ informationally; only flag if a workflow genuinely needs local Docker.
 These are not in SPEC.md but catch real-world failure modes. Include them
 in the report under a separate "Diagnostics" heading.
 
-**Before running D1/D2**, skim `devinfra/claude/docs/web-setup-debug.md`
-— the current runbook for `web_setup.sh` failures. It covers a stale cached
-setup-script URL, Nix local builds disabled (or a confusing assertion failure
-after build failures), non-deterministic hook release pins, and the Firecracker
-"pin drift on persistent rootfs" class. In particular, the
-**"Pin drift on persistent rootfs"** section explains why a container
-running for more than a day or two can silently have a stale `.#devtools`
-closure even though `web_setup.sh` re-runs every session, and gives the
-installed `claude-hook` diagnostic below.
+**Before running D1/D2**, skim `devinfra/claude/docs/web-setup-debug.md`,
+the runbook for `web_setup.sh` failures (known failure modes and their
+diagnostics).
 
 ### D1 — `web_setup.sh` freshness (web only)
 
@@ -347,30 +341,15 @@ commit; on a **shallow clone** (Claude Code web clones ~50 commits — check
 `.git/shallow`), it cannot be compared directly with Git history. The practical
 signal for a hook incompatibility is a schema error in `daemon.err.log`.
 
-**(b) Installed `.#devtools` closure is behind the pins** — on Firecracker web
-sessions with a persistent rootfs, `nix profile install` is a no-op when
-devtools is already installed, so the Rust dispatcher and Python statusline
-can remain at first-boot versions even though `nix/artifact-pins.json` moved
-forward. This is the class of failure described in `devinfra/claude/docs/web-setup-debug.md`
-"Pin drift on persistent rootfs". Typical symptom: silently missing env
+**(b) Installed `.#devtools` closure is behind the pins** — see "Pin Drift On
+Persistent Rootfs" in `devinfra/claude/docs/web-setup-debug.md` for the
+mechanism and its diagnostic commands. Typical symptom: silently missing env
 vars because `serde` ignores an unrecognized `profile.yaml` field.
 
 ```bash
-# (a) Pin in artifact-pins vs HEAD
-python3 -c "
-import json, re
-pins = json.load(open('/home/user/ducktape/nix/artifact-pins.json'))['pins']
-for name in ('claude-hook', 'claude-statusline'):
-    url = pins.get(name, {}).get('url', '')
-    m = re.search(re.escape(name) + r'-([0-9a-f]+)', url)
-    print(name + ':', m.group(1) if m else 'unknown')
-"
+# (a) Pin URLs (tag suffix = content digest) and recent source changes
+jq -r '.pins["claude-hook"].url, .pins["claude-statusline"].url' /home/user/ducktape/nix/artifact-pins.json
 git -C /home/user/ducktape log --oneline -5 -- devinfra/claude/ nix/artifact-pins.json
-
-# (b) Inspect the installed Rust dispatcher; its version is not the artifact digest.
-claude-hook --version
-# Check daemon.err.log for schema crashes that indicate drift
-tail -50 /tmp/claude-hd/*/daemon.err.log 2>/dev/null
 ```
 
 If (a) the pin is behind HEAD, diff the installed Nix store package
@@ -378,7 +357,7 @@ against the repo source for breaking changes (renamed classes, changed
 config paths, removed hooks). Check GitHub CI on `agentydragon/ducktape`:
 recent `release.yml` and `sync-pins.yml` runs on `devel`.
 
-If (b) the installed wheel is behind the pin, the remediation is to
+If (b) the installed closure is behind the pin, the remediation is to
 re-run `bash devinfra/claude/web_setup.sh` — but do **not** do this
 unprompted per the "observe only" rule above. Report the drift in the
 Issues section with exact commit SHAs and let the user decide.
@@ -409,7 +388,7 @@ Profile: <CLI/Web>    Summary: <healthy / degraded / broken>
 
 | ID  | Check                          | Status   | Detail                |
 | --- | ------------------------------ | -------- | --------------------- |
-| C1  | BUILDBUDDY_API_KEY valid       | OK/FAIL       | HTTP <code>           |
+| C1  | BUILDBUDDY_API_KEY present     | OK/FAIL       | len=<n>               |
 | C2  | GITHUB_TOKEN valid             | OK/FAIL       | login=...             |
 | C3  | bbr build trivial              | OK/FAIL       | ...                   |
 | C4  | bazelisk shim + session tag    | OK/FAIL       | ...                   |
