@@ -23,9 +23,10 @@ cover the other 83 module bindings, distinguishing helpers such as
 Review that mapping when updating the bundle digest. Parameters and local
 variables inside functions retain their minified spellings.
 
-Operations checks the proposed log with `--host-promise ecmascript`, assuming
-[stable ECMAScript globals and intrinsic reads](../../../operations/README.md#host-promises)
-including `Math`. Publication requires `all-outcomes` and certified normal
+Operations checks the proposed log in the
+[standalone ECMAScript realm](../../../operations/README.md#standalone-ecmascript-deployment).
+The bundle reads the realm's writable `Math` binding at startup.
+Publication requires `all-outcomes` and certified normal
 startup, including readback of the emitted files. The
 [rename contract](../../../operations/README.md#renaming-bindings) compares
 both programs under the selected spellings; observable function names can

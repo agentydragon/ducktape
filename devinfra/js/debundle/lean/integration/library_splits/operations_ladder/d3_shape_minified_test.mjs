@@ -45,6 +45,8 @@ function consume(api) {
 }
 
 const output = mkdtempSync(path.join(process.env.TEST_TMPDIR, "d3-min-"));
+const deployment = path.join(output, "deployment.json");
+writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
 const bundle = await buildD3Shape(output, { minify: true });
 const operations = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "operations.json");
 writeFileSync(operations, JSON.stringify(plan(bundle), null, 2));
@@ -54,7 +56,7 @@ const { verdict, graph } = await replay(
   bundle.source,
   "973c1fd1f377a635db39df5da0900c4a19c1ba7718a96a61cdee78074fac6702",
   consume,
-  { flags: ["--host-promise", "ecmascript"], operations, load: entryGraph }
+  { flags: ["--deployment", deployment], operations, load: entryGraph }
 );
 assert.equal(verdict.status, "accepted", verdict.reason);
 assert.ok(graph.modules.size > 1, "entry did not load a split");
