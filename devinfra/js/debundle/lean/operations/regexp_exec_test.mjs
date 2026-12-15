@@ -326,3 +326,60 @@ test("a moved global replacement leaves the overlapping delimiter for the next a
     { value: "<x|x😀><|aba>ba" }
   );
 });
+
+test("a captured start is tried before a negated class, only at offset zero", () => {
+  check(
+    "/(^|[^x])b/g",
+    `
+    const strip = "box".replace(re, "$1");
+    const tags = "bbbbxbab".replace(re, "<$1:$&:$$>");
+    if (strip !== "ox" || tags !== "<:b:$><b:bb:$>bxb<a:ab:$>" || re.lastIndex !== 0) throw 1;
+    export const result = [strip, tags];
+  `,
+    { result: ["ox", "<:b:$><b:bb:$>bxb<a:ab:$>"] }
+  );
+});
+
+test("the prefix captures a single original UTF-16 unit before the literal", () => {
+  for (const [pattern, text] of [
+    [/(^|[^\\])\^/g, "^q^\\^"],
+    [/(^|[^x\-y])ab/g, "zabxab-ababyab"],
+    [/(^|[^x])b/g, "😀b\nb"],
+  ]) {
+    const expected = text.replace(pattern, "[$1]");
+    check(
+      pattern.toString(),
+      `export const value = ${JSON.stringify(text)}.replace(re, "[$1]");
+       if (value !== ${JSON.stringify(expected)}) throw 1;`,
+      { value: expected }
+    );
+  }
+});
+
+test("unsupported prefix syntax, flags, templates and dirty instances still stop", () => {
+  for (const [pattern, replacement, setup = ""] of [
+    [/(^|[^a-z])b/g, "$1"],
+    [/(^|[^x])b+/g, "$1"],
+    [/(^|[^x])/g, "$1"],
+    [/(^|[^x])b/gm, "$1"],
+    [/(^|[^x])b/g, "$10"],
+    [/(^|[^x])b/g, "$1", "re.lastIndex = 1;"],
+  ]) {
+    check(
+      pattern.toString(),
+      `${setup} export const value = "miss".replace(re, "${replacement}");`,
+      { value: "miss" },
+      { refusal: /unimplemented host function String\.prototype\.replace/ }
+    );
+  }
+});
+
+test("a prefix scan counts its input bound in UTF-16 units even on a miss", () => {
+  const text = "😀".repeat(512) + "x";
+  check(
+    "/(^|[^x])b/g",
+    `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
+    { value: text },
+    { refusal: /unimplemented host function String\.prototype\.replace/ }
+  );
+});

@@ -13,6 +13,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Operations
+public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Replace
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Host.Properties
@@ -82,7 +83,9 @@ def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
   else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
 
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
-  if let some key := name.dropPrefix? "get TypedArray.prototype." then
+  if let some (text, search, replacement) := StringReplace.args? name this args then
+    StringReplace.run text search replacement
+  else if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
   else if regexpWordReplaceCall name this args then
     match args with
@@ -129,6 +132,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
     ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
+    (StringReplace.args? name this args).isSome ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)

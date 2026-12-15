@@ -211,6 +211,22 @@ const convert = `const saved = String;
   export const result = [text, current, original, saved(), saved(undefined)];`;
 split(convert, [0], ["42", "changed", "false", "", "undefined"]);
 
+// Replacing the method must affect both string and RegExp searches, even
+// after a successful call through the original method.
+split(
+  `const saved = String.prototype.replace;
+   const first = "ab".replace("a", "x");
+   String.prototype.replace = () => "override";
+   const plain = "ab".replace("a", "x");
+   const regex = "ab".replace(/ab/g, "y");
+   String.prototype.replace = saved;
+   const last = "ab".replace(/ab/g, "y");
+   if (first !== "xb" || plain !== "override" || regex !== "override" || last !== "y") throw "stale method";
+   export const result = [first, plain, regex, last];`,
+  [0],
+  ["xb", "override", "override", "y"]
+);
+
 for (const [expression, native, reason] of [
   [
     "new String(42)",

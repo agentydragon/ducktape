@@ -130,23 +130,25 @@ private theorem first_missed {choices input} (miss : first choices input = none)
 /-- A global replacement copies a unit only if all alternatives failed.
 Each hit consumes a nonempty prefix and expands the original template
 using just the winning alternative's capture, including an absent slot. -/
-inductive Replaced (choices : List Branch) (template : Units) : Units → Units → Prop where
-  | nil : Replaced choices template [] []
-  | miss {c tail out} (failed : ∀ b ∈ choices, attempt b (c :: tail) = none)
-      (rest : Replaced choices template tail out) : Replaced choices template (c :: tail) (c :: out)
-  | hit {input earlier b later piece out} {selected : Hit}
-      (order : choices = earlier ++ b :: later)
-      (failed : ∀ skipped ∈ earlier, attempt skipped input = none)
-      (found : attempt b input = some selected)
-      (progress : selected.matched ≠ []) (split : input = selected.matched ++ selected.rest)
+inductive Replaced (choices : Choices) (template : Units) : Bool → Units → Units → Prop where
+  | nil {initial} : Replaced choices template initial [] []
+  | miss {initial c tail out} (failed : ∀ b ∈ choices initial c, attempt b (c :: tail) = none)
+      (rest : Replaced choices template false tail out) :
+      Replaced choices template initial (c :: tail) (c :: out)
+  | hit {initial c tail earlier b later piece out} {selected : Hit}
+      (order : choices initial c = earlier ++ b :: later)
+      (failed : ∀ skipped ∈ earlier, attempt skipped (c :: tail) = none)
+      (found : attempt b (c :: tail) = some selected)
+      (progress : selected.matched ≠ []) (split : c :: tail = selected.matched ++ selected.rest)
       (sub : RegExpSubstitution.Expansion true selected.matched b.slot template piece)
-      (rest : Replaced choices template selected.rest out) :
-      Replaced choices template input (piece ++ out)
+      (rest : Replaced choices template false selected.rest out) :
+      Replaced choices template initial (c :: tail) (piece ++ out)
 
-private theorem scan_correct {choices template parts n input output}
+private theorem scan_correct {choices template parts n initial input output}
     (parsed : RegExpSubstitution.parse true template = some parts)
-    (ok : scan choices parts n input = some output) : Replaced choices template input output := by
-  induction n generalizing input output with
+    (ok : scan choices parts n initial input = some output) :
+    Replaced choices template initial input output := by
+  induction n generalizing initial input output with
   | zero =>
     cases input <;> simp [scan] at ok
     subst output
@@ -158,16 +160,16 @@ private theorem scan_correct {choices template parts n input output}
       subst output
       exact .nil
     | cons c tail =>
-      cases h : first choices (c :: tail) with
+      cases h : first (choices initial c) (c :: tail) with
       | none =>
-        cases next : scan choices parts n tail with
+        cases next : scan choices parts n false tail with
         | none => simp [scan, h, next] at ok
         | some out =>
           simp [scan, h, next] at ok
           subst output
           exact .miss (first_missed h) (ih next)
       | some selected =>
-        cases next : scan choices parts n selected.rest with
+        cases next : scan choices parts n false selected.rest with
         | none => simp [scan, h, next] at ok
         | some out =>
           simp [scan, h, next] at ok
@@ -178,6 +180,24 @@ private theorem scan_correct {choices template parts n input output}
           exact .hit order failed found progress split
             (RegExpSubstitution.expand_correct parsed _ _) (ih next)
 
+private theorem replaceWith_correct {choices bound} {text replacement result : JSString}
+    (replaced : replaceWith choices bound text replacement = some result) :
+    Replaced choices replacement.units true text.units result.units := by
+  cases parsed : RegExpSubstitution.parse true replacement.units with
+  | none => simp [replaceWith, guard, parsed] at replaced
+  | some parts =>
+    cases scanned : scan choices parts text.units.length true text.units with
+    | none => simp [replaceWith, guard, parsed, scanned] at replaced
+    | some output =>
+      by_cases within : (text.units.length ≤ 1024 ∧ replacement.units.length ≤ 256) ∧
+          bound ≤ 1048576
+      · simp [replaceWith, guard, within, parsed, scanned] at replaced
+        subst result
+        rw [JSString.units_ofUnits]
+        exact scan_correct parsed scanned
+      · simp [replaceWith, guard, within, parsed, scanned] at replaced
+        cases replaced
+
 /-- Recover ordered non-overlapping matches from the actual evaluator result. -/
 theorem replace_correct {obj proto : Obj} {rx : RegExpData} {choices}
     {text replacement result : JSString} {write : Bool}
@@ -185,24 +205,23 @@ theorem replace_correct {obj proto : Obj} {rx : RegExpData} {choices}
     (matcher : compile rx.pattern = some choices)
     (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
     write = true ∧
-    Replaced choices replacement.units text.units result.units := by
+    Replaced (fun _ _ => choices) replacement.units true text.units result.units := by
   obtain ⟨written, _, replaced⟩ := RegExpSubstitution.guarded_global slots global ok
-  refine ⟨written, ?_⟩
   rw [RegExpData.replaceString_capture global multi matcher] at replaced
-  cases parsed : RegExpSubstitution.parse true replacement.units with
-  | none => simp [replace, guard, parsed] at replaced
-  | some parts =>
-    cases scanned : scan choices parts text.units.length text.units with
-    | none => simp [replace, guard, parsed, scanned] at replaced
-    | some output =>
-      by_cases within : (text.units.length ≤ 1024 ∧ replacement.units.length ≤ 256) ∧
-          searchBound choices text.units.length ≤ 1048576
-      · simp [replace, guard, within, parsed, scanned] at replaced
-        subst result
-        rw [JSString.units_ofUnits]
-        exact scan_correct parsed scanned
-      · simp [replace, guard, within, parsed, scanned] at replaced
-        cases replaced
+  exact ⟨written, replaceWith_correct replaced⟩
+
+/-- Only the first search position admits the start alternative. Both
+a skipped unit and a successful match disable it for the entire suffix. -/
+theorem prefix_correct {obj proto : Obj} {rx : RegExpData} {excluded fixed}
+    {text replacement result : JSString} {write : Bool}
+    (slots : obj.regexp = some rx) (global : rx.flags = "g") (multi : literalMatchUnits rx.pattern = none)
+    (ordinary : compile rx.pattern = none) (matcher : prefix? rx.pattern = some (excluded, fixed))
+    (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
+    write = true ∧
+    Replaced (prefixChoices excluded fixed) replacement.units true text.units result.units := by
+  obtain ⟨written, _, replaced⟩ := RegExpSubstitution.guarded_global slots global ok
+  rw [RegExpData.replaceString_prefix global multi ordinary matcher] at replaced
+  exact ⟨written, replaceWith_correct replaced⟩
 
 /-- Any refusal, including a malformed template on a miss, leaves
 dispatch with the world before the intrinsic can write lastIndex. -/
@@ -221,7 +240,7 @@ would succeed without any lazy search. -/
 theorem over_budget {choices} {text replacement : JSString}
     (over : 1048576 < searchBound choices text.units.length) :
     replace choices text replacement = none := by
-  simp [replace, guard, Nat.not_le.mpr over]
+  simp [replace, replaceWith, guard, Nat.not_le.mpr over]
 
 end CoreJS.RegExpCapture
 

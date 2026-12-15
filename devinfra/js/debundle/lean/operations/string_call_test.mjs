@@ -5,14 +5,16 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-function run(text, status, extraFlags = []) {
+const nodeErrors = ["--reference-error-realm", "node"];
+
+function run(text, status, extraFlags = nodeErrors) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "string-"));
   const entry = path.join(root, "entry.mjs");
   const log = path.join(root, "moves.json");
   const out = path.join(root, "out");
   writeFileSync(entry, text);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "value.mjs", units: [0] }]));
-  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const flags = ["--host-promise", "ecmascript"];
   const child = spawnSync(process.env.OPERATIONS, [...flags, ...extraFlags, entry, log, out], { encoding: "utf8" });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
@@ -23,12 +25,50 @@ function run(text, status, extraFlags = []) {
   return { verdict, entry: pathToFileURL(entry), emitted: pathToFileURL(path.join(out, "entry.mjs")) };
 }
 
-async function certified(body, expected) {
-  const { verdict, entry, emitted } = run("const a = 2; " + body, 0);
+async function certified(body, expected, extraFlags) {
+  const { verdict, entry, emitted } = run("const a = 2; " + body, 0, extraFlags);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { world: "reference", end: "normal", candidateCertifiedNormal: true });
   for (const url of [entry, emitted]) assert.deepEqual({ ...(await import(url)) }, expected);
 }
+
+test("primitive replace matches once by UTF-16 unit and expands string substitutions", async () => {
+  const cases = [
+    ["hello", "h", "y"],
+    ["ababa", "aba", "X"],
+    ["same", "none", "new"],
+    ["", "", "first"],
+    ["abc", "", "$&-$'"],
+    ["abc", "b", "$`|$&|$'|$$|$1|$<tag>|$$&|$"],
+    ["a🌱b", "\ud83c", "x"],
+    ["a🌱b", "\udf31", ""],
+    ["😀", "😀", "\udfff"],
+  ];
+  const statements = cases.map(([text, search, replacement], i) => {
+    const quote = JSON.stringify;
+    const expected = text.replace(search, replacement);
+    return `if (${quote(text)}.replace(${quote(search)}, ${quote(replacement)}) !== ${quote(expected)}) throw ${i};`;
+  });
+  await certified(
+    statements.join("\n") + 'export const result = "hello".replace("h", "y"); export { a };',
+    { result: "yello", a: 2 },
+    []
+  );
+});
+
+test("primitive replace declines inherited hooks, callbacks, coercion and excessive work", () => {
+  for (const body of [
+    'Object.prototype[Symbol.replace] = function () { return "hook"; }; "abc".replace("a", "x");',
+    '"abc".replace({ [Symbol.replace]() { return "hook"; } }, "x");',
+    '"abc".replace("a", () => "x");',
+    '"abc".replace("a", { toString() { return "x"; } });',
+    `"${"a".repeat(1024)}".replace("${"b".repeat(1024)}", "x");`,
+    `"${"a".repeat(256)}b".replace("b", "${"$`".repeat(256)}");`,
+  ]) {
+    const { verdict } = run(`const a = 2; ${body} export { a };`, 1, []);
+    assert.equal(verdict.reference.end, "stopped");
+  }
+});
 
 test("a real alias converts exact primitives and distinguishes absent from undefined", async () => {
   await certified(
@@ -222,6 +262,7 @@ test("unobserved stack properties cannot be mistaken for absent properties", () 
 
 test("native freeze reaches the unobserved stack descriptor", () => {
   stopped("const error = new TypeError(String(a)); Object.freeze(error);", /freezing unobserved own properties/, [
+    ...nodeErrors,
     "--host-promise",
     "native-object-freeze",
   ]);
