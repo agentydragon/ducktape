@@ -1,5 +1,6 @@
 module
 
+public import Operations.EffectBridge
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -237,13 +238,38 @@ theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
   ((write? u).map (·.effect n s)) <|> ((reachedWrite? n s u).map (·.effect))
 
-private def independent? (a b : LinkedUnit) (n : Nat) (s : State w) :
+/-- Lift the structural non-conflict rule to the suspending machine.
+The two LocalEffects supply the actual step at the reached state. -/
+theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
+    (x : LocalEffect a n s) (y : LocalEffect b n s)
+    (left : EffectBridge.Covers B i a x.cell x.reads)
+    (right : EffectBridge.Covers B j b y.cell y.reads)
+    (linked : EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j))
+    (clear : B.conflict i j = false) :
+    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s :=
+  commuteIndependent x y (EffectBridge.separate left right linked clear)
+
+private def checkRows? (B : UnitSummaries) (i j : Nat)
+    (x : LocalEffect a n s) (y : LocalEffect b n s) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  if ok : EffectBridge.Covers B i a x.cell x.reads ∧ EffectBridge.Covers B j b y.cell y.reads ∧
+      EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j) ∧ B.conflict i j = false then
+    return ⟨commuteFootprints B i j x y ok.1 ok.2.1 ok.2.2.1 ok.2.2.2⟩
+  else none
+
+private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
   let x ← effect? n s a
   let y ← effect? n s b
-  if safe : Independent x y then return ⟨commuteIndependent x y safe⟩
-  else none
+  if let some B := rows then
+    checkRows? B a.id b.id x y
+  else
+    if a.env.vars == b.env.vars then
+      if let (some left, some right) := (EffectBridge.derive? a.stmt, EffectBridge.derive? b.stmt) then
+        return ← checkRows? [left, right] 0 1 x y
+    if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
 /-- Only the two exchanged units have to be total. The surrounding
 schedule can suspend, throw, stop or leave work in the FIFO. -/
@@ -311,7 +337,7 @@ private theorem reachedSwapAt {us next pre tail : List LinkedUnit} {a b : Linked
   simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
     append (n+8) [b, a] tail, pair]
 
-private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
+private def replayAt (rows : Option UnitSummaries) (n : Nat) (initial : State w) (us : List LinkedUnit) :
     List Nat → Option (Σ out : List LinkedUnit,
       PLift (Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) out initial))
   | [] => some ⟨us, ⟨rfl⟩⟩
@@ -323,6 +349,7 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
       let step : Option (PLift (Machine.runUnits true (n+8) us initial =
           Machine.runUnits true (n+8) next initial)) :=
         (do
+          guard rows.isNone
           let x ← write? a
           let y ← write? b
           if different : x.cell ≠ y.cell then
@@ -335,7 +362,7 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
         (do
           match ran : Machine.runUnits true (n+8) pre initial with
           | .ok () reached =>
-            let ⟨pair⟩ ← independent? a b n reached
+            let ⟨pair⟩ ← independent? rows a b n reached
             have left : us = pre ++ ([a, b] ++ tail) := by
               have cut := List.take_append_drop index us
               rw [split] at cut
@@ -344,7 +371,7 @@ private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
             return ⟨reachedSwapAt ran pair left right⟩
           | _ => none)
       let ⟨step⟩ ← step
-      let ⟨out, ⟨more⟩⟩ ← replayAt n initial next rest
+      let ⟨out, ⟨more⟩⟩ ← replayAt rows n initial next rest
       return ⟨out, ⟨step.trans more⟩⟩
     | _ => none
 /-- Replay adjacent exchanges at one concrete start state. Literal writes
@@ -352,13 +379,26 @@ commute for every state. Conditional steps check both effects in the state
 reached by the current prefix, including the live inputs and any required code.
 Each checked step is composed with the rest of the script before the final
 capture and scope checks are applied. -/
-def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
+private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) := do
   let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
-  let ⟨out, ⟨steps⟩⟩ ← replayAt n initial us script
+  let ⟨out, ⟨steps⟩⟩ ← replayAt rows n initial us script
   let ⟨same, compatible⟩ ← finalMatch? out vs
   return ⟨steps.trans (congrFun (OrderedMachine.run_same same compatible n) initial)⟩
+
+/-- Check every crossing against the supplied rows, indexed by source
+unit id. Even a literal pair must pass the summary and conflict checks.
+Unchanged units are not certified. The result is equality of the complete
+machine executions at this initial state and bound. -/
+def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
+    (n : Nat) (initial : State w) :=
+  schedule? (some rows) us vs n initial
+
+/-- Infer summaries for reached lexical exchanges within a common scope.
+Retain the universal literal fast path and concrete cross-scope/call proofs. -/
+def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
+  schedule? none us vs n initial
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
