@@ -73,8 +73,8 @@ def checkWriter (c : Cells) (slot : Nat) (s : State w) (failure : String) :
   let ⟨keeps⟩ ← requireFact (retained s slot obj = true) failure
   return ⟨obj, value, ⟨ne, by rw [cb]; rfl, live, keeps⟩⟩
 
-def Captured (s : State w) (obj live : Addr) (expected : Option Name) : Prop :=
-  ∃ f closed self, (s.objAt obj).bind Obj.code = some (.closure f closed self) ∧
+def Captures (code : Option Code) (live : Addr) (expected : Option Name) (f : Func) : Prop :=
+  ∃ closed self, code = some (.closure f closed self) ∧
     match expected with
     | some name => closed.vars.lookup name = some live
     | none => ∃ name, closed.vars.lookup name = some live
@@ -82,9 +82,9 @@ def Captured (s : State w) (obj live : Addr) (expected : Option Name) : Prop :=
 /-- At registration find a visible local alias. A paused observer instead
 supplies the exact lexical name the writer must share. Use lookup, not list
 membership: a shadowed entry is not a capture. -/
-def capture (s : State w) (obj live : Addr) (expected : Option Name) :
-    Except String (PLift (Captured s obj live expected)) := do
-  match writer : (s.objAt obj).bind Obj.code with
+def checkCapture (code : Option Code) (live : Addr) (expected : Option Name) :
+    Except String { f // Captures code live expected f } := do
+  match writer : code with
   | some (.closure f closed self) =>
     match choice : expected with
     | some name =>
@@ -96,6 +96,14 @@ def capture (s : State w) (obj live : Addr) (expected : Option Name) :
       let ⟨hit⟩ ← requireFact (closed.vars.lookup name = some live) "different writer cell"
       return ⟨f, closed, self, writer, by rw [choice]; exact ⟨name, hit⟩⟩
   | _ => throw "missing writer closure"
+
+def Captured (s : State w) (obj live : Addr) (expected : Option Name) : Prop :=
+  ∃ f, Captures ((s.objAt obj).bind Obj.code) live expected f
+
+def capture (s : State w) (obj live : Addr) (expected : Option Name) :
+    Except String (PLift (Captured s obj live expected)) := do
+  let ⟨f, hit⟩ ← checkCapture ((s.objAt obj).bind Obj.code) live expected
+  return ⟨f, hit⟩
 
 structure Checked (left : CheckedLink p w d) (right : CheckedLink q w d)
     (callback live : Name) (slot : Nat) (s t : State w) where
@@ -166,6 +174,18 @@ def Held (s : State w) (slot : Nat) (obj : Addr) : Prop :=
 theorem retained_held {obj : Addr} (ok : retained s slot obj = true) : Held s slot obj := by
   simp only [retained, Bool.and_eq_true, beq_iff_eq] at ok
   exact ⟨by simp [fromW, ok.1.1], by simp [toW, ok.1.2], ok.2⟩
+
+theorem Writer.readCallback {c : Cells} {obj : Addr} {v : Val} (h : Writer c slot obj v s) :
+    readCell c.send s = .ok (.obj obj) s := by
+  have stored := h.callback
+  cases found : s.cellAt c.send with
+  | none => simp [found] at stored
+  | some b =>
+    simp only [found, Option.bind_some] at stored
+    obtain ⟨val, flag⟩ := b
+    change val = some (.obj obj) at stored
+    subst val
+    simp only [readCell, M.bind_apply, getState, found]; rfl
 
 theorem Writer.handed {c : Cells} {obj : Addr} {v : Val} (h : Writer c slot obj v s) :
     s.world.handed[slot]? = some obj := by

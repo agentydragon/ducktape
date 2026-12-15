@@ -67,9 +67,17 @@ private def exercise {initial existing mode input sources excluded attempts}
   unless published == ids && v.value == .num expected do throw "changed export"
   let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
     | throw "missing accepted name"
-  if (SelectorBindings.inspect s d ⟨ids.alias, ids.live⟩ "live" slot).isOk then throw "accepted swapped cells"
+  if (SelectorBindings.inspect s d ⟨ids.current, ids.send⟩ "live" slot).isOk then throw "accepted swapped cells"
   if (SelectorBindings.inspect s [] ids "live" slot).isOk then throw "accepted stale display"
   if (SelectorBindings.inspect s d ids "live" (slot + 1)).isOk then throw "accepted missing handle"
+  -- Both handles read the same callback, but handing it back selects the first.
+  let duplicate := {s with world := {s.world with handed := s.world.handed.push v.callback}}
+  if (SelectorBindings.inspect duplicate d ids "live" s.world.handed.size).isOk then
+    throw "accepted a handle with the wrong reverse lookup"
+  -- A private mutable slot can have the same value without being the writer's capture.
+  let .ok copy copied := newCell ⟨some v.value, true⟩ s | throw "failed to allocate a decoy"
+  if (SelectorBindings.inspect copied d {ids with current := copy} "live" slot).isOk then
+    throw "accepted a different cell with the same value"
   -- Refusal returns the undrained state. Only a separate host checkpoint
   -- may report then. The normal path drains as part of runProgram.
   let ending := (← MachineCheckpoint.select (Machine.runProgram true w d 256 output) error).paused
