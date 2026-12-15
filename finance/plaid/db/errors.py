@@ -13,6 +13,10 @@ class SyncAlreadyRunningError(RuntimeError):
         super().__init__(f"sync already running for Plaid item {item_id}")
 
 
+class SyncLeaseLostError(RuntimeError):
+    """The run lost ownership while waiting for Plaid or the database."""
+
+
 class AccountNotFoundError(LookupError):
     """The selected account is not part of the selected Plaid Item."""
 

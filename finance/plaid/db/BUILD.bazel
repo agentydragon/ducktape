@@ -107,6 +107,7 @@ py_test(
         ":conftest",
         ":errors",
         ":link_store",
+        ":models",
         ":testing",
         "//:conftest",
         "//util:db_url",
@@ -142,6 +143,7 @@ py_test(
     deps = [
         ":client",
         ":conftest",
+        ":errors",
         ":link_store",
         ":sync",
         "//:conftest",

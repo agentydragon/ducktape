@@ -494,6 +494,7 @@ def create_app(
             secret_name = _secret_name_for_item(exchange.item_id)
             await secrets.write_access_token(secret_name, exchange.access_token)
             link = await storage.upsert_link(
+                run_id=None,
                 item_id=exchange.item_id,
                 access_token_secret=secret_name,
                 products_requested=requested,

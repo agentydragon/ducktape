@@ -86,6 +86,7 @@ class _FakeStorage:
     async def upsert_link(
         self,
         *,
+        run_id: UUID | None,
         item_id: str,
         access_token_secret: str,
         products_requested: list[str],
