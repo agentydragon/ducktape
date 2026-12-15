@@ -85,8 +85,7 @@ private def checkStagedThenStep
   have sourceHeadEq :
       runCheckedStartupThenHead world validCapabilityFor validHandlerFor display fuel source =
         runThenFulfillmentHead fuel validCapabilityFor validHandlerFor final := by
-    unfold runCheckedStartupThenHead
-    rw [sourceRun]
+    rw [runCheckedStartupThenHead, sourceRun, Res.bindM]
   let decodedHeadEq := (congrArg some sourceHeadEq).symm.trans stagedStepEq
   match directStep : runThenFulfillmentHead fuel validCapabilityFor validHandlerFor final with
   | .ok (settledPromise, .undef) afterStep =>

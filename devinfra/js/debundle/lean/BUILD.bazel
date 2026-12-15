@@ -460,22 +460,39 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_transition",
+    srcs = ["EsmSplit/CoreJS/Transition.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_machine_job",
     srcs = ["EsmSplit/CoreJS/MachineJob.lean"],
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [
+        ":corejs_machine",
+        ":corejs_transition",
+    ],
 )
 
 lean_proof_test(
     name = "corejs_machine_job_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineJob"],
+    modules = [
+        "EsmSplit.CoreJS.MachineJob",
+        "EsmSplit.CoreJS.Transition",
+    ],
     required_theorems = [
         "CoreJS.Machine.runJob_reaction",
         "CoreJS.Machine.stepJob_none_iff",
         "CoreJS.Machine.stepJob_some_iff",
         "CoreJS.Machine.stepJob_calls",
         "CoreJS.Machine.stepJob_noCapability",
+        "CoreJS.Machine.stepExpectedJob_ok_iff",
         "CoreJS.Machine.CheckedJob.queues",
+        "CoreJS.M.bind_result",
+        "CoreJS.M.bind_snapshot_ok",
+        "CoreJS.Res.bindM_ok",
         "CoreJS.Machine.drainJobs_cons",
         "CoreJS.Machine.drainJobs_of_stepJob",
     ],

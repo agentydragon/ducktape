@@ -100,27 +100,20 @@ theorem steps_cons_success {fuel : Nat} {valid : State w → Addr → PromiseCap
     before.jobs[0]? = some job ∧ step fuel valid capture job before = .ok value mid ∧
       steps fuel valid capture rest mid = .ok later after := by
   rw [steps] at ok
-  obtain ⟨v, s, ran, tail⟩ := bind_ok ok
-  simp only [M.bind_apply, getState] at tail
-  cases more : steps fuel valid capture rest s with
-  | ok vs stop =>
-    simp [more, pure] at tail
-    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := tail
-    refine ⟨?_, ran, more⟩
-    apply Classical.byContradiction
-    intro mismatch
-    simp [step, M.bind_apply, getState, mismatch, unknown] at ran
-  | _ => simp [more] at tail
+  obtain ⟨v, s, ran, tail⟩ := M.bind_snapshot_ok ok
+  obtain ⟨vs, stop, more, done⟩ := bind_ok tail
+  simp [pure] at done
+  obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := done
+  refine ⟨?_, ran, more⟩
+  apply Classical.byContradiction
+  intro mismatch
+  simp [step, M.bind_apply, getState, mismatch, unknown] at ran
 
 /-- Only the real successful rejection state may seed the continuation. -/
 def resume (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
     (capture : State w → Addr → Bool) (jobs : List Job) :
-    Res w (ThenRejection.Observation × State w) → Res w (List (Val × State w))
-  | .ok _ state => steps fuel valid capture jobs state
-  | .throw value state => .throw value state
-  | .unknown why state => .unknown why state
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+    Res w (ThenRejection.Observation × State w) → Res w (List (Val × State w)) :=
+  fun prior => prior.bindM fun _ => steps fuel valid capture jobs
 
 /-- Both runs include the intermediate states, their exact residual jobs
 and any non-success outcome, even if a later step stops. -/

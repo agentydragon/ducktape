@@ -45,13 +45,12 @@ theorem rejectThrow_success {fuel : Nat} {capability : PromiseCapability}
       Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
         .throw reason thrown ∧
       Machine.call true fuel capability.reject .undef [reason] thrown = .ok .undef after := by
-  cases ran : observeReaction fuel (.reaction .fulfill (some capability) (some (.obj handler)) arg) "unsupported then reject result" before with
-  | ok pair settled =>
-    obtain ⟨completion, mid⟩ := pair
-    cases completion <;> simp [rejectThrow, M.bind_apply, ran, pure, unknown] at ok
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := ok
-    exact observeReaction_calls ran
-  | _ => simp [rejectThrow, M.bind_apply, ran] at ok
+  unfold rejectThrow at ok
+  rw [M.bind_result] at ok
+  obtain ⟨⟨completion, mid⟩, settled, ran, done⟩ := Res.bindM_ok ok
+  cases completion <;> simp [pure, unknown] at done
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := done
+  exact observeReaction_calls ran
 
 /-- One fulfilled reaction, bounded to a handler that throws. Neither
 the old tail nor any jobs triggered by rejection are executed here. -/
@@ -79,12 +78,7 @@ def step (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bool)
 /-- A startup throw is never interpreted as a reaction throw. -/
 def run (w : World) (valid : State w → Addr → PromiseCapability → Bool) (cells : Cells)
     (display : Display) (fuel : Nat) (program : Program) : Res w (Observation × State w) :=
-  match beforeJobs w display fuel program with
-  | .ok () state => step fuel valid cells state
-  | .throw value state => .throw value state
-  | .unknown why state => .unknown why state
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+  (beforeJobs w display fuel program).bindM fun _ => step fuel valid cells
 
 def staged (w : World) (valid : State w → Addr → PromiseCapability → Bool) (cells : Cells)
     (display : Display) (fuel : Nat) (actual : Except String Program)

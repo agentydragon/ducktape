@@ -155,12 +155,8 @@ theorem complete_success {fuel : Nat} {valid : State w → Addr → PromiseCapab
 
 /-- Start at the state actually produced by the installed first reaction.
 A stopped prefix is never used as the seed for the remaining jobs. -/
-def resume (next : M w (Result w)) : Res w (ThenRejection.Observation × State w) → Res w (Result w)
-  | .ok _ state => next state
-  | .throw value state => .throw value state
-  | .unknown why state => .unknown why state
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+def resume (next : M w (Result w)) : Res w (ThenRejection.Observation × State w) → Res w (Result w) :=
+  fun prior => prior.bindM fun _ => next
 
 theorem staged_eq {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
@@ -196,13 +192,11 @@ theorem staged_success {actual : Except String Program} {templates : List Linked
   | error => rw [prior] at ok; cases ok
   | ok result =>
     rw [prior] at ok
-    cases result with
-    | ok first before =>
-      have ran : complete fuel valid bound target waiting capture jobs o before = .ok r final :=
-        Except.ok.inj ok
-      obtain ⟨registered, last, stepped, later, done⟩ := complete_success ran
-      exact ⟨first, before, last, rfl, registered, stepped, later, done⟩
-    | _ => cases ok
+    have finished := Except.ok.inj ok
+    unfold resume at finished
+    obtain ⟨first, before, rfl, ran⟩ := Res.bindM_ok finished
+    obtain ⟨registered, last, stepped, later, done⟩ := complete_success ran
+    exact ⟨first, before, last, rfl, registered, stepped, later, done⟩
 
 end EsmSplit.Approaches.Operations.DeliveryCompletion
 
