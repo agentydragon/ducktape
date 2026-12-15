@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T) {
+func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	store.httpBodyReleaseTarget = "history"
 	session := openSessionForStore(t, store, "")
@@ -30,6 +31,10 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 		t.Fatal(err)
 	}
 	partialID := "indexed-partial-item"
+	beforeLarge, err := store.CurrentCursor(t.Context(), session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	largeFrame := bytes.Repeat([]byte("x"), BoundaryBytes+1)
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
 		protocol.WireBytes{Bytes: largeFrame}, true,
@@ -44,6 +49,10 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
 		protocol.WireBytes{Bytes: []byte("unstarted provider frame")}, false); err != nil {
+		t.Fatal(err)
+	}
+	beforeDuplicate, err := store.CurrentCursor(t.Context(), session.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
@@ -68,7 +77,7 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 		t.Fatalf("deduplicated started items=%d, want 1", got)
 	}
 
-	// Both recovery paths must still resolve partial items after handoff.
+	// Recovery must still resolve partial items after handoff.
 	through, err := store.CurrentCursor(t.Context(), session.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -90,10 +99,9 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 		got.GetItems()[0].GetItemId() != partialID || got.GetItems()[0].GetDisposition() != eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_ABSENT {
 		t.Fatalf("indexed recovery report=%+v", got)
 	}
-	if slices.ContainsFunc(indexed.GetConversationReconciled().GetItems(), func(item *eventpb.ItemRecovery) bool {
-		return item.GetItemId() == "unrelated-started-item"
-	}) {
-		t.Fatalf("unrelated started item leaked into indexed report: %+v", indexed)
+	wantSources := []uint64{uint64(dispatchSequence.Int64), beforeLarge + 1, beforeLarge + 2, beforeDuplicate + 1}
+	if !slices.Equal(indexed.GetSourceSequences(), wantSources) {
+		t.Fatalf("recovery sources=%v, want %v", indexed.GetSourceSequences(), wantSources)
 	}
 
 	// Removing both physical journal tables inside this transaction proves the complete
@@ -125,13 +133,30 @@ func TestSamplingRecoveryProjectionMatchesJournalAcrossOwnerChange(t *testing.T)
 	if !proto.Equal(indexed, noJournalRead) {
 		t.Fatalf("report changed when journal tables were unavailable:\nindexed=%v\nno-journal=%v", indexed, noJournalRead)
 	}
+}
 
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET dispatch_turn_id=NULL,dispatch_sequence=NULL WHERE id=$1`, intentID); err != nil {
+func TestSamplingRecoveryOutsideTurnRequiresDispatch(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
 		t.Fatal(err)
 	}
-	journalFallback := readSamplingReconciliation(t, store, session.ID, intentID)
-	if !proto.Equal(indexed, journalFallback) {
-		t.Fatalf("indexed report differs from legacy journal reconstruction:\nindexed=%v\njournal=%v", indexed, journalFallback)
+	report := readSamplingReconciliation(t, store, session.ID, intentID)
+	if report.GetConversationReconciled().GetTurnId() != "" || len(report.GetSourceSequences()) != 1 {
+		t.Fatalf("unexpected dispatch outside turn: %v", report)
+	}
+
+	// Even with an intact journal, missing dispatch metadata must roll back settlement.
+	postgres.Exec(t, store.DB(), `UPDATE sampler_intent SET dispatch_turn_id=NULL,dispatch_sequence=NULL WHERE id=$1`, intentID)
+	err = store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
+		Class: ProviderAttemptPermanent, Reason: "interrupted sampling attempt",
+	})
+	if !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("abandonment without dispatch: %v", err)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND result_json IS NULL`, intentID); got != 1 {
+		t.Fatal("missing dispatch evidence settled the attempt")
 	}
 }
 

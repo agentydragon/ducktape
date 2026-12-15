@@ -1135,13 +1135,15 @@ attempt count and budget. There is no elapsed turn deadline.
 [Reconciliation](internal/sessionstore/sampling_recovery.go) uses the attempt's dispatch turn
 and final dispatch-boundary sequence on `sampler_intent`, the source sequences referenced by
 `ItemStarted` and the started item IDs. It produces the same sorted, deduplicated source sequences
-and `ABSENT` items as a journal scan. If dispatch metadata is missing, recovery scans the journal
-instead. Settlement clears the projection in its transaction. The journal retains the evidence.
+and `ABSENT` items without reading old journal entries or contacting History. A dispatch outside
+a turn records an empty turn ID. NULL dispatch metadata, out-of-range sequences or item IDs
+without sources (or vice versa) fail recovery and leave the attempt unresolved. Successful
+settlement clears the projection in its transaction.
 
 Every writer, including a rollback image, must record dispatch and source-linked item facts in
 the same transactions as the journal events. The [legacy invalidation trigger was retired](https://github.com/agentydragon/ducktape/pull/23399).
 A journal append by an incompatible writer can leave dispatch metadata present but stale,
-so the reader would trust the projection and skip the scan.
+so these checks cannot prove that all started items were recorded.
 
 ### Continuation and schema compatibility
 

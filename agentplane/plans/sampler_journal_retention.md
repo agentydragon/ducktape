@@ -38,7 +38,7 @@ checkpoint](../sampler/internal/sessionstore/admission.go)
 ### Unfinished sampling reconciliation
 
 The persisted dispatch turn and sequence plus `sampler_intent_source` and `sampler_intent_started_item`
-reproduce the reverse journal scan. The scan remains a fallback with missing dispatch metadata. Require
+supply the reconciliation report locally. Missing dispatch metadata stops recovery. Require
 every allowed writer to maintain the projection transactionally. For the first cohort, keep all entries
 for Sessions with unresolved work or a recovery block. Before permitting active Sessions, prove the
 projection complete for every attempt that could still need those entries, or pin the Session until
@@ -192,7 +192,7 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
    preview results to choose the tail and batch limits.
 3. **Exercise failure boundaries in real PostgreSQL integration tests.** Compare original
    events and operator reads byte-for-byte for opaque payloads and structurally for protobuf
-   fields. Include duplicate admissions without a local journal, sampling projection versus reverse scan, retry request
+   fields. Include duplicate admissions without a local journal, sampling recovery without old entries, retry request
    reconstruction, lost-owner settlement, local recovery with History down, and export
    pagination when GC or packing races a reader. Inject a crash after the History commit
    before the export reply or before the local GC commit, peer export racing a stale stream,

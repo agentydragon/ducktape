@@ -806,6 +806,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err := store.Release(t.Context(), competingOwner); err != nil {
 		t.Fatal(err)
 	}
+	simulateReclaimedRows(t, store, session.ID, int(blocked.Cursor))
 	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", "")
 	if err != nil {
 		t.Fatal(err)
@@ -821,7 +822,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 		result["provider_completion_unknown"] != true || result["output_committed"] != false {
 		t.Fatalf("sampling abandonment result=%v", result)
 	}
-	events, err := store.Events(t.Context(), session.ID, 0, 256)
+	events, err := store.Events(t.Context(), session.ID, blocked.Cursor, 256)
 	if err != nil {
 		t.Fatal(err)
 	}
