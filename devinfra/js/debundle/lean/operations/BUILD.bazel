@@ -76,6 +76,16 @@ js_test(
 )
 
 js_test(
+    name = "early_initializer_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "early_initializer_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "adjacent_exchange_test",
     data = [
         "exchange_checks.mjs",
