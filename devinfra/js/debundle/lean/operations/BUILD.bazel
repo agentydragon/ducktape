@@ -1558,6 +1558,13 @@ js_test(
 )
 
 js_test(
+    name = "selector_registration_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "selector_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "selector_gate_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "selector_gate_test.mjs",
@@ -2064,7 +2071,11 @@ lean_library(
     testonly = False,
     srcs = ["Operations/RegistrationConfig.lean"],
     module_system = True,
-    deps = [":operations_second_site"],
+    deps = [
+        ":operations_receipt",
+        ":operations_second_site",
+        ":operations_selector_realization",
+    ],
 )
 
 lean_proof_test(
@@ -2074,6 +2085,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.published",
         "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.readback",
         "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.replayed",
+        "EsmSplit.Approaches.Operations.RegistrationConfig.selected",
     ],
     deps = [":operations_registration_config"],
 )
