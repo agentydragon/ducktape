@@ -263,6 +263,18 @@ js_test(
 )
 
 js_test(
+    name = "ordinary_matrix_test",
+    data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean:seeded_random",
+    ],
+    entry_point = "ordinary_matrix_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "certified_startup_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "certified_startup_test.mjs",
