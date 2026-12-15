@@ -72,7 +72,7 @@ spec:
         name: authentik-db-backup-s3
     wal:
       compression: gzip
-  retentionPolicy: 30d
+  retentionPolicy: 3d
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup

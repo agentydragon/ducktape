@@ -90,7 +90,7 @@ def _database(chart: Chart) -> None:
         initdb=cluster.same_owner_initdb(_NAME, secret=DATABASE.app_secret),
         wal_archive=True,
     )
-    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
+    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="7d")
 
 
 def _secret_env(name: str, key: SecretKey) -> GrafanaSpecDeploymentSpecTemplateSpecContainersEnv:

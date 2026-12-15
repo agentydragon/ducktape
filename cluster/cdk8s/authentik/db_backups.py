@@ -15,5 +15,5 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/authentik/db-backups"
 
 def chart(app: App) -> Chart:
     chart = Chart(app, "db-backups", disable_resource_name_hashes=True)
-    backup.CnpgBackup(chart, "backup", ref=db.POSTGRES, retention="30d", secret_name="authentik-db-backup-s3")
+    backup.CnpgBackup(chart, "backup", ref=db.POSTGRES, retention="3d", secret_name="authentik-db-backup-s3")
     return chart
