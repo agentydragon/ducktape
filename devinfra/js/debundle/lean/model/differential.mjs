@@ -21,10 +21,10 @@
 //   - the members of the host's prototypes: the model's lists must be Node's.
 //
 // The world. The model asks a world about the host functions that work on primitives (`worldFunction` of
-// `Value.lean`; `corejs --host-names` prints them). The world of this test is Node itself, as a recording: every
-// program runs in Node first, with those functions wrapped, and each call that has a primitive receiver and primitive
-// arguments is written down with how it ended (a call from Node's own code, which runs while a program is loaded, is
-// not: the caller has to be a file of the program). The model then runs in the world that answers exactly those calls
+// `Runtime/Host/Interaction.lean`, listed by `corejs --host-names`). Node supplies the recorded world. Each
+// program runs in Node first, with those functions wrapped. We record each call from a program file with a primitive
+// receiver and primitive arguments, except signatures CoreJS evaluates locally. Node still runs those calls and we
+// compare the program's output and completion. The model then runs in the world that answers exactly the recorded calls
 // in that order (`replay` of `Run.lean`). So the model has to make the calls Node made, the same function with the
 // same receiver and arguments in the same order, and it gets Node's answers. A call of the model that is not the next
 // recorded one fails the test, and so does a recorded call the model did not make before it ended. A listed function
@@ -267,6 +267,15 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
     const proxy = new Proxy(descriptor.value, {
       apply(target, receiver, args) {
         if (recording === null || inHost) return Reflect.apply(target, receiver, args);
+        // StringReplace.args? handles exactly this signature without a world request.
+        if (
+          name === "String.prototype.replace" &&
+          typeof receiver === "string" &&
+          args.length === 2 &&
+          typeof args[0] === "string" &&
+          typeof args[1] === "string"
+        )
+          return Reflect.apply(target, receiver, args);
         inHost = true;
         try {
           const self = method ? receiver : undefined;
