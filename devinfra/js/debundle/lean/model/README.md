@@ -231,6 +231,13 @@ and thenable resolution. A saved member call checks the getter, receiver
 and callback after replacing `Promise.prototype.then`. This exercises
 ordinary property lookup and dispatch, without a job queue.
 
+[`thenable_differential_test`](thenable_differential_test.mjs) compares linked
+modules with Node after draining the machine's queue. It covers the synchronous
+`then` lookup, FIFO order with reactions, shared resolving functions, rejection
+and nested adoption. A separate recursive case checks the job budget. This
+path handles heap objects resolved by native Promises. Opaque host values and
+the separate async-prefix rules for object returns remain unsupported.
+
 ## `Reflect.set`
 
 [`reflect_set_differential_test`](BUILD.bazel) compares the model with Node for

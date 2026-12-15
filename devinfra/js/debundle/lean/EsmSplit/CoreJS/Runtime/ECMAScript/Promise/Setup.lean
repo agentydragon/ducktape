@@ -10,18 +10,18 @@ A world can dispatch these requests when it supplies the native Promise and
 its initial species. For the intrinsic constructor,
 [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve) reads a branded
 Promise's constructor before allocation. The getter can reenter or throw.
-An exact match returns the input without touching then. New fulfillment
-accepts primitive values. `then` registers its reactions on the heap Promise
-(`Prim.performPromiseThen`); settlement turns them into jobs on the realm's
-queue, which no synchronous run executes. Thenable assimilation remains
-outside this model. -/
+An exact match returns the input without touching then. Otherwise resolution
+reads an object's then once, synchronously. A callable result schedules a
+job on the same FIFO as reactions; the job creates its own resolving pair. -/
 
 namespace CoreJS.PromiseSetup
 
 inductive Pending where
   | promiseType (executor : WVal)
   | promiseAllocate (executor : WVal)
-  | promiseExecutor (promise : WVal)
+  | promiseExecutor (result : WVal) (reject : String)
+  | thenValue (promise value : WVal) (result : WVal)
+  | rejectSelf (promise : WVal)
   | promiseFinish (promise : WVal)
   | resolveBrand (value : WVal)
   | resolveConstructor (value : WVal)
@@ -34,6 +34,9 @@ inductive Pending where
 
 structure State where
   resolvers : List (String × (WVal × Bool)) := []
+  /-- Membership is the negation of the pair's shared [[AlreadyResolved]].
+  Never recycle identities: already-used functions stay in resolvers. -/
+  openPairs : List (String × String) := []
 
 abbrev Next := Request × Option Pending × State
 
@@ -50,7 +53,43 @@ def recognizes (name : String) : Bool :=
   isResolver name ||
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name
 
-def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State) : Option Next :=
+/-- Reserve the resolving functions of `promise` (CreateResolvingFunctions, § 27.2.1.3). -/
+def State.resolving (s : State) (promise : WVal) : String × String × State :=
+  let resolve := s!"{resolverPrefix}{s.resolvers.length}"
+  let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
+  (resolve, reject, {
+    resolvers := (resolve, promise, false) :: (reject, promise, true) :: s.resolvers,
+    openPairs := (resolve, reject) :: s.openPairs })
+
+/-- Resolution after the guard has been claimed. Read then before returning to
+the caller. A getter throw rejects instead of escaping the resolving function. -/
+def resolveValue (promise value result : WVal) (s : State) : Next :=
+  match value with
+  | .handle _ => (.get value (propertyKey "then"), some (.thenValue promise value result), s)
+  | _ => (.prim (.settlePromise false) [promise, value], some (.promiseFinish result), s)
+
+def invokeResolver (name : String) (value : WVal) (s : State)
+    (errorRealm : Option ErrorRealmSnapshot) : Option Next := do
+  let (promise, reject) ← s.resolvers.lookup name
+  let matchesPair := fun pair : String × String => pair.1 == name || pair.2 == name
+  unless s.openPairs.any matchesPair do return (.done (.prim .undef), none, s)
+  -- Claim *before* Get: even a reentrant getter sees an inert pair.
+  let claimed := { s with openPairs := s.openPairs.filter (fun pair => !matchesPair pair) }
+  if reject then return (.prim (.settlePromise true) [promise, value], some .forward, claimed)
+  if let .handle target := promise then
+    if let .handle source := value then
+      if target == source then
+        -- As in Error.raiseType, keep the opaque error in a world without
+        -- native prototypes. In a selected realm use the intrinsic allocator.
+        let message := "Chaining cycle detected for promise #<Promise>"
+        if errorRealm.isNone then
+          return (.prim (.settlePromise true) [promise, .error .type message], some .forward, claimed)
+        return (.newError (some .type) (some (.text message)),
+          some (.rejectSelf promise), claimed)
+  return resolveValue promise value (.prim .undef) claimed
+
+def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State)
+    (errorRealm : Option ErrorRealmSnapshot) : Option Next :=
   let arg := args.headD (.prim .undef)
   match name, receiver, construct with
   | Promise.identity, _, false => some (.throw (.error .type "Promise constructor cannot be invoked without new"), none, s)
@@ -61,16 +100,14 @@ def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool
     some (.prim .isPromise [receiver], some (.promiseThenBrand receiver arg (args[1]?.getD (.prim .undef))), s)
   | Promise.prototypeCatch, _, false =>
     some (.get receiver (propertyKey "then"), some (.promiseCatch receiver arg), s)
-  | _, _, false => do
-    let (promise, reject) ← s.resolvers.lookup name
-    return (.prim (.settlePromise reject) [promise, arg], some .forward, s)
+  | Promise.runThenable, promise@(.handle _), false =>
+    match args with
+    | [thenable@(.handle _), then_] =>
+      let (resolve, reject, s) := s.resolving promise
+      some (.call then_ thenable [.host resolve, .host reject], some (.promiseExecutor (.prim .undef) reject), s)
+    | _ => none
+  | _, _, false => invokeResolver name arg s errorRealm
   | _, _, true => none
-
-/-- Reserve the resolving functions of `promise` (CreateResolvingFunctions, § 27.2.1.3). -/
-def State.resolving (s : State) (promise : WVal) : String × String × State :=
-  let resolve := s!"{resolverPrefix}{s.resolvers.length}"
-  let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
-  (resolve, reject, {s with resolvers := (resolve, promise, false) :: (reject, promise, true) :: s.resolvers})
 
 def resume (pending : Pending) (v : WVal) (s : State) : Next :=
   match pending with
@@ -81,7 +118,7 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     | _ => (.unknown "missing Promise executor type", none, s)
   | .promiseAllocate executor =>
     let (resolve, reject, s) := s.resolving v
-    (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v), s)
+    (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v reject), s)
   | .resolveBrand value =>
     match v with
     | .prim (.bool true) => (.get value (propertyKey "constructor"), some (.resolveConstructor value), s)
@@ -108,13 +145,19 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     (.prim .performPromiseThen [receiver, onFulfilled, onRejected, v, .host resolve, .host reject],
       some (.promiseFinish v), s)
   | .promiseCatch receiver handler => (.call v receiver [.prim .undef, handler], some .forward, s)
-  | .promiseStatic value reject => (.prim (.settlePromise reject) [v, value], some (.promiseFinish v), s)
-  | .promiseExecutor promise | .promiseFinish promise => (.done promise, none, s)
+  | .promiseStatic value true => (.prim (.settlePromise true) [v, value], some (.promiseFinish v), s)
+  | .promiseStatic value false => resolveValue v value v s
+  | .thenValue promise value result =>
+    (.prim (.settlePromise false) [promise, value, v], some (.promiseFinish result), s)
+  | .rejectSelf promise => (.prim (.settlePromise true) [promise, v], some .forward, s)
+  | .promiseExecutor result _ | .promiseFinish result => (.done result, none, s)
   | .forward => (.done v, none, s)
 
 def threw (pending : Pending) (v : WVal) (s : State) : Next :=
   match pending with
-  | .promiseExecutor promise => (.prim (.settlePromise true) [promise, v], some (.promiseFinish promise), s)
+  | .promiseExecutor result reject =>
+    (.call (.host reject) (.prim .undef) [v], some (.promiseFinish result), s)
+  | .thenValue promise _ result => (.prim (.settlePromise true) [promise, v], some (.promiseFinish result), s)
   | _ => (.throw v, none, s)
 
 end CoreJS.PromiseSetup

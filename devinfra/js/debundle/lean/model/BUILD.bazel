@@ -235,6 +235,28 @@ js_test(
     env = {"TYPED_ARRAYS_TEST": "$(rootpath :typed_arrays_test_runner)"},
 )
 
+test_runner(
+    name = "thenable_test_runner",
+    src = "ThenableTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:estree_decode",
+    ],
+)
+
+js_test(
+    name = "thenable_differential_test",
+    data = [
+        ":thenable_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "thenable_differential_test.mjs",
+    env = {"RUNNER": "$(rootpath :thenable_test_runner)"},
+)
+
 executable_test(
     name = "promise_resolve_test",
     src = "PromiseResolveTest.lean",

@@ -238,7 +238,7 @@ def startNative (config : Config) (platformCallable : String → Bool) (msg : To
   if fn == "%BigInt%" then
     if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
     return request s (bigIntCall config (args.headD (.prim .undef))) .raiseError
-  if let some next := PromiseSetup.start fn receiver args construct s.promises then
+  if let some next := PromiseSetup.start fn receiver args construct s.promises config.errorRealm then
     return promiseStep s next
   if let some (next, memory) := TypedArrays.talk msg s.memory then
     return typedArrayStep s next memory

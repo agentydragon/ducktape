@@ -45,6 +45,20 @@ test("Promise.resolve reads constructor on each call and reuses the imported Pro
   );
 });
 
+test("a moved resolve call adopts an imported thenable after setup", async () => {
+  await move(
+    `
+    let ready = false;
+    const result = Promise.resolve(p).then(v => [ready, v]);
+    ready = true;
+    return result;
+    `,
+    async (url) => assert.deepEqual(await (await import(url)).result, [true, 17]),
+    undefined,
+    "{value: 17, then(resolve) { resolve(this.value); }}"
+  );
+});
+
 test("an uncaught constructor getter throw prevents publication", async () => {
   await move(
     `
@@ -77,10 +91,11 @@ for (const [label, value, constructor] of [
       Object.defineProperty(p, "constructor", ${constructor});
       Object.defineProperty(p, "then", { get() { log += "then"; } });
       const resolved = Promise.resolve(p);
+      if (resolved === p || log !== "then") throw "wrong lookup";
       return [resolved === p, log];
       `,
       async (url) => assert.deepEqual((await import(url)).result, [false, "then"]),
-      { end: "stopped", cause: "model", reason: "Promise resolution requires thenable semantics" },
+      undefined,
       value
     );
   });

@@ -62,7 +62,10 @@ theorem executeJob_le (le : n ≤ m) (job : Job) :
     (executeJob n job : M W (ReactionResult W)) ⊑ executeJob m job := by
   have sim := mono (W := W) n m le
   cases job with
-  | resolveThenable => exact M.le_refl _
+  | resolveThenable promise thenable then_ =>
+    cases thenable <;> first
+      | exact M.le_refl _
+      | exact M.le_bind (sim.call _ _ _) fun _ => M.le_refl _
   | microtask callback =>
     unfold executeJob
     exact M.le_bind (attempt_le (sim.call _ _ _)) fun _ => M.le_refl _

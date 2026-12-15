@@ -15,6 +15,10 @@ namespace CoreJS
 @[match_pattern] abbrev Promise.prototypeCatch : String := "Promise.prototype.catch"
 @[match_pattern] abbrev Promise.prototypeFinally : String := "Promise.prototype.finally"
 
+/-- Internal request used by the job runner to allocate a fresh resolver pair
+in the same native registry as Promise construction. Not a global binding. -/
+@[match_pattern] abbrev Promise.runThenable : String := "%NewPromiseResolveThenableJob%"
+
 /-- The intrinsic prototype exists even without a global Promise binding.
 Its constructor and methods can use the synchronous setup protocol. -/
 def Promise.prototype (objectPrototype : Addr) : Obj :=

@@ -886,7 +886,12 @@ def executeJob (fuel : Nat) : Job → M W (ReactionResult W)
       | some c, .ok v => some <$> call true fuel c.resolve .undef [v]
       | some c, .error e => some <$> call true fuel c.reject .undef [e]
     pure ⟨result, returned, resolverResult⟩
-  | .resolveThenable .. => unknown "NewPromiseResolveThenableJob is not modeled"
+  | .resolveThenable promise thenable then_ => do
+    -- The same native registry that created the capability creates a fresh
+    -- pair and calls the saved method on its original receiver.
+    let .obj _ := thenable | unknown "invalid thenable job receiver"
+    let result ← call true fuel (.host Promise.runThenable) (.obj promise) [thenable, then_]
+    pure ⟨.ok result, ← getState, none⟩
   | .microtask callback => do
     -- HTML queueMicrotask: invoke with no arguments, report exceptions and
     -- continue the checkpoint. There is no Promise capability to settle.
