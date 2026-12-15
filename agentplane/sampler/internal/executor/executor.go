@@ -53,11 +53,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		err        error
 	)
 	if settings.GatewayTarget != "" {
-		address, err := settings.GatewayAddress(request.GetExecutor().GetTarget().GetNamespace(), request.GetExecutor().GetTarget().GetName())
-		if err != nil {
-			return nil, nil, err
-		}
-		connection, err = bearer.Dial(address, settings.GatewayTokenFile, time.Duration(settings.RPCTimeoutSeconds)*time.Second, settings.GatewayTLS)
+		connection, err = bearer.Dial(settings.GatewayTarget, settings.GatewayTokenFile, time.Duration(settings.RPCTimeoutSeconds)*time.Second, settings.GatewayTLS)
 		if err != nil {
 			return nil, nil, err
 		}

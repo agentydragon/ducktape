@@ -25,17 +25,17 @@ type HarnessHostClient struct {
 	Timeout   time.Duration
 	// GatewayTLS pins the Environments server SVID and may present the Sessions role SVID.
 	GatewayTLS *peertls.ClientTLS
-	// Defaults to the stable Environments Service when empty. Templates can also
+	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
 }
 
-func (r *HarnessHostClient) target(sandbox string) string {
+func (r *HarnessHostClient) target() string {
 	template := r.TargetTemplate
 	if template == "" {
 		template = environmentruntimeclient.TargetTemplate()
 	}
-	return environmentruntimeclient.ExpandTarget(template, sandbox, r.Namespace)
+	return environmentruntimeclient.ExpandTarget(template, r.Namespace)
 }
 
 // A resolved host owns the transport for both commands and activity watches.
@@ -48,13 +48,12 @@ type harnessHostTarget struct {
 }
 
 func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTarget, error) {
-	if sandbox.Name == "" || sandbox.UID == "" || sandbox.Namespace == "" || sandbox.Namespace != r.Namespace {
-		return harnessHostTarget{}, errors.New("complete in-namespace Sandbox identity is required for HarnessHost proxy")
+	if sandbox.UID == "" {
+		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	pairs := environmentruntimeclient.SandboxMetadataPairs(sandbox.Namespace, sandbox.Name, sandbox.UID)
 	return harnessHostTarget{
-		address: r.target(sandbox.Name), tokenFile: r.TokenFile, tls: r.GatewayTLS,
-		metadata: metadata.Pairs(pairs...), timeout: r.Timeout,
+		address: r.target(), tokenFile: r.TokenFile, tls: r.GatewayTLS,
+		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
 	}, nil
 }
 

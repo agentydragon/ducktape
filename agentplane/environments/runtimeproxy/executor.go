@@ -26,18 +26,14 @@ func (s *executorServer) executionConnection(
 	newSession bool,
 ) (context.Context, *runtimeConnection, context.CancelFunc, error) {
 	g := s.server
-	if scope == nil || scope.GetDestination() == nil || !newSession && scope.GetExpectedIncarnationUid() == "" ||
+	if scope.GetDestination().GetTarget().GetUid() == "" || !newSession && scope.GetExpectedIncarnationUid() == "" ||
 		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
-		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination, expected incarnation and Session ID are required")
-	}
-	route, err := legacyRoute(scope.GetDestination(), g.config.Namespace)
-	if err != nil {
-		return nil, nil, nil, executionEnvironmentStatus(err)
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination UID, expected incarnation and Session ID are required")
 	}
 	resolveCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
 	// Only OpenSession is new admission. Existing-session unary operations remain valid through
 	// quiescing and are fenced when Runtime drains the held session.
-	view, err := g.sandboxes.destination(resolveCtx, route, newSession, false)
+	view, err := g.sandboxes.destination(resolveCtx, scope.GetDestination().GetTarget().GetUid(), newSession, false)
 	cancel()
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)

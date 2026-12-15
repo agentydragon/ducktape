@@ -10,22 +10,14 @@ from agentplane.grpc.calls import ServiceError, call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
 from agentplane.proto.identity_pb2 import SandboxDestination
-from agentplane.session_dispatcher.api import (
-    ENVIRONMENT_UID_HEADER,
-    INCARNATION_UID_HEADER,
-    SANDBOX_HEADER,
-    SANDBOX_NAMESPACE_HEADER,
-    SANDBOX_OWNER_NAME_HEADER,
-    SANDBOX_OWNER_NAMESPACE_HEADER,
-    SANDBOX_UID_HEADER,
-)
+from agentplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
 
 # gazelle:include_dep @pypi//grpcio
 
 
 class SandboxControlClient:
     """Calls the Environments Service on a fresh connection for each RPC; the proxy replica
-    receiving the call uses the Sandbox identity to select its local runner connection."""
+    receiving the call uses the environment UID to select its local runner connection."""
 
     def __init__(
         self,
@@ -47,15 +39,7 @@ class SandboxControlClient:
     def _metadata(
         self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
     ) -> tuple[tuple[str, str], ...]:
-        # CLEANUP(added 2026-12-15): Drop the SANDBOX_* headers once #24899 lands.
-        metadata = (
-            (ENVIRONMENT_UID_HEADER, destination.target.uid),
-            (SANDBOX_HEADER, destination.target.name),
-            (SANDBOX_NAMESPACE_HEADER, destination.target.namespace),
-            (SANDBOX_UID_HEADER, destination.target.uid),
-            (SANDBOX_OWNER_NAMESPACE_HEADER, destination.owner.namespace),
-            (SANDBOX_OWNER_NAME_HEADER, destination.owner.name),
-        )
+        metadata = ((ENVIRONMENT_UID_HEADER, destination.target.uid),)
         if expected_incarnation_uid is not None:
             return (*metadata, (INCARNATION_UID_HEADER, expected_incarnation_uid))
         return metadata
@@ -104,7 +88,7 @@ class SandboxControlClient:
         expected_incarnation_uid: str | None,
     ) -> T:
         async with dial(
-            self.control_target.format(sandbox=destination.target.name, namespace=destination.target.namespace),
+            self.control_target.format(namespace=destination.target.namespace),
             channel_credentials=self.channel_credentials,
             server_name=self.server_name,
         ) as channel:
@@ -120,7 +104,7 @@ class SandboxControlClient:
     ) -> list[harness_host_pb2.Session]:
         """Read live Session-host inventory through Environments, fenced to this Sandbox identity."""
         async with dial(
-            self.control_target.format(sandbox=destination.target.name, namespace=destination.target.namespace),
+            self.control_target.format(namespace=destination.target.namespace),
             channel_credentials=self.channel_credentials,
             server_name=self.server_name,
         ) as channel:

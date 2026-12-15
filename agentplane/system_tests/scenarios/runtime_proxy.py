@@ -11,15 +11,7 @@ from agentplane.environments.v1 import environment_service_pb2, environment_serv
 from agentplane.grpc.calls import dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.api import (
-    ENVIRONMENT_UID_HEADER,
-    INCARNATION_UID_HEADER,
-    SANDBOX_HEADER,
-    SANDBOX_NAMESPACE_HEADER,
-    SANDBOX_OWNER_NAME_HEADER,
-    SANDBOX_OWNER_NAMESPACE_HEADER,
-    SANDBOX_UID_HEADER,
-)
+from agentplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
@@ -34,15 +26,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
     target = sandbox.target
     assert sandbox.kubernetes_diagnostics.HasField("pod")
     incarnation = sandbox.kubernetes_diagnostics.pod.uid
-    # CLEANUP(added 2026-12-15): Drop the SANDBOX_* headers once #24899 lands.
-    metadata = (
-        (ENVIRONMENT_UID_HEADER, target.uid),
-        (SANDBOX_HEADER, target.name),
-        (SANDBOX_NAMESPACE_HEADER, target.namespace),
-        (SANDBOX_UID_HEADER, target.uid),
-        (SANDBOX_OWNER_NAMESPACE_HEADER, target.namespace),
-        (SANDBOX_OWNER_NAME_HEADER, target.name),
-    )
+    metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
     async with (
         forward(cluster, "service/environments", remote_port=8082) as address,
         dial(

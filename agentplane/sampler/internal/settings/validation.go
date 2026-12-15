@@ -278,9 +278,8 @@ func (s Settings) Validate() error {
 			return invalidSetting("direct_executor_target", "must use a loopback IP address")
 		}
 	}
-	remaining := strings.ReplaceAll(strings.ReplaceAll(s.GatewayTarget, "{namespace}", ""), "{sandbox}", "")
-	if strings.ContainsAny(remaining, "{}") {
-		return invalidSetting("gateway_target", "supports only namespace and sandbox placeholders")
+	if strings.ContainsAny(s.GatewayTarget, "{}") {
+		return invalidSetting("gateway_target", "is a fixed address; placeholders are not supported")
 	}
 	if s.MaxLiveSessions <= 0 || s.RPCTimeoutSeconds <= 0 || s.LeaseSeconds <= 30 {
 		return invalidSetting("max_live_sessions,rpc_timeout_seconds,lease_seconds", "must be positive; lease_seconds must exceed 30")
@@ -477,17 +476,3 @@ func (s Settings) ShutdownBudgetTimeout() time.Duration {
 }
 
 var executorDNSLabel = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$`)
-
-func (s Settings) GatewayAddress(namespace, sandbox string) (string, error) {
-	if s.GatewayTarget == "" {
-		return "", errors.New("gateway transport is not configured")
-	}
-	if strings.Contains(s.GatewayTarget, "{") {
-		for _, name := range []string{namespace, sandbox} {
-			if len(name) > 63 || !executorDNSLabel.MatchString(name) {
-				return "", errors.New("gateway template requires DNS-label executor names")
-			}
-		}
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s.GatewayTarget, "{namespace}", namespace), "{sandbox}", sandbox), nil
-}
