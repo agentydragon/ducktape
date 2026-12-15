@@ -2683,12 +2683,9 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_AUDIT_BINDING[Verify the Sampler audit rollout]
     SAMPLER_JOURNAL_AUDIT[Blocked: measure exact journal coverage and exclusions]
-    SAMPLER_AUDIT_BINDING -->|exact comparison| SAMPLER_JOURNAL_AUDIT
     ARCHIVE_HEADROOM[Decision: restore sustained backup capacity]
     HTTP_BODY_MIGRATION[Paused: archive headroom and former writer handoff]
-    SAMPLER_AUDIT_BINDING -->|former writer only| HTTP_BODY_MIGRATION
     ARCHIVE_HEADROOM -->|per-disk guard on cleanup Jobs| HTTP_BODY_MIGRATION
     HTTP_BODY_MIGRATION -->|clean the candidate Session before rechecking it| SAMPLER_JOURNAL_AUDIT
     PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
@@ -2710,12 +2707,6 @@ Revisit replacing `ReadSessionEvents` with `FollowSession` and `follow = false` 
 preserve bounded reads and the browser's raw observation detail through the HTTP facade.
 Automatic titles remain deferred under
 [`THREAD_TITLE_GENERATION`](task_freezer.md#thread_title_generation--revisit-automatic-thread-titles).
-
-### `SAMPLER_AUDIT_BINDING` — verify the Sampler audit rollout
-
-**Rollout pending.** Verify the [Environment binding check](storage_representations.md#verify-the-sampler-audit-rollout)
-with a bounded read-only audit using the deployed Sampler image. Use the same verified
-image for the former writer preview. Ordinary service handoff uses a separate RPC.
 
 ### `ARCHIVE_HEADROOM` — choose how to sustain backups during cleanup
 
@@ -2750,20 +2741,21 @@ outcomes by kind before tuning.
 
 The [December 15 replica comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
 traced the sampled differences to inline bodies versus matching digests. The 05:48 UTC
-History dry run confirmed eligibility for the candidate Session. After `SAMPLER_AUDIT_BINDING`
-and guarded cleanup of that Session, repeat the exact audit and report matched bytes, exclusions and inspection
-limits separately. Track the former writer under `HTTP_BODY_MIGRATION`.
+History dry run confirmed eligibility for the candidate Session. After guarded cleanup
+of that Session, repeat the exact audit and report matched bytes, exclusions and
+inspection limits separately. Track the former writer under `HTTP_BODY_MIGRATION`.
 Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history) out of the
 read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
 before issuing the first proof or deleting entries.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging, December 15 at 21:05 UTC.** The archive guard paused Sampler after
+**Staging, December 15 at 23:29 UTC.** The archive guard still held Sampler at
 27.49 million of 77.89 million opening cursor positions. One failed handoff blocks
 the subsequent History phase even when space recovers. Preserve the Job result
 and logs before replacing it. Recheck the [former writer inventory](storage_representations.md#complete-the-historical-http-body-migration).
-The guarded preview needs both archive headroom and the image verified by `SAMPLER_AUDIT_BINDING`.
+When the current Job ends and archive headroom recovers, use the
+[verified Sampler image](storage_representations.md#sampler-audit-rollout) for the guarded preview.
 Compare the overlapping Session against its original writer, then verify its release
 before expiring History bodies. Finish both ordinary scans and review skipped ranges.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
