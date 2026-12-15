@@ -35,9 +35,9 @@ source_matches:
   - { match: "statementProto.parseSwitchStatement = EXPR;", claim_statement: true }
   - { match: "statementProto.parseThrowStatement = EXPR;", claim_statement: true }
   - match: |
-      var emptyCatchParams = [];
+      var emptyImportSpecifiers = [];
       statementProto.parseCatchClauseParam = EXPR;
-    bindings: [emptyCatchParams]
+    bindings: [emptyImportSpecifiers]
   - { match: "statementProto.parseCatchClauseParam = EXPR;", claim_statement: true }
   - { match: "statementProto.parseTryStatement = EXPR;", claim_statement: true }
   - { match: "statementProto.parseVarStatement = EXPR;", claim_statement: true }
