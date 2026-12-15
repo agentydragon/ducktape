@@ -284,6 +284,23 @@ test("a named Window property promise supplies the same startup read", () => {
   assert.match(declined.reference.reason, /window\.exportSource/);
 });
 
+test("a startup failure points to the original statement or individual declarator", () => {
+  for (const [code, end, fragment] of [
+    ["const a=1,b=missing();", "stopped", "b=missing()"],
+    ["throw 42;", "threw", "throw 42;"],
+  ]) {
+    const files = {
+      "entry.mjs": 'import "./other.mjs"; export const x=1;',
+      "other.mjs": "/*🌱*/" + code,
+    };
+    const { verdict, root } = runSplit(files, [1], [], 1);
+    assert.equal(verdict.reference.end, end, verdict.reason);
+    assert.equal(verdict.reference.module, "other.mjs");
+    assert.equal(files[verdict.reference.module].slice(...verdict.reference.range), fragment);
+    assert.equal(existsSync(path.join(root, "out")), false);
+  }
+});
+
 test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(
     {

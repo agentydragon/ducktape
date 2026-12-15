@@ -1848,7 +1848,12 @@ a class whose static field reads a binding.
 ## Reference run
 
 The verdict's `reference` runs the original once, in one concrete world, and
-reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
+reports where it stops (`end`: `normal`, `threw` or `stopped`). For a throw or
+stop in a source unit, use `text.slice(...reference.range)` on the original
+`reference.module` to see the statement or individual declarator. This
+half-open UTF-16 range is absent when no source span is available.
+
+A stop names the
 module, the unit's ordinal, its `position` in the linked schedule, and a typed
 `cause`:
 

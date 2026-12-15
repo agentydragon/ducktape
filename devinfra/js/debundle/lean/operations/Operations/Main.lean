@@ -99,7 +99,7 @@ private structure Report where
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
 private def guaranteeReport {ps original display w fuel} (run : ReferenceRun ps original display w fuel)
-    (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+    (strength : Strength) (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       let linked := moves.flatMap ids
@@ -114,8 +114,9 @@ private def GraphState.unitIds (state : GraphState) (move : MoveOperation) : Lis
       (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat
   | none => []
 
-private def GraphState.locate (state : GraphState) (id : Nat) : Option (String × Nat) :=
-  (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) => (source, ordinal.toNat)
+private def GraphState.locate (state : GraphState) (id : Nat) : Option ReferenceLocation :=
+  (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) =>
+    ⟨source, ordinal.toNat, unitRange state.nodes id⟩
 
 private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
@@ -177,7 +178,7 @@ private def ReportSink.recordStartup {ps before after display} (sink : ReportSin
 private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
-    (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
+    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do

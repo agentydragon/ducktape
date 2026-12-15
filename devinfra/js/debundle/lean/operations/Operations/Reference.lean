@@ -290,15 +290,22 @@ private def unansweredRefJson : HostRef → Lean.Json
     .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
   | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
 
-/-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
-def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (locate : Nat → Option (String × Nat))
+/-- Location in the input, independent of the unit's position in the linked schedule. -/
+structure ReferenceLocation where
+  module : String
+  ordinal : Nat
+  range : Option (Nat × Nat)
+
+/-- The verdict's `reference` field. -/
+def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (locate : Nat → Option ReferenceLocation)
     (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
     [("world", .str world), ("units", Lean.toJson run.units)]
   let place (unit position : Nat) : List (String × Lean.Json) :=
     [("position", Lean.toJson position)] ++
       match locate unit with
-      | some (module, ordinal) => [("module", .str module), ("ordinal", Lean.toJson ordinal)]
+      | some loc => [("module", .str loc.module), ("ordinal", Lean.toJson loc.ordinal)] ++
+          loc.range.toList.map fun pair => ("range", Lean.toJson pair)
       | none => []
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
