@@ -24,24 +24,31 @@ private def traceGraph (state : GraphState) (origin : String) (replay : StartupR
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
-  let traced := traceUnits referenceFuel 0 units link.ready
+  let traced := machineTrace referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)
   let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
-  let (s, ending) ← match traced with
-    | .normal _ s =>
+  -- When a job stops, the whole schedule has already returned. It would
+  -- be misleading to point at the last module unit as the failure site.
+  let (prefixState, location) ← match traced with
+    | .normal _ s => pure (s, [("phase", Json.str "jobs")])
+    | .stopped _ s _ _ => do
+      let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
+      pure (s, [("module", Json.str failed.module), ("ordinal", Lean.toJson failed.ordinal.toNat)] ++
+        failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
+  let (s, ending) := match traced.finish referenceFuel with
+    | .ok () s =>
       let fields := match replay.checkConsumed s.world.state.input with
         | .ok () => [("end", Json.str "normal")]
         | .error why => incomplete why
-      pure (s, fields)
-    | .stopped _ s _ stop => do
-      let fields := match stop with
-        | .unknown reason => incomplete reason.message
-        | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
-        | .fuel => [("end", Json.str "fuel")]
-        | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
-      let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
-      pure (s, fields ++ [("module", Json.str failed.module), ("ordinal", Lean.toJson failed.ordinal.toNat)] ++
-        failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
+      (s, fields)
+    | .unknown why s =>
+      (s, incomplete why.message ++ [("pendingJobs", Lean.toJson s.jobs.size)] ++ location)
+    | .throw v s =>
+      (s, [("end", Json.str "throw"), ("reason", Json.str (showVal v)),
+        ("pendingJobs", Lean.toJson s.jobs.size)] ++ location)
+    -- These outcomes carry no state. Only the prefix is available.
+    | .fuel => (prefixState, [("end", Json.str "fuel")] ++ location)
+    | .violated promise => (prefixState, [("end", Json.str "violated"), ("promise", Json.str promise)] ++ location)
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
   for unit in report.completed do
     if unit.templatePart.isSome then continue

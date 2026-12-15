@@ -129,22 +129,51 @@ def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : Gr
     | .fuel => .stopped count s unit .fuel
     | .violated promise => .stopped count s unit (.violated promise)
 
+/-- Continue only after the last unit returns. Preserve the exact state on
+a synchronous throw or model stop, including any jobs still queued. -/
+@[expose]
+def GraphTrace.thenRun (trace : GraphTrace w) (next : M w Unit) : Res w Unit :=
+  match trace with
+  | .normal _ s => next s
+  | .stopped _ s _ (.threw v) => .throw v s
+  | .stopped _ s _ (.unknown why) => .unknown why s
+  | .stopped _ _ _ .fuel => .fuel
+  | .stopped _ _ _ (.violated promise) => .violated promise
+
+theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUnit) (s : State w)
+    (next : M w Unit) :
+    (machineTrace fuel start units s).thenRun next =
+      (Machine.runUnits true fuel units >>= fun _ => next) s := by
+  induction units generalizing start s with
+  | nil => rfl
+  | cons unit rest ih =>
+    rcases unit with ⟨id, stmt, env⟩
+    simp only [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
+      M.bind_apply]
+    cases inRegion id (Machine.execStmt (W := w) true fuel env stmt) s <;> first | rfl | exact ih _ _
+
 theorem machineTrace_normal {w fuel start units s count final}
     (h : machineTrace (w := w) fuel start units s = .normal count final) :
     Machine.runUnits true fuel units s = .ok () final := by
-  induction units generalizing start s with
-  | nil =>
-    simp only [machineTrace, GraphTrace.normal.injEq] at h
-    rw [h.2]
-    rfl
-  | cons unit rest ih =>
-    rcases unit with ⟨id, stmt, env⟩
-    cases step : inRegion id (Machine.execStmt (W := w) true fuel env stmt) s with
-    | ok flow t =>
-      simp only [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
-      simpa [Machine.runUnits, M.bind_apply, step] using ih h
-    | throw _ _ | unknown _ _ | fuel | violated _ =>
-      simp [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
+  have same := machineTrace_bind fuel start units s (pure ())
+  rw [h] at same
+  change Res.ok () final = (Machine.runUnits true fuel units >>= pure) s at same
+  rw [bind_pure] at same
+  exact same.symm
+
+/-- A job is a separate execution phase. A stop there has no failing
+module unit, even when that unit registered the suspended activation. -/
+@[expose]
+def GraphTrace.finish (trace : GraphTrace w) (fuel : Nat) : Res w Unit :=
+  trace.thenRun (Machine.drainJobs fuel fuel)
+
+/-- Recover the production result of the exact checked link, including the
+remaining FIFO and all saved frames on an abrupt exit during the drain. -/
+theorem machineTrace_program {p w d} (link : CheckedLink p w d) (fuel : Nat) :
+    (machineTrace fuel 0 (unitsOf link.linked) link.ready).finish fuel =
+      Machine.runProgram true w d fuel p := by
+  rw [GraphTrace.finish, machineTrace_bind]
+  simp only [Machine.runProgram, M.bind_apply, link.equation]
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
@@ -160,15 +189,14 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
       ReferenceRun promises p display world referenceFuel := { ending, positions, units := units.length, certificate }
   let failed (stop : Stop) := result (.drain stop) (.error s!"reference job drain stopped: {stop.report.2}")
   match trace : machineTrace referenceFuel 0 units linked.ready with
-  | .normal _ paused =>
-    match drain : Machine.drainJobs referenceFuel referenceFuel paused with
+  | .normal count paused =>
+    match drain : (GraphTrace.normal count paused).finish referenceFuel with
     | .ok () final =>
       result .normal do
         let ⟨admitted⟩ ← selected.2
         return ⟨⟨admitted, final, by
-          have hit := machineTrace_normal trace
-          unfold units at hit
-          simp only [Machine.runProgram, M.bind_apply, linked.equation, hit, drain]⟩⟩
+          rw [← machineTrace_program linked, trace]
+          exact drain⟩⟩
     | .unknown why _ => failed (.unknown why)
     | .fuel => failed .fuel
     | .violated promise => failed (.violated promise)

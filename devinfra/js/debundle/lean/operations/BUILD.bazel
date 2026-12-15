@@ -2824,8 +2824,35 @@ lean_library(
 lean_proof_test(
     name = "dense_reference_axioms_test",
     modules = ["Operations.Reference"],
-    required_theorems = ["EsmSplit.Approaches.Operations.nativeIteration_sealed"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.nativeIteration_sealed",
+        "EsmSplit.Approaches.Operations.machineTrace_bind",
+        "EsmSplit.Approaches.Operations.machineTrace_normal",
+        "EsmSplit.Approaches.Operations.machineTrace_program",
+    ],
     deps = [":operations_reference"],
+)
+
+lean_library(
+    name = "operations_trace_observation",
+    testonly = False,
+    srcs = ["Operations/TraceObservation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_job_observation",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "trace_observation_axioms_test",
+    modules = ["Operations.TraceObservation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.machineTrace_observes",
+        "EsmSplit.Approaches.Operations.machineTrace_pendingCell",
+    ],
+    deps = [":operations_trace_observation"],
 )
 
 lean_library(
