@@ -75,13 +75,13 @@ theorem wrong_handler (flag : Bool) :
 with no registered reactions. No resolver callbacks or host reentry are
 needed in this case. -/
 def settled (flag : Bool) : State World.probe :=
-  (match AsyncPrefix.finish promise (.ok (some (.bool flag)) (remaining flag)) with
+  (match AsyncPrefix.finish (callFn 4) promise (.ok (some (.bool flag)) (remaining flag)) with
    | .ok _ s => some s
    | _ => none).get (by rfl)
 
 theorem after_settlement (flag : Bool) (n : Nat) :
     ((remaining flag).objAt promise).bind Obj.promise = some (.pending []) ∧
-    (resume (n + 3) (both flag)).map (fun step => AsyncPrefix.finish step.1 step.2) =
+    (resume (n + 3) (both flag)).map (fun step => AsyncPrefix.finish (callFn (n + 3)) step.1 step.2) =
       some (.ok (.obj promise) (settled flag)) ∧
     ((settled flag).objAt promise).bind Obj.promise = some (.fulfilled (.bool flag)) ∧
     (settled flag).jobs = #[second] ∧
