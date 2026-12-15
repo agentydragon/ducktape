@@ -1,8 +1,52 @@
 # Operation-driven debundling approach
 
-This approach starts from requests for individual transformations rather than
-from a complete placement specification and certificate. A first request could
-look like:
+Start with a JavaScript bundle and YAML describing which implementations
+belong together. The CLI resolves the selectors, plans moves and renames,
+infers imports and exports and checks whether it can publish the split.
+
+## Recover minified SemVer
+
+From the repository root, build the pinned input and give Operations a
+fresh output path:
+
+```sh
+p=devinfra/js/debundle/lean
+libs="$p/integration/library_splits"
+spec="$PWD/$libs/semver"
+bb build "//$libs:prepare_semver.min"
+input="$PWD/bazel-bin/$libs/real_bundles/semver.min.mjs"
+bb run "//$p:operations" -- \
+  --host-promise ecmascript --host-promise typeof-undefined:process \
+  --host-promise native-object-freeze --renames=on \
+  --spec-config "$spec/config.yaml" --modules-root "$spec/modules" \
+  --chunk main=semver.min.mjs "$input" "$PWD/recovered-semver"
+```
+
+This run assumes stable ECMAScript intrinsics, a native `Object.freeze`
+and a realm where `typeof process` is `"undefined"`.
+The [consumer test](../integration/library_splits/library_split_test.mjs)
+uses an isolated realm for those checks and runs a separate Node ESM smoke
+test. Run it with `bbr test "//$libs:semver_split_test"`.
+
+Look for `status: "accepted"`, `mode: "certified-startup"` and
+`guarantee: "all-outcomes"`. Open `recovered-semver/semver.min.mjs` and
+follow its imports. For example, `main/functions/valid.mjs` contains the
+renamed `requireValid` factory. Its [selector](../integration/library_splits/semver/modules/main/functions/valid.yaml)
+recognizes the call to the parser and the choice between `parsed.version`
+and `null`. It leaves surrounding statements open. The
+[config](../integration/library_splits/semver/config.yaml) orders factory
+creation, so a lazy dependency need not determine the evaluation order.
+
+For another bundle, [write selectors](../../docs/selectors.md) for a few
+related definitions first. Give the chunk its actual filename and choose
+only promises the target realm satisfies. If a selector fails, inspect the
+reported module and binding against the input before changing its pattern.
+See [authored selector ownership](#moves-from-authored-selector-ownership)
+for the supported options.
+
+## Individual operations
+
+You can also request individual transformations. For example:
 
 ```text
 move units [bundle:0:431, bundle:0:432]
