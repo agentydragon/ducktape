@@ -244,6 +244,7 @@ type Session struct {
 	Version                            int64
 	SessionID, SandboxName, SandboxUID string
 	Placement                          placement.SessionPlacement
+	PlacementGeneration                int64
 	// ExecutionIdentity is the exact Identity incarnation the Session's Sandbox named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
@@ -605,7 +606,9 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
 	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
 	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at, archived_at`
+	closed_at, archived_at,
+	(SELECT p.generation FROM session_placement p WHERE p.session_id=session.session_id
+	 AND p.environment_name=session.sandbox_name AND p.environment_uid=session.sandbox_uid)`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	o := &Session{}
@@ -619,7 +622,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
 		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
-		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt)
+		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &o.PlacementGeneration)
 	if err != nil {
 		return nil, err
 	}
@@ -807,16 +810,21 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
 			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
 		}, attributionValues(callerAttribution(caller))...)
-		result, err = scanSession(tx.QueryRowContext(ctx, `INSERT INTO session
+		_, err = tx.ExecContext(ctx, `INSERT INTO session
 			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
 			 execution_identity_name,execution_identity_uid,
 			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,
 			 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING `+sessionColumns,
-			arguments...))
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, arguments...)
 		if threadIDConflict(err) {
 			return ErrThreadIDInUse
 		}
+		if err != nil {
+			return err
+		}
+		// Read after the insert trigger has attached the initial placement. A missing or
+		// mismatched host makes the generation NULL and aborts this transaction.
+		result, err = scanSession(tx.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", sessionID))
 		if err != nil {
 			return err
 		}
@@ -918,9 +926,9 @@ func (s *Store) WakeCommands(ctx context.Context, sessionID, sandboxName, sandbo
 
 // SessionsWithPendingWork includes stranded in-flight work even when no lease row exists.
 func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error) {
-	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session o
-		WHERE o.state_value = ANY($1) OR EXISTS (
-			SELECT 1 FROM dispatch d WHERE d.session_id=o.session_id AND d.state_value = ANY($2))`,
+	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session
+		WHERE session.state_value = ANY($1) OR EXISTS (
+			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2))`,
 		pq.Array([]dispatcherpb.SessionStatus_Materialization{SessionWaitingState, SessionInProgressState}), pq.Array([]dispatcherpb.DeliveryState{QueueState, DeliveringState}))
 }
 

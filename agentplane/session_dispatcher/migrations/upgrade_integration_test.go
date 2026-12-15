@@ -209,7 +209,12 @@ func TestDropServiceAttributionUpgradePreservesTypedProofsAndWatchVersions(t *te
 			}
 		}
 	}
-	readProofs("version 44")
+	// Today's Session reader also needs the placement table introduced after v44.
+	if postgres.Count(t, db, `SELECT count(*) FROM session WHERE service_spiffe_id='spiffe://agentplane/actions'
+		AND delegated_identity_name='recorded' AND delegated_identity_uid='00000000-0000-4000-8000-000000000001'
+		AND action_request_id='00000000-0000-4000-8000-000000000002' AND action_execution_id='00000000-0000-4000-8000-000000000003'`) != 1 {
+		t.Fatal("version 44 lost the typed Session proof")
+	}
 	dispatchVersion := postgres.Count(t, db, "SELECT last_value FROM dispatch_version_seq")
 	sessionVersion := postgres.Count(t, db, "SELECT version FROM session_watch_version")
 
@@ -247,7 +252,7 @@ func TestDropServiceAttributionUpgradePreservesTypedProofsAndWatchVersions(t *te
 	if err := migratetest.Through(t, schema, 44).Up(t.Context(), db); err != nil {
 		t.Fatalf("version 44 startup after upgrade: %v", err)
 	}
-	readProofs("version 45")
+	readProofs("current schema")
 }
 
 func TestDropServiceAttributionPreflightRejectsDivergentProof(t *testing.T) {
