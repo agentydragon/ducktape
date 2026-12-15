@@ -2,9 +2,8 @@
 #
 # Imports from the SSOT (nix/lib/inspection-commands.nix) and generates
 # Bash permission strings for Claude Code's settings.permissions.allow list.
-{ lib }:
 let
-  inspection = import ../../lib/inspection-commands.nix { inherit lib; };
+  inspection = import ../../lib/inspection-commands.nix;
 
   # Combine all inspection commands (already in uniform { type, cmd } format)
   allCommands = inspection.exports.noSudo ++ inspection.exports.sudo;
