@@ -318,7 +318,7 @@ func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing
 func TestSelectedSummariesFieldUpdates(t *testing.T) {
 	server := newServer(t, time.Hour)
 	id, _ := server.record(t)
-	request := selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor", "sandbox"}}, id.String())
+	request := selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor", "environment_name", "environment_uid"}}, id.String())
 	request.Selected.FieldUpdates = true
 	watch := server.watch(t, request)
 	if watch.receive().GetSnapshot() == nil {
@@ -328,7 +328,8 @@ func TestSelectedSummariesFieldUpdates(t *testing.T) {
 	server.notifySummaries(t)
 	update := watch.receive().GetSummaryUpdate()
 	if update == nil || len(update.GetChangedFields()) != 1 || update.GetChangedFields()[0] != "committed_cursor" ||
-		update.GetSummary().GetSessionId() != id.String() || update.GetSummary().GetCommittedCursor() == 0 || update.GetSummary().GetSandbox() != nil {
+		update.GetSummary().GetSessionId() != id.String() || update.GetSummary().GetCommittedCursor() == 0 ||
+		update.GetSummary().EnvironmentName != nil || update.GetSummary().EnvironmentUid != nil {
 		t.Fatalf("unexpected update: %v", update)
 	}
 }

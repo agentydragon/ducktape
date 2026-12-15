@@ -65,12 +65,12 @@ function sandbox(name: string, overrides: SandboxChanges = {}): EnvironmentDescr
 }
 
 function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): ThreadView {
-  const sandboxName = summary.sandbox?.name ?? "test-sandbox";
-  const uid = summary.sandbox?.uid ?? sandbox(sandboxName).target!.uid;
-  const sandboxRef = Object.hasOwn(summary, "sandbox")
-    ? summary.sandbox === undefined
+  const sandboxName = summary.environment?.name ?? "test-sandbox";
+  const uid = summary.environment?.uid ?? sandbox(sandboxName).target!.uid;
+  const environment = Object.hasOwn(summary, "environment")
+    ? summary.environment === undefined
       ? undefined
-      : { name: sandboxName, uid, ...summary.sandbox }
+      : { uid, ...summary.environment }
     : { name: sandboxName, uid };
   const attachment = Object.hasOwn(summary, "attached") ? summary.attached : {};
   const attached =
@@ -87,7 +87,7 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Threa
     metadata: { archived: false, ...metadata },
     summary: {
       ...summary,
-      sandbox: sandboxRef,
+      environment,
       feedStatus: FeedStatus.ACTIVE,
       attached,
     },
@@ -95,7 +95,7 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Threa
 }
 
 function sandboxThread(threadId: string, name: string, sandboxName: string): ThreadView {
-  return thread({ metadata: { threadId, name }, summary: { sandbox: { name: sandboxName } } });
+  return thread({ metadata: { threadId, name }, summary: { environment: { name: sandboxName } } });
 }
 
 function LocationProbe(): JSX.Element {
@@ -330,7 +330,7 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
       name: "Before rename",
     },
     summary: {
-      sandbox: {
+      environment: {
         name: "test-sandbox",
       },
       attached: {
@@ -410,7 +410,7 @@ it("shows chevrons in the shared status indicator when a fresh sidebar thread ha
       name: "Active thread",
     },
     summary: {
-      sandbox: {
+      environment: {
         name: "test-sandbox",
       },
       attached: {
@@ -438,7 +438,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
         name: "Retained thread",
       },
       summary: {
-        sandbox: {
+        environment: {
           name: "test-sandbox",
         },
         attached: {
@@ -485,7 +485,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
           name: "Investigate flaky CI",
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "prod-x7f2",
           },
         },
@@ -576,7 +576,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
       thread({
         metadata: { threadId: "t-1", name: "Idle thread" },
         summary: {
-          sandbox: { name: "test-sandbox" },
+          environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
@@ -584,7 +584,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
       thread({
         metadata: { threadId: "t-2", name: "Stopped thread" },
         summary: {
-          sandbox: { name: "test-sandbox" },
+          environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
@@ -670,7 +670,7 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -741,7 +741,7 @@ it("keeps the open Thread in the list while it is archived and the archived swit
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -753,7 +753,7 @@ it("keeps the open Thread in the list while it is archived and the archived swit
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -793,7 +793,7 @@ it.each([
           name,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo",
           },
           attached,
@@ -830,7 +830,7 @@ it.each([
       thread({
         metadata: { threadId: "t-1", name: "Live thread" },
         summary: {
-          sandbox: { name: "demo" },
+          environment: { name: "demo" },
           attached: { harnessState: HarnessState.STOPPED },
         },
         session,

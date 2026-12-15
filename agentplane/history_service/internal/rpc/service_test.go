@@ -161,7 +161,7 @@ func (s testServer) recordAs(t *testing.T, identity storage.Identity) uuid.UUID 
 	t.Helper()
 	sessionID := uuid.New()
 	if _, err := s.history.BindSamplerWriter(t.Context(), sessionID, testWriter,
-		storage.Sandbox{Namespace: testNamespace, Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
+		storage.Environment{Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
@@ -295,7 +295,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxName{SandboxName: testWriter.Name}})
+	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}

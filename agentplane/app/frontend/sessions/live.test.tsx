@@ -85,7 +85,7 @@ async function liveThread(
   const historicalMetadata = (options.historical ?? []).map((record) => {
     const item = threadView({
       metadata: { threadId: record.sessionId },
-      summary: { sandbox: undefined },
+      summary: { environment: undefined },
       session: undefined,
       historical: true,
     });

@@ -449,7 +449,7 @@ func (s admissionContextHealth) Check(ctx context.Context, _ *healthpb.HealthChe
 }
 
 // directAdmissionContext captures a context from an RPC held behind the real shared auth middleware.
-func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Sandbox) {
+func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Environment) {
 	t.Helper()
 	policy := newTestPolicy(t)
 	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
@@ -489,13 +489,11 @@ func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, st
 	t.Cleanup(cleanup)
 	select {
 	case admitted := <-service.captured:
-		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Sandbox{
-			Namespace: workload.Sandbox.Namespace, Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID),
-		}
+		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID)}
 	case <-time.After(5 * time.Second):
 		cleanup()
 		t.Fatal("shared auth middleware did not admit the direct fixture call")
-		return nil, storage.Identity{}, storage.Sandbox{}
+		return nil, storage.Identity{}, storage.Environment{}
 	}
 }
 

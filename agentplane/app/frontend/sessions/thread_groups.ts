@@ -1,4 +1,4 @@
-import { sessionEnvironment, type ThreadView } from "./client";
+import { sessionEnvironment, summaryEnvironment, type ThreadView } from "./client";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 
 /**
@@ -34,12 +34,12 @@ export function groupThreads(
   for (const thread of threads) {
     const threadId = thread.metadata.threadId;
     const historical = thread.historical === true;
-    const recordedSandbox = historical ? thread.summary.sandbox : undefined;
+    const recordedSandbox = historical ? summaryEnvironment(thread.summary) : undefined;
     const sandbox = historical
       ? undefined
       : thread.session
         ? sessionEnvironment(thread.session)
-        : thread.summary.sandbox;
+        : summaryEnvironment(thread.summary);
     const sandboxName = historical
       ? recordedSandbox?.name
         ? `Historical · ${recordedSandbox.name}`

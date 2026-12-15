@@ -316,7 +316,7 @@ Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`, and the legacy
-`SessionSummary.sandbox` until its callers move. It supports `FindSessions` by environment name or
+`SessionSummary.sandbox` (without a namespace) until its callers move. It supports `FindSessions` by environment name or
 UID even after the environment is deleted. Migration 00034 mirrors `session_history.sandbox_{name,uid}`
 to `environment_{name,uid}` in both directions while History images from before it still run. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer

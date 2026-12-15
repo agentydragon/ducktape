@@ -182,10 +182,10 @@ func TestPruneLegacyHTTPBodiesSkipsMalformedAndForeignSessions(t *testing.T) {
 	samplerActor := "spiffe://agentplane/test-prune-sampler"
 	sessionID, foreign := uuid.New(), uuid.New()
 	writer := ServiceWriter{SPIFFEID: samplerActor}
-	if _, err := legacy.BindServiceWriter(t.Context(), sessionID, writer, Sandbox{}, nil); err != nil {
+	if _, err := legacy.BindServiceWriter(t.Context(), sessionID, writer, Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.BindServiceWriter(t.Context(), foreign, ServiceWriter{SPIFFEID: "spiffe://agentplane/test-prune-foreign"}, Sandbox{}, nil); err != nil {
+	if _, err := legacy.BindServiceWriter(t.Context(), foreign, ServiceWriter{SPIFFEID: "spiffe://agentplane/test-prune-foreign"}, Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -247,7 +247,7 @@ func TestPruneLegacyHTTPBodiesPinnedServiceAccount(t *testing.T) {
 			return err
 		}},
 		{serviceID, func() error {
-			_, err := legacy.BindServiceWriter(t.Context(), serviceID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Sandbox{}, nil)
+			_, err := legacy.BindServiceWriter(t.Context(), serviceID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, nil)
 			return err
 		}},
 		{identityID, func() error {

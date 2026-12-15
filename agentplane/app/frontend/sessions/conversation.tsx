@@ -253,8 +253,8 @@ function ConversationBody({
   const summary = thread.summary;
   const attachment = summary.attached;
   const spec = attachment?.spec;
-  const sandboxName = summary.sandbox?.name ?? "";
-  const sandboxUID = summary.sandbox?.uid;
+  const sandboxName = summary.environmentName ?? "";
+  const sandboxUID = summary.environmentUid;
   const lastModelActivityAt = timestampLabel(summary.lastModelActivityAt);
   const idleSince = timestampLabel(summary.idleSince);
   const activityAge = modelActivityAge(lastModelActivityAt, now);

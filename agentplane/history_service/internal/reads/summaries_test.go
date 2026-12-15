@@ -69,7 +69,7 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 		t.Fatalf("environment name = %q, want %q", got.GetEnvironmentName(), sandbox)
 	}
 	// CLEANUP(added 2026-12-15): remove with SessionSummary.sandbox.
-	if got.Sandbox.GetName() != sandbox || got.Sandbox.GetNamespace() != "test-sandbox-namespace" {
+	if got.Sandbox.GetName() != sandbox {
 		t.Fatalf("legacy sandbox = %v", got.Sandbox)
 	}
 	lag := summaries[lagging.String()]
@@ -203,7 +203,7 @@ func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []
 	var ids []string
 	for _, found := range response.Sessions {
 		if found.EnvironmentName == "" || found.Sandbox.GetName() != found.EnvironmentName ||
-			found.Sandbox.GetUid() != found.GetEnvironmentUid() || found.Sandbox.GetNamespace() != "test-sandbox-namespace" {
+			found.Sandbox.GetUid() != found.GetEnvironmentUid() {
 			t.Fatalf("session %s has environment %q (%q), legacy sandbox %v", found.SessionId, found.EnvironmentName, found.GetEnvironmentUid(), found.Sandbox)
 		}
 		ids = append(ids, found.SessionId)
