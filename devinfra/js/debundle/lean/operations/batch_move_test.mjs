@@ -76,10 +76,49 @@ test("all-outcomes equivalence cannot certify a batch with an unanswered binding
 });
 
 test("a batch publishes the same modules as its moves one at a time", () => {
-  const batch = certified("batch", [{ op: "batch", moves }]);
+  const batch = certified("batch", [{ op: "batch", moves: [{ op: "move", ...moves[0] }, moves[1]] }]);
   const sequential = certified("sequential", moves);
   assert.deepEqual(tree(batch.out), tree(sequential.out));
   assert.deepEqual(Object.keys(tree(batch.out)).sort(), ["a.mjs", "b.mjs", "entry.mjs"]);
+});
+
+test("a malformed request invalidates the whole log, even with a valid prefix and --keep-going", () => {
+  const [first, second] = moves;
+  const ready = { target: "ready.mjs", units: [2] };
+  const batch = { op: "batch", moves: [second] };
+  const data = { target: second.target, units: second.units };
+  const phases = { op: "phases", source: second.source, phases: [data, ready] };
+  for (const [name, request, error] of [
+    ["typo", { ...second, importOder: [] }, /importOder/],
+    ["move", { ...second, op: "move", moves: [] }, /moves/],
+    ["null-order", { ...second, importOrder: null }, /importOrder/],
+    ["bad-import", { ...second, imports: { "entry.mjs": [null] } }, /imports.*entry\.mjs/],
+    ["batch", { ...batch, importOrder: [] }, /importOrder/],
+    ["child", { ...batch, moves: [second, { ...ready, source: second.source, untis: [3] }] }, /move 2: .*untis/],
+    ["child-op", { ...batch, moves: [{ ...second, op: "rename" }] }, /move 1: .*only moves/],
+    ["phases", { ...phases, imports: {} }, /imports/],
+    ["phase", { ...phases, phases: [data, { ...ready, source: "other.mjs" }] }, /phase 2: .*source/],
+    ["rename", { op: "rename", module: first.target, binding: "a", to: "x", units: [0] }, /units/],
+  ]) {
+    const { status, verdict } = split("malformed-" + name, [first, request], entry, ["--keep-going"]);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /^operation 2: /);
+    assert.match(verdict.reason, error);
+    assert.deepEqual(verdict.accepted, []);
+    assert.deepEqual(verdict.refused, []);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.guarantee, undefined);
+  }
+});
+
+test("only an explicit empty import order forbids adding a dependency later", () => {
+  const pair = { source: "entry.mjs", target: "pair.mjs", units: [0, 1] };
+  const extract = { source: pair.target, target: "a.mjs", units: [0] };
+  certified("inferred-import", [pair, extract]);
+  const { status, verdict } = split("locked-import", [{ ...pair, importOrder: [] }, extract]);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.refusal.operation, 2);
+  assert.match(verdict.refusal.reason, /pair\.mjs: imports: missing a\.mjs/);
 });
 
 test("moving a statement twice preserves its original ordinal and bindings", () => {

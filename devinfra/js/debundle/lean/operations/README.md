@@ -480,6 +480,12 @@ moves source unit 0 into `elements.mjs`.
 [{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
 ```
 
+Operations [decodes the entire log](Operations/OperationLog.lean) before
+applying any step. Omitting `op` selects `move`. Unknown or misplaced fields
+reject the whole log, even with `--keep-going`. For example, a batch declares
+`imports` on the batch itself and `importOrder` on a child move. A phase
+takes only `target` and `units`.
+
 With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
 refer to the original source, starting at zero. The shared parser assigns a

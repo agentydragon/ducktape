@@ -3,6 +3,7 @@ module
 import Operations.EnumCrossing
 import Operations.Graph
 import Operations.HostStopCrossing
+import Operations.OperationLog
 import Operations.Reference
 import EsmSplit.CoreJS.DenseArraySpread
 import NativeJs.Input
@@ -29,11 +30,8 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
 public def main (args : List String) : IO Unit := do
   let kind :: entry :: log :: keys := args | throw (IO.userError "expected kind, entry and operations")
   let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile log))
-  let [move] := (← IO.ofExcept json.getArr?).toList | throw (IO.userError "expected one move")
-  let source ← IO.ofExcept (move.getObjValAs? String "source")
-  let target ← IO.ofExcept (move.getObjValAs? String "target")
-  let units ← IO.ofExcept (move.getObjValAs? (List Nat) "units")
-  let programs := parseMove (← IO.FS.readFile entry) {source, target, units}
+  let [.move move] ← IO.ofExcept (Operation.parseLog json) | throw (IO.userError "expected one move")
+  let programs := parseMove (← IO.FS.readFile entry) move
   match kind, keys with
   | "enum", _ =>
     let (a, b) ← programs (EnumCrossing.promises keys)

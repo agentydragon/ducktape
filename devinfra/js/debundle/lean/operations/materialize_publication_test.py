@@ -176,6 +176,39 @@ def test_materialize_reads_window_deployment(
     assert (out / "main" / "answer.mjs").is_file()
 
 
+def test_materialize_checks_sort_observations_before_placement(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text(
+        'const answer = 42; const rows = [{rank: "b"}, {rank: "a"}];'
+        'rows.sort((a, b) => a.rank > b.rank ? 1 : -1); if (rows[0].rank !== "a") throw 1; export { answer };'
+    )
+    config = entry.with_name("deployment.json")
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--deployment", str(config)])
+    sort = {"property": "rank", "keys": [[98], [97]], "order": [1, 0]}
+    deployment = {"version": 1, "profile": "window"}
+    invalid = {**sort, "ordr": [0, 1]}
+    config.write_text(json.dumps({**deployment, "startup": {"arraySorts": [invalid]}}))
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert "startup.arraySorts[0].ordr" in verdict["reason"]
+    assert "reference" not in verdict
+    assert "moves" not in verdict
+    assert not out.exists()
+    assert not report.exists()
+
+    valid = {**deployment, "startup": {"arraySorts": [sort]}}
+    config.write_text(json.dumps(valid))
+    main()
+    receipt = json.loads(report.read_bytes())
+    assert receipt["certificateStartup"]["arraySortsConsumed"] == 1
+    assert receipt["deployment"] == valid
+    assert (out / "main" / "answer.mjs").is_file()
+
+
 def test_materialize_refuses_an_exact_split_with_incomplete_execution(
     authored_materialization: tuple[Path, Path, Path],
 ) -> None:

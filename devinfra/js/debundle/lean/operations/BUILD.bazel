@@ -94,6 +94,7 @@ test_runner(
         ":operations_enum_crossing",
         ":operations_graph",
         ":operations_host_stop_crossing",
+        ":operations_operation_log",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -2759,11 +2760,42 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_request_fields",
+    testonly = False,
+    srcs = ["Operations/RequestFields.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "operations_operation_log",
+    testonly = False,
+    srcs = ["Operations/OperationLog.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_request_fields",
+    ],
+)
+
+lean_library(
+    name = "operations_deployment_request",
+    testonly = False,
+    srcs = ["Operations/DeploymentRequest.lean"],
+    module_system = True,
+    deps = [
+        ":operations_deployment",
+        ":operations_node_vm",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
+    ],
+)
+
+lean_library(
     name = "operations_deployment",
     testonly = False,
     srcs = ["Operations/Deployment.lean"],
     module_system = True,
     deps = [
+        ":operations_request_fields",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
@@ -2799,6 +2831,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_deployment",
+        ":operations_deployment_request",
         ":operations_deployment_startup",
         ":operations_discover",
         ":operations_frame_map",
@@ -2807,6 +2840,7 @@ lean_library(
         ":operations_graph_trace",
         ":operations_move",
         ":operations_node_vm",
+        ":operations_operation_log",
         ":operations_ordered_delivery",
         ":operations_reference",
         ":operations_registration_config",
@@ -2822,7 +2856,6 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_native_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
