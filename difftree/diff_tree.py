@@ -15,7 +15,7 @@ from rich.text import Text
 from rich.tree import Tree
 
 from difftree.config import DEFAULT_CONFIG, Column, RenderConfig
-from difftree.progress_bar import DEFAULT_LEFT_BLOCKS, DEFAULT_RIGHT_BLOCKS, ProgressBar
+from difftree.progress_bar import ProgressBar
 from difftree.tree import TreeNode
 
 
@@ -174,20 +174,10 @@ class DiffTree:
         if node.is_binary:
             # Return empty progress bars for binary files
             empty_green = ProgressBar(
-                value=0,
-                max_value=1,
-                blocks=self.config.bar_right_blocks or DEFAULT_RIGHT_BLOCKS,
-                align="right",
-                style="green",
-                max_width=0,
+                value=0, max_value=1, blocks=self.config.bar_right_blocks, align="right", style="green", max_width=0
             )
             empty_red = ProgressBar(
-                value=0,
-                max_value=1,
-                blocks=self.config.bar_left_blocks or DEFAULT_LEFT_BLOCKS,
-                align="left",
-                style="red",
-                max_width=0,
+                value=0, max_value=1, blocks=self.config.bar_left_blocks, align="left", style="red", max_width=0
             )
             return empty_green, empty_red
 
@@ -200,14 +190,14 @@ class DiffTree:
         green_bar = ProgressBar(
             value=node.additions,
             max_value=total_additions if total_additions > 0 else 1,
-            blocks=self.config.bar_right_blocks or DEFAULT_RIGHT_BLOCKS,
+            blocks=self.config.bar_right_blocks,
             align="right",
             style="green",
         )
         red_bar = ProgressBar(
             value=node.deletions,
             max_value=total_deletions if total_deletions > 0 else 1,
-            blocks=self.config.bar_left_blocks or DEFAULT_LEFT_BLOCKS,
+            blocks=self.config.bar_left_blocks,
             align="left",
             style="red",
         )

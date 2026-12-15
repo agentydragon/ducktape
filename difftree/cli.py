@@ -39,7 +39,7 @@ def _read_diff_from_stdin() -> str:
 @click.argument("diff_args", nargs=-1)
 @click.option("--cached", is_flag=True, help="Show staged changes when running git diff")
 @click.option(
-    "--sort", type=click.Choice(["size", "alpha"]), default="size", help="Sort mode: 'size' (default) or 'alpha'"
+    "--sort", type=click.Choice(SortMode, case_sensitive=False), default="size", show_default=True, help="Sort mode"
 )
 @click.option(
     "--columns",
@@ -51,7 +51,12 @@ def _read_diff_from_stdin() -> str:
 @click.option("--bar-width", type=int, default=20, help="Width of each progress bar (default: 20)")
 @click.option("--max-depth", type=int, default=None, help="Maximum tree depth to display")
 def main(
-    diff_args: tuple[str, ...], cached: bool, sort: str, columns: list[Column], bar_width: int, max_depth: int | None
+    diff_args: tuple[str, ...],
+    cached: bool,
+    sort: SortMode,
+    columns: list[Column],
+    bar_width: int,
+    max_depth: int | None,
 ) -> None:
     """
     Visualize diffs as a tree with progress bars.
@@ -102,7 +107,7 @@ def main(
             console.print("No changes found.", style="yellow")
             sys.exit(0)
 
-        root = build_tree(changes, sort_by=SortMode(sort))
+        root = build_tree(changes, sort_by=sort)
         config = RenderConfig(columns=columns, bar_width=bar_width, max_depth=max_depth)
         diff_tree = DiffTree(root, config=config)
         console = Console()

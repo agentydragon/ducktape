@@ -16,7 +16,6 @@ let
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           fileset = pkgs.lib.fileset.unions [
-            ./CNAME
             ./about.markdown
             ./css
             ./found.markdown
