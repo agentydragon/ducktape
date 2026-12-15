@@ -1076,10 +1076,12 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             | forward =>
               apply (reachFrame_getNonProxyObj away iteratorRoot).bind
               intro proto _
-              split <;>
-                first
-                | exact reachFrame_pure r R cells A args safeArgs
-                | exact reachFrame_unknown r R cells A _ _
+              split
+              · split <;>
+                  first
+                  | exact reachFrame_pure r R cells A args safeArgs
+                  | exact reachFrame_unknown r R cells A _ _
+              · exact reachFrame_unknown r R cells A _ _
           apply argvFrame.bind
           intro argv hargv
           apply active.bind
