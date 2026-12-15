@@ -159,6 +159,7 @@ type Store struct {
 // Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
 type Options struct {
 	EventPackers       map[historypb.EventKind]*eventblock.Packer
+	AppendMetrics      *AppendMetrics
 	RepackBlocksPerTxn int
 	RepackBatchBudget  time.Duration
 	RepackLockWait     time.Duration
@@ -464,19 +465,33 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 // pendingEvent is one validated cursor in the uncommitted suffix. Settlement
 // can clear a slot without changing the cursor offsets of later entries.
 type pendingEvent struct {
-	entry   *eventlogpb.EventEntry
-	payload []byte
+	entry     *eventlogpb.EventEntry
+	payload   []byte
+	kind      historypb.EventKind
+	wireBytes int64
 }
 
 // Append replays exact duplicates or extends the prefix, serializing concurrent writers by Session ID,
 // and returns the Session's last cursor. Validation, settlement of the items the batch completes, and
 // the new checkpoint commit together; on any error the entire batch rolls back. An empty batch is a checkpoint read, not an inferred writer high-water mark.
 func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) (uint64, error) {
+	return s.AppendWithTrigger(ctx, sessionID, entries, AppendTriggerUnknown)
+}
+
+// AppendWithTrigger is Append with the bounded ingress condition that ended the batch.
+func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entries []*eventlogpb.EventEntry, trigger AppendTrigger) (uint64, error) {
 	var lastCursor uint64
+	var measured *appendMeasurements
+	if s.options.AppendMetrics != nil {
+		measured = &appendMeasurements{}
+	}
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.append", func(tx *sql.Tx) error {
 		row, err := lockRow(ctx, tx, sessionID)
 		if err != nil {
 			return err
+		}
+		if measured != nil {
+			measured.writer = appendWriterMetricLabel(s, row.writer)
 		}
 		opening := row.lastCursor
 		allowHTTPBodyEquivalence := s.isSamplerWriter(row.writer)
@@ -524,15 +539,29 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 				return err
 			}
 			row.sourceID, row.lastCursor = &sourceID, cursor
-			appended = append(appended, pendingEvent{entry: storedEntry, payload: payload})
+			appended = append(appended, pendingEvent{
+				entry: storedEntry, payload: payload, kind: historypb.EventKind(observationNumber(storedEntry)),
+				wireBytes: int64(proto.Size(entry)),
+			})
 		}
 		if len(appended) > 0 {
+			if measured != nil {
+				measured.entries = int64(len(appended))
+				for _, event := range appended {
+					measured.wireBytes += event.wireBytes
+				}
+			}
 			if s.options.SettleDeltas {
-				if err := settlePending(ctx, tx, sessionID, opening, row.protectedThrough, appended); err != nil {
+				if err := settlePending(ctx, tx, sessionID, opening, row.protectedThrough, appended, measured); err != nil {
 					return err
 				}
 			}
-			if err := s.writeEvents(ctx, tx, sessionID, appended); err != nil {
+			for _, event := range appended {
+				if event.entry == nil {
+					measured.addStorageEvent(event.kind, storageOperationSettledFresh, 1)
+				}
+			}
+			if err := s.writeEvents(ctx, tx, sessionID, appended, measured); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
@@ -546,6 +575,7 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		lastCursor = row.lastCursor
 		return nil
 	})
+	s.options.AppendMetrics.record(ctx, trigger, measured, err == nil)
 	return lastCursor, err
 }
 
@@ -1127,7 +1157,7 @@ const settlementSpanLimit = 20_000
 // Settle against the same logical prefix as a reader would see after inserting
 // the batch. Earlier completions can leave gaps in both the stored and pending
 // parts. No new delta needs to hit disk just to be removed in this transaction.
-func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent) error {
+func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent, measured *appendMeasurements) error {
 	for i, event := range pending {
 		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
 		if err != nil {
@@ -1136,7 +1166,7 @@ func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, prote
 		if settled == nil || OverlapsProtection(settled, protectedThrough) {
 			continue
 		}
-		if err := RecordSettlement(ctx, tx, id, settled); err != nil {
+		if err := recordSettlement(ctx, tx, id, settled, measured); err != nil {
 			return err
 		}
 		for _, r := range settled.Ranges {
@@ -1218,6 +1248,10 @@ func OverlapsProtection(settled *historypb.SettledDeltas, through uint64) bool {
 
 // RecordSettlement stores settled and deletes the entries in its ranges.
 func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas) error {
+	return recordSettlement(ctx, tx, sessionID, settled, nil)
+}
+
+func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {
 	payload, err := marshal(settled)
 	if err != nil {
 		return err
@@ -1232,5 +1266,5 @@ func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sett
 			return err
 		}
 	}
-	return deleteEventRanges(ctx, tx, sessionID, settled.Ranges)
+	return deleteEventRangesObserved(ctx, tx, sessionID, settled.Ranges, measured)
 }

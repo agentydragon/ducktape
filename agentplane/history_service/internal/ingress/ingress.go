@@ -271,7 +271,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor,
 		last: checkpoint.Cursor, revalidate: c.revalidateStream, sampler: isSampler,
 	}
-	if err := j.commit(ctx); err != nil {
+	if err := j.commit(ctx, storage.AppendTriggerUnknown); err != nil {
 		return err
 	}
 	return c.receive(ctx, j)
@@ -293,7 +293,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 		switch {
 		case errors.Is(err, io.EOF):
 			// The writer reconnects and resumes after the last acknowledgement; keep what arrived.
-			return j.commit(ctx)
+			return j.commit(ctx, storage.AppendTriggerEOF)
 		case err != nil:
 			return err
 		case timedOut:
@@ -303,7 +303,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 		case *session_ingresspb.PushFrame_Heartbeat:
 			// An idle writer counts the call alive only while acknowledgements arrive, so every heartbeat gets one.
 			if len(j.batch) > 0 {
-				if err := c.commitAndAcknowledge(ctx, j); err != nil {
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerHeartbeat); err != nil {
 					return err
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
@@ -326,13 +326,13 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 					return err
 				}
 			}
-			if err := c.commitAndAcknowledge(ctx, j); err != nil {
+			if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerSamplerBatch); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:
 			size := proto.Size(body.Entry)
 			if len(j.batch) > 0 && j.batchBytes+size > c.service.CommitByteLimit {
-				if err := j.commit(ctx); err != nil {
+				if err := j.commit(ctx, storage.AppendTriggerByteLimit); err != nil {
 					return err
 				}
 			}
@@ -342,8 +342,17 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			// Legacy Sampler streams end each page with a heartbeat.
 			// An empty receive queue mid-page is just a scheduling gap. Runners
 			// can wait for an ACK before sending more, so drain them immediately.
-			if len(j.batch) >= c.service.CommitEntryLimit || j.batchBytes >= c.service.CommitByteLimit || (!j.sampler && !c.frames.ready()) {
-				if err := c.commitAndAcknowledge(ctx, j); err != nil {
+			switch {
+			case len(j.batch) >= c.service.CommitEntryLimit:
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerEntryLimit); err != nil {
+					return err
+				}
+			case j.batchBytes >= c.service.CommitByteLimit:
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerByteLimit); err != nil {
+					return err
+				}
+			case !j.sampler && !c.frames.ready():
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerRunnerDrain); err != nil {
 					return err
 				}
 			}
@@ -358,8 +367,8 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 	}
 }
 
-func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal) error {
-	if err := j.commit(ctx); err != nil {
+func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger storage.AppendTrigger) error {
+	if err := j.commit(ctx, trigger); err != nil {
 		return err
 	}
 	return c.acknowledge(j.committed, false, j.sampler)
@@ -426,12 +435,12 @@ func (j *journal) take(entry *eventlogpb.EventEntry, size int) error {
 	return nil
 }
 
-func (j *journal) commit(ctx context.Context) error {
+func (j *journal) commit(ctx context.Context, trigger storage.AppendTrigger) error {
 	if len(j.batch) > 0 {
 		if err := j.revalidate(ctx); err != nil {
 			return err
 		}
-		committed, err := j.history.Append(ctx, j.sessionID, j.batch)
+		committed, err := j.history.AppendWithTrigger(ctx, j.sessionID, j.batch, trigger)
 		if err != nil {
 			return err
 		}
@@ -454,7 +463,7 @@ func (j *journal) seal(ctx context.Context, sealed *sessionpb.Sealed) error {
 	if sealed.GetCursor() != j.last {
 		return status.Error(codes.InvalidArgument, "the seal does not follow the last entry")
 	}
-	if err := j.commit(ctx); err != nil {
+	if err := j.commit(ctx, storage.AppendTriggerSeal); err != nil {
 		return err
 	}
 	if err := j.revalidate(ctx); err != nil {

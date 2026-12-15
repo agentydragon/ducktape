@@ -312,6 +312,10 @@ func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, fi
 }
 
 func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange) error {
+	return deleteEventRangesObserved(ctx, tx, sessionID, ranges, nil)
+}
+
+func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
 	if len(ranges) == 0 {
 		return nil
 	}
@@ -374,6 +378,7 @@ func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ran
 				if _, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,kind,payload) VALUES($1,$2,$3,$4)`, sessionID, e.Cursor, observationNumber(e), f); err != nil {
 					return err
 				}
+				measured.addStorageEvent(historypb.EventKind(observationNumber(e)), storageOperationSettlementSurvivorInsert, 1)
 			}
 		}
 	}
