@@ -83,33 +83,33 @@ theorem intrinsic (view : View p tree) (n : Nat) (addr : Addr) (args : List Val)
 
 /-- Expose the actual returned site after ordinary dispatch and entry.
 No assumption on the returned call or its effects. -/
-theorem call_return (view : View p tree) {s : State W} {addr o name params e site closed}
+theorem call_return (onReturn : ReturnSite W) (view : View p tree) {s : State W} {addr o name params e site closed}
     (found : s.objAt addr = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (.mk name .normal false params [.ret e] site) closed []))
     (args : List Val) (n : Nat) :
-    call (some view) (n + 4) (.obj addr) .undef args s =
+    callWith onReturn (some view) (n + 4) (.obj addr) .undef args s =
       (enterFunction (.mk name .normal false params [.ret e] site) closed .undef args >>=
-        fun env => callSite (call (some view) n) n env e) s := by
+        fun env => onReturn (callWith onReturn (some view) n) n env e) s := by
   let f := Func.mk name .normal false params [.ret e] site
   have get : getNonProxyObj addr s = .ok o s := by simp [getNonProxyObj, found, plain]
-  have dispatch : call (some view) (n + 4) (.obj addr) .undef args s =
-      runLocalCall (callFn (n + 3)) (body callSite (call (some view) n) (n + 3)) f closed .undef args s := by
-    rw [step]
+  have dispatch : callWith onReturn (some view) (n + 4) (.obj addr) .undef args s =
+      runLocalCall (callFn (n + 3)) (body onReturn (callWith onReturn (some view) n) (n + 3)) f closed .undef args s := by
+    rw [callWith]
     simp only [route, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code, Nat.add_sub_cancel]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef args >>= fun env =>
-    body callSite (call (some view) n) (n + 3) env [.ret e] >>= Flow.functionResult) s = _
-  have ret (env : Env) : (body (W := W) callSite (call (some view) n) (n + 3) env [.ret e] >>=
-      Flow.functionResult) = callSite (call (some view) n) n env e := by
+    body onReturn (callWith onReturn (some view) n) (n + 3) env [.ret e] >>= Flow.functionResult) s = _
+  have ret (env : Env) : (body (W := W) onReturn (callWith onReturn (some view) n) (n + 3) env [.ret e] >>=
+      Flow.functionResult) = onReturn (callWith onReturn (some view) n) n env e := by
     funext t
-    change (((callSite (call (some view) n) n env e >>= fun x => pure (Flow.ret x)) >>= fun flow =>
+    change (((onReturn (callWith onReturn (some view) n) n env e >>= fun x => pure (Flow.ret x)) >>= fun flow =>
       match flow with
       | .normal => execStmts (n + 2) env []
       | other => pure other) >>= Flow.functionResult) t = _
     simp only [M.bind_apply]
-    cases callSite (call (some view) n) n env e t <;> rfl
+    cases onReturn (callWith onReturn (some view) n) n env e t <;> rfl
   simp only [ret, f]
 
 theorem site_frame {G r R cells A n env} {next : Call W}
