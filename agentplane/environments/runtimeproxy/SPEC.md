@@ -29,7 +29,11 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 
 ## Destination and deadline
 
-EnvironmentRuntime and HarnessHost callers send each of these metadata keys exactly once, with
+EnvironmentRuntime and HarnessHost callers name the environment by its UID in one non-empty
+`x-agentplane-environment-uid`. The proxy returns `INVALID_ARGUMENT` for an empty or repeated
+value, and `NOT_FOUND` when no environment has that UID.
+
+Without that header, the proxy routes on the legacy Sandbox headers, each sent exactly once with
 a non-empty value:
 
 - `x-agentplane-sandbox`
@@ -38,9 +42,14 @@ a non-empty value:
 - `x-agentplane-sandbox-owner-namespace`
 - `x-agentplane-sandbox-owner-name`
 
-The proxy returns `INVALID_ARGUMENT` for missing, repeated or empty values, and `NOT_FOUND` for
-a missing Sandbox or a mismatched destination or owner. It checks for a matching ready workload
-and callable local connection. Unavailable routing returns `UNAVAILABLE`.
+It returns `INVALID_ARGUMENT` for missing, repeated or empty values, and `NOT_FOUND` for a
+missing Sandbox or a mismatched destination or owner. When both forms arrive, the environment UID
+wins. Callers send both until every proxy reads the UID.
+
+<!-- CLEANUP(added 2026-12-15): Drop the legacy headers once #24899 lands. -->
+
+The proxy checks for a matching ready workload and callable local connection. Unavailable
+routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
 value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation

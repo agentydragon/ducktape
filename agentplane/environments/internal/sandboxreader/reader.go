@@ -65,21 +65,17 @@ func (r *Reader) Get(ctx context.Context, name string) (View, error) {
 	}, nil
 }
 
-// Incarnation reads the Sandbox a destination names, only if it is still that incarnation (`NotFound` otherwise)
-// and runs as that owner: a Sandbox runs as the ServiceAccount of its own name.
-func (r *Reader) Incarnation(ctx context.Context, destination *identitypb.SandboxDestination) (View, error) {
-	if destination == nil || destination.Target == nil || destination.Target.Namespace == "" || destination.Target.Name == "" || destination.Target.Uid == "" || destination.Owner == nil ||
-		destination.Owner.Namespace == "" || destination.Owner.Name == "" {
-		return View{}, status.Error(codes.InvalidArgument, "Sandbox name, UID, and owner are required")
+// Incarnation reads the Sandbox recorded under name only if it is still the incarnation uid names (`NotFound`
+// otherwise): a name resolved from a UID may meanwhile belong to a later Sandbox.
+func (r *Reader) Incarnation(ctx context.Context, name, uid string) (View, error) {
+	if name == "" || uid == "" {
+		return View{}, status.Error(codes.InvalidArgument, "Sandbox name and UID are required")
 	}
-	if destination.Target.Namespace != destination.Owner.Namespace || destination.Owner.Namespace != r.namespace || destination.Owner.Name != destination.Target.Name {
-		return View{}, status.Error(codes.NotFound, "sandbox incarnation not found")
-	}
-	view, err := r.Get(ctx, destination.Target.Name)
+	view, err := r.Get(ctx, name)
 	if err != nil {
 		return View{}, err
 	}
-	if view.Identity.Uid != destination.Target.Uid {
+	if view.Identity.Uid != uid {
 		return View{}, status.Error(codes.NotFound, "sandbox incarnation not found")
 	}
 	return view, nil

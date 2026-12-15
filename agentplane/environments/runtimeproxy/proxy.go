@@ -21,10 +21,17 @@ type environmentRuntimeProxy struct {
 	server *Server
 }
 
-// connection is this replica's authenticated Runtime connection for the Sandbox the call names. Server.Methods
-// admitted the caller.
-func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
-	md, _ := metadata.FromIncomingContext(ctx)
+// incomingRoute is the environment a call names: by EnvironmentUIDMetadataKey when the caller sends it, otherwise
+// by the five legacy Sandbox headers, checked as before.
+func incomingRoute(md metadata.MD, namespace string) (environmentRoute, error) {
+	if uids := md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey); len(uids) > 0 {
+		if len(uids) != 1 || uids[0] == "" {
+			return environmentRoute{}, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", environmentruntimeclient.EnvironmentUIDMetadataKey)
+		}
+		return environmentRoute{uid: uids[0]}, nil
+	}
+	// CLEANUP(added 2026-12-15): Remove this five-header fallback once #24899 lands; it may land only after every
+	//   caller of the Environments proxy runs an image that sends EnvironmentUIDMetadataKey.
 	target := &identitypb.EnvironmentTarget{}
 	owner := &identitypb.ServiceAccount{}
 	for _, field := range []struct {
@@ -39,15 +46,26 @@ func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (
 	} {
 		values := md.Get(field.key)
 		if len(values) != 1 || values[0] == "" {
-			return nil, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", field.key)
+			return environmentRoute{}, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", field.key)
 		}
 		*field.value = values[0]
+	}
+	return legacyRoute(&identitypb.SandboxDestination{Target: target, Owner: owner}, namespace)
+}
+
+// connection is this replica's authenticated Runtime connection for the environment the call names. Server.Methods
+// admitted the caller.
+func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	route, err := incomingRoute(md, g.config.Namespace)
+	if err != nil {
+		return nil, err
 	}
 	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
-	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{Target: target, Owner: owner}, writes, allowSuspending)
+	view, err := g.sandboxes.destination(ctx, route, writes, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)

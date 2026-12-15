@@ -185,26 +185,54 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 
 	caller := f.callerContext(peertls.AppURI)
-	headers, _ := metadata.FromOutgoingContext(caller)
-	for key, original := range headers {
-		for _, values := range [][]string{nil, {""}, {original[0], original[0]}} {
-			invalid := headers.Copy()
-			delete(invalid, key)
-			invalid.Set(key, values...)
-			ctx := metadata.NewOutgoingContext(caller, invalid)
-			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("GetStatus with %s = %q: %v, want InvalidArgument", key, values, err)
+	both, _ := metadata.FromOutgoingContext(caller)
+	uidOnly := metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, string(f.sandbox.UID))
+	// CLEANUP(added 2026-12-15): Drop legacyOnly and the both-present cases once #24899 lands.
+	legacyOnly := both.Copy()
+	delete(legacyOnly, environmentruntimeclient.EnvironmentUIDMetadataKey)
+	for _, headers := range []metadata.MD{uidOnly, legacyOnly} {
+		for key, original := range headers {
+			for _, values := range [][]string{nil, {""}, {original[0], original[0]}} {
+				invalid := headers.Copy()
+				delete(invalid, key)
+				invalid.Set(key, values...)
+				ctx := metadata.NewOutgoingContext(caller, invalid)
+				if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
+					t.Fatalf("GetStatus with %s = %q: %v, want InvalidArgument", key, values, err)
+				}
 			}
 		}
 	}
 	if got := runtime.calls.Load(); got != 2 {
-		t.Fatalf("malformed Sandbox identity reached Runtime, got %d total calls", got)
+		t.Fatalf("malformed environment identity reached Runtime, got %d total calls", got)
 	}
 
-	headers.Set(environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid")
-	staleContext := metadata.NewOutgoingContext(caller, headers)
-	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
-		t.Fatalf("proxy accepted a stale Sandbox UID: %v", err)
+	with := func(headers metadata.MD, key, value string) context.Context {
+		changed := headers.Copy()
+		changed.Set(key, value)
+		return metadata.NewOutgoingContext(caller, changed)
+	}
+	const unknownUID = "00000000-0000-4000-8000-000000000000"
+	for _, test := range []struct {
+		name string
+		ctx  context.Context
+		want codes.Code
+	}{
+		{"unknown environment UID", with(uidOnly, environmentruntimeclient.EnvironmentUIDMetadataKey, unknownUID), codes.NotFound},
+		{"non-UUID environment UID", with(uidOnly, environmentruntimeclient.EnvironmentUIDMetadataKey, "replaced-environment-uid"), codes.NotFound},
+		{"stale legacy Sandbox UID", with(legacyOnly, environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid"), codes.NotFound},
+		{"legacy owner other than the Sandbox", with(legacyOnly, environmentruntimeclient.SandboxOwnerNameMetadataKey, "other-owner"), codes.NotFound},
+		{"unknown environment UID beside valid legacy headers", with(both, environmentruntimeclient.EnvironmentUIDMetadataKey, unknownUID), codes.NotFound},
+		{"environment UID only", metadata.NewOutgoingContext(caller, uidOnly), codes.OK},
+		{"legacy headers only", metadata.NewOutgoingContext(caller, legacyOnly), codes.OK},
+		{"environment UID beside stale legacy headers", with(both, environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid"), codes.OK},
+	} {
+		if _, err := client.GetStatus(test.ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != test.want {
+			t.Fatalf("GetStatus with %s = %v, want %s", test.name, err, test.want)
+		}
+	}
+	if got := runtime.calls.Load(); got != 5 {
+		t.Fatalf("Runtime received %d total calls, want 5: only the three routable requests reach it", got)
 	}
 
 	commands := []struct {

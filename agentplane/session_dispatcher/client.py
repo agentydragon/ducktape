@@ -11,6 +11,7 @@ from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
 from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.session_dispatcher.api import (
+    ENVIRONMENT_UID_HEADER,
     INCARNATION_UID_HEADER,
     SANDBOX_HEADER,
     SANDBOX_NAMESPACE_HEADER,
@@ -46,7 +47,9 @@ class SandboxControlClient:
     def _metadata(
         self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
     ) -> tuple[tuple[str, str], ...]:
+        # CLEANUP(added 2026-12-15): Drop the SANDBOX_* headers once #24899 lands.
         metadata = (
+            (ENVIRONMENT_UID_HEADER, destination.target.uid),
             (SANDBOX_HEADER, destination.target.name),
             (SANDBOX_NAMESPACE_HEADER, destination.target.namespace),
             (SANDBOX_UID_HEADER, destination.target.uid),

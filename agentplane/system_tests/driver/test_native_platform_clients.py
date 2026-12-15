@@ -14,6 +14,7 @@ from agentplane.env.runtime.control import environment_runtime_pb2_grpc
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher import client as gateway_client
 from agentplane.session_dispatcher.api import (
+    ENVIRONMENT_UID_HEADER,
     INCARNATION_UID_HEADER,
     SANDBOX_HEADER,
     SANDBOX_NAMESPACE_HEADER,
@@ -54,6 +55,7 @@ async def test_runner_proxy_keeps_sandbox_identity(monkeypatch: pytest.MonkeyPat
 
     assert observed == [
         (
+            (ENVIRONMENT_UID_HEADER, "sandbox-uid"),
             (SANDBOX_HEADER, "sandbox"),
             (SANDBOX_NAMESPACE_HEADER, "sandbox-ns"),
             (SANDBOX_UID_HEADER, "sandbox-uid"),
