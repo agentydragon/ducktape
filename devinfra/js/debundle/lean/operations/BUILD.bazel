@@ -2087,6 +2087,21 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "operations_staged_await_test",
+    src = "Operations/StagedAwaitTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_readback_trace",
+        ":operations_graph_realization",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 test_runner(
     name = "ordered_alias_runner",
     src = "Operations/OrderedAliasTest.lean",
