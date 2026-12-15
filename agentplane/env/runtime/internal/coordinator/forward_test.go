@@ -153,6 +153,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	var cancelFirst context.CancelFunc
 	var firstCursor uint64
 	dropFirstReply := true
+	delayed, release := make(chan struct{}), make(chan struct{})
 	unaryInterceptor := func(
 		callCtx context.Context,
 		method string,
@@ -161,6 +162,14 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 		invoke grpc.UnaryInvoker,
 		options ...grpc.CallOption,
 	) error {
+		if input, ok := request.(*harnesshostpb.SubmitInputRequest); ok && input.CommandId == "late" {
+			close(delayed)
+			select {
+			case <-release:
+			case <-callCtx.Done():
+				return callCtx.Err()
+			}
+		}
 		err := invoke(callCtx, method, request, response, connection, options...)
 		if method == harnesshostpb.HarnessHost_SubmitInput_FullMethodName && err == nil && dropFirstReply {
 			dropFirstReply = false
@@ -238,6 +247,30 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	}
 	if next.GetAdmission().GetCursor() <= firstCursor {
 		t.Fatalf("next input cursor=%d, want greater than retained cursor %d", next.GetAdmission().GetCursor(), firstCursor)
+	}
+
+	// Pause a request already issued by the caller until retirement has
+	// committed. Its Runtime incarnation is still valid; placement is not.
+	bound := callContext(ctx, first.GetEnvironmentRuntimeBootId())
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: "sandbox-uid", PlacementGeneration: 1}
+	late := make(chan error, 1)
+	go func() {
+		_, err := hostClient.SubmitInput(bound, &harnesshostpb.SubmitInputRequest{
+			SessionId: "session-1", CommandId: "late", Text: "stale", Guard: guard,
+		})
+		late <- err
+	}()
+	select {
+	case <-delayed:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := hostClient.FenceSession(bound, &harnesshostpb.FenceSessionRequest{SessionId: "session-1", Guard: guard}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-late; status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("admission crossing a completed fence: %v", err)
 	}
 }
 

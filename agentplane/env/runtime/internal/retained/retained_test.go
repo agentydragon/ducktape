@@ -88,6 +88,9 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if err := store.Write("session", record); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.FenceAdmission("session"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.UpdateNativeSessionID("session", "native-session"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +121,9 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	restoredRecord, err := restored.Read("session")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !restoredRecord.AdmissionFenced {
+		t.Fatal("native ID update or restart reopened fenced admission")
 	}
 	if restoredRecord.InitialModel != "old-model" || restoredRecord.InitialReasoningEffort != "old-effort" || restoredRecord.NativeSessionId == nil || *restoredRecord.NativeSessionId != "native-session" || restoredRecord.EventSourceId != "source" || !bytes.Equal(restoredRecord.ProtoReflect().GetUnknown(), unknown) {
 		t.Fatalf("restored concurrent updates = %+v", restoredRecord)

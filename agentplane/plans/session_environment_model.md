@@ -46,14 +46,25 @@ Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cut
 Session and validates it against the immutable creation receipt. A delivery lease captures
 that generation. The worker resolves the host after acquisition and the router checks
 the generation again before forwarding. The Runtime incarnation check is independent.
-A later placement writer must fence outstanding host RPCs before changing attachment;
-the database checks alone cannot recall a request already forwarded.
+Native delivery carries the generation and Environment UID. A missing guard is
+compatible only with an unfenced generation-one record. Before changing placement a
+future writer must stop routing, obtain a successful `FenceSession` response from the
+current Runtime and drain or reconcile already admitted work. The barrier serializes
+with creation and journal admission and survives restart. It does not cancel an
+existing turn. Failure or an unsupported RPC must block handoff. No writer calls
+this irreversible retirement operation during fixed-host service.
 
-New Runtime records on managed stores retain the controller-supplied HarnessStore
-Volume UID alongside the native ID. Existing unpinned records remain tied to the original
-host. A local record cannot prove continuity when an entire store is missing. Before
-enabling moves, make the continuation reference available outside that host and require
-it on the destination. Never infer an old store from the current Sandbox name.
+The Dispatcher records the managed HarnessStore Volume UID and harness from a
+lease-fenced Runtime watch, then fills in the native ID after handshake. These fields
+survive loss of the watch and are omitted from public activity. `harness_ready` reports
+live attachment separately from admission; absence means no live native observation.
+A command cannot substitute a different store or native conversation for a saved one.
+
+Replication is asynchronous. A store lost before the watch reports a successful
+handshake can leave the Dispatcher without a complete reference. Treat incomplete
+references and legacy unmanaged Sessions as ineligible for moves. Never infer an old
+store from a Sandbox name. A future destination must validate the complete reference,
+restore the original state and install a new generation before accepting delivery.
 
 **Deployment checks.** Before enabling a placement writer, verify that all serving
 replicas enforce the generation and that the following query returns zero:
