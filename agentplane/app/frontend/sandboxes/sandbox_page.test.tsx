@@ -43,11 +43,7 @@ import { cleanupMounted } from "../../../../util/frontend/testing/react";
 import { mountWithTopbar } from "../testing/topbar";
 
 import * as sandboxClient from "./client";
-import {
-  EnvironmentTargetSchema,
-  ServiceAccountIdentitySchema,
-  type EnvironmentTarget,
-} from "../../../proto/identity_pb";
+import { ServiceAccountIdentitySchema } from "../../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
@@ -158,7 +154,7 @@ vi.mock("./live", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxLiveModule>()),
   useRequiredSandboxesLive: () => inventory,
   useEnvironmentWatch: (target: { uid: string } | undefined) => ({
-    environment: inventory.snapshot.find((item) => item.target?.uid === target?.uid) ?? null,
+    environment: inventory.snapshot.find((item) => item.uid === target?.uid) ?? null,
     stream: inventory.stream,
   }),
 }));
@@ -202,8 +198,8 @@ afterEach(async () => {
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
   readySandbox.executionAccount = undefined;
-  readySandbox.target!.uid = "00000000-0000-4000-8000-000000000001";
-  mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
+  readySandbox.uid = "00000000-0000-4000-8000-000000000001";
+  mutableSnapshot.sandbox_uid = readySandbox.uid;
   inventory.snapshot = [readySandbox];
   sessionStorage.clear();
   rerender = async () => {};
@@ -233,9 +229,9 @@ async function render(
   threadActions: (request: Request) => Promise<Response> = async () => new Response(null, { status: 204 }),
   claudePaused = false,
   routeNavigation = false,
-  runtimeDiagnostics: (target: EnvironmentTarget) => Promise<Response> = async (target) =>
+  runtimeDiagnostics: (uid: string) => Promise<Response> = async (uid) =>
     Response.json(
-      runtimeDiagnosticsFixture(target, {
+      runtimeDiagnosticsFixture(uid, {
         environmentRuntimeBootId: "boot-visual-001",
         processes: [
           {
@@ -311,10 +307,7 @@ async function render(
       return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset])));
     }
     const diagnostics = path.match(/^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/);
-    if (diagnostics)
-      return runtimeDiagnostics(
-        create(EnvironmentTargetSchema, { ...readySandbox.target!, uid: decodeURIComponent(diagnostics[1]) })
-      );
+    if (diagnostics) return runtimeDiagnostics(decodeURIComponent(diagnostics[1]));
     if (/^\/upstream\/environments\/v1\/environment-uids\/[^/]+:identity-record$/.test(path)) {
       return Promise.resolve(Response.json({}));
     }
@@ -429,15 +422,15 @@ it("does not join an old detail frame to a same-name replacement", async () => {
 });
 
 it("does not use an incomplete target as an environment identity", async () => {
-  const namespace = readySandbox.target!.namespace;
-  readySandbox.target!.namespace = "";
+  const uid = readySandbox.uid;
+  readySandbox.uid = "";
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-thread", name: "Old incarnation thread" } })];
   try {
     await render(async () => Response.json([]));
     expect(container.textContent).not.toContain("Old incarnation thread");
     expect(createThreadButton().disabled).toBe(true);
   } finally {
-    readySandbox.target!.namespace = namespace;
+    readySandbox.uid = uid;
   }
 });
 
@@ -449,7 +442,7 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   expect(actionPolicy.url.searchParams.get("identity.name")).toBeNull();
   expect(actionPolicy.url.searchParams.get("identityUid")).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
-  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
+  expect(policyWatch.fence).toBe(`${readySandbox.uid}\0${policyIdentity.identity!.uid}`);
   expect(container.textContent).toContain("No binding names this identity.");
   expect(container.querySelector('a[href="/identities/test-identity?tab=bindings"]')?.textContent).toBe(
     "Manage Identity bindings"
@@ -466,7 +459,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   });
   policyWatch.sets = [policySet];
   policyWatch.bindings = [
-    ["local-grant", readySandbox.target!.uid],
+    ["local-grant", readySandbox.uid],
     ["other-grant", "other-uid"],
   ].map(([name, uid]) =>
     create(PolicyBindingSchema, {
@@ -476,7 +469,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
         resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
       }),
       ownerReferences: [
-        { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.target!.name, uid },
+        { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.name, uid },
       ],
     })
   );
@@ -627,7 +620,10 @@ it("saves the wake policy from the Status tab", async () => {
     if (!wake) throw new Error("Missing Wake on message checkbox");
     await act(async () => wake.click());
 
-    expect(patch).toHaveBeenCalledWith(readySandbox.target, true);
+    expect(patch).toHaveBeenCalledWith(
+      expect.objectContaining({ name: readySandbox.name, uid: readySandbox.uid }),
+      true
+    );
   } finally {
     patch.mockRestore();
   }
@@ -661,7 +657,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
 });
 
 it("refreshes the runner snapshot and replaces old process and Session details", async () => {
-  let status: object = runtimeDiagnosticsFixture(readySandbox.target!, {
+  let status: object = runtimeDiagnosticsFixture(readySandbox.uid, {
     environmentRuntimeBootId: "boot-before-refresh",
     lifecycle: acknowledgedQuiescingLifecycleFixture({
       generation: 7n,
@@ -693,7 +689,7 @@ it("refreshes the runner snapshot and replaces old process and Session details",
   expect(container.textContent).toContain("Blocked at History acknowledgement");
   expect(container.textContent).toContain("Acknowledged cursor · 11 of 12 · sealed yes");
 
-  status = runtimeDiagnosticsFixture(readySandbox.target!, {
+  status = runtimeDiagnosticsFixture(readySandbox.uid, {
     environmentRuntimeBootId: "boot-after-refresh",
     lifecycle: {
       desiredMode: EnvironmentRuntimeLifecycleMode.CLOSING,
@@ -743,7 +739,7 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
   });
   expect(paths).not.toContainEqual([
     "GET",
-    `/upstream/environments/v1/environment-uids/${readySandbox.target!.uid}:runtime-diagnostics`,
+    `/upstream/environments/v1/environment-uids/${readySandbox.uid}:runtime-diagnostics`,
   ]);
   expect(paths).not.toContainEqual(["POST", "/sandboxes/startup-test/resume"]);
 });
@@ -770,9 +766,9 @@ it("keeps Runtime diagnostics on screen, in place, while a phase change re-reads
     undefined,
     false,
     false,
-    async (target) => {
+    async (uid) => {
       reads += 1;
-      const body = runtimeDiagnosticsFixture(target, { environmentRuntimeBootId: `boot-read-${reads}` });
+      const body = runtimeDiagnosticsFixture(uid, { environmentRuntimeBootId: `boot-read-${reads}` });
       if (reads > 1) await new Promise<void>((resolve) => (finishReread = resolve));
       return Response.json(body);
     }
@@ -1156,7 +1152,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
       sessionId,
       placement: {
         environmentHosted: {
-          environment: { name: "startup-test", uid: readySandbox.target!.uid },
+          environment: { name: "startup-test", uid: readySandbox.uid },
           harness: "HARNESS_CODEX",
         },
       },
@@ -1247,7 +1243,7 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
       sessionId: publicId,
       placement: {
         environmentHosted: {
-          environment: { name: "startup-test", uid: readySandbox.target!.uid },
+          environment: { name: "startup-test", uid: readySandbox.uid },
           harness: "HARNESS_CODEX",
         },
       },
@@ -1363,7 +1359,7 @@ it("defaults new threads to an offered harness while retaining existing Claude t
             spec: {
               placement: {
                 environmentHosted: {
-                  environment: { name: readySandbox.target!.name, uid: readySandbox.target!.uid },
+                  environment: { name: readySandbox.name, uid: readySandbox.uid },
                   harness: "HARNESS_CLAUDE",
                 },
               },
@@ -1387,7 +1383,7 @@ it("defaults new threads to an offered harness while retaining existing Claude t
   await submitNewThread();
   const body = await postedBody(sessions);
   expect(body.spec.placement.environmentHosted).toEqual({
-    environment: { name: readySandbox.target!.name, uid: readySandbox.target!.uid },
+    environment: { name: readySandbox.name, uid: readySandbox.uid },
     harness: "HARNESS_CODEX",
   });
 });
@@ -1453,8 +1449,8 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
   expect(document.body.textContent).toContain("Delete startup-test?");
   const deleted = vi.spyOn(sandboxClient, "deleteEnvironment").mockResolvedValue(undefined);
   // The confirmation belongs to the incarnation originally selected, even if its name is reused.
-  readySandbox.target!.uid = "00000000-0000-4000-8000-000000000099";
-  mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
+  readySandbox.uid = "00000000-0000-4000-8000-000000000099";
+  mutableSnapshot.sandbox_uid = readySandbox.uid;
   await rerender();
   const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
     (button) => button.textContent === "Delete"
@@ -1546,12 +1542,12 @@ it("keeps Dispatcher activity current while History Thread updates are not being
 });
 
 it("does not show a previous incarnation's Threads after same-name Sandbox replacement", async () => {
-  live.snapshot.thread_snapshot_uid = readySandbox.target!.uid;
+  live.snapshot.thread_snapshot_uid = readySandbox.uid;
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Old Thread" } })];
   await render(async () => Response.json([]));
   expect(container.textContent).toContain("Old Thread");
   await act(async () => {
-    readySandbox.target!.uid = "00000000-0000-4000-8000-000000000099";
+    readySandbox.uid = "00000000-0000-4000-8000-000000000099";
     await rerender();
   });
   expect(container.textContent).not.toContain("Old Thread");
@@ -1571,7 +1567,7 @@ it("launches a configured central sampler while preserving the native offerings"
   await submitNewThread();
   const body = await postedBody(sessions);
   expect(body.spec.placement.centralSamplerV1).toEqual({
-    executorEnvironment: { name: readySandbox.target!.name, uid: readySandbox.target!.uid },
+    executorEnvironment: { name: readySandbox.name, uid: readySandbox.uid },
   });
   expect(body.setup_script).toBe("echo executor-setup");
 });

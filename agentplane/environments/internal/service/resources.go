@@ -68,18 +68,16 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 	series := s.currentResourceMetrics(ctx)
 	result := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
 	for _, uid := range uids {
-		target := &identitypb.EnvironmentTarget{Uid: uid}
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
-		summary := &environmentpb.EnvironmentResourceSummary{Target: target, EnvironmentUid: uid, Status: resourceTargetNotFound}
-		resolved, err := s.exactTarget(ctx, uid)
+		summary := &environmentpb.EnvironmentResourceSummary{Target: &identitypb.EnvironmentTarget{Uid: uid}, EnvironmentUid: uid, Status: resourceTargetNotFound}
+		target, err := s.exactTarget(ctx, uid)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, err
 		}
 		if err == nil {
-			target = resolved
-			summary.Target = resolved
+			summary.Target = target
 			details, err := s.environmentResources(ctx, target, series)
 			switch status.Code(err) {
 			case codes.OK:

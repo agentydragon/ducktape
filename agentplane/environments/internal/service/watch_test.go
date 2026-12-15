@@ -615,7 +615,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	ownRows := receiveCollection(t, own)
-	if len(ownRows) != 1 || ownRows[0].GetTarget().GetName() != sandboxName {
+	if len(ownRows) != 1 || ownRows[0].GetName() != sandboxName {
 		t.Fatalf("own snapshot = %v", ownRows)
 	}
 	all, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
@@ -623,12 +623,12 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	allRows := receiveCollection(t, all)
-	if len(allRows) != 2 || allRows[0].GetTarget().GetName() != "other" || allRows[1].GetTarget().GetName() != sandboxName {
+	if len(allRows) != 2 || allRows[0].GetName() != "other" || allRows[1].GetName() != sandboxName {
 		t.Fatalf("reader snapshot = %v", allRows)
 	}
 	f.forget(t, other)
 	after, err := all.Recv()
-	if err != nil || after.GetRemoved().GetName() != other.Name || after.GetRemoved().GetUid() != string(other.UID) {
+	if err != nil || after.GetRemoved().GetUid() != string(other.UID) {
 		t.Fatalf("after deletion = %v, %v; want UID-fenced removal", after, err)
 	}
 }
@@ -671,7 +671,7 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 				t.Fatal(err)
 			}
 			initial := receiveCollection(t, stream)
-			if len(initial) != 1 || initial[0].GetTarget().GetName() != f.target.Name {
+			if len(initial) != 1 || initial[0].GetName() != f.target.Name {
 				t.Fatalf("initial Identity inventory = %v", initial)
 			}
 			identity := auth.Identity{Name: f.identityName, UID: f.identityUID}
@@ -747,7 +747,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
-	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {
+	if err != nil || frame.GetUpsert().GetUid() != string(other.UID) {
 		t.Fatalf("stream did not remain open: %v, %v", frame, err)
 	}
 	f.identities.revoked.Store(true)
@@ -805,7 +805,7 @@ func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 	replacement.Namespace = f.target.Namespace
 	f.record(t, replacement)
 	updated, err := stream.Recv()
-	if err != nil || updated.GetUpsert().GetTarget().GetUid() != string(replacement.UID) || replacement.UID == old.UID {
+	if err != nil || updated.GetUpsert().GetUid() != string(replacement.UID) || replacement.UID == old.UID {
 		t.Fatalf("replacement = %v, %v (old uid %s)", updated, err, old.UID)
 	}
 }

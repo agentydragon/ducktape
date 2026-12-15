@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,7 +24,7 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 			ReasoningEffort: new("high"), Instructions: "from preset", SetupScript: "setup",
 		},
 	}
-	sandbox := &environmentpb.EnvironmentDescriptor{Target: &identitypb.EnvironmentTarget{Name: "sandbox", Uid: "sandbox-uid"}, Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
+	sandbox := &environmentpb.EnvironmentDescriptor{Name: "sandbox", Uid: "sandbox-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
 	defaults, setup, err := sessionDefaults(sandboxPresets, threadPresets, sandbox, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +92,7 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 
 func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
 	sandbox := &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Name: "sandbox", Uid: "current-uid"},
+		Name: "sandbox", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
 	defaults, _, err := sessionDefaults(

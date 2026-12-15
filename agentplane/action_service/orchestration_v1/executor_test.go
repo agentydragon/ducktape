@@ -48,7 +48,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		"launcher_grants": ["submit_input", "send_message"]
 	}`))
 	sandbox := f.sandbox(t, "test-worker")
-	uid := types.UID(sandbox.GetTarget().GetUid())
+	uid := types.UID(sandbox.GetUid())
 	if launched.Sandbox != (contract.SandboxRef{Name: "test-worker", UID: uid}) {
 		t.Errorf("launch answered %v, want the Sandbox %s", launched.Sandbox, uid)
 	}
@@ -303,7 +303,7 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if binding := f.identityGrant(t, identity); binding.Labels[policyapi.IdentityUIDLabel] != string(uid) {
 		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.Labels)
 	}
-	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.GetTarget().GetUid() != string(first.Sandbox.UID) || sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID {
+	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.GetUid() != string(first.Sandbox.UID) || sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID {
 		t.Fatalf("refused changed launch altered the original Sandbox: %v", sandbox)
 	}
 }
@@ -319,8 +319,8 @@ func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 	if identity, found := f.lookupIdentity(t, sandbox.Name); found {
 		t.Fatalf("new Identity after refused launch: %v, want none", identity)
 	}
-	if preserved := f.sandbox(t, sandbox.Name); preserved.GetTarget().GetUid() != sandbox.GetUid() {
-		t.Fatalf("refused new launch replaced the existing Sandbox with %s", preserved.GetTarget().GetUid())
+	if preserved := f.sandbox(t, sandbox.Name); preserved.GetUid() != sandbox.GetUid() {
+		t.Fatalf("refused new launch replaced the existing Sandbox with %s", preserved.GetUid())
 	}
 }
 
@@ -394,7 +394,7 @@ func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 		}
 	}
 	if sandbox := f.findSandbox(t, "test-second"); sandbox != nil {
-		t.Errorf("a refused launch recorded the Sandbox %s", sandbox.GetTarget().GetUid())
+		t.Errorf("a refused launch recorded the Sandbox %s", sandbox.GetUid())
 	}
 }
 

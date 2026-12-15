@@ -338,7 +338,7 @@ describe("service worker notifications", () => {
   });
 
   const pageToken = "opaque-token";
-  const target = { namespace: "test", name: "box", uid: "uid-1" };
+  const target = { name: "box", uid: "uid-1" };
   it.each<{
     group: string;
     name: string;
@@ -353,7 +353,7 @@ describe("service worker notifications", () => {
       profile: "inventory",
       input: { target },
       change: { target: { ...target, other: true } },
-      scope: "test/box · UID uid-1",
+      scope: "box · UID uid-1",
     },
     {
       group: "environments",
@@ -453,7 +453,7 @@ describe("service worker notifications", () => {
       title: "Change a Session setting",
       description: "Apply a setting to future turns.",
       arguments: {
-        target: { name: "review-box", namespace: "agentplane", uid: "sandbox-uid" },
+        target: { name: "review-box", uid: "sandbox-uid" },
         session_id: "81000000-0000-4000-8000-000000000001",
         command_id: "81000000-0000-4000-8000-000000000002",
         ...change,

@@ -1,12 +1,11 @@
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   CreateEnvironmentRequestSchema,
   CreateVolumeRequestSchema,
   type Volume,
 } from "../../../environments/v1/environment_service_pb";
-import { clone, create as createProto } from "@bufbuild/protobuf";
+import { create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionIcon,
@@ -45,6 +44,7 @@ import { useIdentities } from "../policy/watch";
 import {
   createEnvironment,
   createVolume,
+  type EnvironmentRef,
   listVolumes,
   launchEnvironment,
   listEnvironmentTemplates,
@@ -100,7 +100,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
   const [confirmingDelete, setConfirmingDelete] = useState<{
-    target: EnvironmentTarget;
+    target: EnvironmentRef;
     identityName: string;
     identityUid?: string;
   } | null>(null);
@@ -112,7 +112,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const requestedPreset = searchParams.get(PRESET_PARAM);
   const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
   // The suggested name is also the new Identity's name. An Identity can outlive its Sandbox.
-  const takenNames = new Set([...rows.map((row) => row.target!.name), ...identityNames]);
+  const takenNames = new Set([...rows.map((row) => row.name), ...identityNames]);
   const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", takenNames);
   const sandboxName = form.name || placeholderName;
   const suggestedIdentity = identityNames.includes(sandboxName)
@@ -186,7 +186,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   // No refresh after an action: the change reaches the API server, and the watch behind the
   // stream brings the new row back on its own.
-  async function act(target: EnvironmentTarget, action: "suspend" | "resume"): Promise<void> {
+  async function act(target: EnvironmentRef, action: "suspend" | "resume"): Promise<void> {
     const failure = await (action === "resume" ? resumeSandbox(target) : suspendEnvironment(target)).then(
       () => null,
       (reason: unknown) => reason
@@ -383,18 +383,18 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             const ip = podIp(row);
             const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
             return (
-              <Table.Tr key={row.target!.name}>
+              <Table.Tr key={row.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Stack gap={4} align="flex-start">
                     <SandboxStatusTrigger stale={!fresh} sandbox={row} />
-                    {resourceWarnings.get(row.target!.uid)?.map(({ warning, stale }) => (
+                    {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
                       <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
                     ))}
                   </Stack>
                 </Table.Td>
                 <Table.Td>
-                  <Button variant="subtle" px="xs" onClick={() => onOpen(row.target!.name)}>
-                    {row.target!.name}
+                  <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
+                    {row.name}
                   </Button>
                   {/* On a phone the other columns fold under the name, leaving room for the actions. */}
                   <Stack gap="xs" hiddenFrom="sm">
@@ -422,10 +422,10 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                 </Table.Td>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Group gap="xs" wrap="nowrap" justify="flex-end">
-                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row.target!, action)} />
+                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row, action)} />
                     <Menu position="bottom-end">
                       <Menu.Target>
-                        <ActionIcon variant="subtle" aria-label={`More actions for ${row.target!.name}`}>
+                        <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
                           <IconDotsVertical size={16} />
                         </ActionIcon>
                       </Menu.Target>
@@ -435,7 +435,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                           disabled={!fresh || !deletable(row)}
                           onClick={() =>
                             setConfirmingDelete({
-                              target: clone(EnvironmentTargetSchema, row.target!),
+                              target: { name: row.name, uid: row.uid },
                               identityName: row.identityName ?? "",
                               identityUid: row.identityUid,
                             })

@@ -83,7 +83,7 @@ Use the actual Session UUID and describe the purpose of the read for the operato
 returned Action request ID; a pending receipt contains no turns.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
-Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
+Keep the UID; a replacement with the same name has a different UID and is a different target.
 Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and an offered native harness/model
 or an operator-supplied central model; choose a
@@ -108,8 +108,8 @@ the target remains unready, stop and ask the operator.
 
 ## MCP call recipe
 
-Replace every `<...>` placeholder with a returned value: copy `target` from an
-`environments__list` item, and use `configurations` and `workspace.root` from `environments__get`.
+Replace every `<...>` placeholder with a returned value: copy `name` and `uid` from an
+`environments__list` item into `target`, and use `configurations` and `workspace.root` from `environments__get`.
 Placeholders are not literal inputs. The UUIDs below are explicit caller-minted examples; mint unique
 IDs for each real Session and input. Omit `reasoning_effort` if the selected configuration offers none.
 
@@ -118,9 +118,8 @@ Refresh the exact target from discovery with `environments__get`:
 ```json
 {
   "target": {
-    "namespace": "<target.namespace from discovery>",
-    "name": "<target.name from discovery>",
-    "uid": "<target.uid from discovery>"
+    "name": "<name from discovery>",
+    "uid": "<uid from discovery>"
   }
 }
 ```
@@ -132,7 +131,7 @@ using the same service profile to obtain its current eligibility and token:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
+  "target": { "name": "<name>", "uid": "<uid>" },
   "resume_token": "<resume_token from the fresh environments__get>"
 }
 ```
@@ -143,7 +142,7 @@ snapshot again before creating a Session or submitting input:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" }
+  "target": { "name": "<name>", "uid": "<uid>" }
 }
 ```
 
@@ -163,7 +162,7 @@ unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
+  "target": { "name": "<name>", "uid": "<uid>" },
   "session_id": "11111111-1111-4111-8111-111111111111",
   "spec": {
     "harness": "<configurations[0].harness>",

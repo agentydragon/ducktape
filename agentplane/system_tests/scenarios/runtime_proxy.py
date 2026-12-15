@@ -23,7 +23,7 @@ from agentplane.system_tests.driver.tls import service_svid_credentials
 async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
     cluster: Cluster, client: Client, sandbox: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    target = sandbox.target
+    target = sandbox
     assert sandbox.kubernetes_diagnostics.HasField("pod")
     incarnation = sandbox.kubernetes_diagnostics.pod.uid
     metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
@@ -52,7 +52,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
                 )
                 observation = await watch.read()
                 assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)
-                assert observation.environment.target == target
+                assert (observation.environment.name, observation.environment.uid) == (target.name, target.uid)
         runtime: environment_runtime_pb2_grpc.EnvironmentRuntimeAsyncStub = (
             environment_runtime_pb2_grpc.EnvironmentRuntimeStub(runtime_channel)
         )
@@ -90,7 +90,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
         diagnostics = await environments.GetRuntimeDiagnostics(
             environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=target.uid), timeout=5
         )
-        assert diagnostics.target == target
+        assert diagnostics.environment_uid == target.uid
         assert diagnostics.incarnation_uid == incarnation
         assert diagnostics.HasField("observed_at")
         assert diagnostics.status.environment_runtime_boot_id == status.environment_runtime_boot_id

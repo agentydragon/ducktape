@@ -9,7 +9,7 @@ import { effortSelectionForModel, harnessOptions, modelsForHarness } from "./mod
 import { displayableError } from "../transport/client";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
+import type { EnvironmentRef } from "../sandboxes/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**
@@ -28,7 +28,7 @@ export function NewThreadForm({
   onClose,
   onError,
 }: {
-  target: EnvironmentTarget | null;
+  target: EnvironmentRef | null;
   identityName: string | null | undefined;
   identityUid: string | null | undefined;
   showIdentity: boolean;

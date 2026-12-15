@@ -202,7 +202,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
                         still = await _whoami(cluster, first, credential)
                     except RuntimeError:
                         still = None
-                    assert still is None, f"{first.target.name} still acts as {still} after losing its rule"
+                    assert still is None, f"{first.name} still acts as {still} after losing its rule"
         refused = await decision_for(
             cluster, first, KUBERNETES_HOST, reader_svid_secret=reader_svid_secret, after=after
         )

@@ -12,7 +12,7 @@ import pytest_bazel
 from agentplane.app.testing.client import Client
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import command_pb2, event_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import agent as agent_module
@@ -28,8 +28,7 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
         client,
         create_autospec(SessionDispatcherClient, instance=True),
         sandbox=environment_service_pb2.EnvironmentDescriptor(
-            target=identity_pb2.EnvironmentTarget(name="test-sandbox", uid=sandbox_uid),
-            identity_uid="test-identity-uid",
+            name="test-sandbox", uid=sandbox_uid, identity_uid="test-identity-uid"
         ),
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",

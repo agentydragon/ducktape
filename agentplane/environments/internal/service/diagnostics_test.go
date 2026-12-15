@@ -56,7 +56,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	request := &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: target.GetUid()}
 	start := time.Now()
 	got, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request)
-	if err != nil || !proto.Equal(got.GetTarget(), target) || got.GetIncarnationUid() != "pod-uid" || !proto.Equal(got.GetStatus(), snapshot) || got.GetObservedAt().AsTime().Before(start) {
+	if err != nil || got.GetEnvironmentUid() != target.GetUid() || got.GetIncarnationUid() != "pod-uid" || !proto.Equal(got.GetStatus(), snapshot) || got.GetObservedAt().AsTime().Before(start) {
 		t.Fatalf("diagnostics = %v, %v", got, err)
 	}
 	for _, peer := range []string{peertls.NotificationsURI, peertls.ActionsURI, peertls.RuntimeProxyURI, ""} {

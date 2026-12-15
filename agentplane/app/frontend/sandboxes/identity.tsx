@@ -1,12 +1,10 @@
 import { Alert, Anchor, Button, Group, Select, Stack, Text, Title } from "@mantine/core";
-import { create } from "@bufbuild/protobuf";
 import { type JSX, useEffect, useMemo, useState } from "react";
 
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { displayableError, HttpError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
-import { getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";
+import { type EnvironmentRef, getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";
 
 // Allows clearing a legacy binding even when there is no UID to select for it.
 const UNVERIFIED_BINDING = "unverified";
@@ -26,13 +24,10 @@ function apiMessage(reason: unknown): string {
 
 export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
   // Each status update carries a new descriptor; the record read follows the target, not the object.
-  const { namespace, name: sandboxName, uid } = sandbox.target ?? {};
-  const target = useMemo(
-    () =>
-      namespace && sandboxName && uid
-        ? create(EnvironmentTargetSchema, { namespace, name: sandboxName, uid })
-        : undefined,
-    [namespace, sandboxName, uid]
+  const { name: sandboxName, uid } = sandbox;
+  const target = useMemo<EnvironmentRef | undefined>(
+    () => (sandboxName && uid ? { name: sandboxName, uid } : undefined),
+    [sandboxName, uid]
   );
   const [record, setRecord] = useState<{ target: string; name: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,9 +46,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
   const selectedIdentity = identities.identities?.find((item) => item.identity?.uid === selection)?.identity;
   const changed = selection !== boundUid;
   const unavailable = selection !== null && !selectedIdentity?.name;
-  const key = target
-    ? `${target.namespace}/${target.name}/${target.uid}/${sandbox.observedState?.runtimeIncarnationUid ?? ""}`
-    : "";
+  const key = target ? `${target.name}/${target.uid}/${sandbox.observedState?.runtimeIncarnationUid ?? ""}` : "";
   const stopped = sandbox.observedState?.stopStage === "Stopped";
 
   useEffect(() => {

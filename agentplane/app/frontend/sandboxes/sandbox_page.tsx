@@ -1,7 +1,6 @@
 import { SandboxStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { clone, create } from "@bufbuild/protobuf";
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
@@ -12,7 +11,7 @@ import { Link, useSearchParams } from "react-router";
 import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
-import { resumeSandbox, suspendEnvironment } from "./client";
+import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
@@ -34,7 +33,6 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../../proto/session_pb";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 
 // Persist only the Session ID, never instructions or setup scripts (which can contain secrets).
 function pendingCreateKey(sandbox: string): string {
@@ -118,7 +116,7 @@ export function SandboxPage({
   }
   const [launching, setLaunching] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState<{
-    target: EnvironmentTarget;
+    target: EnvironmentRef;
     identityName: string;
     identityUid?: string;
   } | null>(null);
@@ -126,16 +124,14 @@ export function SandboxPage({
   const [threadLimit, setThreadLimit] = useState(200);
 
   const inventory = useRequiredSandboxesLive();
-  const candidate = inventory.snapshot?.find((item) => item.target?.name === name);
-  const selected = sandboxInventoryFresh(inventory) ? candidate?.target : undefined;
-  const target = selected?.namespace && selected.name && selected.uid ? selected : undefined;
-  const sandboxNamespace = target?.namespace;
+  const candidate = inventory.snapshot?.find((item) => item.name === name);
+  const selected = sandboxInventoryFresh(inventory) ? candidate : undefined;
+  const target = selected?.name && selected.uid ? selected : undefined;
   const sandboxUID = target?.uid;
-  const [lastTarget, setLastTarget] = useState<EnvironmentTarget | null>(null);
+  const [lastTarget, setLastTarget] = useState<EnvironmentRef | null>(null);
   useEffect(() => {
-    if (sandboxNamespace && sandboxUID)
-      setLastTarget(create(EnvironmentTargetSchema, { namespace: sandboxNamespace, name, uid: sandboxUID }));
-  }, [name, sandboxNamespace, sandboxUID]);
+    if (sandboxUID) setLastTarget({ name, uid: sandboxUID });
+  }, [name, sandboxUID]);
   // History remains available after the resource disappears; do not use a prior route's UID.
   const threadUID = sandboxUID ?? (lastTarget?.name === name ? lastTarget.uid : undefined);
   const threadRequest = useMemo(
@@ -217,10 +213,8 @@ export function SandboxPage({
   // No re-read after an action: the change reaches the API server, and the watch behind the
   // stream brings the sandbox's new state back on its own.
   async function act(action: "suspend" | "resume"): Promise<void> {
-    if (!sandbox?.target) return;
-    const failure = await (
-      action === "resume" ? resumeSandbox(sandbox.target) : suspendEnvironment(sandbox.target)
-    ).then(
+    if (!sandbox) return;
+    const failure = await (action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox)).then(
       () => null,
       (reason: unknown) => reason
     );
@@ -253,7 +247,7 @@ export function SandboxPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox.target!, identityUid, threadId, spec, setupScript)
+        createSession(sandbox, identityUid, threadId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
@@ -408,7 +402,7 @@ export function SandboxPage({
                 disabled={!deletable(sandbox)}
                 onClick={() =>
                   setConfirmingDelete({
-                    target: clone(EnvironmentTargetSchema, sandbox.target!),
+                    target: { name: sandbox.name, uid: sandbox.uid },
                     identityName: sandbox.identityName ?? "",
                     identityUid: sandbox.identityUid,
                   })
@@ -592,7 +586,7 @@ export function SandboxPage({
             {/* Hidden, not unmounted: what was entered, and the model catalog, outlive closing the form. */}
             <div hidden={!launching}>
               <NewThreadForm
-                target={sandbox?.target ?? null}
+                target={sandbox}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
                 showIdentity={launching}

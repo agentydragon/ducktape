@@ -1,6 +1,5 @@
 import type { Identity, PolicyBinding } from "../../../policy/v1/policy_service_pb";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
@@ -31,7 +30,7 @@ export function remainingIdentityReferences(
   bindings: readonly PolicyBinding[],
   sandboxes: readonly EnvironmentDescriptor[],
   sessions: readonly Session[],
-  deleting: EnvironmentTarget | null
+  deleting: Pick<EnvironmentDescriptor, "uid"> | null
 ): string[] {
   const { name, uid } = identity.identity ?? {};
   if (!name || !uid) return ["an incomplete Identity reference"];
@@ -40,18 +39,10 @@ export function remainingIdentityReferences(
   );
   for (const sandbox of sandboxes) {
     if (sandbox.identityUid ? sandbox.identityUid !== uid : sandbox.identityName !== name) continue;
-    const target = sandbox.target;
-    if (!target?.namespace || !target.name || !target.uid) {
+    if (!sandbox.name || !sandbox.uid) {
       references.push("A Sandbox with an incomplete identity");
-    } else if (
-      !deleting ||
-      target.namespace !== deleting.namespace ||
-      target.name !== deleting.name ||
-      target.uid !== deleting.uid
-    ) {
-      references.push(
-        `Sandbox ${target.namespace}/${target.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`
-      );
+    } else if (!deleting || sandbox.uid !== deleting.uid) {
+      references.push(`Sandbox ${sandbox.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`);
     }
   }
   // Dispatcher retains Sessions independently of Sandbox deletion. Even a Session placed on the

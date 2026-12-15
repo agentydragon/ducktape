@@ -71,3 +71,13 @@ py_library(
         "@pypi//asyncpg",
     ],
 )
+
+py_library(
+    name = "environment_ref",
+    srcs = ["environment_ref.py"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+    ],
+)

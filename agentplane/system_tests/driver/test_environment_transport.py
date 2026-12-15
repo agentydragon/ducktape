@@ -42,12 +42,8 @@ class _Stream:
 
 
 async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    target = identity_pb2.EnvironmentTarget(namespace="test", name="native", uid="sandbox-uid")
-    create = AsyncMock(
-        return_value=environment_service_pb2.CreateEnvironmentResponse(
-            namespace="test", name="native", uid="sandbox-uid"
-        )
-    )
+    target = identity_pb2.EnvironmentTarget(name="native", uid="sandbox-uid")
+    create = AsyncMock(return_value=environment_service_pb2.CreateEnvironmentResponse(name="native", uid="sandbox-uid"))
     stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(snapshot_complete=Empty())])
     watch = Mock(return_value=stream)
     stub = SimpleNamespace(CreateEnvironment=create, WatchEnvironments=watch)
@@ -76,12 +72,14 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
 
 
 async def test_environment_waits_end_at_the_first_match_and_at_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    target = identity_pb2.EnvironmentTarget(namespace="test", name="watched", uid="sandbox-uid")
+    target = identity_pb2.EnvironmentTarget(name="watched", uid="sandbox-uid")
 
     def update(stop_stage: str) -> environment_service_pb2.WatchEnvironmentResponse:
         return environment_service_pb2.WatchEnvironmentResponse(
             environment=environment_service_pb2.EnvironmentDescriptor(
-                target=target, observed_state=environment_service_pb2.EnvironmentObservedState(stop_stage=stop_stage)
+                name=target.name,
+                uid=target.uid,
+                observed_state=environment_service_pb2.EnvironmentObservedState(stop_stage=stop_stage),
             )
         )
 

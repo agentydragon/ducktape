@@ -45,20 +45,21 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
         async def create(spec: environment_service_pb2.CreateEnvironmentRequest) -> identity_pb2.EnvironmentTarget:
             assert spec.acting_identity_uid == f"identity-{spec.name}"
             view = views[spec.name] = environment_service_pb2.EnvironmentDescriptor(
-                target=identity_pb2.EnvironmentTarget(namespace="test", name=spec.name, uid=str(uuid4())),
+                name=spec.name,
+                uid=str(uuid4()),
                 execution_account=identity_pb2.ServiceAccountIdentity(
                     account=identity_pb2.ServiceAccount(namespace="test", name="runner")
                 ),
             )
             view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": "Pod"}})
-            client.opened_sandbox_uids.add(view.target.uid)
-            return view.target
+            client.opened_sandbox_uids.add(view.uid)
+            return identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid)
 
         async def close(opened: Client) -> None:
             events.extend(
-                LifecycleEvent("client-close", view.target.name)
+                LifecycleEvent("client-close", view.name)
                 for view in views.values()
-                if view.target.uid in opened.opened_sandbox_uids
+                if view.uid in opened.opened_sandbox_uids
             )
 
         client.create_sandbox.side_effect = create
@@ -79,12 +80,12 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
     async def ready(
         client: Client, target: identity_pb2.EnvironmentTarget
     ) -> environment_service_pb2.EnvironmentDescriptor:
-        assert target == views[target.name].target
+        assert target.uid == views[target.name].uid
         return views[target.name]
 
     async def capture(client: Client, *, sandbox_uid: str) -> None:
-        (view,) = [view for view in views.values() if view.target.uid == sandbox_uid]
-        events.append(LifecycleEvent("diagnostics", view.target.name))
+        (view,) = [view for view in views.values() if view.uid == sandbox_uid]
+        events.append(LifecycleEvent("diagnostics", view.name))
 
     async def delete(cluster: Cluster, client: Client, name: str, uid: str) -> None:
         events.append(LifecycleEvent("delete", name))

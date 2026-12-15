@@ -108,7 +108,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 	}
 	previous := make(map[string]*environmentpb.EnvironmentDescriptor, len(current))
 	for _, item := range current {
-		previous[item.GetTarget().GetName()] = item
+		previous[item.GetName()] = item
 	}
 	for start := 0; start < len(current); start += collectionChunk {
 		end := min(start+collectionChunk, len(current))
@@ -129,7 +129,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 		}
 		index(name, podName)
 		old := previous[name]
-		if old != nil && (item == nil || old.GetTarget().GetUid() != item.GetTarget().GetUid()) {
+		if old != nil && (item == nil || old.GetUid() != item.GetUid()) {
 			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: proto.CloneOf(old.GetTarget())}}); err != nil {
 				return err
 			}

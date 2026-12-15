@@ -10,7 +10,8 @@ import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
 
 const environment = z.object({
-  target,
+  uid: name,
+  name,
   configuration: z.object({ template: z.string().optional() }).optional(),
   observed_state: z
     .object({
@@ -28,7 +29,7 @@ function Environment({ value }: { value: z.infer<typeof environment> }): ReactNo
   const readiness = state?.readiness;
   return (
     <Stack gap={4}>
-      <EnvironmentName value={value.target} />
+      <EnvironmentName value={value} />
       {value.configuration?.template && <Text size="sm">Template {value.configuration.template}</Text>}
       {state?.operating_mode && (
         <Badge variant="light">{sentence(state.operating_mode.replace(/^OPERATING_MODE_/, ""))}</Badge>
@@ -50,7 +51,7 @@ const environmentList = defineResultPreview(
   ({ result }) => (
     <Stack gap="sm">
       {result.items?.length ? (
-        result.items.map((item) => <Environment key={item.target.uid} value={item} />)
+        result.items.map((item) => <Environment key={item.uid} value={item} />)
       ) : (
         <Text size="sm">No eligible environments.</Text>
       )}
@@ -103,9 +104,9 @@ const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       definePreview(z.strictObject({ target: target.strict(), resume_token: name }), ({ args }) => (
         <EnvironmentName value={args.target} />
       )),
-      defineResultPreview(z.object({ target, outcome: name }), ({ result }) => (
+      defineResultPreview(z.object({ environment_uid: name, outcome: name }), ({ result }) => (
         <Stack gap={4}>
-          <EnvironmentName value={result.target} />
+          <EnvironmentName value={{ uid: result.environment_uid }} />
           <Text size="sm">{resumeLabels[result.outcome] ?? "Resume outcome unavailable"}</Text>
         </Stack>
       ))

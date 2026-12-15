@@ -256,8 +256,7 @@ func (s *Service) authorizeIdentityPlacement(
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "sandbox environment unavailable")
 	}
-	target := environment.GetTarget()
-	if !found || target.GetName() != sandbox.Name || target.GetNamespace() != sandbox.Namespace || target.GetUid() != sandbox.UID {
+	if !found || environment.GetName() != sandbox.Name || environment.GetUid() != sandbox.UID {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	identity, identityFound, err := s.executionIdentity(ctx, sandbox)
@@ -270,7 +269,7 @@ func (s *Service) authorizeIdentityPlacement(
 	}
 	policyCaller := identityKey(caller.Identity)
 	executionIdentity := identityKey(identity)
-	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: &executionIdentity}
+	bound := access.Environment{Name: environment.GetName(), UID: types.UID(environment.GetUid()), Identity: &executionIdentity}
 	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
 		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(executionIdentity, sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {

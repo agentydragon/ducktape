@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EnvironmentRuntimeLifecycleBlockerKind, EnvironmentRuntimeLifecycleMode } from "../../../proto/session_pb";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
 
 import {
@@ -31,12 +30,13 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
       Response.json({ identity: { identity: { namespace: "policies", name: "launched", uid: "identity-uid" } } })
     )
     .mockResolvedValueOnce(Response.json({ binding: {} }))
-    .mockResolvedValueOnce(Response.json({ namespace: "team", name: "launched", uid: "sandbox-uid" }));
+    .mockResolvedValueOnce(Response.json({ name: "launched", uid: "sandbox-uid" }));
   vi.stubGlobal("fetch", fetchMock);
 
-  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual(
-    create(EnvironmentTargetSchema, { namespace: "team", name: "launched", uid: "sandbox-uid" })
-  );
+  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual({
+    name: "launched",
+    uid: "sandbox-uid",
+  });
 
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/policy/v1/identities",
@@ -131,13 +131,13 @@ it("deletes the Identity after a definite Environment create refusal", async () 
 });
 
 it("sends the generated exact target through the EnvironmentService facade", async () => {
-  const target = create(EnvironmentTargetSchema, { namespace: "team", name: "box", uid: "opaque-uid" });
+  const target = { name: "box", uid: "opaque-uid" };
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(
       Response.json({
-        target: { namespace: "team", name: "box", uid: "opaque-uid" },
+        environmentUid: "opaque-uid",
         outcome: "RESUME_OUTCOME_REQUESTED",
       })
     )
@@ -161,7 +161,7 @@ it("sends the generated exact target through the EnvironmentService facade", asy
 });
 
 it("reads the current credential and patches an exact stopped Environment identity", async () => {
-  const exact = create(EnvironmentTargetSchema, { namespace: "team", name: "box", uid: "opaque-uid" });
+  const exact = { name: "box", uid: "opaque-uid" };
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ identity: { name: "prior", uid: "prior-uid" } }))
@@ -186,7 +186,7 @@ it("reads the current credential and patches an exact stopped Environment identi
 it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", async () => {
   const fetchMock = vi.fn().mockResolvedValue(
     Response.json({
-      target: { namespace: "team", name: "test", uid: "sandbox-uid" },
+      environmentUid: "sandbox-uid",
       incarnationUid: "fixture-incarnation",
       observedAt: "2026-01-01T00:00:00Z",
       status: {
@@ -209,7 +209,7 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
   );
   vi.stubGlobal("fetch", fetchMock);
 
-  const statusTarget = create(EnvironmentTargetSchema, { namespace: "team", name: "test", uid: "sandbox-uid" });
+  const statusTarget = { name: "test", uid: "sandbox-uid" };
   const status = await getRuntimeDiagnostics(statusTarget);
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -225,10 +225,8 @@ it("reads exact-target Runtime diagnostics and preserves lifecycle cursors", asy
 });
 
 it.each([
-  { label: "namespace", target: { namespace: "other", name: "test", uid: "sandbox-uid" } },
-  { label: "name", target: { namespace: "team", name: "other", uid: "sandbox-uid" } },
-  { label: "UID", target: { namespace: "team", name: "test", uid: "replacement-uid" } },
-  { label: "missing target", target: undefined },
+  { label: "UID", environmentUid: "replacement-uid" },
+  { label: "missing UID", environmentUid: undefined },
   { label: "missing incarnation", incarnationUid: "" },
   { label: "missing observation", observedAt: undefined },
   { label: "invalid observation", observedAt: "not-a-timestamp" },
@@ -238,7 +236,7 @@ it.each([
     "fetch",
     vi.fn().mockResolvedValue(
       Response.json({
-        target: { namespace: "team", name: "test", uid: "sandbox-uid" },
+        environmentUid: "sandbox-uid",
         incarnationUid: "fixture-incarnation",
         observedAt: "2026-01-01T00:00:00Z",
         status: { environmentRuntimeBootId: "fixture-boot" },
@@ -246,29 +244,15 @@ it.each([
       })
     )
   );
-  await expect(
-    getRuntimeDiagnostics(
-      create(EnvironmentTargetSchema, {
-        namespace: "team",
-        name: "test",
-        uid: "sandbox-uid",
-      })
-    ),
-    label
-  ).rejects.toThrow();
+  await expect(getRuntimeDiagnostics({ name: "test", uid: "sandbox-uid" }), label).rejects.toThrow();
 });
 
-it.each(["namespace", "name", "uid"] as const)(
-  "requires the target %s before requesting diagnostics",
-  async (field) => {
-    const target = create(EnvironmentTargetSchema, { namespace: "team", name: "test", uid: "sandbox-uid" });
-    target[field] = "";
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(getRuntimeDiagnostics(target)).rejects.toThrow();
-    expect(fetchMock).not.toHaveBeenCalled();
-  }
-);
+it("requires the Environment UID before requesting diagnostics", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(getRuntimeDiagnostics({ name: "test", uid: "" })).rejects.toThrow();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 
 it("keeps proxy and backend diagnostics failures readable", async () => {
   const fetchMock = vi
@@ -277,7 +261,7 @@ it("keeps proxy and backend diagnostics failures readable", async () => {
     .mockResolvedValueOnce(Response.json({ code: 14, message: "Runner is unavailable" }, { status: 503 }));
   vi.stubGlobal("fetch", fetchMock);
 
-  const statusTarget = create(EnvironmentTargetSchema, { namespace: "team", name: "test", uid: "sandbox-uid" });
+  const statusTarget = { name: "test", uid: "sandbox-uid" };
   await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503 });
   await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503, code: 14 });
 });

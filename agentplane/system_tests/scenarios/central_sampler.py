@@ -425,7 +425,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
 
         await environments.resume_environment(target)
         resumed = await wait_until_running(environments, target)
-        assert resumed.target.uid == deployed.sandbox_uid
+        assert resumed.uid == deployed.sandbox_uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
         # Controller readiness precedes the Gateway's independent Runtime watch. The scenario

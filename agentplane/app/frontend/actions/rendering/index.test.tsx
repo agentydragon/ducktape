@@ -1761,7 +1761,7 @@ describe("card decision buttons capability", () => {
 
   it.each([
     ["environments", "list", { limit: 10 }],
-    ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }],
+    ["environments", "get", { target: { name: "box", uid: "uid-1" } }],
     ["sessions", "get_session", { session_id: "session-1" }],
     ["sessions", "list_sessions", { limit: 0 }],
     ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],

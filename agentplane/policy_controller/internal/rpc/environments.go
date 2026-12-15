@@ -44,8 +44,7 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 		slog.ErrorContext(ctx, "PolicyService Environment read failed", "error", err)
 		return liveSandbox{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
 	}
-	target := descriptor.GetTarget()
-	if uid == "" || target.GetUid() != uid || target.GetNamespace() != namespace || target.GetName() != name {
+	if uid == "" || descriptor.GetUid() != uid || descriptor.GetName() != name {
 		return liveSandbox{}, errSandboxNotFound
 	}
 	return liveSandbox{

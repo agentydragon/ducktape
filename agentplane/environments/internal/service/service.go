@@ -287,7 +287,7 @@ func (s *Service) listIdentityEnvironments(
 			continue
 		}
 		if len(response.Items) == int(request.GetLimit()) {
-			response.NextPageToken = response.Items[len(response.Items)-1].GetTarget().GetName()
+			response.NextPageToken = response.Items[len(response.Items)-1].GetName()
 			break
 		}
 		descriptor, err := s.describe(ctx, object, caller)
@@ -361,11 +361,10 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 	if err != nil {
 		return nil, err
 	}
-	target := descriptor.GetTarget()
 	if s.workloadInspector == nil {
 		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
-	owner := requester.ForSandbox(target.GetNamespace(), target.GetName(), types.UID(target.GetUid()))
+	owner := requester.ForSandbox(s.namespace, descriptor.GetName(), types.UID(descriptor.GetUid()))
 	record, err := s.workloadInspector.Inspect(ctx, owner)
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment registration read failed", "error", err)
@@ -460,12 +459,11 @@ func (s *Service) revalidateDescriptor(
 	caller environmentCaller,
 	broad bool,
 ) (bool, error) {
-	target := descriptor.GetTarget()
-	if target == nil || target.GetNamespace() != s.namespace || target.GetName() == "" || target.GetUid() == "" {
+	if descriptor.GetName() == "" || descriptor.GetUid() == "" {
 		return false, nil
 	}
-	current, err := s.sandboxes.Get(ctx, target.GetName())
-	if status.Code(err) == codes.NotFound || (err == nil && current.Identity.Uid != target.GetUid()) {
+	current, err := s.sandboxes.Get(ctx, descriptor.GetName())
+	if status.Code(err) == codes.NotFound || (err == nil && current.Identity.Uid != descriptor.GetUid()) {
 		return false, nil
 	}
 	if err != nil {

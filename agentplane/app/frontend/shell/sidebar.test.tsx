@@ -66,7 +66,7 @@ function sandbox(name: string, overrides: SandboxChanges = {}): EnvironmentDescr
 
 function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): ThreadView {
   const sandboxName = summary.environment?.name ?? "test-sandbox";
-  const uid = summary.environment?.uid ?? sandbox(sandboxName).target!.uid;
+  const uid = summary.environment?.uid ?? sandbox(sandboxName).uid;
   const environment = Object.hasOwn(summary, "environment")
     ? summary.environment === undefined
       ? undefined
@@ -140,8 +140,7 @@ async function pushSandboxChanges(
   await act(async () => {
     const watch = latestOn(stream.served, stream.pathname);
     for (const row of upserts) watch.send({ upsert: toJson(EnvironmentDescriptorSchema, row) });
-    for (const row of removed)
-      watch.send({ removed: { namespace: row.target!.namespace, name: row.target!.name, uid: row.target!.uid } });
+    for (const row of removed) watch.send({ removed: { uid: row.uid } });
   });
 }
 
@@ -386,9 +385,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   await act(async () => partial.send(snapshot));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
-  await act(async () =>
-    partial.send({ removed: { namespace: "agentplane-test", name: "original", uid: sandbox("original").target!.uid } })
-  );
+  await act(async () => partial.send({ removed: { uid: sandbox("original").uid } }));
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
@@ -546,7 +543,7 @@ it.each([
   ["a Sandbox being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
 ] as const)("marks a group's Sandbox by its status: %s", async (_name, overrides, status) => {
   const box = sandbox("test-marked", overrides);
-  await render([], { [box.target!.name]: box });
+  await render([], { [box.name]: box });
   expect(container.querySelector(`.agentplane-thread-list-state-icon[data-status='${status}']`)).not.toBeNull();
 });
 
@@ -556,7 +553,7 @@ it("renders only a suspended Sandbox's name in its icon's gray, not the link blu
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
   });
-  await render([], { [running.target!.name]: running, [suspended.target!.name]: suspended });
+  await render([], { [running.name]: running, [suspended.name]: suspended });
   const link = (name: string): HTMLElement => {
     const node = container.querySelector<HTMLElement>(`a[href="/sandboxes/${name}"]`);
     if (!node) throw new Error(`missing Sandbox link ${name}`);
@@ -599,7 +596,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
 
 it("opens the details of a provisioning Sandbox with no Threads", async () => {
   const pending = sandbox("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
-  await render([], { [pending.target!.name]: pending });
+  await render([], { [pending.name]: pending });
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='pending']")).not.toBeNull();
   const link = container.querySelector('a[href="/sandboxes/test-provisioning"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Sandbox link");

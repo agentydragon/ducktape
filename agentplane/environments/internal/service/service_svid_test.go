@@ -193,7 +193,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	}
 	delegated := grpcmethods.WithActionDelegation(t, t.Context(), identity)
 	listed, err := client.ListEnvironments(delegated, &environmentpb.ListEnvironmentsRequest{Limit: 10})
-	if err != nil || len(listed.GetItems()) != 1 || listed.GetItems()[0].GetTarget().GetName() != sandboxName {
+	if err != nil || len(listed.GetItems()) != 1 || listed.GetItems()[0].GetName() != sandboxName {
 		t.Fatalf("delegated Actions list = %v, %v; want only effective Identity's Environment", listed, err)
 	}
 	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); err != nil {

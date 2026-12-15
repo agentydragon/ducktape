@@ -63,7 +63,7 @@ func TestSessionInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 		sessionpb.Harness_HARNESS_CENTRAL_SAMPLER,
 	} {
 		arguments, err := json.Marshal(map[string]any{
-			"target":     map[string]string{"namespace": "test-namespace", "name": "sandbox-one", "uid": "uid-1"},
+			"target":     map[string]string{"name": "sandbox-one", "uid": "uid-1"},
 			"session_id": "11111111-1111-4111-8111-111111111111",
 			"spec":       map[string]any{"harness": harness.String(), "model": "model", "cwd": "/workspace"},
 		})
@@ -74,7 +74,7 @@ func TestSessionInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
 			t.Errorf("CreateSession.Decode rejected offered harness %s: %v", harness, err)
 		}
 	}
-	const invalidHarness = `{"target":{"namespace":"test-namespace","name":"sandbox-one","uid":"uid-1"},"session_id":"11111111-1111-4111-8111-111111111111","spec":{"harness":"HARNESS_UNSPECIFIED","model":"model","cwd":"/workspace"}}`
+	const invalidHarness = `{"target":{"name":"sandbox-one","uid":"uid-1"},"session_id":"11111111-1111-4111-8111-111111111111","spec":{"harness":"HARNESS_UNSPECIFIED","model":"model","cwd":"/workspace"}}`
 	if _, err := inputs.CreateSession.Decode(t.Context(), json.RawMessage(invalidHarness)); err == nil {
 		t.Fatal("CreateSession.Decode accepted the unspecified harness")
 	}

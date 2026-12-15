@@ -72,7 +72,7 @@ func TestResumeEnvironmentRejectsOversizedToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	arguments, err := json.Marshal(map[string]any{
-		"target":       map[string]string{"namespace": "test-namespace", "name": "sandbox-one", "uid": "uid-1"},
+		"target":       map[string]string{"name": "sandbox-one", "uid": "uid-1"},
 		"resume_token": strings.Repeat("x", 2049),
 	})
 	if err != nil {

@@ -174,7 +174,6 @@ py_test(
         "//agentplane/app/testing:replication_process",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/net/peertls:config",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:tls",
         "//util:net",

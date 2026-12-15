@@ -59,7 +59,7 @@ async def sandbox_identity(
 ) -> identity_pb2.Identity:
     """The live incarnation of the Identity a launched Sandbox's spec.identity names."""
     if not sandbox.identity_name:
-        raise ValueError(f"Sandbox {sandbox.target.name} names no Identity")
+        raise ValueError(f"Sandbox {sandbox.name} names no Identity")
     return await get_identity(cluster, sandbox.identity_name)
 
 
@@ -108,9 +108,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
             inventory = await anext(snapshots)
         for sandbox in inventory:
             if sandbox.identity_name == identity["name"]:
-                raise ScenarioIdentityReferencedError(
-                    f"Sandbox/{sandbox.target.namespace}/{sandbox.target.name} references Identity"
-                )
+                raise ScenarioIdentityReferencedError(f"Sandbox/{sandbox.name} references Identity")
 
         # Delete test-created bindings that still reference the Identity before deleting it.
         bindings = await client.bindings_for_identity(identity["uid"])

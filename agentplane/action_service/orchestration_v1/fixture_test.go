@@ -126,7 +126,7 @@ func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.Environme
 		t.Fatal(err)
 	}
 	for _, sandbox := range response.GetItems() {
-		if sandbox.GetTarget().GetName() == name {
+		if sandbox.GetName() == name {
 			return sandbox
 		}
 	}

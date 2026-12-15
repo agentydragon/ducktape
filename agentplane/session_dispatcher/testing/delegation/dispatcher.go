@@ -72,8 +72,7 @@ func (i Inventory) GetSandbox(ctx context.Context, name string) (dispatcher.Sand
 	if err != nil {
 		return dispatcher.SandboxSnapshot{}, false, err
 	}
-	target := record.GetTarget()
-	return dispatcher.SandboxSnapshot{Name: target.GetName(), Namespace: target.GetNamespace(), UID: target.GetUid()}, true, nil
+	return dispatcher.SandboxSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
 func (i Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {

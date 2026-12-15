@@ -2,7 +2,6 @@ import { create, toJson, type JsonObject, type MessageInitShape } from "@bufbuil
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import { GetRuntimeDiagnosticsResponseSchema } from "../../../environments/v1/environment_service_pb";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
 
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -52,13 +51,13 @@ export function acknowledgedQuiescingLifecycleFixture(
 }
 
 export function runtimeDiagnosticsFixture(
-  target: EnvironmentTarget,
+  environmentUid: string,
   status: MessageInitShape<typeof EnvironmentRuntimeStatusSchema>
 ): JsonObject {
   return toJson(
     GetRuntimeDiagnosticsResponseSchema,
     create(GetRuntimeDiagnosticsResponseSchema, {
-      target,
+      environmentUid,
       incarnationUid: "fixture-incarnation",
       observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
       status: create(EnvironmentRuntimeStatusSchema, status),

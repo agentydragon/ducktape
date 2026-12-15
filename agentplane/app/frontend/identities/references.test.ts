@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { identityBindings, remainingIdentityReferences } from "./references";
@@ -54,10 +53,11 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
 });
 
 it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings", () => {
-  const deleting = create(EnvironmentTargetSchema, { namespace: "tools", name: "one", uid: "one-uid" });
+  const deleting = { uid: "one-uid" };
   const sandbox = (name: string, uid: string, identityName: string, identityUid?: string) =>
     create(EnvironmentDescriptorSchema, {
-      target: { namespace: "tools", name, uid },
+      name,
+      uid,
       identityName,
       identityUid,
     });
@@ -82,8 +82,8 @@ it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings",
     )
   ).toEqual([
     "PolicyBinding external",
-    "Sandbox tools/two",
-    "Sandbox tools/unverified-sandbox (unknown Identity UID)",
+    "Sandbox two",
+    "Sandbox unverified-sandbox (unknown Identity UID)",
     "Session same-sandbox-session",
     "Session unverified-incarnation (unknown Identity UID)",
   ]);

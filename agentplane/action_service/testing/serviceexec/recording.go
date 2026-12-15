@@ -77,7 +77,7 @@ func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *enviro
 	b.assertCaller(ctx)
 	b.GotList = proto.CloneOf(request)
 	return &environmentpb.ListEnvironmentsResponse{
-		Items:         []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}},
+		Items:         []*environmentpb.EnvironmentDescriptor{{Name: "sandbox-one", Uid: "sandbox-uid-1"}},
 		NextPageToken: "next-page",
 	}, nil
 }
@@ -87,7 +87,7 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	b.GotGet = proto.CloneOf(request)
 	// The Sandbox acts as the delegating Identity.
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()}, IdentityName: proto.String("test-identity"),
+		Name: CallerName, Uid: request.GetEnvironmentUid(), IdentityName: proto.String("test-identity"),
 	}
 	if b.Identity != nil || !b.Direct {
 		identity := b.recordedIdentity()
@@ -117,7 +117,6 @@ func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *envir
 		return proto.CloneOf(b.ResumeResponse), nil
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:         &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: CallerName, Uid: request.GetEnvironmentUid()},
 		EnvironmentUid: request.GetEnvironmentUid(),
 		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil

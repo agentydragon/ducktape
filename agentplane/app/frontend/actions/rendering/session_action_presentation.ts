@@ -6,9 +6,8 @@ import type { ArgumentsPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
 export const name: z.ZodString = z.string().min(1);
-export const target: z.ZodObject<{ name: z.ZodString; namespace: z.ZodString; uid: z.ZodString }> = z.object({
-  name,
-  namespace: name,
+export const target: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; uid: z.ZodString }> = z.object({
+  name: name.optional(),
   uid: name,
 });
 export const sessionId: z.ZodObject<{ session_id: z.ZodString }> = z.object({ session_id: name });

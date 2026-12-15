@@ -468,9 +468,8 @@ function addDispatcherActivityHost(): void {
   ];
   for (const thread of fixtures) {
     if (THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === thread.metadata.threadId)) continue;
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.environmentName);
-    if (sandbox?.target?.uid && thread.summary.environmentName !== undefined)
-      thread.summary.environmentUid = sandbox.target.uid;
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
+    if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
     THREADS_WITH_SANDBOXES.push(thread);
   }
 }
@@ -508,9 +507,9 @@ const VM_SIDECARS = [
 
 function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
   const pod = sandbox.kubernetesDiagnostics?.pod;
-  const target = sandbox.target!;
+  const environmentUid = sandbox.uid;
   if (pod?.status?.phase !== "Running") {
-    return create(EnvironmentResourcesSchema, { target, status: ResourceStatus.UNAVAILABLE });
+    return create(EnvironmentResourcesSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
   const sampledAt = timestampFromDate(new Date(ago(21_000)));
   const mib = 1024n * 1024n;
@@ -539,7 +538,7 @@ function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
       resource: {
         case: "backingFilesystem" as const,
         value: {
-          pvcUid: `${target.uid}-${role}-pvc`,
+          pvcUid: `${environmentUid}-${role}-pvc`,
           capacityBytes: 10n * gib,
           availableBytes,
           inodesTotal: 655360n,
@@ -550,7 +549,7 @@ function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
     };
   };
   return create(EnvironmentResourcesSchema, {
-    target,
+    environmentUid,
     status: ResourceStatus.AVAILABLE,
     readings: vm
       ? [
@@ -602,7 +601,7 @@ function visualResources(sandbox: EnvironmentDescriptor): EnvironmentResources {
 }
 
 function autosuspendCountdown(): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === "ready-sandbox");
+  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
   if (!sandbox) throw new Error("Missing ready Sandbox fixture");
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
   sandbox.observedState!.idleSuspendAt = timestampFromDate(new Date(ago(-12 * 60_000)));
@@ -624,7 +623,7 @@ function autosuspendCountdown(): void {
 
 function autosuspendBusy(): void {
   autosuspendCountdown();
-  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === "ready-sandbox");
+  const sandbox = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
   if (!sandbox) throw new Error("Missing ready Sandbox fixture");
   // Exercise busy facts taking precedence over a retained idle deadline.
   sandbox.observedState!.autosuspendBlockers = [
@@ -652,13 +651,14 @@ function autosuspendBusy(): void {
 
 function autosuspendStarting(): void {
   autosuspendCountdown();
-  const ready = SANDBOXES.find((candidate) => candidate.target?.name === "ready-sandbox");
+  const ready = SANDBOXES.find((candidate) => candidate.name === "ready-sandbox");
   if (!ready) throw new Error("Missing ready Sandbox fixture");
   SANDBOXES.push(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
-      target: { ...ready.target!, name: "starting-sandbox", uid: "0f9c1d2e-0000-4000-8000-000000000077" },
+      name: "starting-sandbox",
+      uid: "0f9c1d2e-0000-4000-8000-000000000077",
       executionAccount: create(ServiceAccountIdentitySchema, {
-        account: { namespace: ready.target!.namespace, name: "starting-sandbox" },
+        account: { namespace: "agentplane-visual", name: "starting-sandbox" },
         uid: "starting-account",
       }),
       observedState: {
@@ -1010,7 +1010,7 @@ function rememberSettledCommands(): void {
 }
 
 function enableSuspendedSandboxWakeOnMessage(): void {
-  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === "suspended-sandbox");
+  const sandbox = SANDBOXES.find((candidate) => candidate.name === "suspended-sandbox");
   if (!sandbox) throw new Error("Missing suspended Sandbox fixture");
   sandbox.configuration!.wakeOnSend = true;
   sandbox.observedState!.suspendedBy = "Requested";
@@ -1844,7 +1844,7 @@ routes.push(
     "GET",
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):resources$/,
     (match) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
+      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
       return sandbox ? toJson(EnvironmentResourcesSchema, visualResources(sandbox)) : undefined;
     },
   ],
@@ -1861,12 +1861,11 @@ routes.push(
         BatchGetEnvironmentResourceSummariesResponseSchema,
         create(BatchGetEnvironmentResourceSummariesResponseSchema, {
           items: environmentUids.map((uid) => {
-            const sandbox = SANDBOXES.find((item) => item.target?.uid === uid);
-            if (!sandbox?.target) return { target: { uid }, status: ResourceStatus.NOT_FOUND };
-            const target = sandbox.target;
+            const sandbox = SANDBOXES.find((item) => item.uid === uid);
+            if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
             const resources = visualResources(sandbox);
             return {
-              target,
+              environmentUid: uid,
               status: resources.status,
               warnings: resources.readings.flatMap(({ warning }) => (warning ? [warning] : [])),
             };
@@ -1879,7 +1878,7 @@ routes.push(
     "GET",
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/,
     (match) =>
-      runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!))!.target!, {
+      runtimeDiagnosticsFixture(SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!))!.uid, {
         environmentRuntimeBootId: "visual-runner-boot-01",
         lifecycle: acknowledgedQuiescingLifecycleFixture({
           generation: 3n,
@@ -2552,9 +2551,9 @@ routes.unshift(
     "GET",
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity-record$/,
     (match) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
-      if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
-      const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.target.name);
+      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]));
+      if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+      const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
       const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
       return identity ? { identity: { name: identity.name, uid: identity.uid } } : {};
     },
@@ -2563,9 +2562,9 @@ routes.unshift(
     "PATCH",
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]));
+      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]));
       const request = body ? (JSON.parse(body) as { actingIdentityUid?: string }) : {};
-      if (!sandbox?.target) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
+      if (!sandbox) return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
       const identity = request.actingIdentityUid
@@ -2575,7 +2574,7 @@ routes.unshift(
         return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (identity?.name === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
-        publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.target.uid}:watch`);
+        publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.uid}:watch`);
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
       }
       if (identity?.name === "credential-referenced-identity")
@@ -2586,7 +2585,7 @@ routes.unshift(
       sandbox.identityName = identity?.name || undefined;
       sandbox.identityUid = identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
-      publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.target.uid}:watch`);
+      publishStreams(`/upstream/environments/v1/environment-uids/${sandbox.uid}:watch`);
       return {};
     },
   ]
@@ -2664,7 +2663,7 @@ routes.unshift([
   /^\/upstream\/environments\/v1\/environment-uids\/([^/]+):watch$/,
   (match, _query, signal) => {
     const frames = (): unknown[] => {
-      const environment = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
+      const environment = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
       return environment ? [{ environment: toJson(EnvironmentDescriptorSchema, environment) }] : [];
     };
     return liveNdjsonWatch(match[0], frames(), frames, signal, flags.has("watchStale"));
@@ -2679,22 +2678,12 @@ routes.unshift([
       { snapshot: { environments: SANDBOXES.map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)) } },
       { snapshotComplete: {} },
     ];
-    let previous = new Map(
-      SANDBOXES.map((sandbox) => [
-        sandbox.target!.name,
-        { uid: sandbox.target!.uid, namespace: sandbox.target!.namespace },
-      ])
-    );
+    let previous = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
     const updates = (): unknown[] => {
-      const current = new Map(
-        SANDBOXES.map((sandbox) => [
-          sandbox.target!.name,
-          { uid: sandbox.target!.uid, namespace: sandbox.target!.namespace },
-        ])
+      const current = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
+      const removals = Array.from(previous, (uid) => (current.has(uid) ? null : { removed: { uid } })).filter(
+        (frame) => frame !== null
       );
-      const removals = Array.from(previous, ([name, old]) =>
-        current.get(name)?.uid === old.uid ? null : { removed: { namespace: old.namespace, name, uid: old.uid } }
-      ).filter((frame) => frame !== null);
       previous = current;
       return [...removals, ...SANDBOXES.map((sandbox) => ({ upsert: toJson(EnvironmentDescriptorSchema, sandbox) }))];
     };
@@ -2713,7 +2702,7 @@ routes.unshift(
     "DELETE",
     /^\/upstream\/environments\/v1\/environment-uids\/([^/]+)$/,
     (match) => {
-      const sandbox = SANDBOXES.find((item) => item.target?.uid === decodeURIComponent(match[1]!));
+      const sandbox = SANDBOXES.find((item) => item.uid === decodeURIComponent(match[1]!));
       if (!sandbox) return Response.json({ message: "Sandbox changed" }, { status: 409 });
       // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
       return {};
@@ -3042,7 +3031,7 @@ const visualHarness = {
     mount(<App />);
   },
   asVmSandbox(name: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
     if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Sandbox ${name} has no running Pod fixture`);
     const pod = sandbox.kubernetesDiagnostics.pod;
     if (pod.status) {
@@ -3054,13 +3043,13 @@ const visualHarness = {
         apiVersion: "kubevirt.io/v1",
         kind: "VirtualMachineInstance",
         name,
-        uid: `${sandbox.target!.uid}-vmi`,
+        uid: `${sandbox.uid}-vmi`,
         controller: true,
       }),
     ];
   },
   setRunningSandboxConditions(name: string): void {
-    const diagnostics = SANDBOXES.find((sandbox) => sandbox.target?.name === name)?.kubernetesDiagnostics;
+    const diagnostics = SANDBOXES.find((sandbox) => sandbox.name === name)?.kubernetesDiagnostics;
     if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
     const conditions = [
       ["Running", "PodRunning", `Pod ${name} is running`, 240],
@@ -3102,12 +3091,12 @@ const visualHarness = {
     );
   },
   setSandboxPreset(sandboxName: string, preset: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
     if (!sandbox?.configuration) throw new Error(`Sandbox ${sandboxName} has no configuration fixture`);
     sandbox.configuration.preset = preset;
   },
   bindSandboxIdentity(sandboxName: string, identityName: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === sandboxName);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     sandbox.identityName = identityName;
     sandbox.identityUid =
@@ -3166,7 +3155,7 @@ const visualHarness = {
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
-    const target = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName)?.target;
+    const target = SANDBOXES.find((candidate) => candidate.name === sandboxName);
     if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     const spec = thread.summary.attached?.spec;
     if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
@@ -3207,7 +3196,7 @@ const visualHarness = {
     );
   },
   mountSandboxStatusTrigger(name: string): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
@@ -3216,7 +3205,7 @@ const visualHarness = {
     );
   },
   mountSandboxStatus(name: string, width: number): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
+    const sandbox = SANDBOXES.find((candidate) => candidate.name === name);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
     mount(
       <div style={{ width, marginInline: "auto" }}>

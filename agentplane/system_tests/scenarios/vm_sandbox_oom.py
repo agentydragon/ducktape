@@ -199,7 +199,7 @@ async def codex_tool_oom(
     evidence: dict[str, Any] = {}
     try:
         with tracer.start_as_current_span(
-            "system_test.session.create", attributes={"harness": "HARNESS_CODEX", "sandbox.name": view.target.name}
+            "system_test.session.create", attributes={"harness": "HARNESS_CODEX", "sandbox.name": view.name}
         ):
             agent = await Agent.create(
                 client,
@@ -225,7 +225,7 @@ async def codex_tool_oom(
             assert before.executor_start_ticks > 0
             assert before.max > 0
             assert before.swap_max == 0
-            original = await client.runtime_diagnostics(view.target)
+            original = await client.runtime_diagnostics(view)
             evidence["runner_before"] = MessageToDict(
                 original, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
             )
@@ -252,7 +252,7 @@ async def codex_tool_oom(
             assert execution.exit_code == 137
 
             # Inspect the Runner before a follow-up could lazily start a replacement harness.
-            survived = await client.runtime_diagnostics(view.target)
+            survived = await client.runtime_diagnostics(view)
             evidence["runner_after_oom"] = MessageToDict(
                 survived, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
             )
@@ -290,7 +290,7 @@ async def codex_tool_oom(
             )
             assert execution.status is wire.CommandExecutionStatus.COMPLETED
             assert execution.exit_code == 0
-            final = await client.runtime_diagnostics(view.target)
+            final = await client.runtime_diagnostics(view)
             evidence["runner_after_followup"] = MessageToDict(
                 final, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
             )
@@ -298,7 +298,7 @@ async def codex_tool_oom(
             assert list(final.processes) == list(original.processes)
             (final_session,) = await _host_session(control, view)
             assert final_session == session
-            current = await client.get_environment(view.target)
+            current = await client.get_environment(view)
             assert current.kubernetes_diagnostics.HasField("pod")
             assert current.kubernetes_diagnostics.pod.uid == view.kubernetes_diagnostics.pod.uid
             evidence["passed"] = True
@@ -306,9 +306,7 @@ async def codex_tool_oom(
         scenario_failed = sys.exc_info()[0] is not None
         try:
             if native_profile:
-                evidence["native_profile"] = str(
-                    await _capture_native_profile(cluster, view.target.name, str(view.target.uid))
-                )
+                evidence["native_profile"] = str(await _capture_native_profile(cluster, view.name, str(view.uid)))
         except Exception as error:
             evidence["native_profile_error"] = repr(error)
             if not scenario_failed:
@@ -321,9 +319,10 @@ async def _host_session(
     control: SandboxControlClient, view: environment_service_pb2.EnvironmentDescriptor
 ) -> list[harness_host_pb2.Session]:
     assert view.kubernetes_diagnostics.HasField("pod")
-    target = view.target
+    namespace = view.kubernetes_diagnostics.pod.namespace
     destination = identity_pb2.SandboxDestination(
-        owner=identity_pb2.ServiceAccount(namespace=target.namespace, name=target.name), target=target
+        owner=identity_pb2.ServiceAccount(namespace=namespace, name=view.name),
+        target=identity_pb2.EnvironmentTarget(namespace=namespace, name=view.name, uid=view.uid),
     )
     return await control.runner(destination).list_sessions(expected_incarnation_uid=view.kubernetes_diagnostics.pod.uid)
 

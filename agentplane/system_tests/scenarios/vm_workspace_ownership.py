@@ -46,8 +46,8 @@ async def fresh_vm_session_workspace_is_created_for_harness_identity(
     absent, _ = await run_session_setup_script(
         dispatcher,
         history,
-        sandbox_name=view.target.name,
-        sandbox_uid=view.target.uid,
+        sandbox_name=view.name,
+        sandbox_uid=view.uid,
         identity=identity,
         session_id=preflight_session_id,
         harness=harness,
@@ -93,8 +93,8 @@ async def fresh_vm_session_workspace_is_created_for_harness_identity(
     output, stderr = await run_session_setup_script(
         dispatcher,
         history,
-        sandbox_name=view.target.name,
-        sandbox_uid=view.target.uid,
+        sandbox_name=view.name,
+        sandbox_uid=view.uid,
         identity=identity,
         session_id=session_id,
         harness=harness,
@@ -107,7 +107,7 @@ async def fresh_vm_session_workspace_is_created_for_harness_identity(
     assert f"git_owner={AGENT_UID}:{AGENT_GID} git_top={workspace}" in output, stderr
 
     evidence = {
-        "target": MessageToDict(view.target, preserving_proto_field_name=True),
+        "target": MessageToDict(view, preserving_proto_field_name=True),
         "template": VM_TEMPLATE,
         "harness": "codex",
         "harness_uid": AGENT_UID,

@@ -47,13 +47,12 @@ type ThreadOpener interface {
 }
 
 type Dependencies struct {
-	SandboxNamespace string
-	SandboxPresets   map[string]settings.SandboxPreset
-	ThreadPresets    map[string]settings.ThreadPreset
-	Environments     EnvironmentReader
-	Identities       IdentityReader
-	Dispatcher       Dispatcher
-	ThreadOpener     ThreadOpener
+	SandboxPresets map[string]settings.SandboxPreset
+	ThreadPresets  map[string]settings.ThreadPreset
+	Environments   EnvironmentReader
+	Identities     IdentityReader
+	Dispatcher     Dispatcher
+	ThreadOpener   ThreadOpener
 }
 
 // Handler implements the Session browser operation.
@@ -62,19 +61,17 @@ type Handler struct {
 	// intentionally implements only Session methods; all other RPCs stay unimplemented here and are
 	// not mounted by RegisterRoutes.
 	apppb.UnimplementedAppServiceServer
-	sandboxNamespace string
-	sandboxPresets   map[string]settings.SandboxPreset
-	threadPresets    map[string]settings.ThreadPreset
-	environments     EnvironmentReader
-	identities       IdentityReader
-	dispatcher       Dispatcher
-	thread           ThreadOpener
+	sandboxPresets map[string]settings.SandboxPreset
+	threadPresets  map[string]settings.ThreadPreset
+	environments   EnvironmentReader
+	identities     IdentityReader
+	dispatcher     Dispatcher
+	thread         ThreadOpener
 }
 
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
-		sandboxNamespace: dependencies.SandboxNamespace,
-		sandboxPresets:   dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
+		sandboxPresets: dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
 		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
 		thread: dependencies.ThreadOpener,
 	}
@@ -112,8 +109,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	target := sandbox.GetTarget()
-	if target.GetNamespace() != h.sandboxNamespace || !reference.IsValidSandboxName(target.GetName()) || target.GetUid() != request.GetSandboxUid() {
+	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetSandboxUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if sandbox.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != sandbox.GetIdentityUid() {
@@ -139,9 +135,9 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
 	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
-		exact.Name = target.GetName()
+		exact.Name = sandbox.GetName()
 	}
-	if !matchesSandbox(target.GetName(), target.GetUid(), spec.GetPlacement()) {
+	if !matchesSandbox(sandbox.GetName(), sandbox.GetUid(), spec.GetPlacement()) {
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
@@ -160,7 +156,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
 	session := response.GetSession()
-	if session.GetSessionId() != id.String() || !matchesSandbox(target.GetName(), target.GetUid(), session.GetPlacement()) {
+	if session.GetSessionId() != id.String() || !matchesSandbox(sandbox.GetName(), sandbox.GetUid(), session.GetPlacement()) {
 		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
 		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
 	}
@@ -214,8 +210,7 @@ func sessionDefaults(sandboxPresets map[string]settings.SandboxPreset, threadPre
 		if !ok {
 			return nil, nil, errors.New("ThreadPreset names an unknown Harness " + quote(thread.Harness))
 		}
-		target := sandbox.GetTarget()
-		exact := &sessionpb.ExactEnvironment{Name: target.GetName(), Uid: target.GetUid()}
+		exact := &sessionpb.ExactEnvironment{Name: sandbox.GetName(), Uid: sandbox.GetUid()}
 		defaults.Placement = sessionplacement.ForHarness(sessionpb.Harness(harness), exact)
 		defaults.Model = thread.Model
 		defaults.Cwd = thread.CWD

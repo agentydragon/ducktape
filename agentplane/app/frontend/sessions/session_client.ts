@@ -3,7 +3,7 @@ import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
 import { fetchJson, HttpError } from "../transport/client";
 import { DISPATCHER_BASE, dispatcherSessionPath } from "../transport/session_dispatcher_client";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
+import type { EnvironmentRef } from "../sandboxes/client";
 import { SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import { CreateSessionRequestSchema } from "../../app_service_pb";
 import {
@@ -17,7 +17,7 @@ import { facadeBody } from "./facade_body";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
-  target: EnvironmentTarget,
+  target: EnvironmentRef,
   identityUid: string,
   sessionId: string,
   spec: SessionSpec,

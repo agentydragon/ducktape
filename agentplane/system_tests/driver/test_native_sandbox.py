@@ -26,7 +26,7 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeSandboxClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
-    target = EnvironmentTarget(namespace="test", name="owned-native", uid="acknowledged-uid")
+    target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     original = RuntimeError("readiness failed" if acknowledged else "create outcome unknown")
     released: list[tuple[str, str]] = []
 
@@ -43,7 +43,8 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
             environment_service_pb2.EnvironmentDescriptor(
-                target=target,
+                name=target.name,
+                uid=target.uid,
                 observed_state=environment_service_pb2.EnvironmentObservedState(
                     operating_mode=environment_service_pb2.OPERATING_MODE_RUNNING,
                     readiness=environment_service_pb2.Readiness(
@@ -77,7 +78,7 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeSandboxClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
-    target = EnvironmentTarget(namespace="test", name="owned-native", uid="acknowledged-uid")
+    target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     identity: ScenarioIdentity = {"namespace": "test", "name": "owned-native", "uid": "identity-uid"}
     identity_deletions: list[str] = []
 
@@ -92,7 +93,8 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         yield [
             environment_service_pb2.EnvironmentDescriptor(
-                target=target,
+                name=target.name,
+                uid=target.uid,
                 observed_state=environment_service_pb2.EnvironmentObservedState(
                     operating_mode=environment_service_pb2.OPERATING_MODE_RUNNING,
                     readiness=environment_service_pb2.Readiness(state=environment_service_pb2.READINESS_STATE_READY),
@@ -118,41 +120,11 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     assert identity_deletions == []
 
 
-async def test_native_scope_never_releases_a_foreign_namespace_namesake(monkeypatch: pytest.MonkeyPatch) -> None:
-    cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativeSandboxClients, instance=True)
-    platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
-    target = EnvironmentTarget(namespace="other", name="same-name", uid="acknowledged-uid")
-    deleted: list[tuple[str, str]] = []
-    identities: list[str] = []
-
-    async def create_identity(_cluster: Cluster, name: str, _policies: list[str]) -> ScenarioIdentity:
-        return {"namespace": "test", "name": name, "uid": "identity-uid"}
-
-    async def delete_identity(_cluster: Cluster, identity: ScenarioIdentity) -> None:
-        identities.append(identity["uid"])
-
-    async def delete_sandbox(_environment: EnvironmentServiceClient, target: EnvironmentTarget) -> None:
-        deleted.append((target.name, target.uid))
-
-    monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)
-    monkeypatch.setattr(native_sandbox, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_sandbox, "delete_sandbox", delete_sandbox)
-    platform.environment.create_environment.return_value = target
-
-    with pytest.raises(RuntimeError, match="created other/same-name outside this fixture"):
-        async with native_sandbox.native_sandbox_scope(cluster, cast(NativeSandboxClients, platform)) as create:
-            await create("same-name")
-
-    assert deleted == []
-    assert identities == []
-
-
 async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeSandboxClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
-    target = EnvironmentTarget(namespace="test", name="unexpected", uid="acknowledged-uid")
+    target = EnvironmentTarget(name="unexpected", uid="acknowledged-uid")
     events: list[str] = []
 
     async def create_identity(_cluster: Cluster, name: str, _policies: list[str]) -> ScenarioIdentity:

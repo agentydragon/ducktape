@@ -7,7 +7,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import {
   SessionSchema,
   SessionStatus_Admission as Admission,
@@ -42,8 +41,8 @@ beforeEach(() => {
 });
 
 async function mountConfirmation(identityUid: string | undefined) {
-  const target = create(EnvironmentTargetSchema, { namespace: "tools", name: "sandbox", uid: "sandbox-uid" });
-  const sandbox = create(EnvironmentDescriptorSchema, { target, identityName: "reader", identityUid });
+  const target = { name: "sandbox", uid: "sandbox-uid" };
+  const sandbox = create(EnvironmentDescriptorSchema, { ...target, identityName: "reader", identityUid });
   mocks.inventory = {
     snapshot: [sandbox],
     health: { healthy: true, failing: {} },

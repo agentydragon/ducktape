@@ -173,8 +173,8 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	if err != nil {
 		return err
 	}
-	target.Name = descriptor.GetTarget().GetName()
-	target.Uid = descriptor.GetTarget().GetUid()
+	target.Name = descriptor.GetName()
+	target.Uid = descriptor.GetUid()
 	name, uid := descriptor.GetIdentityName(), descriptor.GetIdentityUid()
 	if name != "" && identity.GetName() != "" && identity.GetName() != name {
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",

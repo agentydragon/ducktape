@@ -56,7 +56,7 @@ export function groupThreads(
         identity: key,
         sandboxName,
         sandbox:
-          !historical && sandboxUID && sandboxes[sandboxName]?.target?.uid === sandboxUID
+          !historical && sandboxUID && sandboxes[sandboxName]?.uid === sandboxUID
             ? (sandboxes[sandboxName] ?? null)
             : null,
         historical,
@@ -67,7 +67,7 @@ export function groupThreads(
     group.threads.push(thread);
   }
   for (const sandbox of Object.values(sandboxes)) {
-    const { name, uid } = sandbox.target!;
+    const { name, uid } = sandbox;
     const key = identity(name, uid);
     if (!groups.has(key)) {
       groups.set(key, { identity: key, sandboxName: name, sandbox, historical: false, threads: [] });

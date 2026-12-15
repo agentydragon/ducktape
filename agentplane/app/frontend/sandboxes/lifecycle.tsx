@@ -8,7 +8,6 @@ import { type JSX, useEffect, useRef, useState } from "react";
 import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   type Session,
   SessionStatus_Admission as Admission,
@@ -21,7 +20,7 @@ import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { deleteEnvironment } from "./client";
+import { deleteEnvironment, type EnvironmentRef } from "./client";
 import { sandboxOperatingMode, sandboxPhase } from "./sandbox_status";
 import { IconPlayerPause, IconPlayerPlay } from "../ui/icons";
 
@@ -80,7 +79,7 @@ export function ConfirmDelete({
   onCancel,
   onDeleted,
 }: {
-  target: EnvironmentTarget;
+  target: EnvironmentRef;
   identityName: string;
   identityUid?: string;
   onCancel: () => void;
@@ -102,10 +101,7 @@ export function ConfirmDelete({
     : null;
   const identityUID = identity?.identity?.uid;
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
-  const current = inventory.snapshot?.find(
-    (item) =>
-      item.target?.namespace === target.namespace && item.target.name === target.name && item.target.uid === target.uid
-  );
+  const current = inventory.snapshot?.find((item) => item.name === target.name && item.uid === target.uid);
   const inventoryReady =
     sandboxInventoryFresh(inventory) && current?.identityName === identityName && current?.identityUid === identityUid;
   const references =
@@ -144,10 +140,7 @@ export function ConfirmDelete({
       throw new Error("Identity references are unavailable; cleanup was not attempted");
     }
     const selectedSandbox = state.inventory.snapshot?.find(
-      (item) =>
-        item.target?.namespace === target.namespace &&
-        item.target.name === target.name &&
-        item.target.uid === target.uid
+      (item) => item.name === target.name && item.uid === target.uid
     );
     if (
       excludingTarget &&
