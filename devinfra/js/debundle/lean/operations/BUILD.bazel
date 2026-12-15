@@ -3124,14 +3124,41 @@ lean_proof_test(
     deps = [":operations_selector_bindings"],
 )
 
+lean_library(
+    name = "operations_decision_sequence",
+    testonly = True,
+    srcs = ["Operations/DecisionSequence.lean"],
+    module_system = True,
+    deps = [
+        ":operations_await_delivery",
+        ":operations_decision_world",
+        ":operations_machine_family",
+        ":operations_machine_sites",
+        ":operations_public_identity",
+        ":operations_selector_bindings",
+    ],
+)
+
+lean_proof_test(
+    name = "decision_sequence_axioms_test",
+    modules = ["Operations.DecisionSequence"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DecisionSequence.Sites.invoked",
+        "EsmSplit.Approaches.Operations.DecisionSequence.verified",
+        "EsmSplit.Approaches.Operations.DecisionSequence.check",
+    ],
+    deps = [":operations_decision_sequence"],
+)
+
 test_runner(
     name = "selector_bindings_runner",
     src = "Operations/SelectorBindingsTest.lean",
     module_system = True,
     deps = [
+        ":operations_decision_sequence",
+        ":operations_machine_family",
         ":operations_selector_bindings",
         ":operations_selector_spec",
-        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
