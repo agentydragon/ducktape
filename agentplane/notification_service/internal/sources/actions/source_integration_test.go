@@ -55,7 +55,7 @@ func wireEvent(sequence int64) []byte {
 type recordedCall struct {
 	Method        string
 	RequestID     string
-	AfterSequence int32
+	AfterSequence int64
 	Limit         int32
 	Authorization string
 }
@@ -64,7 +64,7 @@ type fakeActionService struct {
 	actionpb.UnimplementedActionServiceServer
 	mu               sync.Mutex
 	request          *actionpb.ActionRequest
-	eventCount       int32
+	eventCount       int64
 	events           []*actionpb.ActionEvent
 	useEventOverride bool
 	getError         error
@@ -131,7 +131,7 @@ func (s *fakeActionService) log() []recordedCall {
 	return append([]recordedCall(nil), s.calls...)
 }
 
-func wireActionEvent(sequence int32) *actionpb.ActionEvent {
+func wireActionEvent(sequence int64) *actionpb.ActionEvent {
 	return &actionpb.ActionEvent{
 		Sequence: sequence,
 		State:    actionpb.ActionState_ACTION_STATE_DECISION_PENDING,

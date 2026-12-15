@@ -305,7 +305,7 @@ func TestUsageErrorsExitBeforeAnyActionRPC(t *testing.T) {
 		{"actions", "submit", "g/a", "--title", "t", "--until", "decision"},
 		{"actions", "wait", missingID, "--until", "never"},
 		{"actions", "requests", "--limit", "-1"},
-		{"actions", "events", missingID, "--after", "2147483648"},
+		{"actions", "events", missingID, "--after=-1"},
 		{"actions", "requests", "--state", "not_a_state"},
 	}
 	for _, args := range cases {
