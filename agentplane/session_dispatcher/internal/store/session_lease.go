@@ -22,8 +22,9 @@ var sessionDeliveryLease = lease.Table{
 
 // SessionOwner fences a head step, including work before the command is claimed.
 type SessionOwner struct {
-	SessionID string
-	Holder    uuid.UUID
+	SessionID           string
+	Holder              uuid.UUID
+	PlacementGeneration int64
 }
 
 func (o SessionOwner) lease() lease.Lease {
@@ -33,14 +34,18 @@ func (o SessionOwner) lease() lease.Lease {
 // AcquireSessionLease needs only a Session ID, including for Sessions without an Environment.
 func (s *Store) AcquireSessionLease(ctx context.Context, sessionID string) (*SessionOwner, error) {
 	var acquired lease.Lease
+	var generation int64
 	err := transaction(ctx, s.DB, func(tx *sql.Tx) (err error) {
 		acquired, err = sessionDeliveryLease.Acquire(ctx, tx, []any{sessionID}, LeaseDuration)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, "SELECT generation FROM session_placement WHERE session_id=$1 FOR SHARE", sessionID).Scan(&generation)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &SessionOwner{SessionID: sessionID, Holder: acquired.Holder}, nil
+	return &SessionOwner{SessionID: sessionID, Holder: acquired.Holder, PlacementGeneration: generation}, nil
 }
 
 func ownerMatch(ctx context.Context, tx *sql.Tx, owner SessionOwner) (bool, error) {
@@ -72,13 +77,35 @@ func ownerMatch(ctx context.Context, tx *sql.Tx, owner SessionOwner) (bool, erro
 		}
 		return false, err
 	}
-	return true, nil
+	return placementMatches(ctx, tx, owner)
+}
+
+// Lock after the lease, through settlement. A placement writer must use the same order.
+func placementMatches(ctx context.Context, tx *sql.Tx, owner SessionOwner) (bool, error) {
+	var current bool
+	err := tx.QueryRowContext(ctx, `SELECT p.generation=$2 AND p.environment_uid IS NOT DISTINCT FROM s.sandbox_uid
+		AND p.environment_name IS NOT DISTINCT FROM s.sandbox_name
+		FROM session_placement p JOIN session s USING (session_id) WHERE p.session_id=$1 FOR SHARE OF p`,
+		owner.SessionID, owner.PlacementGeneration).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return current, err
 }
 
 func (s *Store) RenewSessionLease(ctx context.Context, owner SessionOwner) error {
 	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		_, err := sessionDeliveryLease.Renew(ctx, tx, owner.lease(), LeaseDuration)
-		return err
+		if _, err := sessionDeliveryLease.Renew(ctx, tx, owner.lease(), LeaseDuration); err != nil {
+			return err
+		}
+		current, err := placementMatches(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		if !current {
+			return lease.ErrLost
+		}
+		return nil
 	})
 }
 
