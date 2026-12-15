@@ -31,6 +31,13 @@ even the 2 GiB pool reached its 52 GiB cgroup limit without an OOM.
 
 ## Qwen4 serving on two RTX 5090s
 
+[Basalt concurrency and tool turns](runs/2026-12-15_basalt_slots/README.md)
+(`local~`). Across 84 unrelated requests, 2×6 split each burst evenly
+without a single cached input token. Eight requests reached 1,817–1,881
+tok/s in aggregate and sixteen reached 1,963–2,006. Only 2×6 ran this
+control. With eight 60K tool histories, all two-engine layouts reused
+over 59K tokens on every follow-up. One engine with four slots did so once.
+
 [Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
 (`local~`). On a short coding prompt, the TabbyAPI fork with MTP reached
 211 tok/s, upstream 208 and the fork with DFlash2 163. Basalt on **one**
