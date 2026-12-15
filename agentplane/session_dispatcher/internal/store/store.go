@@ -539,8 +539,8 @@ func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Call
 // ListDispatchesForCaller returns authorized current receipts in queue order.
 func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller) ([]*dispatcherpb.Dispatch, error) {
 	column, value := "session_id", filter.GetSessionId()
-	if filter.GetSandbox() != "" {
-		column, value = "sandbox_name", filter.GetSandbox()
+	if filter.GetSandboxUid() != "" {
+		column, value = "sandbox_uid", filter.GetSandboxUid()
 	}
 	query := `SELECT d.version,d.command_id,d.session_id,d.sandbox_name,d.sandbox_uid::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
 			d.admission,d.delivery_blocker,d.wake_assessment,d.created_at,d.updated_at,NULL::bytea,false

@@ -91,8 +91,8 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 		// Tombstones deliberately store and return no Sandbox address. Get/List still read
 		// only live rows; watches also retain terminal outcomes across reconnects.
 		scopeColumn, scopeValue := "c.session_id", filter.GetSessionId()
-		if filter.GetSandbox() != "" {
-			scopeColumn, scopeValue = "o.sandbox_name", filter.GetSandbox()
+		if filter.GetSandboxUid() != "" {
+			scopeColumn, scopeValue = "o.sandbox_uid", filter.GetSandboxUid()
 		}
 		args := []any{after, through, scopeValue}
 		predicate := scopeColumn + "=$3"

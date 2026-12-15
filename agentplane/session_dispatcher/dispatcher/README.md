@@ -26,7 +26,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
   `INVALID_ARGUMENT`; a token older than retained coverage returns `OUT_OF_RANGE` with resynchronization
-  detail. `DispatchFilter.command_ids` (at most 1000) narrows either scope to those commands. Tombstones
+  detail. List and watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids`
+  (at most 1000) narrows either scope to those commands. Tombstones
   are used for watch snapshots and replay; `GetDispatch` and `ListDispatches` continue to read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token. Both clear expired cursors and resync, while preserving an explicit coverage-loss

@@ -283,16 +283,16 @@ message GetDispatchResponse {
   Dispatch dispatch = 1;
 }
 
-// Which Dispatches: one Session's, or one Sandbox's by name. Exactly one scope is set.
+// Which Dispatches: one Session's, or one Sandbox's by UID. Exactly one scope is set.
 message DispatchFilter {
   oneof scope {
     string session_id = 1;
-    string sandbox = 2;
+    string sandbox_uid = 4;
   }
   // When not empty, only these commands within the scope; at most 1000.
   repeated string command_ids = 3;
-  reserved 5, 6;
-  reserved "include_command", "include_receipt_version";
+  reserved 2, 5, 6;
+  reserved "sandbox", "include_command", "include_receipt_version";
 }
 
 message WatchDispatchesRequest {

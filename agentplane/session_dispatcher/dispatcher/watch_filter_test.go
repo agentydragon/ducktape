@@ -14,7 +14,8 @@ func TestDispatchWatchRejectsInvalidFilters(t *testing.T) {
 		nil,
 		{},
 		{Scope: &dispatcherpb.DispatchFilter_SessionId{}},
-		{Scope: &dispatcherpb.DispatchFilter_Sandbox{}},
+		{Scope: &dispatcherpb.DispatchFilter_SandboxUid{}},
+		{Scope: &dispatcherpb.DispatchFilter_SandboxUid{SandboxUid: "not-a-uid"}},
 		{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: "test-session"}, CommandIds: make([]string, maxFilterCommands+1)},
 	} {
 		if _, err := dispatchFilter(filter); status.Code(err) != codes.InvalidArgument {
