@@ -19,6 +19,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd",
     visibility = ["//visibility:private"],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/httpbody/maintenance",
@@ -30,6 +31,7 @@ go_library(
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:journal_stats_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/historyexport",

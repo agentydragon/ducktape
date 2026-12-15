@@ -988,11 +988,18 @@ the same pending export queue in case a notification was missed. Validated ackno
 drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
 History behind a released cursor can recover the journal references without their diagnostic bytes.
 
-Manual pruning of legacy inline bodies requires a live, read-only handoff lookup by the Sampler
+Ordinary manual pruning of inline bodies requires a live, read-only handoff lookup by the Sampler
 service. History verifies the original writer, Session, source, executor and execution Identity
 against the retained journal. Retirement of that Identity does not invalidate an existing handoff.
 The lookup cannot upload events, bind a Session, change a seal or authorize a normal export.
 A failed lookup leaves the inline bytes in Sampler.
+
+For a journal written under a former ServiceAccount, the operator can explicitly pin that
+writer's namespace, name and UID and one Session. This temporary maintenance mode requires
+a full comparison with the History primary, an exact checkpoint for the configured destination,
+an unsealed journal and an idle Sampler Session. Each inline body must match History before
+release. Under lock Sampler rechecks local state and replaces the verified bodies with digests
+in one transaction. The comparison grants no authority to write History or remove journal entries.
 
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor

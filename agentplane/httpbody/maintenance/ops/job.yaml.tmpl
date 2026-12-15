@@ -40,7 +40,7 @@ spec:
 {{- template "settings" .First}}
 {{- end}}
 {{- template "settings" .Main}}
-{{- if and $owner.Sampler .Main.Apply}}
+{{- if and $owner.Sampler .Main.Apply (not $owner.LegacyWriter)}}
         - name: workload-tls
           secret:
             secretName: central-sampler-workload-tls
@@ -128,6 +128,9 @@ spec:
 {{- else}}
             - --session={{.Session}}
 {{- end}}
+{{- if .LegacyWriter}}
+            - --legacy-sampler-writer={{.LegacyWriter}}
+{{- end}}
             - --bytes-per-second={{.Rate}}
 {{- if .Sampler}}
             - --lock-wait=5s
@@ -156,6 +159,17 @@ spec:
                 secretKeyRef:
                   name: postgres-central-sampler
                   key: uri
+{{- if .LegacyWriter}}
+            # The Sampler URI includes its own password. Only the read-only
+            # History connection uses lib/pq's password default.
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-agentplane-reader
+                  key: password
+            - name: AGENTPLANE_HISTORY_DATABASE_URL
+              value: postgresql://agentplane_reader@postgres-rw.agentplane-staging.svc:5432/sandbox_service
+{{- end}}
 {{- else}}
             - name: AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE
               value: /settings/config.yaml
@@ -178,7 +192,7 @@ spec:
             - name: control
               mountPath: /control
               readOnly: true
-{{- if and .Sampler .Apply}}
+{{- if and .Sampler .Apply (not .LegacyWriter)}}
             - name: workload-tls
               mountPath: /run/agentplane/workload-tls
               readOnly: true

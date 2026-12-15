@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,30 +39,22 @@ func runAuditJournal(ctx context.Context, args []string) error {
 	if settings.HistoryTarget == "" {
 		return errors.New("sampler settings must name history_target")
 	}
-	historyURL := os.Getenv(historyAuditDatabaseURLEnv)
-	if historyURL == "" {
-		return fmt.Errorf("%s is required for direct read-only comparison", historyAuditDatabaseURLEnv)
-	}
 	samplerURL, err := auditDatabaseURL(settings.DatabaseURL, "sampler-journal-audit")
 	if err != nil {
 		return errors.New("sampler database_url is not a URL")
 	}
-	historyURL, err = auditDatabaseURL(historyURL, "history-journal-audit")
-	if err != nil {
-		return fmt.Errorf("%s is not a URL", historyAuditDatabaseURLEnv)
-	}
 	connectCtx, cancel := context.WithTimeout(ctx, settings.DatabaseOperationTimeout())
 	defer cancel()
+	historyDB, err := openAuditHistoryDB(connectCtx)
+	if err != nil {
+		return err
+	}
+	defer historyDB.Close()
 	samplerDB, err := postgres.Open(connectCtx, samplerURL, 1, 1)
 	if err != nil {
 		return fmt.Errorf("open sampler database: %s", safeErrorType(err))
 	}
 	defer samplerDB.Close()
-	historyDB, err := postgres.Open(connectCtx, historyURL, 1, 1)
-	if err != nil {
-		return fmt.Errorf("open History database: %s", safeErrorType(err))
-	}
-	defer historyDB.Close()
 	options := sessionstore.JournalAuditOptions{
 		SessionID: *session, Destination: settings.HistoryTarget, RecentTail: *recentTail,
 		MaxSessions: *maxSessions, MaxEntriesPerSession: *maxEntries,
@@ -118,4 +111,20 @@ func auditDatabaseURL(raw, applicationName string) (string, error) {
 	query.Set("application_name", applicationName)
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
+}
+
+func openAuditHistoryDB(ctx context.Context) (*sql.DB, error) {
+	raw := os.Getenv(historyAuditDatabaseURLEnv)
+	if raw == "" {
+		return nil, fmt.Errorf("%s is required for direct read-only comparison", historyAuditDatabaseURLEnv)
+	}
+	historyURL, err := auditDatabaseURL(raw, "history-journal-audit")
+	if err != nil {
+		return nil, fmt.Errorf("%s is not a URL", historyAuditDatabaseURLEnv)
+	}
+	historyDB, err := postgres.Open(ctx, historyURL, 1, 1)
+	if err != nil {
+		return nil, fmt.Errorf("open History database: %s", safeErrorType(err))
+	}
+	return historyDB, nil
 }

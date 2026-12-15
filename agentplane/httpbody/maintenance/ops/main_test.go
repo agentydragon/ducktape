@@ -19,8 +19,8 @@ type container struct {
 	Name, Image   string
 	RestartPolicy string `yaml:"restartPolicy"`
 	Env           []struct {
-		Name      string
-		ValueFrom struct {
+		Name, Value string
+		ValueFrom   struct {
 			Secret struct{ Name, Key string } `yaml:"secretKeyRef"`
 		} `yaml:"valueFrom"`
 	}
@@ -93,7 +93,7 @@ func TestRender(t *testing.T) {
 				sampler := service == "central-sampler"
 				checks := map[string]bool{
 					"central-sampler-settings": sampler, "postgres-central-sampler": sampler, "history-service-config": !sampler, "postgres-sandbox-service": !sampler,
-					"central-sampler-workload-tls": sampler && apply, "agentplane-workload-ca-bundle": sampler && apply, "anthropic": false,
+					"central-sampler-workload-tls": sampler && apply, "agentplane-workload-ca-bundle": sampler && apply, "anthropic": false, "postgres-agentplane-reader": false,
 					"/control": apply, "--guard-file=/control/health.json": apply, "--pause-file=/control/pause": apply, "--guard-max-age=30s": apply,
 				}
 				for token, want := range checks {
@@ -187,7 +187,7 @@ func TestRenderBulk(t *testing.T) {
 			if tc.phases[0] == "history" {
 				owner = "history-service"
 			}
-			if j.Metadata.Name != "http-body-prune" || j.Spec.Backoff == nil || *j.Spec.Backoff != 0 || j.Spec.Deadline != deadline ||
+			if strings.Contains(out.String(), "postgres-agentplane-reader") || j.Metadata.Name != "http-body-prune" || j.Spec.Backoff == nil || *j.Spec.Backoff != 0 || j.Spec.Deadline != deadline ||
 				spec.Account != owner || spec.Token == nil || *spec.Token || len(spec.Readiness) != 1 ||
 				labels["app.kubernetes.io/name"] != owner || labels["agentplane.allegedly.works/http-body-monitor"] != "true" ||
 				len(spec.Containers) != 1 || len(spec.Sidecars) != len(tc.phases)+1 {
@@ -252,6 +252,69 @@ func TestRenderBulkInvalid(t *testing.T) {
 		{valid, "--deadline-seconds=0"},
 		{valid, "--bytes-per-second=-1"},
 		{valid, "--session=" + session},
+	} {
+		var out bytes.Buffer
+		if renderBulk(&out, args) == nil || out.Len() != 0 {
+			t.Fatalf("rendered %q", args)
+		}
+	}
+}
+
+func TestRenderBulkLegacyWriter(t *testing.T) {
+	const (
+		sampler  = "--sampler-image=" + registry + "central-sampler" + tag
+		history  = "--history-image=" + registry + "history-service" + tag
+		writer   = "--legacy-sampler-writer=test/central-sampler/12345678-1234-4321-8000-123456789abd"
+		selected = "--legacy-sampler-session=" + session
+	)
+	for _, args := range [][]string{
+		{sampler, history, writer, selected, "--apply"}, {sampler, writer, selected}, {history, writer, "--apply"},
+	} {
+		var out bytes.Buffer
+		if err := renderBulk(&out, args); err != nil {
+			t.Fatal(err)
+		}
+		var j renderedJob
+		if err := yaml.Unmarshal(out.Bytes(), &j); err != nil {
+			t.Fatal(err)
+		}
+		spec := j.Spec.Template.Spec
+		if strings.Contains(out.String(), "workload-tls") || strings.Contains(out.String(), "workload-trust") ||
+			strings.Contains(out.String(), "postgres-agentplane-reader") != slices.Contains(args, sampler) ||
+			len(spec.Sidecars) < 2 || spec.Sidecars[1].Name != "monitor" || len(spec.Sidecars[1].Env) != 1 {
+			t.Fatalf("invalid credentials or monitor:\n%s", out.String())
+		}
+		work := append(spec.Sidecars[2:], spec.Containers[0])
+		if slices.Contains(args, sampler) && work[0].Name != "sampler" {
+			t.Fatalf("Sampler must run first: %+v", work)
+		}
+		for _, c := range work {
+			if !slices.Contains(c.Args, writer) || !slices.Contains(c.Args, "--min-archive-free-bytes=94489280512") ||
+				!slices.Contains(c.Args, "--guard-file=/health/health.json") || slices.Contains(c.Args, "--apply") != slices.Contains(args, "--apply") {
+				t.Fatalf("wrong scope or guard: %+v", c)
+			}
+			if c.Name == "sampler" {
+				if slices.Contains(c.Args, "--all") || !slices.Contains(c.Args, "--session="+session) ||
+					len(c.Env) != 4 || c.Env[2].Name != "PGPASSWORD" || c.Env[2].ValueFrom.Secret.Name != "postgres-agentplane-reader" ||
+					c.Env[2].ValueFrom.Secret.Key != "password" || c.Env[3].Name != "AGENTPLANE_HISTORY_DATABASE_URL" ||
+					c.Env[3].Value != "postgresql://agentplane_reader@postgres-rw.agentplane-staging.svc:5432/sandbox_service" {
+					t.Fatalf("invalid targeted Sampler: %+v", c)
+				}
+			} else if c.Name != "history" || !slices.Contains(c.Args, "--all") || len(c.Env) != 2 {
+				t.Fatalf("invalid History scan: %+v", c)
+			}
+		}
+	}
+	for _, args := range [][]string{
+		{sampler, writer},
+		{sampler, selected},
+		{history, writer, selected},
+		{history, "--legacy-sampler-writer="},
+		{sampler, writer, "--legacy-sampler-session="},
+		{sampler, writer, "--legacy-sampler-session=invalid"},
+		{history, "--legacy-sampler-writer=test/sampler/" + strings.ToUpper(session)},
+		{history, "--legacy-sampler-writer=wrong.namespace/sampler/" + session},
+		{history, "--legacy-sampler-writer=test/sampler\nargs: []/" + session},
 	} {
 		var out bytes.Buffer
 		if renderBulk(&out, args) == nil || out.Len() != 0 {

@@ -109,16 +109,7 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID string, opt
 				return result, err
 			}
 		}
-		result.PrunedFragments += change.PrunedFragments
-		result.PendingFragments += change.PendingFragments
-		result.OversizedSources += change.OversizedSources
-		result.UnfitBlocks += change.UnfitBlocks
-		result.OriginalBodyBytes += change.OriginalBodyBytes
-		result.PendingBodyBytes += change.PendingBodyBytes
-		result.SourceBytes += change.SourceBytes
-		result.ReplacementBytes += change.ReplacementBytes
-		result.ChangedBlocks += change.ChangedBlocks
-		result.ChangedOrdinaryRows += change.ChangedOrdinaryRows
+		result.addChange(change)
 		events := min(opening, batch.last) - next + 1
 		result.ScannedEvents += events
 		if options.OnProgress != nil {
@@ -127,6 +118,19 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID string, opt
 		next, retries = batch.last+1, 0
 	}
 	return result, handoffErr
+}
+
+func (result *HTTPBodyPruneResult) addChange(change HTTPBodyPruneResult) {
+	result.PrunedFragments += change.PrunedFragments
+	result.PendingFragments += change.PendingFragments
+	result.OversizedSources += change.OversizedSources
+	result.UnfitBlocks += change.UnfitBlocks
+	result.OriginalBodyBytes += change.OriginalBodyBytes
+	result.PendingBodyBytes += change.PendingBodyBytes
+	result.SourceBytes += change.SourceBytes
+	result.ReplacementBytes += change.ReplacementBytes
+	result.ChangedBlocks += change.ChangedBlocks
+	result.ChangedOrdinaryRows += change.ChangedOrdinaryRows
 }
 
 func (s *Store) httpBodyPruneThrough(ctx context.Context, sessionID string, options HTTPBodyPruneOptions) (uint64, error) {
