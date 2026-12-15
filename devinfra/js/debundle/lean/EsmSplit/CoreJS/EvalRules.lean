@@ -300,6 +300,8 @@ def Rule.call (S : Sem W) : Val → Val → List Val → M W Val
   -- symbols intact and let descriptor getters use the smaller call fuel.
   | .host Object.definePropertyHandle, _, args =>
     prim (S.call) .defineProperty args
+  | .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (S.call) .reflectDefineProperty args
   | .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (S.call) .getOwnPropertyDescriptor args
   | .host Object.definePropertiesHandle, _, args =>
@@ -569,13 +571,15 @@ theorem callFn_succ (callee this : Val) (args : List Val) :
     · subst name; rfl
     by_cases reflectGet : name = IntrinsicName.reflectGet
     · subst name; rfl
+    by_cases reflected : name = IntrinsicName.reflectDefineProperty
+    · subst name; rfl
     by_cases define : name = Object.definePropertyHandle
     · subst name; rfl
     by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
     · subst name; rfl
     by_cases defines : name = Object.definePropertiesHandle
     · subst name; rfl
-    simp [callFn, Rule.call, Sem.at, reflectSet, reflectGet, define, read, defines]
+    simp [callFn, Rule.call, Sem.at, reflectSet, reflectGet, reflected, define, read, defines]
   | _ => rw [callFn.eq_def]; rfl
 
 theorem constructTarget_succ (newTarget callee : Val) (args : List Val) :

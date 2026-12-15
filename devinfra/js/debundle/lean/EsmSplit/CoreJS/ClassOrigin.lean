@@ -72,7 +72,7 @@ theorem modifyObj_self {s t : State W} {f : Obj → Obj} {a : Addr} {o : Obj}
 private theorem defineOwn_result {s t : State W} {a : Addr} {key : PropertyKey}
     {desc : Desc} (h : defineOwn a key desc s = .ok () t) :
     ∃ growth value, modifyObj a (Obj.withWrite fun o => { o with props := defineOwnProps growth o key value }) s = .ok () t := by
-  unfold defineOwn at h
+  unfold defineOwn defineOwnWith at h
   obtain ⟨o, s1, ho, hrest⟩ := bind_ok h
   have hs1 := (inert_getNonProxyObj a).ok ho
   subst s1

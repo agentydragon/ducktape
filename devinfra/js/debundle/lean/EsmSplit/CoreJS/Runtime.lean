@@ -375,12 +375,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
         unknown "an engine error is inspected"
       | v =>
         pure v
-  | .defineProperty =>
-    do
-      let a ← requireObj "Object.defineProperty target" (arg 0)
-      let k ← toKey (arg 1)
-      defineOwn a k (← toDesc call (arg 2))
-      pure (arg 0)
+  | .defineProperty => defineProperty call false args
+  | .reflectDefineProperty => defineProperty call true args
 
 end CoreJS
 

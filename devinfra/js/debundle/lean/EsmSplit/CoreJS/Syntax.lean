@@ -241,6 +241,7 @@ inductive Prim where
   | log
   | defineProperties
   | defineProperty
+  | reflectDefineProperty
   | getOwnPropertyDescriptor
   | hasOwnProperty
   | create

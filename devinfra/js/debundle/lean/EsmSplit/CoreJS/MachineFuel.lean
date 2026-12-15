@@ -218,10 +218,13 @@ theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this :
         · by_cases define : name = Object.definePropertyHandle
           · subst name
             exact prim_le sim.call .defineProperty args
+          by_cases reflected : name = IntrinsicName.reflectDefineProperty
+          · subst name
+            exact prim_le sim.call .reflectDefineProperty args
           by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
           · subst name
             exact prim_le sim.call .getOwnPropertyDescriptor args
-          simpa [Machine.call, reflectSet, reflectGet, special, define, read] using
+          simpa [Machine.call, reflectSet, reflectGet, special, define, reflected, read] using
             withArgumentsTag_le sim.call (.host name) this
               (withKeyReflection_le sim.call (.host name) (args.headD .undef) (regular (.host name)))
   | _ => exact regular _

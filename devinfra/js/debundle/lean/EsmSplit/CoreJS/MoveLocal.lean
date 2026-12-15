@@ -343,7 +343,7 @@ theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
 
 theorem local_defineOwn {a : Addr} (ha : a.region = r) (k : PropertyKey) (d : Desc) :
     Local r R (defineOwn a k d : M W Unit) := by
-  unfold defineOwn
+  unfold defineOwn defineOwnWith
   refine (local_getNonProxyObj ha).bind' fun o => ?_
   split
   · exact local_throwErr _ _

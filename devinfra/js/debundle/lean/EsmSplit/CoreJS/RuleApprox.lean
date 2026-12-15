@@ -308,13 +308,16 @@ theorem Rule.call_approx (callee this : Val) (args : List Val) :
       · by_cases define : name = Object.definePropertyHandle
         · subst name
           exact prim_approx h.call .defineProperty args
+        by_cases reflected : name = IntrinsicName.reflectDefineProperty
+        · subst name
+          exact prim_approx h.call .reflectDefineProperty args
         by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
         · subst name
           exact prim_approx h.call .getOwnPropertyDescriptor args
         by_cases defines : name = Object.definePropertiesHandle
         · subst name
           exact prim_approx h.call .defineProperties args
-        simpa [Rule.call, reflectSet, reflectGet, define, read, defines] using
+        simpa [Rule.call, reflectSet, reflectGet, define, reflected, read, defines] using
           withArgumentsTag_approx h.call (.host name) this
             (withKeyReflection_approx h.call (.host name) (args.headD .undef) (regular (.host name)))
   | _ => exact regular _

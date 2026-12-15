@@ -102,16 +102,36 @@ def collectDefineProperties (call : Call W) (source : Val) : List PropertyKey �
         collectDefineProperties call source rest
     | none => collectDefineProperties call source rest
 
+/-- Both APIs validate the target before converting the key or reading the
+descriptor. Opaque objects require internal methods we cannot observe. -/
+def definitionTarget (name : String) (v : Val) : M W Addr :=
+  match v with
+  | .obj .. | .error .. | .host .. => requireObj name v
+  | _ => Error.raiseTypeUnobserved s!"{name} is not an object"
+
+/-- Only [[DefineOwnProperty]] refusal becomes false. Abrupt conversions
+and unsupported writes never enter this continuation. -/
+def defineProperty (call : Call W) (reflect : Bool) (args : List Val) : M W Val := do
+  let name := if reflect then "Reflect.defineProperty target" else "Object.defineProperty target"
+  let a ← definitionTarget name (args.getD 0 .undef)
+  let k ← toKey (args.getD 1 .undef)
+  let desc ← toDesc call (args.getD 2 .undef)
+  defineOwnWith a k desc
+    (fun why => if reflect then pure (.bool false) else Error.raiseTypeUnobserved why)
+    fun update => do
+      writeObj a update
+      pure (if reflect then .bool true else .obj a)
+
 def defineCollectedProperties (target : Addr) : List (PropertyKey × Desc) → M W Unit
   | [] => pure ()
   | (key, descriptor) :: rest => do
-    defineOwn target key descriptor
+    defineOwnWith target key descriptor Error.raiseTypeUnobserved (writeObj target)
     defineCollectedProperties target rest
 
 /-- Object.defineProperties converts the full descriptor map before defining
 any property. A later definition may throw after earlier definitions have stuck. -/
 def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
-  let target ← requireObj "Object.defineProperties target" (args.getD 0 .undef)
+  let target ← definitionTarget "Object.defineProperties target" (args.getD 0 .undef)
   let source := args.getD 1 .undef
   let keys ← definePropertiesKeys source
   let descriptors ← collectDefineProperties call source keys

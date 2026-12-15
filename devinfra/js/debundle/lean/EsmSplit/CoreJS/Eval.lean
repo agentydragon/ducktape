@@ -393,6 +393,8 @@ def callFn : Nat → Val → Val → List Val → M W Val
   -- symbols intact and let descriptor getters use the smaller call fuel.
   | n + 1, .host Object.definePropertyHandle, _, args =>
     prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (callFn n) .reflectDefineProperty args
   | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>

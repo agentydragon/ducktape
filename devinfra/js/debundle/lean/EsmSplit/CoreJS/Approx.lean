@@ -487,6 +487,7 @@ theorem prim_approx (p : Prim) (args : List Val) : Approx (prim call p args) fun
     | exact instanceOf_approx h _ _
     | exact concatSpreadable_approx h _
     | exact objectDefineProperties_approx h args
+    | unfold defineProperty
     | exact h _ _ _
     | exact toDesc_approx h _
     | exact regexpFlags_approx h _ _
