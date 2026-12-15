@@ -48,26 +48,39 @@ function split(source, preview) {
   return { out, verdict, status: run.status };
 }
 
-test("closed grant certifies startup with the same authored batch and rename", async () => {
-  // A single call initializer keeps the closed client within startup transfer.
-  const local =
-    input
-      .replace("const registered", "function start() { const registered")
-      .replace("export { registered, watch,", "} const started = start(); export {") +
+function closed(granted) {
+  return (
+    input +
     `
 var saved, observed;
 function register(fn) { saved = fn; }
-function decide(value) { saved(value); return true; }
+function decide(value) { saved(value); return ${granted}; }
 function report(value) { observed = value; }
 export { observed };
-`;
-  const { out, verdict, status } = split(local, false);
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  const ns = await import(pathToFileURL(path.join(out, entry)));
-  assert.equal(ns.current, 7);
-  assert.equal(ns.observed, 7);
+`
+  );
+}
+
+for (const granted of [true, false]) {
+  test(`certify top-level registration and suspended read on ${granted ? "grant" : "denial"}`, async () => {
+    const { out, verdict, status } = split(closed(granted), false);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const ns = await import(pathToFileURL(path.join(out, entry)));
+    await ns.watch;
+    assert.equal(ns.current, granted ? 7 : 2);
+    assert.equal(ns.observed, ns.current);
+  });
+}
+
+test("a compound argument in the changed scope still needs a transfer proof", () => {
+  const source = closed(false).replace("receive(deny)", "receive(deny + 0)");
+  const { out, verdict, status } = split(source, false);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "normal");
+  assert.match(verdict.reason, /cannot transfer startup/);
+  assert.equal(existsSync(out), false);
 });
 
 // Import each complete graph from a fresh directory. A query on the entry

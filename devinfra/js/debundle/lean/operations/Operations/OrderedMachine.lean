@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.Machine
@@ -60,63 +61,11 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
 
 open Machine
 
-private theorem value_step (m : M w Val) (k : List Frame) (n : Nat) :
-    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run true n : M w Ret) =
-      (attempt m >>= fun
-        | .ok v => Machine.run true n (.ret (.val v), k)
-        | .error v => Machine.run true n (.raise v, k)) := by
-  funext s
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s <;> rfl
-
-private theorem directTwo {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
-    (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
-    (Machine.execStmt true (n + 2) env (.decl .const x (.call (.var f) [])) : M w Flow) =
-      Machine.execStmt true (n + 2) env' (.decl .const x (.call (.var f) [])) := by
-  cases n with
-  | zero => rfl
-  | succ n =>
-    unfold Machine.execStmt
-    apply M.bind_congr _ (fun _ => rfl)
-    let stack (e : Env) := [Frame.declStmt e .const x]
-    let base (e : Env) := Frame.callCallee e [] :: stack e
-    have lookup (e : Env) :
-        (Machine.run true (n+1) (.expr e (.var f), base e) : M w Ret) =
-          (attempt (readVar e f) >>= fun
-            | .ok v => Machine.run true n (.ret (.val v), base e)
-            | .error v => Machine.run true n (.raise v, base e)) :=
-      value_step (readVar e f) (base e) n
-    change (Machine.run true (n+1) (.expr env (.var f), base env) : M w Ret) =
-      Machine.run true (n+1) (.expr env' (.var f), base env')
-    rw [lookup, lookup, readVar_agree read]
-    apply M.bind_congr rfl
-    intro result
-    cases result with
-    | error => match n with
-      | 0 | 1 | _ + 2 => rfl
-    | ok v =>
-      match n with
-      | 0 | 1 | 2 => rfl
-      | n + 3 =>
-        have callStep (e : Env) :
-            (Machine.run true (n+3) (.ret (.val v), base e) : M w Ret) =
-              (attempt (Machine.call true n v .undef []) >>= fun
-                | .ok a => Machine.run true n (.ret (.val a), stack e)
-                | .error a => Machine.run true n (.raise a, stack e)) :=
-          value_step (Machine.call true n v .undef []) (stack e) n
-        dsimp only
-        rw [callStep, callStep]
-        apply M.bind_congr rfl
-        intro output
-        cases output with
-        | error => cases n <;> rfl
-        | ok a => exact OrderedGlobalRead.finish h .const n a
-
 theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
     (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
     (Machine.execStmt true (n + 8) env (.decl .const x (.call (.var f) [])) : M w Flow) =
       Machine.execStmt true (n + 8) env' (.decl .const x (.call (.var f) [])) :=
-  directTwo h read (n+6)
+  OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
 private theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
@@ -134,8 +83,8 @@ theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
-def supported : Stmt → Bool
-  | .decl .const _ (.call (.var _) []) => true
+def supported (stmt : Stmt) : Bool :=
+  OrderedCall.supported stmt || match stmt with
   | .decl kind x e => e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e)
   | _ => false
 
@@ -148,9 +97,9 @@ private theorem statement {env env' : Env} {stmt : Stmt}
     (agree : Agree stmt.free env env') (ok : supported stmt = true) (n : Nat) :
     (Machine.execStmt true (n+2) env stmt : M w Flow) = Machine.execStmt true (n+2) env' stmt := by
   unfold supported at ok
+  rcases Bool.or_eq_true_iff.mp ok with call | ok
+  · exact OrderedCall.same agree call n
   split at ok
-  · exact directTwo (agree.vars _ (by simp [Stmt.free, Expr.free]))
-      (agree.vars _ (by simp [Stmt.free, Expr.free])) n
   · rename_i kind x e _
     rcases Bool.or_eq_true_iff.mp ok with lit | live
     · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit

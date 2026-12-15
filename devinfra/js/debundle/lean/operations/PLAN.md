@@ -107,8 +107,13 @@ dequeue, the FIFO is empty at 3456 but the delivery promise is pending.
 public promise, listener and resolver even when unrelated jobs remain.
 The [suspending machine](Operations/OrderedMachine.lean) also checks an
 ordered split across an expression containing `await` (budget ≥ 8). Changed
-scopes support primitive literals, direct zero-argument calls, live aliases
-and literal-key reads from aliases and global bindings.
+scopes support primitive literals, live aliases and literal-key reads from
+aliases and global bindings. [Direct calls](Operations/OrderedCall.lean)
+can take zero arguments or one variable, initialize a binding, or run as a
+statement, including under `if (!flag)`. The [denial fixture](d1_denial_test.mjs)
+registers a writer and suspends an observer before the decision. The closed
+client certifies both grant and denial. The open client checks three replies
+separately and detects a changed denial even when grant and throw agree.
 [After resumption](Operations/OrderedMachineTest.lean) it reads the live
 export and checks the original promise on fulfillment and caught rejection.
 The strict CLI now publishes these fixtures after checking the same
