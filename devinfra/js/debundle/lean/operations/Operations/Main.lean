@@ -22,6 +22,7 @@ public import Operations.SelectorCandidates
 public import Operations.SelectorCoverage
 public import Operations.SelectorOutput
 public import Operations.SelectorReadback
+public import Operations.SelectorRealization
 public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
 public import Operations.UnitTrace
@@ -297,10 +298,10 @@ private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List Strin
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (frameMap : Option (IO.Ref (Option Json)))
-    (post : Except String CoreJS.Program → Prop)
-    (checkReadback : (actual : Except String CoreJS.Program) → actual = .ok layout.program →
-      Except String (PLift (post actual))) :
-    IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
+    (post : Readback → Except String CoreJS.Program → Prop)
+    (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
+      Except String (PLift (post tree actual))) :
+    IO (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
   let program := layout.program
   let parts := layout.parts
   let nodes := layout.nodes
@@ -311,12 +312,12 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     fun readback => do
       let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
         files.insert name (restore name p)
-      let verified : Except String (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
+      let verified : Except String (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
         CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
         let actual := layout.decode absentKeys emptyMap files
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
-        let ⟨evidence⟩ ← checkReadback actual same
-        return ⟨files, evidence⟩
+        let ⟨evidence⟩ ← checkReadback readback actual same
+        return ⟨readback, files, evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
@@ -367,9 +368,9 @@ installed layout passed the publication gate. -/
 private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (absentKeys : List String)
     (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
-    (selection : Except String CoreJS.Program → Prop := fun _ => True)
-    (selected : ∀ actual, actual = .ok checked.val.checked.program → selection actual := by
-      intros; trivial)
+    (selection : Readback → Except String CoreJS.Program → Prop := fun _ _ => True)
+    (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
+      Except String (PLift (selection tree actual)) := by intros; exact .ok ⟨trivial⟩)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
@@ -382,12 +383,13 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         Except String (PLift (post actual))) :
       IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
-      (fun actual => post actual ∧ selection actual) fun actual read => do
+      (fun tree actual => post actual ∧ selection tree actual) fun tree actual read => do
         let same := read.trans (congrArg Except.ok prepared)
         let ⟨evidence⟩ ← verify actual same
-        return ⟨evidence, selected actual same⟩
+        let ⟨agreed⟩ ← selected tree actual same
+        return ⟨evidence, agreed⟩
     return ⟨by
-      obtain ⟨files, evidence, _⟩ := both
+      obtain ⟨_, files, evidence, _⟩ := both
       exact ⟨files, evidence⟩⟩
   if let some d := sink.deployment.startup? then
     let startup ← state.boundedDeploymentStartup d sink.budgetMs
@@ -519,11 +521,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     match chunkFacts[file.name]? with
     | some facts => facts
     | none => RenameFacts.ofNodes file.nodes
-  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
-  let publish {mode : Bool} {claims : Resolved.RenameClaims}
+  let publish {mode : Bool}
       (run : SelectorReadback.Selection init existing mode)
       (failed : SelectorCoverage.Refusals run)
-      (names : SelectorReadback.Names run.state facts claims) (levels : List (Nat × Level)) := do
+      (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
+    let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
       (SelectorReadback.operations mode run.steps.toList) names.state)
@@ -532,9 +534,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ⟨evidence⟩ ← names.state.report guarantees levels
     publishGraph guarantees ⟨names.state, evidence⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
-      (fun actual => SelectorCoverage.Covers authored excluded resolved run failed ∧
-        SelectorResolution.Published authored run names actual)
-      (fun _ read => ⟨covered, SelectorResolution.published initResult.property run names agree kept read⟩)
+      (SelectorRealization.Staged authored excluded resolved run failed plan)
+      (SelectorRealization.stage initResult.property plan covered agree kept)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -547,7 +548,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       let why ← explain [] r.refusal
       return .error { r with refusal := ({ moves := refused, imports := [] } : Resolved.Step).hint why }
   unless keepGoing do
-    let renames := renamesOf resolved
     let result ← IO.ofExcept (explainLog (SelectorReadback.executePreferred init existing sequentialMode chunks steps))
     if let .error _ := result then
       report.set { index, moves := resolved
@@ -557,15 +557,14 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let history : Receipt.History := { index, checks, moves := Receipt.finalMoves run.steps.toList }
     report.set history
     -- Renames are numbered after all owners and import-only requests.
-    let claims := Resolved.renameClaims renames
-    let names ← ofLog refusal (renames.zipIdx.foldlM (init := SelectorReadback.unchanged run.state facts claims)
-      fun names (next, i) => (names.push next).mapError fun (why : RenameRefusal) =>
-        { operation := index.size + i + 1, refusal := Refusal.ofReason why.reason })
+    let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers false).mapError
+      fun (i, why) => { operation := index.size + i, refusal := Refusal.ofReason why.reason })
+    let names := plan.names
     -- An atomic refusal discards the entire rename batch, including any valid prefix.
     let renameChecks := (names.kept.toList.zipIdx (index.size + 1)).map fun (r, n) =>
       ({ ids := [n], request := .rename r.operation } : Receipt.Check)
     report.set { history with checks := checks ++ renameChecks, renames := names.kept.toList }
-    return ← publish run (SelectorCoverage.noneRefused run) names (numberLevels (checks.map (·.ids.head!)) found)
+    return ← publish run (SelectorCoverage.noneRefused run) plan (numberLevels (checks.map (·.ids.head!)) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let Progress := Σ run : SelectorReadback.Selection init existing true,
     SelectorCoverage.Refusals run × Receipt.History × Array (ChunkOwner × String)
@@ -613,20 +612,16 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   if checked.accepted.isEmpty && !checked.refused.isEmpty then
     report.set checked
     throw (IO.userError "every operation was refused")
-  let renames := renamesOf run.moves
-  let claims := Resolved.renameClaims renames
-  let mut names := SelectorReadback.unchanged run.state facts claims
+  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers true).mapError
+    fun (i, why) => { operation := index.size + i, refusal := Refusal.ofReason why.reason })
   let mut checked := checked
-  for request in renames do
+  for (request, outcome) in plan.rows do
     let number := checked.accepted.length + checked.refused.length + 1
-    match names.push request with
-    | .ok next =>
-      names := next
-      checked := { checked with
-        checks := checked.checks ++ [⟨[number], .rename request.operation⟩] }
-    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
-  report.set { checked with moves := Receipt.finalMoves run.steps.toList, renames := names.kept.toList }
-  publish run failed names checked.levels
+    match outcome with
+    | none => checked := { checked with checks := checked.checks ++ [⟨[number], .rename request.operation⟩] }
+    | some why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
+  report.set { checked with moves := Receipt.finalMoves run.steps.toList, renames := plan.names.kept.toList }
+  publish run failed plan checked.levels
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/

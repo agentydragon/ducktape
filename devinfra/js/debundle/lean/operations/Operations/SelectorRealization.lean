@@ -22,7 +22,7 @@ def edit (run : Selection initial existing mode) : Except RenameRefusal (Edits r
   (renames run.moves).foldlM Names.push (unchanged run.state facts _)
 
 /-- Remove the duplicate-claim guard only *after* it succeeded. -/
-private theorem unguard {claims : RenameClaims} {start final : GraphState} {requests : List Rename}
+private theorem unguard {facts : Facts} {claims : RenameClaims} {start final : GraphState} {requests : List Rename}
     (ok : requests.foldlM (rename facts claims) start = .ok final) :
     (requests.map (·.operation)).foldlM (fun s op => s.rename facts op) start = .ok final := by
   induction requests generalizing start with
@@ -41,7 +41,7 @@ private theorem unguard {claims : RenameClaims} {start final : GraphState} {requ
       rw [List.map_cons, List.foldlM_cons, applied]
       exact ih (start := mid) ok
 
-private theorem registry {start final : GraphState} {requests : List RenameOperation}
+private theorem registry {facts : Facts} {start final : GraphState} {requests : List RenameOperation}
     (ok : requests.foldlM (fun s op => s.rename facts op) start = .ok final) :
     final.templates = start.templates := by
   induction requests generalizing start with
@@ -59,12 +59,13 @@ def Fresh (state : GraphState) : Prop :=
 
 /-- Each unit requested in a source file has a graph ID at its actual target.
 Check *every* member of the resolved row against the final source-scope table. -/
-def Routed (start final : GraphState) (m : Move) (unit : Nat) : Prop :=
+def RoutedAs (scan : Facts) (spelling : Move → String × String → String)
+    (start final : GraphState) (m : Move) (unit : Nat) : Prop :=
   (∃ id, start.locateUnit (.ofNat id) = some (m.operation.source, .ofNat unit) ∧
     (id, m.operation.target) ∈ final.checked.program.fileUnitPlacements) ∧
   ∃ part, final.checked.parts.find? (·.file.name == m.operation.source) = some part ∧
     ∀ alias ∈ (m.members.lookup unit).getD [],
-      (facts part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = alias.2
+      (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias
 
 private def each {α : Type} {p : α → Prop} (f : ∀ a, Except String (PLift (p a))) :
     (xs : List α) → Except String (PLift (∀ a ∈ xs, p a))
@@ -78,60 +79,85 @@ private def each {α : Type} {p : α → Prop} (f : ∀ a, Except String (PLift 
       · exact head
       · exact tail b later⟩
 
-private def route (start final : GraphState) (m : Move) (unit : Nat) :
-    Except String (PLift (Routed start final m unit)) := do
-  let entries := final.checked.program.fileUnitPlacements
-  let atTarget (p : UnitPlacement) := p.2 = m.operation.target ∧
-    start.locateUnit (.ofNat p.1) = some (m.operation.source, FileUnitOrdinal.ofNat unit)
-  match found : entries.find? (fun p => decide (atTarget p)) with
+/-- Index once per tree, not once per requested ordinal. The index only
+selects candidates: membership comes from the attached proof and we
+recheck both the origin and target after lookup. -/
+private abbrev Sites (final : GraphState) := Std.HashMap (String × FileUnitOrdinal)
+  { p : UnitPlacement // p ∈ final.checked.program.fileUnitPlacements }
+
+private def indexSites (start final : GraphState) : Sites final :=
+  final.checked.program.fileUnitPlacements.attach.foldl (init := {}) fun sites item =>
+    match start.locateUnit (.ofNat item.val.1) with
+    | none => sites
+    | some key => sites.insert key item
+
+private def route (scan : Facts) (spelling : Move → String × String → String)
+    (start final : GraphState) (sites : Sites final) (m : Move) (unit : Nat) :
+    Except String (PLift (RoutedAs scan spelling start final m unit)) := do
+  let key := (m.operation.source, FileUnitOrdinal.ofNat unit)
+  match sites[key]? with
   | none => throw "missing selected unit at target"
-  | some (id, target) =>
-    have took := List.find?_some found
-    have hit : atTarget (id, target) := of_decide_eq_true took
-    have same : target = m.operation.target := hit.1
+  | some ⟨(id, target), placed⟩ =>
+    let .isTrue hit := (inferInstance : Decidable (target = m.operation.target ∧
+      start.locateUnit (.ofNat id) = some key)) | throw "wrong owner of selected unit"
     match scope : final.checked.parts.find? (·.file.name == m.operation.source) with
     | none => throw "missing original scope"
     | some part =>
       let ⟨members⟩ ← each (α := String × String) (p := fun alias =>
-          (facts part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = alias.2)
+          (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias)
         (fun alias => do
-          if h : (facts part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = alias.2 then
+          if h : (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias then
             return ⟨h⟩
           throw "accepted spelling differs from resolved alias") ((m.members.lookup unit).getD [])
-      return ⟨⟨⟨id, hit.2, by rw [← same]; exact List.mem_of_find?_eq_some found⟩, part, scope, members⟩⟩
+      return ⟨⟨⟨id, hit.2, by rw [← hit.1]; exact placed⟩, part, scope, members⟩⟩
+
+private def checkRoutes (scan : Facts) (display : Move → String × String → String)
+    (start final : GraphState) (moves : List Move) :
+    Except String (PLift (∀ m ∈ moves, ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)) :=
+  let sites := indexSites start final
+  each (α := Move) (p := fun m => ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)
+    (fun m => each (route scan display start final sites m) m.operation.units) moves
+
+private def checkFresh (state : GraphState) : Except String (PLift (Fresh state)) := do
+  let ⟨clean⟩ ← each (α := GraphPart) (p := fun part => part.renames = [])
+    (fun part => do
+      if h : part.renames = [] then return ⟨h⟩
+      throw "selection already renamed a binding") state.parts.toList
+  return ⟨by
+    intro i part h
+    exact clean part (List.mem_iff_getElem?.mpr ⟨i, by simpa using h⟩)⟩
+
+abbrev Routed := RoutedAs facts (fun _ alias => alias.2)
 
 variable {sources : List (SelectorResolution.Checked input)} {excluded : List ChunkOwner}
   {attempts : List Move} {run : Selection initial existing mode} {failed : Refusals run}
   {edits : Edits run} {tree : Readback}
 
-structure Sound (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
+structure Evidence (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
     (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
-    (edits : Edits run) (tree : Readback) : Prop where
+    {scan : Facts} {claims : RenameClaims} (edits : Names run.state scan claims) (tree : Readback) : Prop where
   covered : Covers sources excluded attempts run failed
   intent : SelectorResolution.Published sources run edits (GraphRealization.decode input edits.state tree)
   physical : GraphRealization.Realized input initial edits.state (operations mode run.steps.toList) tree
-  editsMatch : edits.kept.toList.map (·.operation) = (renames run.moves).map (·.operation)
-  routed : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u
   safe : ∀ part ∈ edits.state.checked.parts,
-    (∀ x, (facts part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
-    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x
+    (∀ x, (scan part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
+    ∀ x, (scan part.file).namedInBody.contains x → part.renames.display x = x
   baseline : LinkedInput.installTemplates initial.before initial.templates = .ok initial.installed
   exports : PreservesPublicExports initial.before.modules initial.installed edits.state.layout.installed
 
-theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
+private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
+    {edits : Names run.state scan claims} (initialized : GraphState.init ps entry input = .ok initial)
     (covered : Covers sources excluded attempts run failed)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
-    (fresh : Fresh run.state)
-    (matched : edits.kept.toList.map (·.operation) = (renames run.moves).map (·.operation))
-    (routes : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u) :
-    Sound sources excluded attempts run failed edits tree := by
+    (fresh : Fresh run.state) :
+    Evidence sources excluded attempts run failed edits tree := by
   have renamed := unguard edits.ran
   have installed := (GraphState.rename_sequence renamed).2
   have context := GraphState.applyAll_context run.ran
   refine ⟨covered, SelectorResolution.published initialized run edits agree kept physical.decoded,
-    ⟨physical, ?_, ?_⟩, matched, routes, ?_, GraphState.init_installation initialized, ?_⟩
+    ⟨physical, ?_, ?_⟩, ?_, GraphState.init_installation initialized, ?_⟩
   · rw [edits.unchanged]
     exact GraphState.applyAll_placement initialized run.ran
   · rw [physical.decoded, installed, registry renamed]
@@ -144,6 +170,28 @@ theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok ini
     exact GraphState.rename_readback fresh renamed (i := i) (by simpa using atIndex)
   · rw [installed, ← context.1, ← context.2.1]
     exact run.state.preservesPublicExports
+
+/-- Include provenance: an otherwise identical operation with another
+owner's label is not the same accepted edit. -/
+def label (r : Rename) := (r.chunk, r.owner, r.operation)
+
+structure Sound (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
+    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+    (edits : Edits run) (tree : Readback) : Prop
+    extends Evidence sources excluded attempts run failed edits tree where
+  editsMatch : edits.kept.toList.map label = (renames run.moves).map label
+  routed : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u
+
+theorem sound {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
+    (covered : Covers sources excluded attempts run failed)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) edits.state)
+    (kept : SelectorResolution.retained sources run.moves = true)
+    (physical : GraphRealization.Checked input initial edits.state tree)
+    (fresh : Fresh run.state)
+    (matched : edits.kept.toList.map label = (renames run.moves).map label)
+    (routes : ∀ m ∈ run.moves, ∀ u ∈ m.operation.units, Routed initial edits.state m u) :
+    Sound sources excluded attempts run failed edits tree :=
+  ⟨evidence initialized covered agree kept physical fresh, matched, routes⟩
 
 /-- The fully decoded boundary. No planner-supplied assignment or display
 table is trusted, and neither a trace nor successful startup is required. -/
@@ -158,20 +206,79 @@ def check {ps entry} (initialized : GraphState.init ps entry input = .ok initial
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained sources run.moves = true)) |
     throw "stale selector intent"
   let .isTrue matched := (inferInstance : Decidable
-      (edits.kept.toList.map (·.operation) = (renames run.moves).map (·.operation))) |
+      (edits.kept.toList.map label = (renames run.moves).map label)) |
     throw "unexpected rename log"
-  let ⟨clean⟩ ← each (α := GraphPart) (p := fun part => part.renames = [])
-    (fun part => do
-      if h : part.renames = [] then return ⟨h⟩
-      throw "selection already renamed a binding") run.state.parts.toList
-  let ⟨routes⟩ ← each (α := Move) (p := fun m =>
-    ∀ u ∈ m.operation.units, Routed initial edits.state m u)
-    (fun m => each (route initial edits.state m) m.operation.units) run.moves
+  let ⟨fresh⟩ ← checkFresh run.state
+  let ⟨routes⟩ ← checkRoutes facts (fun _ alias => alias.2) initial edits.state run.moves
   let ⟨physical⟩ ← GraphRealization.check input initial edits.state tree
-  return ⟨sound initialized covered agree kept physical (by
-    intro i part h
-    exact clean part (List.mem_iff_getElem?.mpr ⟨i, by simpa using h⟩)) matched routes⟩
+  return ⟨sound initialized covered agree kept physical fresh matched routes⟩
 
+/-- Claims are computed from all requests, including both sides of a
+collision, and only from the moves retained after owner retries. -/
+def requests (enabled : Bool) (moves : List Move) : List Rename :=
+  if enabled then renames moves else []
+
+abbrev Plan (run : Selection initial existing mode) (scan : Facts) (enabled : Bool) :=
+  Decisions (unchanged run.state scan (renameClaims (requests enabled run.moves))) (requests enabled run.moves)
+
+def planEdits (run : Selection initial existing mode) (scan : Facts) (enabled keepGoing : Bool) :
+    Except (Nat × RenameRefusal) (Plan run scan enabled) :=
+  decideEdits keepGoing (unchanged run.state scan (renameClaims (requests enabled run.moves)))
+    (requests enabled run.moves)
+
+def spelling (kept : List Rename) : Move → String × String → String :=
+  let keys := Std.HashSet.ofList (kept.map fun r =>
+    (r.chunk, r.owner, r.operation.module, r.operation.binding, r.operation.to))
+  fun m (binding, readable) =>
+    if keys.contains (m.chunk, m.owner, m.operation.target, binding, readable) then readable else binding
+
+/-- Evidence attached to the very same staged tree and decoder result
+used by the startup gate. An opaque preview earns only selector readback. -/
+structure Staged (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
+    (attempts : List Move) (run : Selection initial existing mode) (failed : Refusals run)
+    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    (tree : Readback) (actual : Except String Program) : Prop where
+  covered : Covers sources excluded attempts run failed
+  intent : SelectorResolution.Published sources run plan.names actual
+  attempted : plan.rows.map Prod.fst = requests enabled run.moves
+  retained : plan.names.kept.toList = retainedEdits plan.rows
+  decoded : input.standIns = [] →
+    actual = GraphRealization.decode input plan.names.state tree ∧
+    Evidence sources excluded attempts run failed plan.names tree ∧
+    ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
+      RoutedAs scan (spelling plan.names.kept.toList) initial plan.names.state m u
+
+def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
+    {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
+    (covered : Covers sources excluded attempts run failed)
+    (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) plan.names.state)
+    (kept : SelectorResolution.retained sources run.moves = true)
+    (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program) :
+    Except String (PLift (Staged sources excluded attempts run failed plan tree actual)) := do
+  let intent := SelectorResolution.published initialized run plan.names agree kept read
+  have exactLog := plan.evidence.exact
+  have retained : plan.names.kept.toList = retainedEdits plan.rows := by
+    rw [exactLog.2]
+    rfl
+  if partialInput : input.standIns ≠ [] then
+    return ⟨⟨covered, intent, exactLog.1, retained, fun h => False.elim (partialInput h)⟩⟩
+  let ⟨physical⟩ ← GraphRealization.check input initial plan.names.state tree
+  let ⟨fresh⟩ ← checkFresh run.state
+  let ⟨routes⟩ ← checkRoutes scan (spelling plan.names.kept.toList) initial plan.names.state run.moves
+  have checked := evidence initialized covered agree kept physical fresh
+  return ⟨⟨covered, intent, exactLog.1, retained,
+    fun _ => ⟨read.trans physical.decoded.symm, checked, routes⟩⟩⟩
+
+/-- Full selector publication reinstalls the actual CLI decoder result,
+including in deployment mode, after an arbitrary subset of rename refusals. -/
+theorem Staged.installed {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled} {actual}
+    (staged : Staged sources excluded attempts run failed plan tree actual)
+    (full : input.standIns = []) :
+    (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) =
+      .ok plan.names.state.layout.installed := by
+  obtain ⟨same, proof, _⟩ := staged.decoded full
+  rw [same]
+  exact proof.physical.installed
 
 /-- No two occurrences of a file unit, even under different owners, are possible. -/
 theorem Sound.once (proof : Sound sources excluded attempts run failed edits tree) :
