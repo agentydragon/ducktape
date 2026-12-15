@@ -26,6 +26,7 @@ type SandboxIdentity struct {
 }
 
 type SandboxLaunch struct {
+	HarnessStoreUID      string          `json:"-"`
 	ScopeRuntimeState    bool            `json:"scopeRuntimeState,omitempty"`
 	Sandbox              SandboxIdentity `json:"sandbox"`
 	Bootstrap            *string         `json:"bootstrap"`

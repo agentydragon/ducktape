@@ -108,3 +108,16 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 		t.Errorf("launch disk serial = %q, want %q", serial, LaunchDiskSerial)
 	}
 }
+
+func TestLaunchPublishesHarnessStorePin(t *testing.T) {
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	box := getSandbox(t, r)
+	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
+	if waiting, err := r.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
+		t.Fatalf("launch: %v, %v", waiting, err)
+	}
+	cm, _ := getLaunch(t, c)
+	if cm == nil || cm.Data["launch.json.harness-store-uid"] != box.Spec.HarnessStoreUID {
+		t.Fatal("missing store pin")
+	}
+}

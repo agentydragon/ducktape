@@ -708,3 +708,22 @@ func TestVMExecutionLimits(t *testing.T) {
 		t.Fatal("accepted invalid limit")
 	}
 }
+
+func TestLaunchHarnessStorePin(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	writeJSONFixture(t, path, value)
+	for _, uid := range []string{"00000000-0000-4000-8000-000000000001", "", "replacement-name"} {
+		if err := os.WriteFile(launch+".harness-store-uid", []byte(uid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		config, _, _, err := load(path, launch)
+		if len(uid) == 36 {
+			if err != nil || config.Launch.HarnessStoreUID != uid {
+				t.Fatalf("store UID %q, error %v", config.Launch.HarnessStoreUID, err)
+			}
+		} else if err == nil {
+			t.Fatalf("invalid store UID %q accepted", uid)
+		}
+	}
+}

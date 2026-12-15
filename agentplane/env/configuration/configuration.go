@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
@@ -514,6 +515,15 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	}
 	if launch.Sandbox.Namespace == "" || launch.Sandbox.Name == "" || launch.Sandbox.UID == "" || (launch.Bootstrap != nil && *launch.Bootstrap == "") {
 		return Resolved{}, nil, errors.New("Sandbox namespace, name, UID and nonempty optional bootstrap are required")
+	}
+	storeUID, err := os.ReadFile(launchPath + ".harness-store-uid")
+	if err == nil {
+		if !canonicaluuid.Valid(string(storeUID)) {
+			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")
+		}
+		launch.HarnessStoreUID = string(storeUID)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Resolved{}, nil, err
 	}
 	launch.PlatformInstructions = platformInstructions
 	config := Resolved{
