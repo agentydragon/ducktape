@@ -230,16 +230,8 @@ async def _read_sealed_history(
         cursor = page.entries[-1].cursor
 
 
-def _metadata(cluster: Cluster, name: str, uid: str) -> tuple[tuple[str, str], ...]:
-    # CLEANUP(added 2026-12-15): Drop the SANDBOX_* headers once #24899 lands.
-    return (
-        (api.ENVIRONMENT_UID_HEADER, uid),
-        (api.SANDBOX_HEADER, name),
-        (api.SANDBOX_NAMESPACE_HEADER, cluster.namespace),
-        (api.SANDBOX_UID_HEADER, uid),
-        (api.SANDBOX_OWNER_NAMESPACE_HEADER, cluster.namespace),
-        (api.SANDBOX_OWNER_NAME_HEADER, name),
-    )
+def _metadata(uid: str) -> tuple[tuple[str, str], ...]:
+    return ((api.ENVIRONMENT_UID_HEADER, uid),)
 
 
 async def deployed_session_command_cannot_cross_deletion(
@@ -300,7 +292,7 @@ async def deployed_session_command_cannot_cross_deletion(
             session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
         )
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
-        metadata = _metadata(cluster, name, uid)
+        metadata = _metadata(uid)
         await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
@@ -487,7 +479,7 @@ async def deployed_session_command_cannot_cross_deletion(
             ),
             timeout=15,
         )
-        replacement_metadata = _metadata(cluster, name, replacement)
+        replacement_metadata = _metadata(replacement)
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception(_retry_list_sessions_poll_error)
         ):

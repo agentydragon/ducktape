@@ -171,12 +171,6 @@ func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionR
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
 	}
-	if s.Settings.GatewayTarget != "" {
-		target := configuration.GetExecutor().GetTarget()
-		if _, err := s.Settings.GatewayAddress(target.GetNamespace(), target.GetName()); err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid executor destination")
-		}
-	}
 	return configuration, nil
 }
 

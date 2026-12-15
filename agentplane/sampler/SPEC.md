@@ -53,7 +53,7 @@ choice until the separate outbound-setting cleanup; a selected SVID connection n
 to a bearer. During the Runtime proxy cutover, `gateway_tls.server_uri` may pin
 `spiffe://agentplane/session-dispatcher` (Gateway) or `spiffe://agentplane/sandbox-controller`
 (Environments). Each connection verifies only its configured identity; it never falls back between
-receivers. Staging selects the Environments receiver at `environments.{namespace}.svc:8082`.
+receivers. Staging selects the Environments receiver at `environments.<namespace>.svc:8082`.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
 service SVID in the exact `service_callers` allowlist. `SamplerAdmin` compaction and recovery RPCs
 use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID

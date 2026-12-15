@@ -193,8 +193,8 @@ func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
 }
 
 func (f *sandboxFixture) callerContext(service string) context.Context {
-	pairs := environmentruntimeclient.SandboxMetadataPairs(f.namespace, testSandbox, string(f.sandbox.UID))
-	return metadata.NewOutgoingContext(grpcmethods.Caller(context.Background(), service), metadata.Pairs(pairs...))
+	return metadata.NewOutgoingContext(grpcmethods.Caller(context.Background(), service),
+		metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, string(f.sandbox.UID)))
 }
 
 var proxyCallers = []string{

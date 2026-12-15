@@ -36,12 +36,10 @@ func serve(t *testing.T, token string) (Config, *recordingRuntime) {
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	writeToken(t, tokenFile, token)
 	return Config{
-		Target:           target,
-		TokenFile:        tokenFile,
-		Timeout:          10 * time.Second,
-		SandboxName:      "test-sandbox",
-		SandboxUID:       "test-sandbox-uid",
-		SandboxNamespace: "test-namespace",
+		Target:         target,
+		TokenFile:      tokenFile,
+		Timeout:        10 * time.Second,
+		EnvironmentUID: "test-environment-uid",
 	}, runtime
 }
 
@@ -68,7 +66,7 @@ func single(t *testing.T, md metadata.MD, key string) string {
 	return values[0]
 }
 
-func TestServerSeesTheCurrentTokenAndSandboxIdentity(t *testing.T) {
+func TestServerSeesTheCurrentTokenAndEnvironmentUID(t *testing.T) {
 	config, runtime := serve(t, "test-token-one\n")
 	config.ExpectedIncarnationUID = "test-incarnation-uid"
 	for _, want := range []string{"Bearer test-token-one", "Bearer test-token-rotated"} {
@@ -80,13 +78,8 @@ func TestServerSeesTheCurrentTokenAndSandboxIdentity(t *testing.T) {
 			t.Errorf("authorization = %q, want %q", got, want)
 		}
 		for key, want := range map[string]string{
-			EnvironmentUIDMetadataKey:        "test-sandbox-uid",
-			SandboxMetadataKey:               "test-sandbox",
-			SandboxNamespaceMetadataKey:      "test-namespace",
-			SandboxUIDMetadataKey:            "test-sandbox-uid",
-			SandboxOwnerNamespaceMetadataKey: "test-namespace",
-			SandboxOwnerNameMetadataKey:      "test-sandbox",
-			IncarnationUIDMetadataKey:        "test-incarnation-uid",
+			EnvironmentUIDMetadataKey: "test-environment-uid",
+			IncarnationUIDMetadataKey: "test-incarnation-uid",
 		} {
 			if got := single(t, received, key); got != want {
 				t.Errorf("%s = %q, want %q", key, got, want)
@@ -117,7 +110,7 @@ func TestCallerMetadataIsKeptAndIncarnationUIDIsOptional(t *testing.T) {
 
 func TestExpandTarget(t *testing.T) {
 	template := TargetTemplate()
-	if got := ExpandTarget(template, "one", "agentplane-staging"); got != "environments.agentplane-staging.svc:8082" {
+	if got := ExpandTarget(template, "agentplane-staging"); got != "environments.agentplane-staging.svc:8082" {
 		t.Fatalf("target = %q", got)
 	}
 }

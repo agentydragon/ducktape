@@ -21,9 +21,9 @@ type GatewaySuspender struct {
 
 func (g GatewaySuspender) withClient(ctx context.Context, sandbox *sandboxapi.Sandbox, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) error) error {
 	return environmentruntimeclient.WithClient(ctx, environmentruntimeclient.Config{
-		Target:    environmentruntimeclient.ExpandTarget(g.Target, sandbox.Name, sandbox.Namespace),
+		Target:    environmentruntimeclient.ExpandTarget(g.Target, sandbox.Namespace),
 		TokenFile: g.TokenFile, TLS: g.TLS, Timeout: quiesceTimeout,
-		SandboxName: sandbox.Name, SandboxUID: string(sandbox.UID), SandboxNamespace: sandbox.Namespace,
+		EnvironmentUID: string(sandbox.UID),
 	}, call)
 }
 

@@ -29,32 +29,18 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 
 ## Destination and deadline
 
-EnvironmentRuntime and HarnessHost callers name the environment by its UID in one non-empty
-`x-agentplane-environment-uid`. The proxy returns `INVALID_ARGUMENT` for an empty or repeated
-value, and `NOT_FOUND` when no environment has that UID.
+EnvironmentRuntime and HarnessHost callers name the environment by sending
+`x-agentplane-environment-uid` exactly once, with a non-empty value.
 
-Without that header, the proxy routes on the legacy Sandbox headers, each sent exactly once with
-a non-empty value:
-
-- `x-agentplane-sandbox`
-- `x-agentplane-sandbox-namespace`
-- `x-agentplane-sandbox-uid`
-- `x-agentplane-sandbox-owner-namespace`
-- `x-agentplane-sandbox-owner-name`
-
-It returns `INVALID_ARGUMENT` for missing, repeated or empty values, and `NOT_FOUND` for a
-missing Sandbox or a mismatched destination or owner. When both forms arrive, the environment UID
-wins. Callers send both until every proxy reads the UID.
-
-<!-- CLEANUP(added 2026-12-15): Drop the legacy headers once #24899 lands. -->
-
-The proxy checks for a matching ready workload and callable local connection. Unavailable
-routing returns `UNAVAILABLE`.
+The proxy returns `INVALID_ARGUMENT` for a missing, repeated or empty value, and `NOT_FOUND` when no
+environment has that UID. It resolves the UID through the Environments records, then checks for a
+matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
 value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation
 returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
-[typed request](../../env/runtime/execution/SPEC.md#ownership-and-admission).
+[typed request](../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
+destination's environment UID.
 Forwarded calls retain the caller's deadline.
 
 ## Environment Runtime proxy authorization

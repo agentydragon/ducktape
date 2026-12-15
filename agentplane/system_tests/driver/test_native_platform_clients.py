@@ -13,19 +13,11 @@ from google.protobuf.message import Message
 from agentplane.env.runtime.control import environment_runtime_pb2_grpc
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher import client as gateway_client
-from agentplane.session_dispatcher.api import (
-    ENVIRONMENT_UID_HEADER,
-    INCARNATION_UID_HEADER,
-    SANDBOX_HEADER,
-    SANDBOX_NAMESPACE_HEADER,
-    SANDBOX_OWNER_NAME_HEADER,
-    SANDBOX_OWNER_NAMESPACE_HEADER,
-    SANDBOX_UID_HEADER,
-)
+from agentplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
 from agentplane.session_dispatcher.client import SandboxControlClient
 
 
-async def test_runner_proxy_keeps_sandbox_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.MonkeyPatch) -> None:
     observed: list[tuple[tuple[str, str], ...]] = []
 
     @asynccontextmanager
@@ -53,17 +45,7 @@ async def test_runner_proxy_keeps_sandbox_identity(monkeypatch: pytest.MonkeyPat
         expected_incarnation_uid="incarnation-uid",
     )
 
-    assert observed == [
-        (
-            (ENVIRONMENT_UID_HEADER, "sandbox-uid"),
-            (SANDBOX_HEADER, "sandbox"),
-            (SANDBOX_NAMESPACE_HEADER, "sandbox-ns"),
-            (SANDBOX_UID_HEADER, "sandbox-uid"),
-            (SANDBOX_OWNER_NAMESPACE_HEADER, "owner-ns"),
-            (SANDBOX_OWNER_NAME_HEADER, "owner"),
-            (INCARNATION_UID_HEADER, "incarnation-uid"),
-        )
-    ]
+    assert observed == [((ENVIRONMENT_UID_HEADER, "sandbox-uid"), (INCARNATION_UID_HEADER, "incarnation-uid"))]
 
 
 if __name__ == "__main__":

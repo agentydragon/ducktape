@@ -164,10 +164,9 @@ Deploy the sampler image before
 adding `actions` to its strict settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
-Set `gateway_target` to `environments.{namespace}.svc:8082` for the Environments Runtime proxy.
-Each Environments replica observes Runtimes independently, so the load-balanced Service works with
-multiple replicas. Fixed targets support single-process fixtures. Templates accept DNS-label
-executor names and only these two placeholders. A fixed
+Set `gateway_target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
+each call names its environment by UID. Each Environments replica observes Runtimes independently, so the
+load-balanced Service works with multiple replicas. A fixed
 `direct_executor_target` supports standalone fixtures without the proxy only when
 `direct_executor_insecure_localtest` is explicitly true and the target is a loopback IP address.
 Choose exactly one proxy or direct execution target. Proxy service-SVID mode verifies the

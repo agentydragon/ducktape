@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -45,30 +44,6 @@ type sandboxView struct {
 // Environments record store. A Kubernetes NotFound means no such environment.
 type EnvironmentNames interface {
 	NameByUID(ctx context.Context, namespace, uid string) (string, error)
-}
-
-// environmentRoute names the environment a request is for by its UID.
-type environmentRoute struct {
-	uid string
-	// legacyName is the name a legacy Sandbox destination named; the record must still be stored under it. Empty
-	// routes by UID alone.
-	// CLEANUP(added 2026-12-15): Remove once #24899 lands; it may land only after every caller of the Environments
-	//   proxy runs an image that sends EnvironmentUIDMetadataKey.
-	legacyName string
-}
-
-// legacyRoute is the route a complete Sandbox destination names, checked as before environment UID routing: a
-// Sandbox runs in this namespace as the ServiceAccount of its own name.
-// CLEANUP(added 2026-12-15): Remove with the legacy Sandbox headers once #24899 lands.
-func legacyRoute(destination *identitypb.SandboxDestination, namespace string) (environmentRoute, error) {
-	target, owner := destination.GetTarget(), destination.GetOwner()
-	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || owner.GetNamespace() == "" || owner.GetName() == "" {
-		return environmentRoute{}, status.Error(codes.InvalidArgument, "Sandbox name, UID, and owner are required")
-	}
-	if target.GetNamespace() != owner.GetNamespace() || owner.GetNamespace() != namespace || owner.GetName() != target.GetName() {
-		return environmentRoute{}, status.Error(codes.NotFound, "sandbox incarnation not found")
-	}
-	return environmentRoute{uid: target.GetUid(), legacyName: target.GetName()}, nil
 }
 
 // sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
@@ -174,25 +149,21 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
 // right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
-func (r *sandboxResolver) destination(ctx context.Context, route environmentRoute, writes, allowSuspending bool) (sandboxView, error) {
-	if route.uid == "" {
+func (r *sandboxResolver) destination(ctx context.Context, environmentUID string, writes, allowSuspending bool) (sandboxView, error) {
+	if environmentUID == "" {
 		return sandboxView{}, status.Error(codes.InvalidArgument, "environment UID is required")
 	}
 	if !r.health.Available() {
 		return sandboxView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
-	name := route.legacyName
-	if name == "" {
-		resolved, err := r.names.NameByUID(ctx, r.namespace, route.uid)
-		if apierrors.IsNotFound(err) {
-			return sandboxView{}, status.Error(codes.NotFound, "environment not found")
-		}
-		if err != nil {
-			return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
-		}
-		name = resolved
+	name, err := r.names.NameByUID(ctx, r.namespace, environmentUID)
+	if apierrors.IsNotFound(err) {
+		return sandboxView{}, status.Error(codes.NotFound, "environment not found")
 	}
-	incarnation, err := r.sandboxes.Incarnation(ctx, name, route.uid)
+	if err != nil {
+		return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
+	}
+	incarnation, err := r.sandboxes.Incarnation(ctx, name, environmentUID)
 	if err != nil {
 		return sandboxView{}, err
 	}

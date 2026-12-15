@@ -1329,19 +1329,19 @@ func TestSettingsReadRotatingCredentialFile(t *testing.T) {
 	}
 }
 
-func TestGatewayTemplateCannotInjectAddress(t *testing.T) {
+func TestGatewayTargetIsAFixedAddress(t *testing.T) {
 	s := fixtureSettings()
 	s.DirectExecutorTarget = ""
 	s.DirectExecutorInsecureLocaltest = false
-	s.GatewayTarget = "runner-gateway.{namespace}.svc.cluster.local:8080"
 	s.GatewayTokenFile = "/fixture/token"
-	address, err := s.GatewayAddress("test", "executor")
-	if err != nil || address != "runner-gateway.test.svc.cluster.local:8080" {
-		t.Fatalf("address=%q err=%v", address, err)
+	s.GatewayTarget = "runner-gateway.fixture.svc.cluster.local:8080"
+	if err := s.Validate(); err != nil {
+		t.Fatalf("fixed gateway target rejected: %v", err)
 	}
-	for _, name := range []string{"bad.example", "UPPER", "", strings.Repeat("a", 64), "../other", "elsewhere:1234/"} {
-		if _, err := s.GatewayAddress("test", name); err == nil {
-			t.Fatalf("accepted executor name %q", name)
+	for _, target := range []string{"runner-gateway.{namespace}.svc:8080", "{sandbox}.fixture.svc:8080"} {
+		s.GatewayTarget = target
+		if err := s.Validate(); err == nil {
+			t.Errorf("gateway_target %q with a placeholder was accepted", target)
 		}
 	}
 }
