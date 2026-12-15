@@ -3,9 +3,11 @@
 # This list defines commands that are safe to run without human oversight because
 # they only read system state. It serves two purposes:
 #
-#   1. Passwordless sudo (NixOS sudoers) — so the user (and agents running as
-#      the user) can run privileged read-only commands without typing a password.
-#      Consumer: nix/nixos/modules/system-inspection-sudo.nix
+#   1. Passwordless sudo — so the user (and agents running as the user) can run
+#      privileged read-only commands without typing a password.
+#      Consumers: nix/nixos/modules/system-inspection-sudo.nix (NixOS) and
+#      ansible/roles/system_inspection_nopasswd (Atlas; reads exports.sudoRules
+#      through `nix eval`, so this file uses only builtins).
 #
 #   2. AI agent auto-approval — so Claude Code / Gemini CLI can execute these
 #      commands without prompting the user for confirmation.
@@ -19,10 +21,6 @@
 # The shared safety invariant is: every command here is read-only. If a command
 # can modify system state with any flag combination, it must use mkExact to
 # restrict to specific safe invocations.
-#
-# Must be kept in sync with:
-#   ansible/roles/system_inspection_nopasswd/defaults/main.yml
-{ lib }:
 let
   # Constructors accept a single-token string as shorthand, but every structured
   # entry stores args as token lists. Multi-token arguments must be explicit.
@@ -30,15 +28,7 @@ let
     args:
     if builtins.isList args then
       args
-    else if
-      builtins.isString args
-      && !(lib.any (whitespace: lib.hasInfix whitespace args) [
-        " "
-        "\t"
-        "\n"
-        "\r"
-      ])
-    then
+    else if builtins.isString args && builtins.match ".*[ \t\n\r].*" args == null then
       [ args ]
     else
       throw "inspection command args must be a token list; single-token strings are accepted as shorthand";
@@ -414,7 +404,7 @@ let
   stringifyCommand =
     entry:
     let
-      cmdStr = lib.concatStringsSep " " ([ entry.cmd ] ++ entry.args);
+      cmdStr = builtins.concatStringsSep " " ([ entry.cmd ] ++ entry.args);
     in
     {
       inherit (entry) type;
@@ -433,13 +423,39 @@ let
       inherit (stringified) type;
       cmd = "sudo ${stringified.cmd}";
     };
+
+  # Sudoers rule: `cmd` is the bare command name, which each consumer resolves
+  # to an absolute path; `args` is the sudoers argument pattern after it.
+  # Prefix entries allow trailing arguments (`*`); exact entries without
+  # arguments allow none (`""`). Plain strings (logViewingCommands) are exact.
+  toSudoRule =
+    entry:
+    let
+      parts =
+        if builtins.isString entry then
+          builtins.filter builtins.isString (builtins.split " " entry)
+        else
+          [ entry.cmd ] ++ entry.args;
+      args = builtins.concatStringsSep " " (builtins.tail parts);
+      isPrefix = !(builtins.isString entry) && entry.type == "prefix";
+    in
+    {
+      cmd = builtins.head parts;
+      args =
+        if isPrefix then
+          (if args != "" then "${args} *" else "*")
+        else if args != "" then
+          args
+        else
+          "\"\"";
+    };
 in
 {
   # Multiple exports for different consumer needs:
   exports = {
-    # For sudo module: detailed structured format (includes logViewingCommands)
-    # Format: { type = "prefix"|"exact"; cmd; args = [ ... ]; }
-    sudoDetailed = sudoCommands ++ logViewingCommands;
+    # For sudoers (NixOS module, Ansible role); includes logViewingCommands.
+    # Format: { cmd = "bare command name"; args = "sudoers argument pattern"; }
+    sudoRules = map toSudoRule (sudoCommands ++ logViewingCommands);
 
     # For Claude Code/Gemini CLI: simple stringified format (excludes logViewingCommands)
     # Format: { type = "prefix"|"exact"; cmd = "full command string"; }

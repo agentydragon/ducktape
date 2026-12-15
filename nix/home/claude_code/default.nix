@@ -88,7 +88,7 @@ let
   ++ cfg.additionalDirectories;
 
   # System inspection command permissions (auto-allow for read-only commands)
-  inspectionPerms = import ./inspection-permissions.nix { inherit lib; };
+  inspectionPerms = import ./inspection-permissions.nix;
 
   # Shared always-allowed command permissions.
   toBashPerm =
