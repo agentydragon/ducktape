@@ -261,6 +261,16 @@ spec:
     prometheus:
       install: false
     registry:
+      database:
+        enabled: true
+        host: gitlab-db-rw.gitlab.svc
+        name: registry
+        password:
+          key: password
+          secret: registry-db-credentials
+        port: 5432
+        sslmode: disable
+        user: registry
       deployment:
         annotations:
           goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"registry","controlledValues":"RequestsOnly","minAllowed":{"cpu":"50m","memory":"96Mi"},"maxAllowed":{"cpu":"50m","memory":"128Mi"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'

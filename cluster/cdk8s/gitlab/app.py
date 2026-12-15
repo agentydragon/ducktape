@@ -42,6 +42,8 @@ GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)
 PRAEFECT_PASSWORD = SecretRef(namespace=NAMESPACE, name="praefect-db-credentials")
 GITLAB_DATABASE = "gitlabhq_production"
 PRAEFECT_DATABASE = "praefect"
+REGISTRY_PASSWORD = SecretRef(namespace=NAMESPACE, name="registry-db-credentials")
+REGISTRY_DATABASE = "registry"
 VALKEY = "gitlab-valkey"
 OIDC = SecretRef(namespace=NAMESPACE, name="gitlab-oidc").key("provider")
 ROOT_PASSWORD = SecretRef(namespace=NAMESPACE, name="gitlab-root-password").key("password")
@@ -161,6 +163,17 @@ def _values() -> dict[str, object]:
         "registry": {
             "hpa": {"minReplicas": 1, "maxReplicas": 1},
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
+            # Tags are listed from PostgreSQL instead of the bucket, where SeaweedFS lists deleted tags
+            # for minutes until it cleans up their emptied directories; this also enables online GC.
+            "database": {
+                "enabled": True,
+                "host": GITLAB_DB.rw.host,
+                "port": GITLAB_DB.rw.port.number,
+                "user": REGISTRY_DATABASE,
+                "name": REGISTRY_DATABASE,
+                "password": {"secret": REGISTRY_PASSWORD.name, "key": "password"},
+                "sslmode": "disable",
+            },
             # Spread pods of the same ReplicaSet across eligible hosts.
             "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
