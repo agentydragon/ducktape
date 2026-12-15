@@ -5337,11 +5337,34 @@ lean_proof_test(
     deps = [":operations_return_argument"],
 )
 
+lean_library(
+    name = "operations_fresh_source",
+    testonly = True,
+    srcs = ["Operations/FreshSource.lean"],
+    module_system = True,
+    deps = [
+        ":operations_return_argument",
+        ":operations_source_startup_origin",
+    ],
+)
+
+lean_proof_test(
+    name = "fresh_source_axioms_test",
+    modules = ["Operations.FreshSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.conversion",
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.fresh",
+        "EsmSplit.Approaches.Operations.FreshSource.Ordinary.result",
+    ],
+    deps = [":operations_fresh_source"],
+)
+
 test_runner(
     name = "return_argument_runner",
     src = "Operations/ReturnArgumentTest.lean",
     module_system = True,
     deps = [
+        ":operations_fresh_source",
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
