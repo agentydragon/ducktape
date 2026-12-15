@@ -17,9 +17,11 @@ behavior.
 
 ## Certified startup
 
-By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
+By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
-The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
+The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
+
+[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. For other layouts the [shared machine fragment](../EsmSplit/CoreJS/MachineShared.lean) checks both schedules up to the drain. It admits async calls that complete synchronously, but stops before a split body, pause or resume. Only completed runs can use the synchronous preservation proof. Equal pre-drain states imply the same jobs, effects and final state. A stop during the drain reports `reference.phase: "jobs"` and prevents publication.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
@@ -53,7 +55,7 @@ initialization. Set `"propagate": true` to let the same error escape.
 The reference run then reports a throw at registration, before the snapshot
 is initialized. The CLI issues no startup certificate and publishes no files.
 
-The startup certificate ends at initialization. The CLI does not schedule
+The startup certificate ends after the modeled Promise jobs drain. The CLI does not schedule
 later calls or certify a Node transcript. At publication, `Validated.readback`
 uses the program decoded from the staged files and reinstalled with the
 checked template registry. It connects the configured export (including an
@@ -402,9 +404,9 @@ Neither the Window deployment nor `window-startup` supplies a `console` binding 
 `window.console` property. An [unanswered lookup](deployment_test.mjs) stops certified startup
 before publication.
 
-For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
+For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching post-drain observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
-The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn synchronous completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
+The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn machine completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
 
 `features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
 
@@ -1767,9 +1769,9 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   among them.
 - `reference-world`: the reference world declined a request. Another world may
   continue.
-- `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
-  loop's turns and the call depth, so an endless loop or recursion stops here in
-  about 0.1 s.
+- `fuel`: the unit ran out of the machine bound (1,000,000 steps). Each
+  transition, including the frames for expressions inside loops, costs a step.
+  Nested calls run at the remaining bound, limiting recursion depth.
 - `engine-error`: an error the engine raised (a `TypeError` from calling a
   non-function, say) went uncaught. CoreJS's message for it is model text, not
   the engine's operand-specific one, so no certificate equates two such throws.
@@ -1782,8 +1784,8 @@ Other stops omit this field. An unanswered lookup does not establish that
 the binding is absent. For example, an answer of `"undefined"` to `typeof x`
 allows evaluation to continue but does not supply a value for a later read of `x`.
 
-Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
-takes about 10 s), so the run also has a wall-clock budget,
+The cost of a step varies and fuel is local to each unit and activation,
+so the run also has a wall-clock budget,
 `--reference-budget-ms N` (0 to 4294967295 inclusive, default 20000).
 A run that exceeds it reports
 `end: budget`, and every move's coverage is `unknown`. Near the budget the

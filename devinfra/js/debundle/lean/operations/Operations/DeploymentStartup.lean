@@ -3,6 +3,7 @@ module
 public import Operations.Deployment
 public import Operations.GraphTrace
 public import Operations.Reference
+public import Operations.StartupTransfer
 public import EsmSplit.CoreJS.IntrinsicInitializer
 public import EsmSplit.CoreJS.Run
 public import EsmSplit.CoreJS.SyntaxMatch
@@ -41,24 +42,20 @@ def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise)
       ("created", Lean.toJson (MessageChannels.count state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
 
-/-- The layout proves a unique normal result. A successful candidate replay
-identifies that result at the replay bound, even for up-to-stop placements.
-No comparison of serialized observations enters this proof. -/
-theorem deploymentFinal {worlds : World → Prop} {strength : Strength}
-    {baseline candidate w display fuel count final steps observed}
-    (accepted : strength.Holds worlds baseline candidate) (hw : worlds w)
-    (source : CheckedLink baseline w display) (split : CheckedLink candidate w display)
-    (left : traceUnits fuel 0 (unitsOf source.linked) source.ready = .normal count final)
-    (right : traceUnits fuel 0 (unitsOf split.linked) split.ready = .normal steps observed) :
-    observed = final := by
-  have certified := (certified_normal_of_trace accepted hw source left).1
-  have replayed : Ends w display candidate (.ok () observed) :=
-    ⟨fuel, traceProgram_normal split right, by intro h; cases h⟩
-  exact (Res.ok.inj (replayed.unique certified)).2
+/-- Report a constructor site only when the specialized world guarantees
+the intrinsic binding. The machine runs the actual statement. -/
+private def collectionSites (premises : HostPremises) (units : List LinkedUnit) :
+    Except String (Array (Nat × Nat × String)) := do
+  let mut sites := #[]
+  for u in units, position in [:units.length] do
+    if let .decl _ _ (.new (.prim (.globalRef binding) []) []) := u.stmt then
+      if let some k := CollectionKind.all.find? (·.global == binding) then
+        unless premises.refs.lookup (.binding k.global) == some (.identity k.identity) do
+          throw s!"unit {u.id}: cannot discharge the native {binding} lookup at this site"
+        sites := sites.push (position, u.id, binding)
+  return sites
 
-/-- The synchronous observations in the verdict are a projection of the
-same final state for both installed programs. Constructor receipts describe
-the two schedules separately. -/
+/-- Observations project the same complete machine state after both job drains. -/
 structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDeployment)
     (baseline raw : Program) (templates : List LinkedInput.TemplateSite) (display : Display) where
   candidate : Program
@@ -68,19 +65,19 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
   collectionSites : Lean.Json
   observations : List (String × Lean.Json)
   completed : let w := (HostPromise.premisesFor promises).specialize deployment.world
-              ∃ final, runProgram w display referenceFuel baseline = .ok () final ∧
-                runProgram w display referenceFuel candidate = .ok () final ∧
+              ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
+                Machine.runProgram true w display referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
 
 /-- Installing templates on the independent decode yields the very program
-whose run supplies the synchronous fields of the deployment report. -/
+whose run supplies the post-drain fields of the deployment report. -/
 @[expose]
 def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates display)
     (actual : Except String Program) : Prop :=
   (actual >>= (LinkedInput.installTemplates · templates)) = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).specialize d.world
-    ∃ final, runProgram w display referenceFuel baseline = .ok () final ∧
-      runProgram w display referenceFuel startup.candidate = .ok () final ∧
+    ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
+      Machine.runProgram true w display referenceFuel startup.candidate = .ok () final ∧
       startup.observations = deployedObservations d ps final
 
 theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates display)
@@ -118,19 +115,19 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
   let premises := HostPromise.premisesFor state.promises
   let world := premises.specialize deployment.world
   let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize deployment.world) state.promises
-  let step := CollectionKind.replayStep (referenceFuel - 4) (w := world) fun k t =>
-    if h : premises.refs.lookup (.binding k.global) = some (.identity k.identity) then
-      some ⟨by simp [world, HostPremises.specialize, h]⟩
-    else none
   let original ← state.originalLink
   let link := original.link.forWorld world state.startupDisplay
-  let ⟨baseline, originalSites, ⟨originalRun⟩⟩ ← replayUnits referenceFuel step 0
-    (unitsOf link.linked) link.ready #[]
-  match trace : baseline with
+  let originalSites ← collectionSites premises (unitsOf link.linked)
+  match trace : machineTrace referenceFuel 0 (unitsOf link.linked) link.ready with
   | .stopped _ _ unit stop =>
     let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
     throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
-  | .normal units final =>
+  | .normal units paused =>
+    let ⟨final, ⟨drain⟩⟩ ← (show Except String ((s : State world) ×'
+        PLift (Machine.drainJobs referenceFuel referenceFuel paused = .ok () s)) from
+      match Machine.drainJobs referenceFuel referenceFuel paused with
+      | .ok () s => .ok ⟨s, ⟨rfl⟩⟩
+      | _ => .error "deployment job drain did not complete normally")
     checkConsumed deployment.replay final.world.state
     match installed : LinkedInput.installTemplates state.checked.program state.templates with
     | .error why => throw why
@@ -139,10 +136,12 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
         throw "published layout differs from the checked installed program"
       let split ← CoreJS.LinkedBehavior.checkLink candidate
       let split := split.forWorld world state.startupDisplay
-      let ⟨replay, candidateSites, ⟨candidateRun⟩⟩ ← replayUnits referenceFuel step 0 (unitsOf split.linked) split.ready #[]
-      match outcome : replay with
-      | .stopped _ _ unit stop => throw s!"candidate startup did not finish at unit {unit.id}: {traceStopText stop}"
-      | .normal _ observed =>
+      let candidateSites ← collectionSites premises (unitsOf split.linked)
+      have holds : state.layout.strength.Holds (HostPromise.Worlds state.promises)
+          state.installed candidate := same.symm ▸ state.layout.holds
+      let ⟨equal⟩ ← checkMachineTransfer holds admitted link split (referenceFuel - 8)
+      match outcome : Machine.runProgram true world state.startupDisplay referenceFuel candidate with
+      | .ok () observed =>
         checkConsumed deployment.replay observed.world.state
         let expected := deployedObservations (deployment := deployment) (ps := state.promises) final
         let actual := deployedObservations (deployment := deployment) (ps := state.promises) observed
@@ -158,10 +157,9 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
                  collectionSites := Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)]
                  observations := expected
                  completed := by
-                   have source := originalRun.trans trace
-                   have target := candidateRun.trans outcome
-                   have eq := deploymentFinal (same.symm ▸ state.layout.holds) admitted link split source target
-                   exact ⟨final, traceProgram_normal link source, eq ▸ traceProgram_normal split target, rfl⟩ }
+                   have source := SuspendExchange.completes link (machineTrace_normal trace) drain
+                   exact ⟨final, source, equal.symm.trans source, rfl⟩ }
+      | _ => throw "candidate startup or job drain did not finish"
 
 /-- Keep the same wall-clock guard as the reference replay, including when
 both replays spend their fuel within a single deeply nested unit. -/

@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.ExchangeCut
 import Operations.GraphRealization
 import Operations.RegistrationCut
@@ -155,22 +156,18 @@ private def emit (input : GraphInput) (state : GraphState)
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
       rejectEdits input state printed
-      match normal : runProgram (host false) state.startupDisplay 100 state.installed with
-      | .ok () final =>
-        have allowed : HostPromise.Worlds state.promises (host false) := by
-          rw [empty]
-          simp [HostPromise.Worlds]
-        have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-            state.installed state.layout.installed := strength ▸ state.layout.holds
-        have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
-          ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
-        have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        checkCut state layout files false
-        checkCut state layout files true
-        checkStopped state.installed state.startupDisplay
-        checkStopped state.layout.installed state.startupDisplay
-        pure (.ok ())
-      | _ => throw (IO.userError "handled startup failed")
+      have allowed : HostPromise.Worlds state.promises (host false) := by
+        rw [empty]
+        simp [HostPromise.Worlds]
+      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+          state.installed state.layout.installed := strength ▸ state.layout.holds
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+      checkCut state layout files false
+      checkCut state layout files true
+      checkStopped state.installed state.startupDisplay
+      checkStopped state.layout.installed state.startupDisplay
+      pure (.ok ())
     IO.ofExcept result
 
 private def exercise (exchange : Bool) : IO Unit := do

@@ -20,6 +20,7 @@ of the final state, with its address. Each line is an entry module,
 optionally with `"entry"`, its filename (default `main`), and `"providers"`: its relative dependencies by
 resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
+By default an async activation suspends at `await` and the runner drains queued jobs after the last unit.
 An unsupported AST produces a `malformed` result with its reason.
 
 `corejs --ast-ecmascript dumps.jsonl` uses a fresh standalone realm. Its integer typed-array
@@ -599,7 +600,7 @@ private def runAndReport (evaluator : Evaluator) (fuel : Nat) (program : Program
   | .violated promise => finish (initialState W 0 []) "violated" promise
 
 def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except String Program)
-    (runtime : Option World := none) (evaluator : Evaluator := .bigStep) : String :=
+    (runtime : Option World := none) (evaluator : Evaluator := .suspending) : String :=
   let malformed (msg : String) :=
     let state := initialState (replay [] []) 0 []
     report [] state state.world.state "malformed" msg
@@ -656,7 +657,7 @@ def main (args : List String) : IO UInt32 := do
     pure 0
   | _ =>
     IO.eprintln
-        "usage: corejs [--machine] (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
+        "usage: corejs [--big-step | --machine | --suspend] (--ast | --ast-ecmascript) dumps.jsonl | corejs --host-names"
     pure 2
 
 end CoreJS

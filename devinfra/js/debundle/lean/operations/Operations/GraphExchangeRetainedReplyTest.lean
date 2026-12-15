@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.GraphExchangeRetainedReply
 import Operations.GraphRealization
 import Operations.GraphTrace
@@ -522,24 +523,19 @@ def test : IO Unit := do
     checkWorld graph.installed moved.layout.installed display true sourceThrowReach candidateThrowReach
     checkMissedBranch graph display
     let world := exchangeWorld false
-    match normal : runProgram world moved.startupDisplay 128 moved.installed with
-    | .ok () final =>
-      have context := GraphState.applyKeepGoing_context accepted
-      have initialPromises := GraphState.init_promises initialized
-      let admitted : HostPromise.Worlds moved.promises world := by
-        rw [context.2, initialPromises]
-        simp [HostPromise.Worlds]
-      let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
-        | throw (IO.userError "the accepted exchange lost exact all-outcomes proof")
-      have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
-          moved.installed moved.layout.installed := strength ▸ moved.layout.holds
-      let matched := certifiedStartup sourceHolds admitted normal
-      let startup : MatchedStartup moved.promises moved.installed moved.layout.installed moved.startupDisplay :=
-        ⟨world, 128, final, admitted, matched⟩
-      let _readback := moved.readback (placementOnly := false)
-        staged.decoded staged.installed (fun _ => startup)
-      pure ()
-    | _ => throw (IO.userError "the source did not provide the readback startup witness")
+    have context := GraphState.applyKeepGoing_context accepted
+    have initialPromises := GraphState.init_promises initialized
+    let admitted : HostPromise.Worlds moved.promises world := by
+      rw [context.2, initialPromises]
+      simp [HostPromise.Worlds]
+    let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
+      | throw (IO.userError "the accepted exchange lost exact all-outcomes proof")
+    have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
+        moved.installed moved.layout.installed := strength ▸ moved.layout.holds
+    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.startupDisplay sourceHolds admitted)
+    let _readback := moved.readback (placementOnly := false)
+      staged.decoded staged.installed (fun _ => startup)
+    pure ()
 
 end EsmSplit.Approaches.Operations
 

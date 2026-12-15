@@ -117,16 +117,13 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
       unless refused.isEmpty && levels.toList == [some (.allOutcomes, [move]), none] &&
           next.startupDisplay.any (fun (_, v) => v == "renamedStart") do
         throw (IO.userError "missing all-outcomes move or final rename")
-      -- Same linked input, final display and ECMAScript world as the strict
-      -- CLI. MachineObservation covers only this non-suspending mode.
       let probe ← IO.ofExcept (checkLink graph.installed)
       let reference := ReferenceRun.of probe [.ecmascript] (display := next.startupDisplay)
-      let .stopped (.unknown (.model reason)) _ _ := reference.ending
-        | throw (IO.userError "expected an unsupported reference expression")
+      discard <| IO.ofExcept reference.certificate
       let .unknown (.model stopped) _ := Machine.runProgram false world next.startupDisplay 256 graph.installed
         | throw (IO.userError "the non-suspending machine did not stop")
-      unless reason == stopped && reason.contains "await" && !reference.certificate.isOk do
-        throw (IO.userError "unexpected reference certificate or stop")
+      unless stopped.contains "await" do
+        throw (IO.userError "unexpected synchronous stop")
       have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
       let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 256 observed)
       let .error "machine evaluation exhausted" := MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 8 observed

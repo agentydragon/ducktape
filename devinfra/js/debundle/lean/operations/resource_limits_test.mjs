@@ -76,11 +76,13 @@ test("apply visits a throwing index before spending fuel on the rest of a sparse
   );
 });
 
+// The suspending machine grants each unit 1M transitions; the first accessor
+// stays beyond that budget so these regressions still exercise exhaustion.
 test("apply exhausts fuel on visited holes before a distant getter", async () => {
   await checkMove(
     `
     function target() { throw 31; }
-    try { target.apply(null, { length: 1000000, get 100000() { throw 29; } }); }
+    try { target.apply(null, { length: 3000000, get 2000000() { throw 29; } }); }
     catch (e) { return e; }
   `,
     29,
@@ -200,7 +202,7 @@ test("borrowed filter preserves exhaustion inside length conversion", async () =
     function target() {}
     const length = {
       valueOf() {
-        return target.apply(null, { length: 1000000, get 100000() { throw 29; } });
+        return target.apply(null, { length: 3000000, get 2000000() { throw 29; } });
       }
     };
     const receiver = { check: [].filter, length };

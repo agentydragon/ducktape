@@ -1,5 +1,11 @@
 # CoreJS differential coverage
 
+`corejs --ast` and `corejs --ast-ecmascript` run the suspending machine by
+default. It drains modeled jobs in FIFO order after normal module evaluation.
+The differential suite's `--suspend` group exercises resumed continuations
+on that default path. Its `--machine` group compares the synchronous machine
+with the temporary `--big-step` oracle, including the state hash.
+
 [`differential.mjs`](differential.mjs) runs JavaScript in Node and the Lean interpreter.
 It compares original programs, their output, endings and recorded host calls.
 Run the CI suites with

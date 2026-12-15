@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
@@ -485,7 +486,7 @@ private def graphReadbackTest : IO Unit := do
   if exactRun : exchanged.layout.strength = .allOutcomes then
     let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
     let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
-    have matched := completed.transfer exchanged.layout.holds exactRun
+    let ⟨matched⟩ ← IO.ofExcept (checkStartup completed exchanged.layout.holds exactRun)
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
     have _startup := checked.startup rfl _ installed
     pure ()

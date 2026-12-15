@@ -342,6 +342,7 @@ executable_test(
         ":operations_normal_export",
         ":operations_registration_frame",
         ":operations_registration_readback",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:estree_emit",
@@ -2085,7 +2086,7 @@ executable_test(
 
 lean_library(
     name = "operations_ordered_machine",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/OrderedMachine.lean"],
     module_system = True,
     deps = [
@@ -2110,7 +2111,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_shared_prefix",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/SharedPrefix.lean"],
     module_system = True,
     deps = [
@@ -2131,7 +2132,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_suspend_exchange",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/SuspendExchange.lean"],
     module_system = True,
     deps = [
@@ -2152,6 +2153,28 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
     ],
     deps = [":operations_suspend_exchange"],
+)
+
+lean_library(
+    name = "operations_startup_transfer",
+    testonly = False,
+    srcs = ["Operations/StartupTransfer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_suspend_exchange",
+        "//devinfra/js/debundle/lean:corejs_machine_shared",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_startup_transfer_axioms_test",
+    modules = ["Operations.StartupTransfer"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.sharedStartup",
+        "EsmSplit.Approaches.Operations.checkMachineTransfer",
+        "EsmSplit.Approaches.Operations.checkStartup",
+    ],
+    deps = [":operations_startup_transfer"],
 )
 
 lean_library(
@@ -2460,6 +2483,7 @@ lean_library(
         ":operations_deployment",
         ":operations_graph_trace",
         ":operations_reference",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
@@ -2688,6 +2712,7 @@ lean_library(
         ":operations_selector_readback",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
+        ":operations_startup_transfer",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -2709,6 +2734,7 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
@@ -3292,6 +3318,7 @@ executable_test(
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -3323,6 +3350,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_reference",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -3361,6 +3389,7 @@ executable_test(
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
         ":operations_graph_realization",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
@@ -3594,6 +3623,7 @@ executable_test(
         ":operations_reply_effects",
         ":operations_reply_tree",
         ":operations_retained_alias",
+        ":operations_startup_transfer",
         ":operations_tree_prefix",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -3648,6 +3678,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_normal_export",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
@@ -3682,6 +3713,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_registration_cut",
         ":operations_retained_alias",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3695,6 +3727,7 @@ executable_test(
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
         ":operations_registration_cut",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
@@ -3714,6 +3747,7 @@ test_runner(
         ":operations_graph_retained_reply_readback",
         ":operations_normal_export",
         ":operations_registration_cut",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",

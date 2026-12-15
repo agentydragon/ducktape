@@ -152,20 +152,20 @@ theorem GraphState.apply_startupTraceRead {ps entry input state next op existing
   exact ⟨init_installation initialized, applyAll_installation initialized log,
     checked.startupTraceRead (Checked.ordered_strength _) admitted source trace⟩
 
-/-- A normal run of the original and its transfer to the certified candidate,
-in the same admitted world, at the same bound and with the same final state. -/
+/-- Both installed programs succeeded on the suspending machine, including
+their job drains, in the same admitted world and at the same bound. -/
 @[expose]
 def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
-  ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w display n s
+  ∃ w n s, HostPromise.Worlds ps w ∧
+    Machine.runProgram true w display n before = .ok () s ∧
+    Machine.runProgram true w display n after = .ok () s
 
-/-- Use the witness from the reference run; no second execution is needed. -/
-theorem StartupCompletes.transfer {ps before after display w fuel} {strength : Strength}
+theorem StartupCompletes.transfer {ps before after display w fuel}
     (completed : StartupCompletes ps before display w fuel)
-    (holds : strength.Holds (HostPromise.Worlds ps) before after)
-    (exactRun : strength = .allOutcomes) : MatchedStartup ps before after display := by
+    (same : Machine.runProgram true w display fuel before =
+      Machine.runProgram true w display fuel after) : MatchedStartup ps before after display := by
   obtain ⟨admitted, final, normal⟩ := completed
-  rw [exactRun] at holds
-  exact ⟨w, fuel, final, admitted, certifiedStartup holds admitted normal⟩
+  exact ⟨w, fuel, final, admitted, normal, same.symm.trans normal⟩
 
 /-- The file graph has no model-only template provider. Recreate it with the
 checked registry and compare the result to the actual target of the proof. -/

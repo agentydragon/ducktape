@@ -502,6 +502,23 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_shared",
+    srcs = ["EsmSplit/CoreJS/MachineShared.lean"],
+    module_system = True,
+    deps = [":corejs_machine_sound"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_shared_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineShared"],
+    required_theorems = [
+        "CoreJS.Machine.shared",
+        "CoreJS.Machine.sharedUnits",
+    ],
+    deps = [":corejs_machine_shared"],
+)
+
+lean_library(
     name = "corejs_machine_complete",
     srcs = ["EsmSplit/CoreJS/MachineComplete.lean"],
     module_system = True,
@@ -2965,7 +2982,8 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.Strength.Holds.mono",
         "CoreJS.LinkedBehavior.Strength.Holds.trans",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
-        "EsmSplit.Approaches.Operations.deploymentFinal",
+        "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
+        "EsmSplit.Approaches.Operations.machineTrace_normal",
         "EsmSplit.Approaches.Operations.preferRequests_checked",
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
         "EsmSplit.Approaches.Operations.ReferenceRun.of",

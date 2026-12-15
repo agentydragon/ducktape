@@ -1,5 +1,6 @@
 module
 
+import Operations.StartupTransfer
 import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
@@ -186,20 +187,16 @@ private def stagedCrossing : IO Unit := do
         (text.replace "live = next" "live = false").replace "return live" "return next"
       corrupt input state printed "entry.mjs" fun text =>
         text.replace "export {live," "export {seen as live,"
-      match normal : runProgram (host false) state.startupDisplay 100 state.installed with
-      | .ok () final =>
-        have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
-        have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-            state.installed state.layout.installed := strength ▸ state.layout.holds
-        have startup : MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay :=
-          ⟨_, _, final, allowed, certifiedStartup holds allowed normal⟩
-        have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        for fail in [false, true] do
-          checkWrite state checkedFiles strength empty fail
-          observe state.installed fail
-          observe state.layout.installed fail
-        pure (.ok ())
-      | _ => throw (IO.userError "normal startup failed")
+      have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
+      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
+          state.installed state.layout.installed := strength ▸ state.layout.holds
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+      for fail in [false, true] do
+        checkWrite state checkedFiles strength empty fail
+        observe state.installed fail
+        observe state.layout.installed fail
+      pure (.ok ())
     IO.ofExcept result
 
 public def main : IO Unit := do

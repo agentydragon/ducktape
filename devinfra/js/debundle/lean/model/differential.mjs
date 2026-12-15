@@ -2,9 +2,8 @@
 //
 //   node differential.mjs [--count N] [--seed S] [--show] [--machine | --suspend]
 //
-// `--machine` also runs every program on the frame-stack machine (`corejs --machine`). Its report, state hash
-// included, must be the evaluator's. `--suspend` runs every program on the machine that suspends at `await` and then
-// runs the queued jobs (`corejs --suspend`) instead of the evaluator.
+// By default use the suspending machine. `--suspend` adds cases that observe resumed continuations.
+// `--machine` compares the non-suspending machine with `--big-step`, including the state hash.
 //
 // Sources of programs:
 //   - `cases.mjs`, written by hand;
@@ -387,7 +386,7 @@ function runCorejs(args, lines, label) {
   const input = path.join(work, "asts.jsonl");
   writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
   checkpoint(`CoreJS batch: ${label}`);
-  const answers = corejsAnswers(suspend ? ["--suspend", ...args] : args, input, lines.length);
+  const answers = corejsAnswers(machine ? ["--big-step", ...args] : args, input, lines.length);
   if (!machine) return answers;
   const machineAnswers = corejsAnswers(["--machine", ...args], input, lines.length);
   machineAnswers.forEach((answer, i) =>

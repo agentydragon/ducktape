@@ -1,6 +1,7 @@
 module
 
-import Operations.UnitTrace
+public import Operations.UnitTrace
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.PrefixProjection
@@ -50,6 +51,7 @@ inductive Ending where
   | stopped (stop : Stop) (unit position : Nat)
   /-- The run did not finish within the wall-clock budget. -/
   | budget
+  | drain (stop : Stop)
 
 private def Stop.report : Stop → String × String
   | .unknown reason =>
@@ -66,7 +68,7 @@ world, accepted display and evaluator bound of the original run. -/
 @[expose]
 def StartupCompletes (promises : List HostPromise) (original : Program) (display : Display)
     (world : World) (fuel : Nat) : Prop :=
-  HostPromise.Worlds promises world ∧ ∃ final, runProgram world display fuel original = .ok () final
+  HostPromise.Worlds promises world ∧ ∃ final, Machine.runProgram true world display fuel original = .ok () final
 
 structure ReferenceRun (promises : List HostPromise) (original : Program) (display : Display)
     (world : World) (fuel : Nat) where
@@ -76,9 +78,11 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) (displ
   units : Nat
   certificate : Except String (PLift (StartupCompletes promises original display world fuel))
 
+/-- Machine transitions per unit/activation, including the frames for
+expressions and loop iterations. The timer separately limits total work. -/
 @[expose]
 def referenceFuel : Nat :=
-  100000
+  1_000_000
 
 /-- Enforce the two heap seals required by the native iteration premise. -/
 theorem nativeIteration_sealed (base : World) :
@@ -112,6 +116,36 @@ def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (pro
   | some ⟨w, hw⟩ => ⟨w, .ok ⟨hw⟩⟩
   | none => ⟨premises.specialize base, HostPromise.admitObservations (premises.satisfied_specialize base) promises⟩
 
+/-- Trace the actual suspending steps. Stop before draining so that failures
+of queued jobs do not get attributed to the last synchronous unit. -/
+def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
+  match units with
+  | [] => .normal count s
+  | unit :: rest =>
+    match inRegion unit.id (Machine.execStmt true fuel unit.env unit.stmt) s with
+    | .ok _ t => machineTrace fuel (count + 1) rest t
+    | .unknown reason t => .stopped count t unit (.unknown reason)
+    | .throw value t => .stopped count t unit (.threw value)
+    | .fuel => .stopped count s unit .fuel
+    | .violated promise => .stopped count s unit (.violated promise)
+
+theorem machineTrace_normal {w fuel start units s count final}
+    (h : machineTrace (w := w) fuel start units s = .normal count final) :
+    Machine.runUnits true fuel units s = .ok () final := by
+  induction units generalizing start s with
+  | nil =>
+    simp only [machineTrace, GraphTrace.normal.injEq] at h
+    rw [h.2]
+    rfl
+  | cons unit rest ih =>
+    rcases unit with ⟨id, stmt, env⟩
+    cases step : inRegion id (Machine.execStmt (W := w) true fuel env stmt) s with
+    | ok flow t =>
+      simp only [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
+      simpa [Machine.runUnits, M.bind_apply, step] using ih h
+    | throw _ _ | unknown _ _ | fuel | violated _ =>
+      simp [machineTrace, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, step] at h
+
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
@@ -124,11 +158,21 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p display world referenceFuel))) :
       ReferenceRun promises p display world referenceFuel := { ending, positions, units := units.length, certificate }
-  match trace : traceUnits referenceFuel 0 units linked.ready with
-  | .normal _ final =>
-    result .normal do
-      let ⟨admitted⟩ ← selected.2
-      return ⟨⟨admitted, final, traceProgram_normal linked trace⟩⟩
+  let failed (stop : Stop) := result (.drain stop) (.error s!"reference job drain stopped: {stop.report.2}")
+  match trace : machineTrace referenceFuel 0 units linked.ready with
+  | .normal _ paused =>
+    match drain : Machine.drainJobs referenceFuel referenceFuel paused with
+    | .ok () final =>
+      result .normal do
+        let ⟨admitted⟩ ← selected.2
+        return ⟨⟨admitted, final, by
+          have hit := machineTrace_normal trace
+          unfold units at hit
+          simp only [Machine.runProgram, M.bind_apply, linked.equation, hit, drain]⟩⟩
+    | .unknown why _ => failed (.unknown why)
+    | .fuel => failed .fuel
+    | .violated promise => failed (.violated promise)
+    | .throw _ _ => failed (.engineError "uncaught job exception")
   | .stopped position _ unit reason =>
     let stopped (stop : Stop) := result (.stopped stop unit.id position)
       (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
@@ -140,9 +184,8 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
     | .violated promise => stopped (.violated promise)
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
-milliseconds. Fuel bounds each loop's turns and the call depth, but not the
-total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
-the wall-clock budget keeps an initialization-time loop from hanging the CLI.
+milliseconds. Fuel bounds machine steps, but the cost of a step varies
+and nested calls and subsequent units run with their own bounds.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
@@ -208,6 +251,9 @@ def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (l
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
     | .threw unit position => [("end", .str "threw")] ++ place unit position
+    | .drain stop =>
+      let (cause, reason) := stop.report
+      [("end", .str "stopped"), ("phase", .str "jobs"), ("cause", .str cause), ("reason", .str reason)]
     | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
       let (cause, reason) := stop.report
