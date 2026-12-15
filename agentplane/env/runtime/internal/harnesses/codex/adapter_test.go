@@ -126,7 +126,7 @@ func (h *adapterHandshakeHost) RequestNativeHandshake(_ context.Context, frame j
 	}
 	var response any
 	switch request.Method {
-	case "thread/start":
+	case "thread/start", "thread/resume":
 		response = map[string]any{"id": request.ID, "result": map[string]any{"thread": map[string]string{"id": "thread-created"}}}
 	default:
 		return harness.NativeReceipt{}, errors.New("unexpected Codex request " + request.Method)
@@ -350,6 +350,17 @@ func TestCodexInputRecoveryRequiresExactClientIDAndCompleteHistory(t *testing.T)
 				t.Fatalf("lost history provenance: %+v", host.Confirmations)
 			}
 		})
+	}
+}
+
+func TestResumeRejectsDifferentThread(t *testing.T) {
+	base := adaptertest.NewHost()
+	base.SessionState.Resuming = true
+	base.SessionState.NativeSessionID = "original"
+	host := &adapterHandshakeHost{Host: base}
+	adapter := New(host)
+	if _, err := adapter.Handshake(t.Context()); err == nil || len(host.requests) != 1 {
+		t.Fatalf("unexpected resume: %v, requests: %s", err, host.requests)
 	}
 }
 

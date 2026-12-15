@@ -363,10 +363,13 @@ func (c *sessionLifecycleController) Reconcile(ctx context.Context, _ *zap.Logge
 			return err
 		}
 		s.mu.Lock()
-		resuming := s.record.NativeSessionId != nil && started
+		nativeID := s.record.GetNativeSessionId()
 		s.mu.Unlock()
+		if started && nativeID == "" {
+			return errors.New("cannot resume a started Session without its native Session ID")
+		}
 		if err := s.deps.admission(ctx, desiredState, func(context.Context) error {
-			current.Phase, current.ObservedDemand, current.Resuming = Preparing, input.Demand, resuming
+			current.Phase, current.ObservedDemand, current.Resuming = Preparing, input.Demand, started
 			current.ProcessStopped = false
 			current.Error = ""
 			if err := write(); err != nil {
