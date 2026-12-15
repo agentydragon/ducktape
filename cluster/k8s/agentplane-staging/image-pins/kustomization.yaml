@@ -34,7 +34,7 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-history-service
     newTag: devel-20261215093917-9e0b12a # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker
-    newTag: devel-20261213121403-88ca961 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
+    newTag: devel-20261215111445-49edde2 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
     newTag: devel-20261213101007-1c65ecb # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environment-vm
