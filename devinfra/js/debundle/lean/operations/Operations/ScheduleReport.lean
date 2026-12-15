@@ -12,9 +12,10 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS CoreJS.LinkedBehavior
 
 def ScheduleLocation.toJson (location : ScheduleLocation) : Lean.Json :=
-  Lean.Json.mkObj [
+  Lean.Json.mkObj <| [
     ("module", .str location.module),
-    ("position", location.position.map Lean.toJson |>.getD .null)]
+    ("position", location.position.map Lean.toJson |>.getD .null)] ++
+    location.range.toList.map fun pair => ("range", Lean.toJson pair)
 
 def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
   Lean.Json.mkObj [

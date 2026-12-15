@@ -15,6 +15,8 @@ open CoreJS CoreJS.LinkedBehavior
 structure ScheduleLocation where
   module : String
   position : Option Nat
+  /-- Half-open UTF-16 offsets when the original source node is available. -/
+  range : Option (Nat × Nat) := none
   deriving Repr, BEq
 
 /-- One unit named by the schedule checker, with its locations before and after. -/

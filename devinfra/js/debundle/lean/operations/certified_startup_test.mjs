@@ -987,16 +987,34 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
   }
 });
 
+function located(source, units) {
+  return units.map(({ source: { range, ...location }, ...unit }) => ({
+    ...unit,
+    source: location,
+    code: source.slice(...range),
+  }));
+}
+
 test("a weaker layout refuses even when the source finishes", () => {
-  const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
+  const source = "/*😀*/const a = new WeakMap([]), b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
   const verdict = run(source, { units: [1], flags: host, status: 1 });
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
-  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, [
-    { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
-    { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "moved.mjs", position: 0 } },
+  assert.deepEqual(located(source, verdict.allOutcomesFailure.namedUnits), [
+    {
+      id: 0,
+      code: "a = new WeakMap([])",
+      source: { module: "entry.mjs", position: 0 },
+      candidate: { module: "entry.mjs", position: 1 },
+    },
+    {
+      id: 1,
+      code: "b = { k: 2 }",
+      source: { module: "entry.mjs", position: 1 },
+      candidate: { module: "moved.mjs", position: 0 },
+    },
   ]);
   const preview = run(source, { units: [1], flags: [...host, "--placement-only"], status: 0 });
   assert.equal(preview.mode, "placement-only");
@@ -1019,18 +1037,37 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory, {
-    checked: 2,
-    refusals: [
-      [1, 2],
-      [0, 2],
-    ],
-    units: [
-      { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "entry.mjs", position: 2 } },
-      { id: 2, source: { module: "entry.mjs", position: 2 }, candidate: { module: "moved.mjs", position: 0 } },
-      { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
-    ],
-  });
+  const { units, ...inventory } = verdict.allOutcomesFailure.exchangeInventory;
+  assert.deepEqual(
+    { ...inventory, units: located(source, units) },
+    {
+      checked: 2,
+      refusals: [
+        [1, 2],
+        [0, 2],
+      ],
+      units: [
+        {
+          id: 1,
+          code: "second = new WeakMap([])",
+          source: { module: "entry.mjs", position: 1 },
+          candidate: { module: "entry.mjs", position: 2 },
+        },
+        {
+          id: 2,
+          code: "record = { k: 2 }",
+          source: { module: "entry.mjs", position: 2 },
+          candidate: { module: "moved.mjs", position: 0 },
+        },
+        {
+          id: 0,
+          code: "first = new WeakMap([])",
+          source: { module: "entry.mjs", position: 0 },
+          candidate: { module: "entry.mjs", position: 1 },
+        },
+      ],
+    }
+  );
 });
 
 test("a normal run must establish the selected host premises", () => {

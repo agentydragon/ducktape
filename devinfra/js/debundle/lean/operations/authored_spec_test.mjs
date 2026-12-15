@@ -194,7 +194,13 @@ import_order: {main: [right]}
 });
 
 test("the full authored layout is a preview in both batch and sequential order", () => {
-  refusedExchange(run("authored"));
+  const batch = run("authored");
+  refusedExchange(batch);
+  const { namedUnits } = batch.verdict.allOutcomesFailure;
+  assert.deepEqual(
+    namedUnits.map(({ source }) => fixture.slice(...source.range)),
+    ['record("start");', 'label = "area"']
+  );
   refusedExchange(run("authored-sequential", { selectorFlags: ["--sequential"] }));
   const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { flags });

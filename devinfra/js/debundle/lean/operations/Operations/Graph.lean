@@ -1000,6 +1000,30 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
               units := exportUnits original candidate a b
               backEdges := backEdges parts original candidate a b }
 
+/-- IDs index the original graph's flattened nodes, independently of evaluation
+order. A comma-separated declaration shares one statement span across units;
+use the individual declarator. Synthetic units have no source range. -/
+private def locateSource (nodes : Array ESTree.TopLevel) (unit : ScheduleUnit) : ScheduleUnit := Id.run do
+  let some node := nodes[unit.id]? | return unit
+  let span := match ESTreeUnits.declarators node with
+    | #[d] => d.span <|> node.span
+    | _ => node.span
+  return { unit with source := { unit.source with range := span.map fun s => (s.start, s.stop) } }
+
+private def ScheduleFailure.withSources (failure : ScheduleFailure) (nodes : Array ESTree.TopLevel) :
+    ScheduleFailure :=
+  { failure with
+    namedUnits := failure.namedUnits.map (locateSource nodes)
+    movedUnits := failure.movedUnits.map (locateSource nodes)
+    crossedUnits := failure.crossedUnits.map (locateSource nodes) }
+
+private def AllOutcomesFailure.withSources (failure : AllOutcomesFailure) (nodes : Array ESTree.TopLevel) :
+    AllOutcomesFailure :=
+  { failure with
+    namedUnits := failure.namedUnits.map (locateSource nodes)
+    exchangeInventory := Thunk.mk fun _ => failure.exchangeInventory.get.map fun inventory =>
+      { inventory with units := inventory.units.map (locateSource nodes) } }
+
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
@@ -1023,13 +1047,14 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
-         scheduleFailure := refused.scheduleFailure } : Refused)
+         scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
     installed := candidate
     moves := requested
     proof := checked.proof
-    allOutcomesFailure := checked.allOutcomesFailure
+    allOutcomesFailure := checked.allOutcomesFailure.map fun detail =>
+      Thunk.mk fun _ => detail.get.withSources state.nodes
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
       have beforeScopes : sourceLink.linked = pair.before.linked :=
