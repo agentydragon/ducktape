@@ -229,8 +229,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-5c6f4770635c/agentplane-cli",
-      "sha256": "XG9HcGNciJtdK82vDBEYeySuEh5IrMXzqeQ5nPgWE3I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-7cabeb54981c/agentplane-cli",
+      "sha256": "fKvrVJgcODa3uydEuosnDH9IK0BmE5jfATYDtS62C1M="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
