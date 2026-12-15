@@ -1529,16 +1529,16 @@ only if the surviving layout passes the publication checks.
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
 
-| `category`                            | The rename check refused because                                  |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| `opaque-name`                         | opaque code may name a function or class after the binding        |
-| `collision`                           | the readable name already names a binding or global of the module |
-| `duplicate-name`                      | another member of the same chunk claims the readable name         |
-| `inline-export`                       | an inline export publishes the binding                            |
-| `shorthand-property`                  | the binding appears in a shorthand property or pattern            |
-| `unknown-syntax`                      | syntax the frontend does not model mentions either name           |
-| `invalid-name`                        | the readable name is not a valid binding name                     |
-| `not-declared`, `module`, `unchanged` | the request does not match the current state                      |
+| `category`                            | The rename check refused because                           |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `opaque-name`                         | opaque code may name a function or class after the binding |
+| `collision`                           | the readable name could collide with a binding or global   |
+| `duplicate-name`                      | another member of the same chunk claims the readable name  |
+| `inline-export`                       | an inline export publishes the binding                     |
+| `shorthand-property`                  | the binding appears in a shorthand property or pattern     |
+| `unknown-syntax`                      | syntax the frontend does not model mentions either name    |
+| `invalid-name`                        | the readable name is not a valid binding name              |
+| `not-declared`, `module`, `unchanged` | the request does not match the current state               |
 
 A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
@@ -2222,8 +2222,11 @@ refuses a binding when:
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;
-- `to` already appears in the module as a binding, a reference or a global
-  the module reads, so a reference could be captured; or
+- `to` names a module binding, import, global reference or another alias
+  in the same original module, or a nested binding in a source unit that
+  declares or uses the identity being renamed. Moving a use to another file
+  does not exempt it. An unrelated unit can have a parameter named `scale`
+  when `a` becomes `scale`; sibling scopes in a single unit still conflict; or
 - syntax the frontend does not model mentions either name.
 
 Direct `eval` refuses the module before any operation, and modules cannot use

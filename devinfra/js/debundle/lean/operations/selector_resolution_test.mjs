@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -283,4 +283,47 @@ test("a nested move keeps the original ordinal of the authored binding", async (
       assert.deepEqual({ ...inner }, { a: 7 });
     }
   }
+});
+
+test("a nested parameter in an unrelated unit can share a moved binding's display name", async () => {
+  const source = "const a=2;function b(n){return n*a}function c(scale){return scale+2}export const result=c(b(6));";
+  const members = (factor) => [
+    pin(["values", "a", factor]),
+    [
+      "math",
+      `members:
+  - name: multiply
+    selector: {binding: {name: b, kind: function_declaration}}
+  - name: offset
+    selector: {binding: {name: c, kind: function_declaration}}
+`,
+    ],
+  ];
+  const profile = path.join(process.env.TEST_TMPDIR, "standalone.json");
+  writeFileSync(profile, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  const flags = ["--lower-all", "--deployment", profile];
+  const { status, verdict, out } = await runSpec("separate", source, members("scale"), flags);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(
+    verdict.moves.map((move) => move.units),
+    [[0], [1, 2]]
+  );
+  assert.deepEqual(
+    verdict.renames.map((rename) => rename.to),
+    ["scale", "multiply", "offset"]
+  );
+  const math = path.join(out, "main", "math.mjs");
+  const text = readFileSync(math, "utf8");
+  assert.match(text, /import.*scale/);
+  assert.match(text, /function multiply\(n\).*n\s*\*\s*scale/);
+  assert.match(text, /function offset\(scale\)/);
+  const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+  assert.deepEqual({ ...emitted }, { result: 14 });
+
+  const bad = await runSpec("capture", source, members("n"), flags);
+  assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+  assert.match(bad.verdict.reason, /already names/);
+  assert.equal(existsSync(bad.out), false);
 });

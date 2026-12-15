@@ -102,8 +102,12 @@ theorem Renames.restore_reuse (x y tmp : String) (distinct : x ≠ y)
 
 /-- What a rename needs to know about the original module's syntax. -/
 structure RenameFacts where
-  /-- Spellings of identifiers that eslint-scope resolved: bindings, their references and globals. -/
+  /-- Module and import identities and globals, reserved across all split files. -/
   resolved : Std.HashSet String := {}
+  /-- Original units containing a module declaration or reference, including class self references. -/
+  occurrences : Std.HashMap String (List Nat) := {}
+  /-- Nested spellings are local to one original top-level unit. -/
+  nested : Std.HashMap String (Std.HashSet Nat) := {}
   /-- The units that declare each module-scope binding (not an import). -/
   declaring : Std.HashMap String (List Nat) := {}
   /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
@@ -159,6 +163,13 @@ theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Op
     simp [ESTreeEmit.displayIdentifier, distinct localId.1.1, notSelf]
   · simp at omitted
 
+/-- A nested scope never spans two module items. Within one item, err
+on the side of refusal even for sibling scopes. Track the original identity
+so moving an item or changing an intermediate display cannot hide a use. -/
+def RenameFacts.capture (facts : RenameFacts) (x shown : String) : Bool :=
+  let sites := facts.nested.getD shown {}
+  (facts.occurrences.getD x []).any sites.contains
+
 def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
@@ -173,7 +184,18 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
   let facts :=
     match node with
     | .identifier id =>
-      let facts := if id.binding.isSome then { facts with resolved := facts.resolved.insert id.name } else facts
+      let facts :=
+        match id.binding with
+        | none => facts
+        | some .nested =>
+          { facts with nested := facts.nested.insert id.name ((facts.nested.getD id.name {}).insert unit) }
+        | some _ => { facts with resolved := facts.resolved.insert id.name }
+      let facts :=
+        if id.binding == some .module || ClassSelf.references self id then
+          let seen := facts.occurrences.getD id.name []
+          if seen.head? == some unit then facts
+          else { facts with occurrences := facts.occurrences.insert id.name (unit :: seen) }
+        else facts
       if id.declares then
         { facts with
           declaring := facts.declaring.insert id.name (unit :: (facts.declaring.getD id.name []))
@@ -312,14 +334,14 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
   if facts.unknown.contains x || facts.unknown.contains op.to then
     refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
   -- Returning to the original spelling needs no new check: the input prints it.
-  if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to)) then
+  if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to) || facts.capture x op.to) then
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
-/-- A temporary spelling is neither an original name nor shared by two
-identities. This leaves every original spelling available for restoration. -/
+/-- A temporary spelling is distinct from every original module or global
+name, avoids nested names at every recorded use, and has a unique owner. -/
 def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
-  (∀ p ∈ r, facts.resolved.contains p.2 = false) ∧
+  (∀ p ∈ r, facts.resolved.contains p.2 = false ∧ facts.capture p.1 p.2 = false) ∧
   ∀ p ∈ r, ∀ q ∈ r, p.2 = q.2 → p.1 = q.1
 
 theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
@@ -357,20 +379,36 @@ theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
       have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
       simpa [found] using same
 
+/-- Even after a sequence of display changes, every unit that mentions
+a respelled identity is clear of nested bindings of its final spelling. -/
+theorem Renames.Separated.no_capture {r : Renames} {facts : RenameFacts} (safe : r.Separated facts)
+    {x : String} {unit : Nat} (changed : r.display x ≠ x) (site : unit ∈ facts.occurrences.getD x []) :
+    (facts.nested.getD (r.display x) {}).contains unit = false := by
+  unfold Renames.display at *
+  cases h : r.lookup x with
+  | none => simp [h] at changed
+  | some shown =>
+    have clear := (safe.1 _ (lookup_mem h)).2
+    simp [RenameFacts.capture] at clear
+    simpa using clear unit site
+
 theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
     (r.set x op.to).Separated facts := by
   have fresh : op.to = x ∨
-      (facts.resolved.contains op.to = false ∧ ∀ p ∈ r, p.2 ≠ op.to) := by
+      (facts.resolved.contains op.to = false ∧ facts.capture x op.to = false ∧ ∀ p ∈ r, p.2 ≠ op.to) := by
     cases found : r.identity? op.binding with
     | none => simp only [RenameOperation.check, found] at accepted; contradiction
     | some original =>
       have refusal (reason : RenameRefusal) :
           (throw reason : Except RenameRefusal Unit) = .error reason := rfl
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
-      have passed : (op.to != x && (facts.resolved.contains op.to || r.any (·.2 == op.to))) = false := by
-        grind
+      have passed : (op.to != x &&
+          (facts.resolved.contains op.to || r.any (·.2 == op.to) || facts.capture x op.to)) = false := by
+        repeat' first | contradiction | split at accepted
+        cases accepted
+        simp_all only [Bool.not_eq_true]
       simp at passed
       grind
   unfold Renames.Separated at *
