@@ -15,6 +15,6 @@ removed the backport overlay because that release supplies containerd 2.3.0.
 See the [upstream report](https://github.com/containerd/containerd/issues/12683)
 for the reproducer and affected root-filesystem layout.
 
-The source update does not prove every host has switched generations. The
-remaining per-host runtime check is tracked in the
-[Attic rollout follow-up](../../debug/attic_containerd_symlink.md).
+On 2026-12-15 every NixOS worker reported a fixed runtime
+(`kubectl get nodes` `containerRuntimeVersion`): `iguana` 2.3.0, `rugged` and
+`wyrm2` 2.4.1. A host on an older generation can still hit this.
