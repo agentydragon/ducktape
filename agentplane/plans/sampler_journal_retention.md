@@ -75,12 +75,10 @@ requires a complete journal. Finish that repair before advancing the affected fl
 
 ### Remaining dependencies before deletion
 
-- **Unfinished sampling recovery can still need old journal events.** `samplingReconciliation` uses
-  `dispatch_turn_id`/`dispatch_sequence` and the intent source/item projections when present; otherwise
-  it reverse-scans local entries in 256-entry pages. `RecoverSession` and code-host-loss recovery call
-  this path for a pending sampling intent. Pin such Sessions until every permitted writer has proven
-  complete projections, or recovery has settled. A dispatch pointer alone does not prove started-item
-  coverage. Other recovery state, duplicate admission and provider retries read
+- **Unfinished sampling requires complete local evidence.** [Recovery](#unfinished-sampling-reconciliation)
+  no longer scans old entries. Keep Sessions with pending work or recovery blocks out of the
+  first cohort. Verify writer compatibility before expanding it.
+  Other recovery state, duplicate admission and provider retries read
   from conversation/intent/content or command rows, not old journal entries; keep those rows intact.
   [Reconciliation](../sampler/internal/sessionstore/sampling_recovery.go) ·
   [Recovery](../sampler/internal/sessionstore/recovery.go) · [Admission](../sampler/internal/sessionstore/admission.go) ·
@@ -98,7 +96,7 @@ local prefix. Do not reset `cursor` or renumber History events.
 
 [Simulated floor tests](../sampler/internal/sessionstore/exporter_test.go) exercise a
 packed suffix, gaps, stale exports and an older receiver. Extend coverage to actual deletion
-transactions, checkpoint and protection races, projected and legacy sampling recovery, and
+transactions, checkpoint and protection races, recovery with missing dispatch evidence, and
 duplicate admission after deletion. Exercise recovery while History is unavailable.
 
 ## Proof of retention in History
@@ -180,6 +178,17 @@ reannounce. A new call can resume when the receiver's own initial ACK covers the
 only the sender would introduce a gap within the old call. [Export send and ACK loops](../sampler/historyexport/exporter.go)
 
 ## Implementation and validation gates
+
+**Proposed first trial:** retain 4,096 entries per Session. In the
+[same-snapshot comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+this kept 16 times the 256-entry tail for about 157 MiB more local payload. The remaining
+23.04 GiB is an upper bound before exact verification and protection.
+
+For the [candidate Session](../sampler/docs/journal_audit.md#candidate-for-the-first-protected-prefix),
+wait for guarded HTTP cleanup and repeat the exact audit. After the rollout checks below,
+enable proof issuance for a bounded trial. Confirm a nonzero matching prefix on both sides
+before testing local reclamation. Stop on a binding change or verification failure.
+Measure WAL and physical space separately from encoded bytes.
 
 1. **Verify reader rollout with deletion disabled.** Check exporters, recovery,
    maintenance and compatible rollback images. Demonstrate old/new

@@ -2713,14 +2713,14 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-The December 15 04:51 UTC [read-only audit](../sampler/docs/journal_audit.md) found
-46 Sessions with a first differing entry and 62 stopped by inline diagnostics. Classify the
-differences without logging payloads, reconcile the unmatched binding and repeat after HTTP
-cleanup. Report verified bytes separately from metadata estimates and inspection limits.
-The [protection command](../sampler/README.md#protect-a-journal-prefix-in-history) changes
-History retention. Keep it out of the preview. Even a verified prefix needs
-[floor-aware readers and recovery](sampler_journal_retention.md#implementation-and-validation-gates)
-before local deletion.
+The [December 15 replica comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+traced the sampled differences to inline bodies versus matching digests. The 05:48 UTC
+History dry run confirmed eligibility for the candidate Session. After guarded cleanup of
+that Session, repeat the exact audit and report matched bytes, exclusions and inspection
+limits separately. Track the former writer under `HTTP_BODY_MIGRATION`.
+Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history) out of the
+read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
+before issuing the first proof or deleting entries.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
