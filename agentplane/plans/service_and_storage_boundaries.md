@@ -1579,7 +1579,7 @@ For the rest of the journal, compare which outages each option lets an old read 
   while it retains the journal. Price the extra writes, backups and coordinated deletion.
 - **History alone after export.** The sampler keeps unexported entries, a recent tail and anything
   needed for recovery. Consider retiring older blocks only below a completed export checkpoint
-  for the intended destination. Decide how to serve old `FollowEvents` cursors, recover from a
+  for the intended destination. Decide how to recover from a
   History restore behind that checkpoint and handle a deployment with export disabled. A checkpoint
   alone cannot prove the old bytes are dispensable.
 - **Producer owns raw events.** History keeps indexes and projections and fetches evidence from

@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"slices"
-	"time"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
@@ -99,55 +98,6 @@ func (s *SamplerAdmin) ReadProviderRequest(r *sampleradminpb.ReadProviderRequest
 		}
 	}
 	return nil
-}
-
-func (s *SamplerAdmin) FollowEvents(r *sampleradminpb.FollowEventsRequest, stream grpc.ServerStreamingServer[sampleradminpb.FollowEventsResponse]) error {
-	changed, unsubscribe, err := s.Wakeups.Subscribe(sessionstore.OutboxChannel)
-	if err != nil {
-		return samplerError(stream.Context(), err)
-	}
-	defer unsubscribe()
-	cursor := r.GetAfterCursor()
-	for {
-		ctx, cancel, principal, err := s.admitted(stream.Context())
-		if err != nil {
-			cancel()
-			return err
-		}
-		if _, err = s.Store.GetSession(ctx, r.GetSessionId(), principal); err != nil {
-			mapped := samplerError(ctx, err)
-			cancel()
-			return mapped
-		}
-		entries, err := s.Store.Events(ctx, r.GetSessionId(), cursor, s.Settings.FollowPageEntries())
-		mapped := samplerError(ctx, err)
-		cancel()
-		if err != nil {
-			return mapped
-		}
-		for _, entry := range entries {
-			if err := stream.Send(&sampleradminpb.FollowEventsResponse{Entry: entry}); err != nil {
-				return err
-			}
-			cursor = entry.GetCursor()
-		}
-		if len(entries) > 0 {
-			continue
-		}
-		if !r.GetFollow() {
-			return nil
-		}
-		// Recheck the TLS peer certificate periodically, even without journal traffic.
-		timer := time.NewTimer(30 * time.Second)
-		select {
-		case <-stream.Context().Done():
-			timer.Stop()
-			return samplerError(stream.Context(), stream.Context().Err())
-		case <-changed:
-			timer.Stop()
-		case <-timer.C:
-		}
-	}
 }
 
 var _ sampleradminpb.SamplerAdminServer = (*SamplerAdmin)(nil)

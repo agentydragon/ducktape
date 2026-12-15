@@ -16,6 +16,7 @@ py_library(
     data = ["//agentplane/sampler/cmd:main_bin"],
     deps = [
         ":settings",
+        ":testing_store",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
         "//agentplane/native/testing:model_endpoint",
@@ -29,6 +30,7 @@ py_library(
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
+        "//testing:sqlalchemy_engines",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",

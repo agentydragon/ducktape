@@ -22,6 +22,7 @@ from agentplane.sampler.testing import (
     SamplerTestClient,
     create_request,
     follow_until,
+    recorded_events,
     service,
     settings,
     submit_input,
@@ -47,15 +48,6 @@ class SetupEndpoint(Endpoint):
 
 async def through_event(stub: SamplerTestClient, session_id: str, kind: str) -> list[event_pb2.Event]:
     return await follow_until(stub, session_id, lambda event: event.HasField(kind), timeout_s=15)
-
-
-async def recorded_events(stub: SamplerTestClient, session_id: str) -> list[event_pb2.Event]:
-    return [
-        frame.entry.event
-        async for frame in stub.admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id), timeout=10
-        )
-    ]
 
 
 async def test_setup_runs_at_open_and_gates_queued_sampling(

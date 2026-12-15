@@ -114,7 +114,6 @@ class CentralSampler(Construct):
             history_export_pages_per_turn=props.history_export_pages_per_turn,
             history_export_coalesce_window_ms=props.history_export_coalesce_window_ms,
             history_export_coalesce_entries=props.history_export_coalesce_entries,
-            follow_events_page_entries=props.follow_events_page_entries,
             event_block_profile=props.event_block_profile,
             rpc_timeout_seconds=props.rpc_timeout_seconds,
             database_operation_timeout_seconds=props.database_operation_timeout_seconds,

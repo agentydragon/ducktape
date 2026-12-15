@@ -700,7 +700,7 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 	evidence, ok := rejected.Evidence().(executionFailureEvidence)
 	if !ok || evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil ||
 		!bytes.Equal(*evidence.BufferedOutputBase64, output.RetainedBytes()) || evidence.OmittedBytes == nil || *evidence.OmittedBytes != 0 {
-		t.Fatalf("full output is missing from FollowEvents evidence: %+v", rejected.Evidence())
+		t.Fatalf("full output is missing from tool result evidence: %+v", rejected.Evidence())
 	}
 }
 

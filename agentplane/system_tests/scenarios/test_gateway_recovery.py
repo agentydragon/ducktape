@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from dataclasses import replace
 from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock, create_autospec
@@ -10,11 +11,12 @@ from unittest.mock import AsyncMock, MagicMock, create_autospec
 import pytest
 import pytest_bazel
 
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.native.testing.model_endpoint import ModelExchange
 from agentplane.proto import event_pb2
-from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.system_tests.scenarios import gateway_recovery
+from agentplane.system_tests.scenarios.session import follow_history_entries
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ToolOutput
 
@@ -86,9 +88,48 @@ async def test_follow_cell_preserves_notice_across_wait_call_ids(notice_channel:
         assert json.loads(item["arguments"])["cell_id"] == "retained-cell"
 
 
-def _executor_event(correlation_id: str, direction: str, **payload: str) -> sampler_admin_pb2.FollowEventsResponse:
-    frame = sampler_admin_pb2.FollowEventsResponse()
-    frame.entry.event.boundary_record.CopyFrom(
+async def test_history_follower_resumes_after_covered_cursor() -> None:
+    deployed = MagicMock()
+    starts: list[int] = []
+    closed: list[int] = []
+
+    async def follow(session_id: str, *, after_cursor: int) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
+        assert session_id == "session"
+        starts.append(after_cursor)
+        try:
+            if len(starts) == 1:
+                page = history_service_pb2.FollowSessionResponse(through_cursor=18)
+                page.entries.entries.add(cursor=18)
+                yield page
+                # The next two cursors were removed and have no entries to yield.
+                removed = history_service_pb2.FollowSessionResponse(through_cursor=18)
+                removed.removed.first = 19
+                removed.removed.last = 20
+                yield removed
+                caught_up = history_service_pb2.FollowSessionResponse(through_cursor=20)
+                caught_up.caught_up.SetInParent()
+                yield caught_up
+                renew = history_service_pb2.FollowSessionResponse(through_cursor=20)
+                renew.reconnect_required.SetInParent()
+                yield renew
+            else:
+                assert after_cursor == 20
+                page = history_service_pb2.FollowSessionResponse(through_cursor=21)
+                page.entries.entries.add(cursor=21)
+                yield page
+        finally:
+            closed.append(after_cursor)
+
+    deployed.history.follow_session.side_effect = follow
+    async with aclosing(follow_history_entries(deployed, "session", after_cursor=17)) as entries:
+        assert (await anext(entries)).cursor == 18
+        assert (await anext(entries)).cursor == 21
+    assert starts == closed == [17, 20]
+
+
+def _executor_event(correlation_id: str, direction: str, **payload: str) -> history_service_pb2.FollowSessionResponse:
+    frame = history_service_pb2.FollowSessionResponse()
+    frame.entries.entries.add().event.boundary_record.CopyFrom(
         event_pb2.BoundaryRecord(
             boundary="executor",
             direction=direction,
@@ -107,15 +148,14 @@ async def test_recovery_waits_for_a_matching_completed_initialize(expect: Litera
     matching_result = asyncio.Event()
     old_session = "original-session"
     expected_id = "replacement-session" if expect == "replacement" else old_session
-    event_stream = MagicMock()
+    closed = asyncio.Event()
     deployed = MagicMock()
 
-    def follow_events(request: sampler_admin_pb2.FollowEventsRequest, *, timeout: float) -> MagicMock:
-        async def stream() -> AsyncIterator[sampler_admin_pb2.FollowEventsResponse]:
-            started.set()
-            assert request.after_cursor == 17
-            if not request.follow:
-                return
+    async def follow(session_id: str, *, after_cursor: int) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
+        started.set()
+        assert session_id == "session"
+        assert after_cursor == 17
+        try:
             await published.wait()
             yield _executor_event("other", "result", outcome="completed", execution_session_id=expected_id)
             yield _executor_event("init", "dispatch", method="initialize", resume_session_id=old_session)
@@ -134,10 +174,10 @@ async def test_recovery_waits_for_a_matching_completed_initialize(expect: Litera
             matching_result.set()
             yield _executor_event("retry", "result", outcome="completed", execution_session_id=expected_id)
 
-        event_stream.__aiter__.side_effect = stream
-        return event_stream
+        finally:
+            closed.set()
 
-    deployed.sampler_admin.FollowEvents.side_effect = follow_events
+    deployed.history.follow_session.side_effect = follow
     result = asyncio.create_task(
         gateway_recovery._wait_for_native_session(deployed, "session", 17, old_session, expect=expect)
     )
@@ -145,7 +185,7 @@ async def test_recovery_waits_for_a_matching_completed_initialize(expect: Litera
     published.set()
     assert await result == expected_id
     assert matching_result.is_set()
-    event_stream.cancel.assert_called_once_with()
+    assert closed.is_set()
 
 
 @pytest.mark.parametrize("success", [False, True])

@@ -8,7 +8,7 @@ executor connection and operation uncertainty is settled at the nested tool boun
 by itself block the Session. The sampler never automatically replays a possibly accepted external
 operation.
 
-Use the `SamplerAdmin` API for `GetSession`, `GetCommand`, `FollowEvents`, `ReadProviderRequest` and
+Use the `SamplerAdmin` API for `GetSession`, `GetCommand`, `ReadProviderRequest` and
 `RecoverSession`. Its caller must be listed separately in `admin_service_callers`.
 
 ## Investigate a PostgreSQL lock wait
@@ -151,7 +151,7 @@ try {
 
 `after_seq` is the last observed read cursor, not proof of process exit. The error view shows at most
 8 KiB of retained bytes plus an omission marker and labels both retained and display omissions. To
-inspect all retained bytes, call `SamplerAdmin.FollowEvents` for the public Session and find the `tool` result
+inspect all retained bytes, call History’s `ReadSessionEvents` for the public Session and find the `tool` result
 `BoundaryRecord` whose JSON payload
 matches `failure.process_id` and, when present, `failure.intent_id`; its
 `buffered_output_base64` contains the bytes. This
@@ -166,8 +166,15 @@ Use the API to inspect the durable record:
 1. Call `SamplerAdmin.GetSession` and read `blocked_reason` for the unresolved intent or handle.
 2. Call `SamplerAdmin.GetCommand` for the active or last command. Its `failure_reason` explains the command
    outcome when a command was active.
-3. Call `SamplerAdmin.FollowEvents` from the Session cursor. Inspect `ExecutionProgress` and the linked
-   `BoundaryRecord` entries; correlate fragments by record ID and operations by correlation ID.
+3. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
+   run `agentplane history read-session-events SESSION_ID --after 0 --limit 100` for the same
+   Session. Start with `--after 0` or the last cursor
+   already inspected. For each full page, resume after its final entry. For a short page, check
+   `settlements` and `removed` through `last_cursor`. Compare that tail with `attached.last_cursor`
+   from step 1. If export lags, wait for it to catch up and read again. Inspect `ExecutionProgress`
+   and linked `BoundaryRecord` entries by correlation ID. Require all fragments before decoding.
+   If History is unavailable, export is disabled, or evidence is missing, leave the operation
+   unresolved until you can establish its outcome independently. Absence does not prove it never ran.
 4. Reconcile the named provider request, executor process, or JavaScript cell with the external
    system using its retained evidence. Confirm whether its side effects occurred before deciding
    what work to perform next.

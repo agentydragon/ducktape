@@ -144,7 +144,7 @@ def test_http_body_gc_controls_are_optional_and_bounded() -> None:
 
 
 def test_journal_paging_only_emitted_when_configured() -> None:
-    paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4, "follow_events_page_entries": 32}
+    paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4}
     assert Settings(**settings_data()).model_dump(include=set(paging)) == {}
     assert Settings.model_validate({**settings_data(), **paging}).model_dump(include=set(paging)) == paging
 

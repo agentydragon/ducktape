@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import aclosing
 from pathlib import Path
 from uuid import uuid4
 
@@ -29,6 +30,7 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.session import (
     create_exact_codex_session,
+    follow_history_entries,
     get_sampler_session,
     read_thread_entities,
     start_codex_turn,
@@ -288,20 +290,14 @@ async def dispatcher_central_setup_tool_and_retained_answer(
             except Exception as diagnostic_error:
                 error.add_note(f"Could not capture central sampler diagnostics: {diagnostic_error!r}")
             raise
-        events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=30
-        )
-        try:
-            async for frame in events:
-                if frame.entry.event.HasField("turn_completed"):
-                    assert frame.entry.event.turn_completed.turn_id == command_id
-                    assert frame.entry.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
-                    terminal = frame.entry
+        async with asyncio.timeout(30), aclosing(follow_history_entries(deployed, session_id)) as entries:
+            async for terminal in entries:
+                if terminal.event.HasField("turn_completed"):
+                    assert terminal.event.turn_completed.turn_id == command_id
+                    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
                     break
             else:
-                pytest.fail("Sampler stream ended before completion")
-        finally:
-            events.cancel()
+                pytest.fail("History stream ended before completion")
         snapshot = await get_sampler_session(deployed, session_id)
         assert snapshot.executor.target.uid == deployed.sandbox_uid
         assert snapshot.expected_incarnation_uid == deployed.incarnation_uid

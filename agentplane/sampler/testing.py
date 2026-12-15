@@ -21,9 +21,11 @@ from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig, Settings
+from agentplane.sampler.testing_store import Store
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
+from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
 
 # The Session `create_request` creates.
@@ -40,6 +42,7 @@ class Request:
 class SamplerTestClient:
     harness_host: harness_host_pb2_grpc.HarnessHostStub
     admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
+    store: Store
     target: str
     client_tls: ClientTLS
 
@@ -195,15 +198,18 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
                 auth["credential_file"] = str(token_path)
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
-        async with go_process(
-            binary,
-            env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
-            stderr=directory / "sampler.log",
-            readiness=GrpcHealth(port=health_port),
-            # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
-            # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
-            grace_s=config.shutdown_budget_seconds,
-            pass_fds=(fd, health_fd),
+        async with (
+            postgres_async_engine(config.database_url) as engine,
+            go_process(
+                binary,
+                env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
+                stderr=directory / "sampler.log",
+                readiness=GrpcHealth(port=health_port),
+                # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
+                # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
+                grace_s=config.shutdown_budget_seconds,
+                pass_fds=(fd, health_fd),
+            ),
         ):
             target = f"localhost:{bound.port}"
             channel = grpc.aio.secure_channel(target, client_credentials)
@@ -211,6 +217,7 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
                     admin=sampler_admin_pb2_grpc.SamplerAdminStub(channel),
+                    store=Store(engine),
                     target=target,
                     client_tls=ClientTLS(
                         ca_file=ca_file,
@@ -231,18 +238,41 @@ async def service(config: Settings) -> AsyncIterator[SamplerTestClient]:
 async def follow_until(
     stub: SamplerTestClient, session_id: str, matches: Callable[[event_pb2.Event], bool], *, timeout_s: float
 ) -> list[event_pb2.Event]:
-    """Follow the Session's events through the first one `matches` accepts; return every event seen."""
+    """Poll the local journal through the first event `matches` accepts; return every event seen."""
     events: list[event_pb2.Event] = []
-    stream = stub.admin.FollowEvents(sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True))
-    try:
-        async with asyncio.timeout(timeout_s):
-            async for frame in stream:
-                events.append(frame.entry.event)
-                if matches(frame.entry.event):
-                    return events
-    finally:
-        stream.cancel()
+    async with asyncio.timeout(timeout_s):
+        async for event in _journal_events(stub, session_id):
+            events.append(event)
+            if matches(event):
+                return events
     raise AssertionError("event stream ended before a matching event")
+
+
+async def _journal_events(
+    stub: SamplerTestClient, session_id: str, *, through: int | None = None
+) -> AsyncIterator[event_pb2.Event]:
+    """Read a contiguous prefix, polling for more entries only when following a live turn."""
+    cursor = 0
+    while through is None or cursor < through:
+        limit = 256 if through is None else min(256, through - cursor)
+        entries = await stub.store.events(session_id, cursor, limit=limit)
+        if not entries:
+            if through is not None:
+                raise AssertionError(f"local journal ended at cursor {cursor} before snapshot cursor {through}")
+            await asyncio.sleep(0.05)
+            continue
+        for entry in entries:
+            if entry.cursor != cursor + 1:
+                raise AssertionError(f"local journal cursor gap: expected {cursor + 1}, got {entry.cursor}")
+            cursor = entry.cursor
+            yield entry.event
+
+
+async def recorded_events(stub: SamplerTestClient, session_id: str) -> list[event_pb2.Event]:
+    """Read only events committed when the snapshot started."""
+    async with asyncio.timeout(10):
+        through = (await stub.store.get_session(session_id)).cursor
+        return [event async for event in _journal_events(stub, session_id, through=through)]
 
 
 async def turn_completed(
@@ -309,26 +339,21 @@ async def follow_turn(stub: SamplerTestClient, session_id: str, turn_id: str, *,
     texts: dict[str, str] = {}
     assistant_items: set[str] = set()
     active = False
-    stream = stub.admin.FollowEvents(sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True))
-    try:
-        async with asyncio.timeout(timeout_s):
-            async for frame in stream:
-                event = frame.entry.event
-                if event.HasField("turn_started"):
-                    active = event.turn_started.turn_id == turn_id
-                if not active:
-                    continue
-                if event.HasField("item_started") and event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
-                    assistant_items.add(event.item_started.item_id)
-                elif event.HasField("item_completed") and event.item_completed.HasField("text"):
-                    texts[event.item_completed.item_id] = event.item_completed.text
-                elif event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
-                    return Turn(
-                        completed=event.turn_completed,
-                        assistant_text=[text for item, text in texts.items() if item in assistant_items],
-                    )
-    finally:
-        stream.cancel()
+    async with asyncio.timeout(timeout_s):
+        async for event in _journal_events(stub, session_id):
+            if event.HasField("turn_started"):
+                active = event.turn_started.turn_id == turn_id
+            if not active:
+                continue
+            if event.HasField("item_started") and event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
+                assistant_items.add(event.item_started.item_id)
+            elif event.HasField("item_completed") and event.item_completed.HasField("text"):
+                texts[event.item_completed.item_id] = event.item_completed.text
+            elif event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
+                return Turn(
+                    completed=event.turn_completed,
+                    assistant_text=[text for item, text in texts.items() if item in assistant_items],
+                )
     raise AssertionError(f"event stream ended before {turn_id=} completed")
 
 

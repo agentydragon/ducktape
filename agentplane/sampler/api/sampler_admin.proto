@@ -11,9 +11,6 @@ service SamplerAdmin {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc GetCommand(GetCommandRequest) returns (GetCommandResponse);
   rpc ReadProviderRequest(ReadProviderRequestRequest) returns (stream ReadProviderRequestResponse);
-  // Replays durable evidence; follow waits for newly committed entries. No History dependency.
-  // TODO: Check external usage and retire this RPC if History can serve the remaining callers.
-  rpc FollowEvents(FollowEventsRequest) returns (stream FollowEventsResponse);
   rpc Compact(CompactRequest) returns (CompactResponse);
 }
 
@@ -68,7 +65,5 @@ message ReadProviderRequestResponse {
   }
 }
 
-message FollowEventsRequest { string session_id = 1; uint64 after_cursor = 2; bool follow = 3; }
-message FollowEventsResponse { agentplane.proto.EventEntry entry = 1; }
 message CompactRequest { string session_id = 1; string command_id = 2; }
 message CompactResponse { agentplane.proto.EventEntry admission = 1; }

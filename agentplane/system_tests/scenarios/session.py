@@ -1,6 +1,7 @@
 """Creating Sessions on an exact Sandbox, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 import grpc
@@ -8,7 +9,7 @@ import grpc
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing.requests import ResponsesRequest
-from agentplane.proto import event_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
@@ -18,6 +19,40 @@ from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest
 
 # gazelle:include_dep @pypi//protobuf
+
+
+async def follow_history_entries(
+    deployed: CentralStack, session_id: str, *, after_cursor: int = 0, through: int | None = None
+) -> AsyncGenerator[event_log_pb2.EventEntry]:
+    """Yield committed History entries, resuming at the last covered cursor after renewal."""
+    cursor = after_cursor
+    attached = False
+    while through is None or cursor < through:
+        reconnect = False
+        try:
+            async with aclosing(deployed.history.follow_session(session_id, after_cursor=cursor)) as frames:
+                async for frame in frames:
+                    if frame.HasField("entries"):
+                        for entry in frame.entries.entries:
+                            if through is not None and entry.cursor > through:
+                                return
+                            yield entry
+                        cursor = frame.through_cursor
+                    elif frame.HasField("caught_up"):
+                        cursor = frame.through_cursor
+                    elif frame.HasField("reconnect_required"):
+                        reconnect = True
+                        break
+                    if through is not None and cursor >= through:
+                        return
+                    attached = True
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND or attached:
+                raise
+            await asyncio.sleep(0.2)
+            continue
+        if not reconnect:
+            return
 
 
 async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
@@ -58,19 +93,14 @@ async def wait_for_execution_progress(
             "execution.phase": event_pb2.ExecutionProgress.Phase.Name(phase),
         },
     ):
-        events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
-        )
-        try:
-            async for frame in events:
-                event = frame.entry.event
+        async with asyncio.timeout(60), aclosing(follow_history_entries(deployed, session_id)) as entries:
+            async for entry in entries:
+                event = entry.event
                 if event.HasField("execution_progress"):
                     progress = event.execution_progress
                     if progress.kind == kind and progress.phase == phase:
                         return
-            raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
-        finally:
-            events.cancel()
+        raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
 
 
 async def wait_for_turn_status(
@@ -78,19 +108,13 @@ async def wait_for_turn_status(
 ) -> int:
     """Return the terminal event cursor so History checks can wait for this exact turn."""
     with tracer.start_as_current_span("system_test.sampler.turn"):
-        events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=timeout_s
-        )
-        try:
-            frame: sampler_admin_pb2.FollowEventsResponse
-            async for frame in events:
-                event = frame.entry.event
+        async with asyncio.timeout(timeout_s), aclosing(follow_history_entries(deployed, session_id)) as entries:
+            async for entry in entries:
+                event = entry.event
                 if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
                     assert event.turn_completed.status == status, event.turn_completed
-                    return frame.entry.cursor
-            raise TimeoutError(f"Sampler stream ended before turn {turn_id} completed")
-        finally:
-            events.cancel()
+                    return entry.cursor
+        raise TimeoutError(f"History stream ended before turn {turn_id} completed")
 
 
 async def wait_for_folded_turn(

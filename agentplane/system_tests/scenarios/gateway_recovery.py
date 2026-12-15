@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -16,7 +16,6 @@ from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.proto import event_pb2
-from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack, central_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
@@ -25,6 +24,7 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
     assert_single_command_settlement,
+    follow_history_entries,
     get_sampler_session,
     read_thread_entities,
     start_codex_turn,
@@ -58,27 +58,24 @@ def _completed_initialization(
 async def _started_gateway_roll_process(
     deployed: CentralStack, session_id: str, marker: str = "gateway-roll-marker"
 ) -> tuple[int, str, str]:
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id), timeout=10
-    )
-    cursor = 0
+    cursor = (await get_sampler_session(deployed, session_id)).attached.last_cursor
     process_ids = []
     initialize_intents: set[str] = set()
     native_session_id = None
-    async for frame in stream:
-        cursor = frame.entry.cursor
-        boundary = frame.entry.event.boundary_record
-        if boundary.boundary != "executor" or boundary.fragment_count != 1:
-            continue
-        payload = json.loads(boundary.payload)
-        if completed := _completed_initialization(boundary, payload, initialize_intents):
-            native_session_id = completed
-        elif (
-            boundary.direction == "dispatch"
-            and payload.get("method") == "process/start"
-            and marker in json.dumps(payload.get("params"))
-        ):
-            process_ids.append(payload["params"]["processId"])
+    async with asyncio.timeout(10), aclosing(follow_history_entries(deployed, session_id, through=cursor)) as entries:
+        async for entry in entries:
+            boundary = entry.event.boundary_record
+            if boundary.boundary != "executor" or boundary.fragment_count != 1:
+                continue
+            payload = json.loads(boundary.payload)
+            if completed := _completed_initialization(boundary, payload, initialize_intents):
+                native_session_id = completed
+            elif (
+                boundary.direction == "dispatch"
+                and payload.get("method") == "process/start"
+                and marker in json.dumps(payload.get("params"))
+            ):
+                process_ids.append(payload["params"]["processId"])
     (process_id,) = process_ids
     assert native_session_id, "the original native executor session was not journaled"
     return cursor, process_id, native_session_id
@@ -94,14 +91,13 @@ async def _wait_for_native_session(
     timeout_s: float | None = 10,
 ) -> str:
     """Follow beyond the current snapshot. Recovery can journal its result after the read starts."""
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True),
-        timeout=timeout_s,
-    )
     pending: set[str] = set()
-    try:
-        async for frame in stream:
-            boundary = frame.entry.event.boundary_record
+    async with (
+        asyncio.timeout(timeout_s),
+        aclosing(follow_history_entries(deployed, session_id, after_cursor=after_cursor)) as entries,
+    ):
+        async for entry in entries:
+            boundary = entry.event.boundary_record
             if boundary.boundary != "executor" or boundary.fragment_count != 1:
                 continue
             completed = _completed_initialization(
@@ -114,8 +110,6 @@ async def _wait_for_native_session(
                     return completed
             elif completed != original_id:
                 return completed
-    finally:
-        stream.cancel()
     pytest.fail(f"no successful {expect} of native executor session {original_id} after cursor {after_cursor}")
 
 
@@ -157,14 +151,14 @@ async def _wait_for_executor_dispatch_after(
     deployed: CentralStack, session_id: str, cursor: int, process_id: str, call_id: str = "read-live-process"
 ) -> str:
     """Follow the model cell into its delegated write_stdin and blocking process read."""
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=cursor, follow=True), timeout=30
-    )
     model_cell_sent = False
     delegated_read = False
-    try:
-        async for frame in stream:
-            event = frame.entry.event
+    async with (
+        asyncio.timeout(30),
+        aclosing(follow_history_entries(deployed, session_id, after_cursor=cursor)) as entries,
+    ):
+        async for entry in entries:
+            event = entry.event
             if not event.HasField("boundary_record"):
                 continue
             boundary = event.boundary_record
@@ -189,8 +183,6 @@ async def _wait_for_executor_dispatch_after(
                 assert isinstance(correlation_id, str)
                 return correlation_id
         raise TimeoutError("the live process read never reached the executor")
-    finally:
-        stream.cancel()
 
 
 async def follow_code_mode_cell(

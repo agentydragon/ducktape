@@ -403,7 +403,6 @@ class Settings(BaseModel):
         exclude_if=lambda v: v is None,
         description="Pending entries that end a collection window, capped by the export page size. Defaults to 64.",
     )
-    follow_events_page_entries: int | None = Field(default=None, gt=0, le=4096, exclude_if=lambda v: v is None)
     event_block_profile: EventBlockProfile | None = Field(default=None, exclude_if=lambda v: v is None)
     provider_response_header_timeout_seconds: int | None = Field(
         default=None,

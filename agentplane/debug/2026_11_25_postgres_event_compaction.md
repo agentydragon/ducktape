@@ -149,7 +149,7 @@ actual filtered page. No family of unmeasured read frequencies is implicitly ass
 
 ## Sampler sequential read model
 
-Both the History exporter and admin `FollowEvents` read forward from a cursor. For a backlog,
+The History exporter reads forward from a cursor. For a backlog,
 the journal store fetches and decodes each block intersecting each requested page. A block
 straddling two pages is decoded twice, even though only the requested events are returned.
 At the live tail a reader takes whatever is available, often from ordinary rows before they seal;
@@ -193,7 +193,7 @@ These are modeled bytes for a sealed catch-up scan, not measurements of latency,
 I/O or peak heap. Compression sizes here use gzip-1; the deployed APB writer uses zstd-3.
 The sample favors already-blocked sessions. Before changing rollout defaults, compare 16 × 16
 and 64 × 4 on the same zstd backlog, measuring catch-up time, exporter peak memory, and the
-delay before another pending session gets a turn. Include a live follower separately. No
+delay before another pending session gets a turn. Measure live export separately. No
 production mix of catch-up, tailing, or resume offsets is assumed.
 
 ## Can generic blocks capture the large records without parsing the catalog?

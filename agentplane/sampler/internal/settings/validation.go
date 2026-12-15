@@ -136,13 +136,8 @@ func (s Settings) Validate() error {
 	if n := s.ProviderReadBufferBytes; n != nil && (*n < 16 || *n > 1<<20) {
 		return invalidSetting("provider_read_buffer_bytes", "must be between 16 and 1048576")
 	}
-	for name, entries := range map[string]int{
-		"history_export_page_entries": s.ExportPageEntries(),
-		"follow_events_page_entries":  s.FollowPageEntries(),
-	} {
-		if entries < 1 || entries > MaxJournalPageEntries {
-			return invalidSetting(name, fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
-		}
+	if entries := s.ExportPageEntries(); entries < 1 || entries > MaxJournalPageEntries {
+		return invalidSetting("history_export_page_entries", fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
 	}
 	if s.ExportPagesPerTurn() < 1 {
 		return invalidSetting("history_export_pages_per_turn", "must be positive")

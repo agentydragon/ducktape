@@ -82,8 +82,8 @@ admission nor the continuation database.
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 
-`SamplerAdmin` owns `RecoverSession`, `GetSession`, `GetCommand`, `ReadProviderRequest`,
-`FollowEvents` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
+`SamplerAdmin` owns `RecoverSession`, `GetSession`, `GetCommand`, `ReadProviderRequest`
+and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
 `spec.instructions` is the caller's briefing. Callers that expose an additive
@@ -103,7 +103,7 @@ the first model turn starts only after an explicit `SubmitInput`.
 
 `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn` admit durable,
 idempotent commands. A returned admission is not execution completion. `SamplerAdmin.GetCommand`
-exposes command outcomes; `SamplerAdmin.FollowEvents` replays committed evidence.
+exposes command outcomes. History serves evidence after export.
 `SamplerAdmin.GetSession` and `HarnessHost.ListSessions` provide persisted
 inventory without the executor or History. Interrupts target the current turn and bypass ordinary
 queued input while work is running. Compaction preserves standing instructions and opaque provider
@@ -318,8 +318,8 @@ JSON rejection string containing the original failure, `remote_outcome: unknown`
 `automatic_replay: false`, the last observed `after_seq` cursor, process and executor intent IDs,
 where available, and a text view of at most 8 KiB of retained bytes plus an omission marker. Byte counts distinguish
 bytes omitted by the retained head/tail buffer from bytes hidden only in the error view. The complete
-retained bytes are base64 in the `tool` result `BoundaryRecord` found through `SamplerAdmin.FollowEvents`;
-correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
+retained bytes are base64 in the `tool` result `BoundaryRecord` in History after export.
+Correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
 retain their ordinary string messages unless Gateway or scoped Runtime supplies a typed,
 pre-dispatch environment failure. That structured error includes `environment_state` and
 `request_outcome`; a process/read error also retains the observed cursor and output. Large result records use the normal `record_id` and
@@ -948,7 +948,7 @@ Successful sampling and compaction audits retain the terminal response and metad
 embedded `events` array. Their result boundary and individual ordered provider boundaries share the
 intent ID as `correlation_id` within the Session. Read that stream for the provider events; derived
 observations retain exact fragment references in `source_sequences`. Failure diagnostics may retain
-transient event collections. `SamplerAdmin.FollowEvents` and History expose this same compact result shape.
+transient event collections. History exposes this same compact result shape.
 Thread is a lossy display projection; it is not suitable for reconstructing provider continuation.
 Raw records use at most 1 MiB byte fragments with a shared record ID, zero-based fragment index
 and total count. When all fragments are available, concatenating their payloads in index order
@@ -974,7 +974,7 @@ when a peer advances History ahead of it. Gaps and conflicting retained entries 
 
 With `keep_http_bodies_after_export: false`, each captured `provider_wire/received` fragment
 commits in `sampler_http_body` alongside its immutable journal entry. The entry contains the
-SHA-256 digest of the exact fragment payload. Export and authorized `FollowEvents` reads attach
+SHA-256 digest of the exact fragment payload. The exporter attaches
 the verified bytes while available. A digest with an absent payload identifies an unavailable
 fragment. When capture is skipped there is no wire record. Recovery uses the original source links,
 request recipe and parsed observations regardless of byte availability.
