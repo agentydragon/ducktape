@@ -289,3 +289,36 @@ func TestPlacementChangeFencesLiveLease(t *testing.T) {
 		t.Fatalf("new generation lost queued work: %v %v", claimed, err)
 	}
 }
+
+func TestPeerRecoversAttemptAcrossPlacementGeneration(t *testing.T) {
+	ctx := t.Context()
+	s, url := testStoreWithURL(t, 3)
+	peer, _ := connectStore(t, ctx, url)
+	row, err := enqueueWithSession(t, s, ctx, "moving", "original", sandboxUID, input("attempted", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := claimSessionOwner(t, s, row.SessionID)
+	if claimed, err := s.Settle(ctx, row.CommandID, stale, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed == nil {
+		t.Fatalf("claim: %v, %v", claimed, err)
+	}
+	if marked, err := s.MarkDeliveryAttempt(ctx, row.CommandID, stale); err != nil || !marked {
+		t.Fatalf("attempt: %t, %v", marked, err)
+	}
+	// The host name and UID are unchanged. Only the generation distinguishes the attempts.
+	if _, err := peer.DB.ExecContext(ctx, "UPDATE session_placement SET generation=generation+1 WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if settled, err := s.Settle(ctx, row.CommandID, stale, []dispatcherpb.DeliveryState{DeliveringState}, FailedState, "late", nil); err != nil || settled != nil {
+		t.Fatalf("late result committed: %v, %v", settled, err)
+	}
+	expireSessionLease(t, s, stale)
+	next := claimSessionOwner(t, peer, row.SessionID)
+	if recovered, err := peer.RecoverSession(ctx, next); err != nil || !recovered {
+		t.Fatalf("peer recovery: %t, %v", recovered, err)
+	}
+	got, err := peer.GetDispatch(ctx, row.CommandID)
+	if err != nil || got.State != QueueState || !got.DeliveryAttempted {
+		t.Fatalf("lost uncertain delivery: %v, %v", got, err)
+	}
+}
