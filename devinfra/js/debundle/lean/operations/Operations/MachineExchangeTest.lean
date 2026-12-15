@@ -58,6 +58,42 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "mixed" then
+    let [start, seed, spare, alias, extra] := us
+      | throw (IO.userError "unexpected mixed alias schedule")
+    let moved := [start, seed, extra, alias, spare]
+    if (MachineExchange.checkStatic? us moved).isSome then
+      throw (IO.userError "universal literal checker accepted a conditional alias")
+    let some _ := MachineExchange.checkSchedule? us moved 248 left.ready
+      | throw (IO.userError "compositional mixed exchange was unavailable")
+    let some _ := MachineExchange.checkSchedule? moved us 248 left.ready
+      | throw (IO.userError "compositional mixed exchange rejected the reverse script")
+    deliveryAlias left us 34
+    deliveryAlias left moved 34
+
+    let (_, _, spareEnv) := spare
+    let some decoy := spareEnv.vars.lookup "spare"
+      | throw (IO.userError "mixed literal destination was missing")
+    let wrongAlias : LinkedUnit := match alias with
+      | (id, stmt, env) =>
+        (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
+          (name, if name == "seed" then decoy else cell)})
+    let wrongMoved := [start, seed, extra, wrongAlias, spare]
+    if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
+      throw (IO.userError "mixed exchange accepted a changed alias capture")
+
+    let dependencySource := [start, alias, seed, spare, extra]
+    let dependencyTarget := [start, seed, alias, spare, extra]
+    if (MachineExchange.checkSchedule? dependencySource dependencyTarget 248 left.ready).isSome then
+      throw (IO.userError "mixed exchange crossed the alias source initializer")
+
+    let throwingStart : LinkedUnit := match start with
+      | (id, _, env) => (id, .throw (.num 1), env)
+    let throwingSource := [throwingStart, seed, spare, alias, extra]
+    let throwingTarget := [throwingStart, seed, extra, alias, spare]
+    if (MachineExchange.checkSchedule? throwingSource throwingTarget 248 left.ready).isSome then
+      throw (IO.userError "mixed exchange accepted a non-normal reached prefix")
+    return
   if aliasCase then
     let [start, seed, spare, alias] := us | throw (IO.userError "unexpected alias schedule")
     let moved := [start, seed, alias, spare]

@@ -35,6 +35,20 @@ function aliasSource(kind) {
     export const alias = seed;`;
 }
 
+function mixedAliasSource(reordered = false) {
+  const afterSeed = reordered
+    ? ["export const extra = 7;", "export const alias = seed;", "export const spare = 5;"]
+    : ["export const spare = 5;", "export const alias = seed;", "export const extra = 7;"];
+  return `
+    export async function start() {
+      const delta = await Promise.resolve(2);
+      return alias + delta;
+    }
+    export const result = start();
+    export const seed = 32;
+    ${afterSeed.join("\n")}`;
+}
+
 async function observe(file, expected) {
   const api = await import(pathToFileURL(file));
   assert.equal(api.alias, 5);
@@ -101,6 +115,21 @@ test("exchange an initialized alias after suspension", async () => {
   const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
   assert.equal(candidate.alias, 32);
   assert.equal(await candidate.result, 34);
+});
+
+test("compose an initialized alias exchange with an independent literal exchange", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-mixed-"));
+  const entry = path.join(root, "entry.mjs");
+  const reordered = path.join(root, "reordered.mjs");
+  writeFileSync(entry, mixedAliasSource());
+  writeFileSync(reordered, mixedAliasSource(true));
+  const original = await import(pathToFileURL(entry));
+  const candidate = await import(pathToFileURL(reordered));
+  assert.equal(original.alias, 32);
+  assert.equal(candidate.alias, 32);
+  assert.equal(await original.result, 34);
+  assert.equal(await candidate.result, 34);
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "mixed"]);
 });
 
 test("refuse moving the alias ahead of its lexical source", async () => {

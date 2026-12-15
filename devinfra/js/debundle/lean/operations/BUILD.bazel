@@ -2211,6 +2211,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.check?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkReached?",
     ],
     deps = [":operations_machine_exchange"],

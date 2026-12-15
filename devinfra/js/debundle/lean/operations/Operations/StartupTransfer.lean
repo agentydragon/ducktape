@@ -53,7 +53,7 @@ def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
   let us := active pair.before
   let vs := active pair.after
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkReached? us vs n initial
+  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial
   have rootBefore : initial.region = 0 := root
   return ⟨by
     rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
