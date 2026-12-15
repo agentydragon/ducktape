@@ -104,9 +104,10 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
-/-- Keep the runtime's established dispatch name for the modeled Array Iterator
-method while its object identity remains the spec table's intrinsic address. -/
+/-- Use the runtime's established dispatch handles without changing the
+intrinsic addresses used for object identity in the spec realm. -/
 def dispatchIdentity : Id → Id
+  | "%String%" => (IntrinsicIdentity.constructor "String").handle
   | "%ArrayIteratorPrototype.next%" => "ArrayIterator.prototype.next"
   | id => id
 

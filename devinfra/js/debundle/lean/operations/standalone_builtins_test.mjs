@@ -116,3 +116,28 @@ runInNewContext(`
   saved.prototype.constructor = replacement;
   if (({}).constructor !== replacement) throw "stale prototype";
 `);
+
+const convert = `const saved = String;
+  const text = String(42);
+  String = () => "changed";
+  const current = String(42);
+  const original = saved(false);
+  String = saved;
+  if (text !== "42" || current !== "changed" || original !== "false") throw "wrong conversion";
+  export const result = [text, current, original, saved(), saved(undefined)];`;
+split(convert, [0], ["42", "changed", "false", "", "undefined"]);
+
+for (const [expression, native, reason] of [
+  [
+    "new String(42)",
+    'typeof result === "object" && result.valueOf() === "42"',
+    /unimplemented host constructor String/,
+  ],
+  ["String({})", 'result === "[object Object]"', /object is converted to a primitive/],
+]) {
+  const source = `const first = 1; export const result = ${expression};`;
+  execFileSync(process.execPath, ["--input-type=module", "-e", `${source} if (!(${native})) throw "wrong result";`]);
+  const declined = split(source, [0], null);
+  assert.equal(declined.reference.end, "stopped");
+  assert.match(declined.reference.reason, reason);
+}
