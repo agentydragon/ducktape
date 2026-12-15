@@ -1,0 +1,119 @@
+module
+
+public import EsmSplit.CoreJS.MachineFuel
+
+@[expose] public section
+
+namespace CoreJS.Machine.Suspending
+
+variable {W : World} {n m : Nat}
+
+/-- A pause installs the same pair of handlers with the same frames. Both
+settlement and suspension depend only on the result of the activation. -/
+private theorem activation_le (ih : Mono W n m true true) (promise : Addr) (c : Config) :
+    (asyncActivation (run true n) promise c : M W Val) ⊑ asyncActivation (run true m) promise c := by
+  unfold asyncActivation
+  exact M.le_bind (attempt_le (ih.run c)) fun _ => M.le_refl _
+
+private theorem localCall_le (ih : Mono W n m true true) (f : Func) (closed : Env) (receiver : Val)
+    (args : List Val) :
+    (suspendingLocalCall (run true n) f closed receiver args : M W Val) ⊑
+      suspendingLocalCall (run true m) f closed receiver args := by
+  unfold suspendingLocalCall ordinaryCallBody
+  repeat' first | exact activation_le ih _ _ | machine_mono_part ih | mono_step
+
+private theorem dispatch_le (ih : Mono W n m true true) (callee receiver : Val) (args : List Val) :
+    (dispatch true (run true n) (converse true n) callee receiver args : M W Val) ⊑
+      dispatch true (run true m) (converse true m) callee receiver args := by
+  refine M.le_bind (M.le_refl (continuation? callee)) ?_
+  rintro (_ | ⟨frames, promise, rejected⟩)
+  · unfold dispatchCall dispatchCallWithDeferred hostInvoke
+    repeat' first | with_reducible exact localCall_le ih _ _ _ _ | machine_mono_part ih | mono_step
+  · exact activation_le ih promise _
+
+/-- Increasing the step bound preserves every non-fuel result, including
+pauses and activation of a saved continuation by either reaction. -/
+theorem mono : ∀ n m, n ≤ m → Mono W n m true true := by
+  intro n
+  induction n with
+  | zero =>
+    intro m _
+    exact ⟨fun _ _ _ => M.le_outOfFuel _, fun _ _ _ => M.le_outOfFuel _,
+      fun _ _ _ => M.le_outOfFuel _, fun _ => M.le_outOfFuel _⟩
+  | succ n ih =>
+    rintro (_ | m) h
+    · omega
+    have le := Nat.le_of_succ_le_succ h
+    have sim := ih m le
+    exact ⟨fun f receiver args => sim.call_of_dispatch f receiver args
+      (fun g => dispatch_le sim g receiver args), sim.construct_succ, sim.converse_succ, sim.run_succ le⟩
+
+theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
+    (runUnits true n units : M W Unit) ⊑ runUnits true m units := by
+  induction units with
+  | nil => exact M.le_refl _
+  | cons unit rest ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    simp only [runUnits, inRegion, execStmt]
+    repeat' first | exact ih | exact (mono n m le).run _ | mono_step
+
+theorem runJob_le (le : n ≤ m) (job : Job) :
+    (runJob n job : M W Unit) ⊑ runJob m job := by
+  have sim := mono (W := W) n m le
+  cases job with
+  | resolveThenable => exact M.le_refl _
+  | reaction kind capability handler argument =>
+    unfold runJob
+    refine M.le_bind (attempt_le ?_) ?_
+    · cases handler <;> cases kind <;> first | exact sim.call _ _ _ | exact M.le_refl _
+    · intro result
+      cases capability <;> cases result <;> first
+        | exact M.le_refl _
+        | exact M.le_bind (sim.call _ _ _) (fun _ => M.le_refl _)
+
+/-- The job count and the step limit per activation can grow independently.
+New jobs scheduled by a resumption are included in the recursive drain. -/
+theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
+    (drainJobs n i : M W Unit) ⊑ drainJobs m j := by
+  induction i generalizing j with
+  | zero =>
+    intro s
+    cases j with
+    | zero => exact .inr rfl
+    | succ j =>
+      simp only [drainJobs]
+      split
+      · rename_i empty
+        simp [Array.isEmpty_iff.mp empty, Res.le]
+      · exact .inl rfl
+  | succ i ih =>
+    cases j with
+    | zero => omega
+    | succ j =>
+      intro s
+      simp only [drainJobs]
+      split
+      · exact .inr rfl
+      · exact M.le_bind (runJob_le le _) (fun _ => ih (Nat.le_of_succ_le_succ budget)) _
+
+theorem fuel_mono {p : Program} {d : Display} {r : Res W Unit}
+    (done : runProgram true W d n p = r) (nf : r ≠ .fuel) (le : n ≤ m) :
+    runProgram true W d m p = r := by
+  have more : (runProgram true W d n p).le (runProgram true W d m p) :=
+    M.le_bind (M.le_refl (link p)) (fun linked =>
+      M.le_bind (runUnits_le le (unitsOf linked)) (fun _ => drainJobs_le le le)) (initialState W p.regions d)
+  exact (more.resolve_left (fun e => nf (done.symm.trans e))).symm.trans done
+
+/-- An ending of the production runner includes the result of its job drain. -/
+def Ends (w : World) (d : Display) (p : Program) (r : Res w Unit) : Prop :=
+  ∃ n, runProgram true w d n p = r ∧ r ≠ .fuel
+
+theorem Ends.unique {p : Program} {d : Display} {r r' : Res W Unit}
+    (a : Ends W d p r) (b : Ends W d p r') : r = r' := by
+  obtain ⟨n, h, nf⟩ := a
+  obtain ⟨m, h', nf'⟩ := b
+  rw [← fuel_mono h nf (Nat.le_max_left n m), ← fuel_mono h' nf' (Nat.le_max_right n m)]
+
+end CoreJS.Machine.Suspending
+
+end
