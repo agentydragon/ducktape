@@ -322,7 +322,7 @@ spec:
               value: agentydragon
             - name: GITHUB_TOKEN_FILE
               value: /var/run/secrets/github/token
-          image: git.allegedly.works/ducktape-ci/github-graphql-rate-exporter:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
@@ -358,7 +358,7 @@ spec:
               name: github-token
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 65532
         fsGroupChangePolicy: OnRootMismatch
@@ -430,7 +430,7 @@ spec:
               value: agentydragon-agent
             - name: GITHUB_TOKEN_FILE
               value: /var/run/secrets/github/token
-          image: git.allegedly.works/ducktape-ci/github-graphql-rate-exporter:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
@@ -466,7 +466,7 @@ spec:
               name: github-token
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 65532
         fsGroupChangePolicy: OnRootMismatch
