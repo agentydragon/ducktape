@@ -20,8 +20,9 @@ directly. Keep the regression assertions out of the library test.
    or minify the complete upstream entry with a pinned build. An unminified
    companion can help diagnose a failure. Retire the duplicate test once the
    minified case works.
-2. **Check in the YAML.** Authors can consult source maps, upstream code and
-   generated suggestions. Review the resulting `config.yaml` and module specs.
+2. **Write and commit the YAML.** Consult source maps and upstream code to
+   understand the bundle. Write `config.yaml` and the module specs by hand.
+   Do not generate specs from source maps, even as a one-time step.
    Run [Operations](../../operations/README.md#moves-from-authored-selector-ownership)
    on the bundle with `--spec-config`, `--modules-root`, the chunk bindings and
    `--renames=on`. Declare the deployment assumptions. The split must work

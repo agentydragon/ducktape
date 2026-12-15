@@ -61,7 +61,7 @@ of a matcher bug — reduce the range/pattern and establish a supported control 
   isolation or extract, copy, transcribe or inline package code as a fixture.
 - Whole libraries and apps are rungs on the [E2E complexity ladder](lean/integration/library_splits/COMPLEXITY_LADDER.md).
   Follow the [library standard](lean/integration/library_splits/COMPLEXITY_LADDER.md#library-standard):
-  one minified workload per library, checked-in YAML with compact structural
+  one minified workload per library, hand-authored YAML in Git with compact structural
   selectors, and a layout that follows the upstream JS or TS module tree.
   Run the real workload, require a genuine split, load the emitted entry and exercise a small
   public behavior (parse a snippet, draw a rectangle without browser errors). Keep recovery
