@@ -1,5 +1,6 @@
 module
 
+public import Operations.DecisionWorld
 public import Operations.Reference
 import Operations.Graph
 import NativeJs.Input
@@ -14,40 +15,11 @@ namespace D1Denial
 retained writer returns. We compare projections of separately linked programs,
 so neither heap addresses nor renamed function names are compared across runs. -/
 
-inductive Reply where
-  | grant | deny | refuse
-  deriving Repr, DecidableEq
+open DecisionWorld
 
-inductive Phase where
-  | initial
-  | registered (slot : Nat)
-  | calling (slot : Nat)
-  | answered (slot : Nat)
-  | reported (slot : Nat) (value : Float)
+def spec : Spec := ⟨"register", "decide", "report", 7, "refused"⟩
 
-def Reply.answer : Reply → Request
-  | .grant => .done (.prim (.bool true))
-  | .deny => .done (.prim (.bool false))
-  | .refuse => .throw (.prim (.str "refused"))
-
-abbrev protocol (r : Reply) : World where
-  σ := Phase
-  init := .initial
-  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
-  hostRef := fun
-    | .binding "register", s => some (.identity "register", s)
-    | .binding "decide", s => some (.identity "decide", s)
-    | .binding "report", s => some (.identity "report", s)
-    | _, _ => none
-  talk := fun
-    | .host "register" (.prim .undef) [.handle k] false, .initial =>
-      (.done (.prim .undef), .registered k)
-    | .host "decide" (.prim .undef) [.prim (.num 7)] false, .registered k =>
-      (.call (.handle k) (.prim .undef) [.prim (.num 7)], .calling k)
-    | .value (.prim (.num 7)), .calling k => (r.answer, .answered k)
-    | .host "report" (.prim .undef) [.prim (.num n)] false, .answered k =>
-      (.done (.prim .undef), .reported k n)
-    | _, s => (.unknown "unexpected interaction", s)
+abbrev protocol := world spec
 
 def pending {r} (s : State (protocol r)) : Bool :=
   match s.jobs.toList with
@@ -73,7 +45,7 @@ def readback (p : Program) {r} (s t : State (protocol r)) : Option Float := do
 
 def checkpoint {w} (r : Reply) : Res w Unit → Option (State w)
   | .ok () s => if r = .refuse then none else some s
-  | .throw v s => if r = .refuse ∧ v = .str "refused" then some s else none
+  | .throw v s => if r = .refuse ∧ v = .str spec.refusal then some s else none
   | _ => none
 
 def observe (p : Program) (fuel : Nat) (r : Reply) : Option Float := do
@@ -82,7 +54,7 @@ def observe (p : Program) (fuel : Nat) (r : Reply) : Option Float := do
   readback p s t
 
 def ending {w} (r : Reply) (s t : State w) : Res w Unit :=
-  if r = .refuse then .throw (.str "refused") s else .ok () t
+  if r = .refuse then .throw (.str spec.refusal) s else .ok () t
 
 /-- On a synchronous exception the production machine returns the undrained
 state. Only the explicit host checkpoint below runs the pending observer then. -/
@@ -146,6 +118,7 @@ end D1Denial
 end
 
 open CoreJS EsmSplit.Approaches.Operations D1Denial
+open EsmSplit.Approaches.Operations.DecisionWorld
 
 private def loadFiles (root : System.FilePath) (names : List String) : IO Program := do
   let mut input : GraphInput := {}
