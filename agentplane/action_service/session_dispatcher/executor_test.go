@@ -239,7 +239,6 @@ func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	}{
 		{"live target Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}}, true},
 		{"deleting Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}, DeletionTimestamp: timestamppb.Now()}, false},
-		{"different namespace", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "other", Name: executionName, Uid: executionUID}}, false},
 		{"same-name successor", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: "successor-uid"}}, false},
 		{"absent Identity", nil, false},
 	} {

@@ -24,13 +24,7 @@ from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
 
 
 def _environment(
-    name: str,
-    uid: str,
-    *,
-    ready: bool,
-    operating_mode: str = "OPERATING_MODE_RUNNING",
-    namespace: str = "test",
-    pod_uid: str | None = None,
+    name: str, uid: str, *, ready: bool, operating_mode: str = "OPERATING_MODE_RUNNING", pod_uid: str | None = None
 ) -> environment_service_pb2.EnvironmentDescriptor:
     view = environment_service_pb2.EnvironmentDescriptor(
         name=name,
@@ -49,7 +43,7 @@ def _environment(
     )
     if pod_uid is not None:
         view.kubernetes_diagnostics.pod.CopyFrom(
-            environment_service_pb2.EnvironmentPod(name=f"virt-launcher-{name}", namespace=namespace, uid=pod_uid)
+            environment_service_pb2.EnvironmentPod(name=f"virt-launcher-{name}", namespace="test", uid=pod_uid)
         )
     return view
 
@@ -66,7 +60,7 @@ def _bind_runner_kind(view: environment_service_pb2.EnvironmentDescriptor, kind:
 
 
 def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
-    return identity_pb2.EnvironmentTarget(namespace="test", name=name, uid=uid)
+    return identity_pb2.EnvironmentTarget(name=name, uid=uid)
 
 
 def _create_targets(client: Client, *names: str) -> list[identity_pb2.EnvironmentTarget]:
@@ -138,12 +132,7 @@ async def test_readiness_waits_for_a_later_ready_snapshot() -> None:
         "readiness-test", uid, ready=True, operating_mode="OPERATING_MODE_SUSPENDED"
     )
 
-    client.sandbox_snapshots.return_value = _inventory(
-        [_environment("readiness-test", uid, ready=True, namespace="other-test-namespace")],
-        [suspended_ready_condition],
-        [not_ready],
-        [ready],
-    )
+    client.sandbox_snapshots.return_value = _inventory([suspended_ready_condition], [not_ready], [ready])
 
     assert await app_sandbox.wait_until_running(client, ready) is ready
 
@@ -164,7 +153,7 @@ async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
     client = create_autospec(Client, instance=True)
     expected_uid = str(uuid4())
     replacement = _environment("readiness-test", str(uuid4()), ready=True)
-    expected = identity_pb2.EnvironmentTarget(namespace="test", name="readiness-test", uid=expected_uid)
+    expected = identity_pb2.EnvironmentTarget(name="readiness-test", uid=expected_uid)
 
     client.sandbox_snapshots.return_value = _inventory([replacement])
 
@@ -216,15 +205,14 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         nonlocal closed, deletion_observed
         try:
-            for name, namespace, mode in [
-                ("owned-test-sandbox", "test", "OPERATING_MODE_RUNNING"),
-                ("owned-test-sandbox", "other-test-namespace", "OPERATING_MODE_SUSPENDED"),
-                ("owned-test-sandbox", "test", "OPERATING_MODE_SUSPENDED"),
+            for name, mode in [
+                ("owned-test-sandbox", "OPERATING_MODE_RUNNING"),
+                ("owned-test-sandbox", "OPERATING_MODE_SUSPENDED"),
             ]:
                 client.delete_sandbox.assert_not_awaited()
-                yield [_environment(name, uid, ready=False, operating_mode=mode, namespace=namespace)]
+                yield [_environment(name, uid, ready=False, operating_mode=mode)]
             client.delete_sandbox.assert_awaited_once_with(
-                identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
+                identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)
             )
             deletion_observed = True
             yield []
@@ -242,13 +230,9 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
     assert cast(AsyncMock, cluster.kubectl).await_count == 2
 
     assert client.mock_calls == [
-        call.suspend_sandbox(
-            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
-        ),
+        call.suspend_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
         call.sandbox_snapshots(),
-        call.delete_sandbox(
-            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
-        ),
+        call.delete_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
     ]
     assert closed
     assert deletion_observed

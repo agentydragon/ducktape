@@ -41,7 +41,7 @@ CALENDAR_URL = "https://calendar.google.com/calendar?cid=ZmFjaWxpdGllc0BleGFtcGx
 
 CALENDAR_LOCAL_RANGE = "Mon, Nov 23, 2026 · 5:00 PM \u2013 5:30 PM"
 
-EXAMPLE_ENVIRONMENT = {"name": "review-box", "namespace": "agentplane", "uid": "environment-1"}
+EXAMPLE_ENVIRONMENT = {"name": "review-box", "uid": "environment-1"}
 
 EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001"
 
@@ -49,7 +49,7 @@ EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002"
 
 COMPACT_SCOPED_READS = {
     "environments.list": ("Up to 12 environments",),
-    "environments.get": ("review-box", "agentplane", "UID environment-1"),
+    "environments.get": ("review-box", "UID environment-1"),
     "tana.read_node": ("Plan review", "Include descendants"),
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),
@@ -354,11 +354,11 @@ class ActionPresentationCases:
         await expect(pending).to_contain_text("Check the exact call before approving.")
         await _expect_live_preview(pending, example)
         if example.key == "sessions.change_model":
-            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(EXAMPLE_ENVIRONMENT["name"])
             await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
             await expect(pending).to_contain_text(f"Use {example.arguments['model']} for future turns")
         elif example.key == "sessions.change_reasoning_effort":
-            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(EXAMPLE_ENVIRONMENT["name"])
             await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
             await expect(pending).to_contain_text(
                 f"Set reasoning effort to {example.arguments['effort']} for future turns"

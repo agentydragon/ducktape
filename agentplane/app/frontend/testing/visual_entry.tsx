@@ -658,7 +658,7 @@ function autosuspendStarting(): void {
       name: "starting-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-000000000077",
       executionAccount: create(ServiceAccountIdentitySchema, {
-        account: { namespace: ready.executionAccount!.account!.namespace, name: "starting-sandbox" },
+        account: { namespace: "agentplane-visual", name: "starting-sandbox" },
         uid: "starting-account",
       }),
       observedState: {

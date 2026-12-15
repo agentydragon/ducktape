@@ -141,9 +141,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
     assert target["name"] == name
     deleted = False
     try:
-        environment_target = identity_pb2.EnvironmentTarget(
-            namespace=cluster.namespace, name=target["name"], uid=target["uid"]
-        )
+        environment_target = identity_pb2.EnvironmentTarget(name=target["name"], uid=target["uid"])
         view = await wait_until_running(client, environment_target)
         assert view.uid == target["uid"]
         assert view.identity_name == name
@@ -168,7 +166,6 @@ async def launcher_drives_only_the_sandbox_it_launched(
                 "--json",
                 "environments",
                 "get",
-                environment_target.namespace,
                 name,
                 target["uid"],
                 container=ENVIRONMENT_RUNTIME_CONTAINER,

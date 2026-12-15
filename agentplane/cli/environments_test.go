@@ -112,7 +112,7 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 		{name: "empty", flags: []string{"--resume-token="}, diagnostic: "--resume-token must not be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1"}, tc.flags...)
+			args := append([]string{"environments", "resume", "sandbox-one", "sandbox-uid-1"}, tc.flags...)
 			code, stdout, stderr := invoke(nil, args...)
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.diagnostic) {
 				t.Fatalf("resume with %s token: exit %d stdout %q stderr %q", tc.name, code, stdout, stderr)
@@ -132,7 +132,7 @@ func TestResumeRejectsWrongNameBeforeWriting(t *testing.T) {
 func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 	if code != 0 || stderr != "" {
 		t.Fatalf("resume: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
@@ -235,7 +235,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 			fixture := &environmentFixture{resumeErr: resumeStatus.Err()}
-			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 			onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 			if code != tc.wantExit || stdout != "" {
 				t.Fatalf("exit %d stdout %q stderr %q, want exit %d", code, stdout, stderr, tc.wantExit)
@@ -266,7 +266,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
 	if code != 0 || stderr != "" {
 		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
@@ -289,7 +289,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
+			code, _, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -313,7 +313,7 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
 			}
-			code, stdout, stderr := invoke(env, "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
+			code, stdout, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}

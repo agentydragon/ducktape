@@ -338,7 +338,7 @@ describe("service worker notifications", () => {
   });
 
   const pageToken = "opaque-token";
-  const target = { namespace: "test", name: "box", uid: "uid-1" };
+  const target = { name: "box", uid: "uid-1" };
   it.each<{
     group: string;
     name: string;
@@ -353,7 +353,7 @@ describe("service worker notifications", () => {
       profile: "inventory",
       input: { target },
       change: { target: { ...target, other: true } },
-      scope: "test/box · UID uid-1",
+      scope: "box · UID uid-1",
     },
     {
       group: "environments",

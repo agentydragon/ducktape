@@ -101,7 +101,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("caller inventory = %s, want empty inventory: %v", data, err)
 	}
 
-	target := map[string]string{"namespace": created.Namespace, "name": created.Name, "uid": created.Uid}
+	target := map[string]string{"name": created.Name, "uid": created.Uid}
 	assertForeignEnvironmentHidden(t, delegationTool(t, ctx, session, "environments__get", map[string]any{"target": target}))
 	sessionID := uuid.NewString()
 	assertForeignEnvironmentHidden(t, delegationTool(t, ctx, session, "sessions__create", map[string]any{

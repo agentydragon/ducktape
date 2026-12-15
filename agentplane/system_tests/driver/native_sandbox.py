@@ -58,10 +58,6 @@ async def native_sandbox_scope(
         sandboxes_released = False
 
         async def release(target: identity_pb2.EnvironmentTarget) -> None:
-            if target.namespace != cluster.namespace:
-                raise RuntimeError(
-                    f"EnvironmentService target {target.namespace}/{target.name} is outside this fixture"
-                )
             await delete_sandbox(platform.environment, target)
 
         async def release_owned(
@@ -85,8 +81,6 @@ async def native_sandbox_scope(
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.
             remember_sandbox(owned, target)
-            if target.namespace != cluster.namespace:
-                raise RuntimeError(f"EnvironmentService created {target.namespace}/{target.name} outside this fixture")
 
             async def delete_identity(
                 _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None

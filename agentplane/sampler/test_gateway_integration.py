@@ -621,7 +621,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         ) as actions,
         sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager,
     ):
-        target = MessageToDict(sandbox.destination.target)
+        target = {"name": sandbox.destination.target.name, "uid": sandbox.destination.target.uid}
         instructions = "Standing child instruction: include the marker from the request."
         await manager.create_policy_set(
             "parent-actions",
