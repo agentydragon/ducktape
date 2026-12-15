@@ -12,10 +12,16 @@ from pydantic import AnyHttpUrl
 from agentplane.app.action_federation_settings import ActionFederationSettings
 from agentplane.app.presets import SandboxPreset, ThreadPreset
 from agentplane.app.sandbox_models import NewSandboxDefaults
-from agentplane.app.settings import FrontendConfig, LangfuseSearchSettings, Settings, TraceSearchSettings
+from agentplane.app.settings import (
+    FrontendConfig,
+    HeadlampSettings,
+    LangfuseSearchSettings,
+    Settings,
+    TraceSearchSettings,
+)
 from agentplane.env.runtime.harness import Harness
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
-from cluster.cdk8s import agent_access_profiles
+from cluster.cdk8s import agent_access_profiles, headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
@@ -134,6 +140,7 @@ def config(
                     "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
                 ),
             ),
+            headlamp=HeadlampSettings(base_url=AnyHttpUrl(headlamp.BASE_URL), cluster_name=headlamp.CLUSTER_NAME),
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:

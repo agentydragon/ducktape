@@ -7427,6 +7427,9 @@ data:
         session_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id
         sandbox_identity_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity
         sandbox_identity_uid_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid
+      headlamp:
+        base_url: https://headlamp.allegedly.works/
+        cluster_name: main
     egress_admin_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/egress-proxy
