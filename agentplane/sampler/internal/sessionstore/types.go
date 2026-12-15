@@ -190,7 +190,11 @@ func (pending PendingIntent) Validate() error {
 // Session stores the immutable launch request plus the event and command cursors.
 type Session struct {
 	// Non-nil only on a transaction-local session during provider evidence writes.
-	pendingJournal    [][]byte
+	pendingJournal [][]byte
+
+	// Coalesces recoveries until a normal turn completes, including across ownership changes.
+	awaitingNativeRecoveryTurn bool
+
 	ID                string
 	ConversationID    string
 	OwnerKey          string

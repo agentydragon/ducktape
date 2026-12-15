@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -1069,7 +1070,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
-	for _, id := range []string{"uncertain-turn", "queued-after-recovery"} {
+	for _, id := range []string{"uncertain-turn", "queued-after-recovery", "successful-turn", "ordinary-turn"} {
 		admitInput(t, store, session.ID, id, id)
 	}
 	active, err := store.NextCommand(t.Context(), owner, session.ID)
@@ -1096,10 +1097,38 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commandID := active.ID
-	if err := store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.UnknownEffectError{Reason: "native execution outcome is unknown"}); err != nil {
+	if err := store.CellResult(t.Context(), owner, "fixture-cell", executionstate.CellLive); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.RegisterProcess(t.Context(), owner, "fixture-process", false); err != nil {
+		t.Fatal(err)
+	}
+	commandID := active.ID
+	failure := &protocol.UnknownEffectError{Reason: "native execution outcome is unknown"}
+	rollback := errors.New("rollback fixture")
+	err = store.transaction(t.Context(), "sampler.test_recovery_rollback", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwner(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		active, err := lockSessionForConversation(ctx, tx, session.ID, conversation.ID)
+		if err != nil {
+			return err
+		}
+		if err := store.settleFailure(ctx, tx, conversation, active, &commandID, failure); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("recovery rollback: %v", err)
+	}
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{})
+	if err := store.FailExecution(t.Context(), owner, session.ID, &commandID, failure); err != nil {
+		t.Fatal(err)
+	}
+	stats := samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 3, AbandonedCells: 1, AbandonedProcesses: 1}
+	assertRecoveryStats(t, store, stats)
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "not replayed")
 	result, err := intentResultForDB(t, store, intentID)
 	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
@@ -1141,6 +1170,31 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	}
 	if _, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"}); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("old owner was not fenced after automatic recovery: %v", err)
+	}
+	if err := store.FinishCommand(t.Context(), newOwner, session.ID, command.ID, TurnInterrupted); err != nil {
+		t.Fatal(err)
+	}
+	assertRecoveryStats(t, store, stats)
+	for _, id := range []string{"successful-turn", "ordinary-turn"} {
+		next, err := store.NextCommand(t.Context(), newOwner, session.ID)
+		if err != nil || next == nil || next.ID != id {
+			t.Fatalf("next command=%v err=%v, want %q", next, err, id)
+		}
+		for range 2 {
+			if err := store.FinishCommand(t.Context(), newOwner, session.ID, id, TurnDone); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stats.SuccessfulTurns = 1
+		assertRecoveryStats(t, store, stats)
+	}
+}
+
+func assertRecoveryStats(t *testing.T, store *Store, want samplermetrics.RecoveryStats) {
+	t.Helper()
+	got, err := store.RecoveryStats(t.Context())
+	if err != nil || got != want {
+		t.Fatalf("recovery stats=%+v err=%v, want %+v", got, err, want)
 	}
 }
 
@@ -2173,6 +2227,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 	if err := store.FinishCommand(t.Context(), owner, session.ID, active.ID, TurnEffectsUnknown); err != nil {
 		t.Fatal(err)
 	}
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 1})
 	settled, err := store.GetCommand(t.Context(), session.ID, active.ID)
 	if err != nil || settled.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
 		t.Fatalf("unknown execution command outcome=%+v err=%v", settled, err)
@@ -2761,6 +2816,7 @@ func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
 func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
 	store, session, _ := claimedSession(t)
 	seedLegacyBlock(t, store, session)
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{BlockedSessions: 1})
 	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
 	if err != nil || !blocked.Blocked {
 		t.Fatalf("blocked=%+v err=%v", blocked, err)
@@ -2770,4 +2826,5 @@ func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
 	if err != nil || recovered.Blocked {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{})
 }

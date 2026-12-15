@@ -438,6 +438,12 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 			turnStatus := eventpb.TurnStatus_TURN_STATUS_INTERRUPTED
 			if result == TurnDone {
 				turnStatus = eventpb.TurnStatus_TURN_STATUS_COMPLETED
+				if session.awaitingNativeRecoveryTurn {
+					if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET successful_turns=successful_turns+1`); err != nil {
+						return err
+					}
+					session.awaitingNativeRecoveryTurn = false
+				}
 			}
 			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{
 				TurnCompleted: &eventpb.TurnCompleted{TurnId: commandID, Status: turnStatus, InterruptedByCommandId: interruptID},

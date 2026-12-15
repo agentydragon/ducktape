@@ -400,4 +400,28 @@ def build_dashboard() -> dashboard.Dashboard:
         slot=13,
         stacked=True,
     )
+    result.chart(
+        44,
+        "Automatic native recovery",
+        "short",
+        "Cumulative committed recoveries after uncertain native execution. Follow-up counts the first successful turn "
+        "in a Session after one or more recoveries. Each series is shared across replicas.",
+        (f"max(sampler_native_recoveries_total{{{_JOB}}})", "Recoveries"),
+        (f"max(sampler_native_recovery_successful_turns_total{{{_JOB}}})", "First successful turn"),
+    )
+    result.chart(
+        45,
+        "Abandonments during native recovery",
+        "short",
+        "Cumulative records retired during automatic native recovery. One operation can have an intent and a handle. "
+        "The remote outcome may still be unknown.",
+        (f"max by (kind) (sampler_native_recovery_abandonments_total{{{_JOB}}})", "{{kind}}"),
+    )
+    result.chart(
+        46,
+        "Blocked Sampler Sessions",
+        "short",
+        "Current Sessions marked blocked in the shared database, including blocks predating automatic native recovery.",
+        (f"max(sampler_blocked_sessions{{{_JOB}}})", "Blocked Sessions"),
+    )
     return result.build()
