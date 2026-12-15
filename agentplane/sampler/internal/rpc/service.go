@@ -81,6 +81,8 @@ func samplerError(ctx context.Context, err error) error {
 		return nil
 	}
 	switch {
+	case errors.Is(err, sessionstore.ErrJournalDataLoss):
+		return status.Error(codes.DataLoss, err.Error())
 	case errors.Is(err, sessionstore.ErrForbidden):
 		return status.Error(codes.PermissionDenied, "session access refused")
 	case errors.Is(err, sessionstore.ErrConflict):

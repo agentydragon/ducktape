@@ -47,9 +47,11 @@ func samplerJournal(ctx context.Context, binding *ingresspb.SamplerJournalBindin
 func maintenanceError(ctx context.Context, id uuid.UUID, err error) error {
 	switch {
 	case errors.Is(err, storage.ErrInvalidArgument):
-		return status.Error(codes.InvalidArgument, "invalid Sampler journal binding or digest page")
+		return status.Error(codes.InvalidArgument, "invalid Sampler journal binding or page")
 	case errors.Is(err, storage.ErrWriterMismatch), errors.Is(err, storage.ErrNotFound):
 		return status.Error(codes.PermissionDenied, "no matching retained Sampler journal")
+	case errors.Is(err, storage.ErrJournalDataLoss):
+		return status.Error(codes.DataLoss, err.Error())
 	case errors.Is(err, storage.ErrConflict):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
@@ -100,4 +102,22 @@ func (s *SamplerJournalRetention) ProtectPrefix(ctx context.Context, req *ingres
 	return &ingresspb.ProtectPrefixResponse{
 		Protection: protection(req.Binding, journal.Writer, p), After: req.After, VerifiedThrough: verified,
 	}, nil
+}
+
+func (s *SamplerJournalRetention) ReadProtectedJournal(ctx context.Context, req *ingresspb.ReadProtectedJournalRequest) (*ingresspb.ReadProtectedJournalResponse, error) {
+	journal, err := samplerJournal(ctx, req.GetBinding())
+	if err != nil {
+		return nil, err
+	}
+	storeID, err := uuid.Parse(req.GetStoreId())
+	if err != nil || storeID.String() != req.GetStoreId() {
+		return nil, status.Error(codes.InvalidArgument, "the History store ID must be a canonical UUID")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.RequestTimeout)
+	defer cancel()
+	entries, err := s.History.ReadProtectedJournal(ctx, journal, storeID, req.GetAfter(), req.GetThrough(), int(req.GetMaxEntries()))
+	if err != nil {
+		return nil, maintenanceError(ctx, journal.SessionID, err)
+	}
+	return &ingresspb.ReadProtectedJournalResponse{Entries: entries}, nil
 }

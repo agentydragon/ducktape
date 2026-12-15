@@ -128,6 +128,14 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		}
 		defer registration.Unregister()
 	}
+	var protectedJournal *historyexport.ProtectedJournalReader
+	if settings.HistoryTLS.UsesSVID() {
+		protectedJournal, err = historyexport.OpenProtectedJournalReader(settings.HistoryTarget, settings.HistoryTLS, settings.HistoryExportTimeout())
+		if err != nil {
+			return atStartupStage("history_protected_journal_client", err)
+		}
+		defer protectedJournal.Close()
+	}
 	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
@@ -147,7 +155,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
 		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
-		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
+		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler, ProtectedJournal: protectedJournal})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
 	}
 	healthServer := health.NewServer()

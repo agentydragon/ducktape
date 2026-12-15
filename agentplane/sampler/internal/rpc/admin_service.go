@@ -7,6 +7,7 @@ import (
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"google.golang.org/grpc"
 )
@@ -15,6 +16,7 @@ import (
 type SamplerAdmin struct {
 	sampleradminpb.UnimplementedSamplerAdminServer
 	Sampler
+	ProtectedJournal *historyexport.ProtectedJournalReader
 }
 
 func (s *SamplerAdmin) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
@@ -114,16 +116,19 @@ func (s *SamplerAdmin) FollowEvents(r *sampleradminpb.FollowEventsRequest, strea
 			cancel()
 			return err
 		}
-		if _, err = s.Store.GetSession(ctx, r.GetSessionId(), principal); err != nil {
+		limit := s.Settings.FollowPageEntries()
+		entries, history, err := s.Store.FollowEventsPage(ctx, r.GetSessionId(), principal, cursor, limit)
+		if err != nil {
 			mapped := samplerError(ctx, err)
 			cancel()
 			return mapped
 		}
-		entries, err := s.Store.Events(ctx, r.GetSessionId(), cursor, s.Settings.FollowPageEntries())
-		mapped := samplerError(ctx, err)
+		if history != nil {
+			entries, err = s.ProtectedJournal.Read(ctx, history, cursor, limit)
+		}
 		cancel()
 		if err != nil {
-			return mapped
+			return err
 		}
 		for _, entry := range entries {
 			if err := stream.Send(&sampleradminpb.FollowEventsResponse{Entry: entry}); err != nil {

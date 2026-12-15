@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 )
 
@@ -31,11 +33,11 @@ type Protection struct {
 // SamplerJournalStatus checks the retained binding in one snapshot, even if the
 // original Identity has retired. No maintenance lookup may call bindWriter.
 func (s *Store) SamplerJournalStatus(ctx context.Context, journal SamplerJournal) (Protection, error) {
-	return s.samplerJournal(ctx, nil, journal)
+	return s.samplerJournal(ctx, nil, journal, false)
 }
 
-// A non-nil transaction takes the same Session lock as Append and maintenance.
-func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal) (Protection, error) {
+// lock takes the same Session lock as Append and maintenance.
+func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal, lock bool) (Protection, error) {
 	if !s.isSamplerWriter(j.Writer) || s.readScope != nil {
 		return Protection{}, ErrWriterMismatch
 	}
@@ -49,6 +51,8 @@ func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal
 	read := s.db.QueryRowContext
 	if tx != nil {
 		read = tx.QueryRowContext
+	}
+	if lock {
 		query += " FOR UPDATE"
 	}
 	var row historyRow
@@ -80,7 +84,7 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 	var verified uint64
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.protect_prefix", func(tx *sql.Tx) error {
 		var err error
-		p, err = s.samplerJournal(ctx, tx, j)
+		p, err = s.samplerJournal(ctx, tx, j, true)
 		if err != nil {
 			return err
 		}
@@ -102,12 +106,8 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 }
 
 func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, through uint64, digests [][]byte) (uint64, error) {
-	// A tombstone is disqualifying even if a faulty repair left a payload too.
-	err := tx.QueryRowContext(ctx, `SELECT LEAST($3::bigint, min(first_cursor)-1) FROM (
-		SELECT first_cursor FROM session_event_settled_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
-		UNION ALL
-		SELECT first_cursor FROM session_event_removed_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
-	) gaps`, j.SessionID, after, through).Scan(&through)
+	var err error
+	through, err = originalThrough(ctx, tx, j.SessionID, after, through)
 	if err != nil {
 		return 0, err
 	}
@@ -133,8 +133,7 @@ func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, thro
 	for i, entry := range entries {
 		// Inline diagnostics are eligible for a later destructive policy change.
 		// Only protect the immutable journal representation after detachment.
-		if entry.GetEvent() == nil || entry.GetOrigin().GetSourceId() != j.Source ||
-			entry.GetOrigin().GetSequence() != entry.Cursor || len(httpBodyBoundary(entry).GetPayload()) != 0 {
+		if !originalSamplerEntry(entry, j.Source) {
 			break
 		}
 		digest, err := journalproof.DigestV1(entry)
@@ -147,4 +146,96 @@ func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, thro
 		verified = entry.Cursor
 	}
 	return verified, nil
+}
+
+func originalSamplerEntry(entry *eventlogpb.EventEntry, source string) bool {
+	return entry.GetEvent() != nil && entry.GetOrigin().GetSourceId() == source &&
+		entry.GetOrigin().GetSequence() == entry.GetCursor() && len(httpBodyBoundary(entry).GetPayload()) == 0
+}
+
+func originalThrough(ctx context.Context, tx *sql.Tx, id uuid.UUID, after, through uint64) (uint64, error) {
+	// A tombstone is disqualifying even if a faulty repair left a payload too.
+	err := tx.QueryRowContext(ctx, `SELECT LEAST($3::bigint, min(first_cursor)-1) FROM (
+		SELECT first_cursor FROM session_event_settled_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
+		UNION ALL
+		SELECT first_cursor FROM session_event_removed_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
+	) gaps`, id, after, through).Scan(&through)
+	return through, err
+}
+
+var ErrJournalDataLoss = errors.New("protected Sampler journal data loss")
+
+// ReadProtectedJournal reads the protected prefix in one snapshot across
+// concurrent compaction and protection updates.
+func (s *Store) ReadProtectedJournal(ctx context.Context, j SamplerJournal, storeID uuid.UUID, after, through uint64, limit int) ([]*eventlogpb.EventEntry, error) {
+	if storeID == uuid.Nil || through <= after || through > math.MaxInt64 || limit <= 0 || limit > eventblock.MaxEntries {
+		return nil, ErrInvalidArgument
+	}
+	var entries []*eventlogpb.EventEntry
+	err := postgres.NamedTransaction(ctx, s.db, postgres.SnapshotOptions(), "history.read_protected_journal", func(tx *sql.Tx) error {
+		p, err := s.samplerJournal(ctx, tx, j, false)
+		if err != nil {
+			return err
+		}
+		if p.StoreID != storeID {
+			return fmt.Errorf("%w: History store UUID changed", ErrJournalDataLoss)
+		}
+		if p.Cursor < through || p.ProtectedThrough < through {
+			return fmt.Errorf("%w: requested through %d, History committed through %d and protects through %d",
+				ErrJournalDataLoss, through, p.Cursor, p.ProtectedThrough)
+		}
+		entries, err = readProtectedEntries(ctx, tx, j, after, min(through, after+uint64(limit)))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func readProtectedEntries(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, through uint64) ([]*eventlogpb.EventEntry, error) {
+	original, err := originalThrough(ctx, tx, j.SessionID, after, through)
+	if err != nil {
+		return nil, err
+	}
+	if original < through {
+		return nil, fmt.Errorf("%w: settlement or removal intersects cursors %d–%d", ErrJournalDataLoss, after+1, through)
+	}
+	count := int(through - after)
+	refs, err := eventReferences(ctx, tx, j.SessionID, after, through, nil, count+1, false)
+	if errors.Is(err, errEventStorageCorrupt) {
+		return nil, fmt.Errorf("%w: %v", ErrJournalDataLoss, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var size int
+	for i := range count {
+		cursor := after + uint64(i) + 1
+		if i >= len(refs) || refs[i].cursor != cursor || (i+1 < len(refs) && refs[i+1].cursor == cursor) {
+			return nil, fmt.Errorf("%w: missing or overlapping entry at cursor %d", ErrJournalDataLoss, cursor)
+		}
+		ref := refs[i]
+		if ref.size <= 0 || ref.size > eventblock.MaxBytes {
+			return nil, fmt.Errorf("%w: invalid protected entry size at cursor %d", ErrJournalDataLoss, cursor)
+		}
+		if ref.size > eventblock.MaxBytes-size {
+			refs = refs[:i]
+			break
+		}
+		size += ref.size
+	}
+	entries, err := loadEntries(ctx, tx, j.SessionID, refs)
+	if errors.Is(err, errEventStorageCorrupt) {
+		return nil, fmt.Errorf("%w: %v", ErrJournalDataLoss, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !originalSamplerEntry(entry, j.Source) {
+			return nil, fmt.Errorf("%w: invalid original entry at cursor %d", ErrJournalDataLoss, entry.GetCursor())
+		}
+	}
+	return entries, nil
 }

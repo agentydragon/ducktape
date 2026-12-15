@@ -152,6 +152,13 @@ still qualifies. These calls cannot bind a writer, authorize a push or reopen a 
 3. History commits any advance before replying. Only the range `(after, verified_through]`
    matched this request. The durable watermark may be higher after a concurrent call.
    Retry the same page after a lost reply. An empty verified range gives no new proof.
+4. `ReadProtectedJournal` serves the original entries from an existing protection. It checks that
+   the pinned store UUID, writer and Session binding match and that both the committed and
+   protected cursors cover the whole requested prefix. Each reply contains a consecutive page
+   starting at `after+1`, bounded by 256 entries and 8 MiB of indexed entry bytes. A gap, settlement
+   or removal in the requested page is a data-loss error. Optional detached HTTP diagnostic
+   payloads follow their independent retention policy. Reads remain available with proof issuance
+   disabled and are independent of the public History read API.
 
 Append and historical settlement retain the entire item if settlement would delete a
 protected delta or linked frame. The database also rejects removal and settlement ranges

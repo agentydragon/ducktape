@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "retentiontest",
+    testonly = True,
+    srcs = ["retentiontest.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/history_service/testing/retentiontest",
+    visibility = ["//agentplane/sampler/internal/rpc:__pkg__"],
+    deps = [
+        "//agentplane/history_service/api/ingress:session_ingress_go_proto",
+        "//agentplane/history_service/internal/ingress",
+        "//agentplane/history_service/internal/storage",
+        "//agentplane/history_service/testing:integration_migrations",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/proto:event_log_go_proto",
+        "//agentplane/testing/grpcserver",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

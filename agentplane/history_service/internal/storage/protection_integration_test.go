@@ -104,6 +104,15 @@ func TestProtectPrefixRetriesAfterRepackingAndLostReply(t *testing.T) {
 			t.Fatalf("after %d = %+v, verified %d, err %v", page.after, p, verified, err)
 		}
 	}
+	for after := uint64(0); after < uint64(len(events)); {
+		page, err := restarted.ReadProtectedJournal(ctx, journal, storeID, after, uint64(len(events)), 17)
+		if err != nil || len(page) == 0 {
+			t.Fatalf("read protected page after %d: %d entries, err %v", after, len(page), err)
+		}
+		next := after + uint64(len(page))
+		assertEntries(t, page, events[after:next]...)
+		after = next
+	}
 	assertEntries(t, readPage(t, store, journal.SessionID, 0, 128).Entries, events...)
 }
 

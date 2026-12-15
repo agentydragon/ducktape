@@ -234,6 +234,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
 		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
 		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_ReadProtectedJournal_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}

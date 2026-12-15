@@ -10,6 +10,11 @@ operation.
 
 Use the `SamplerAdmin` API for `GetSession`, `GetCommand`, `FollowEvents`, `ReadProviderRequest` and
 `RecoverSession`. Its caller must be listed separately in `admin_service_callers`.
+`FollowEvents` reads reclaimed cursors from the bound History store and continues into the local
+journal using the same cursor. If History is unavailable, retry from the last cursor received.
+Reads starting at or beyond the reclaimed cursor use the local journal. A `DATA_LOSS` error for
+reclaimed cursors means the promised evidence could not be served. Record the Session ID and
+cursor range for recovery.
 
 ## Investigate a PostgreSQL lock wait
 

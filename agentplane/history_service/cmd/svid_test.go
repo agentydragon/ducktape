@@ -400,6 +400,11 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		if _, err := protect(wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("protect %s: %v, want PermissionDenied", name, err)
 		}
+		if _, err := retention.ReadProtectedJournal(ctx, &session_ingresspb.ReadProtectedJournalRequest{
+			Binding: binding(wrong), StoreId: initial.GetStoreId(), Through: 1, MaxEntries: 1,
+		}); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("read %s: %v, want PermissionDenied", name, err)
+		}
 		if _, err := retention.GetProtection(ctx, binding(wrong)); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("status %s: %v, want PermissionDenied", name, err)
 		}

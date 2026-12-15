@@ -15,6 +15,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var errEventStorageCorrupt = errors.New("invalid History event storage")
+
 type eventReference struct {
 	cursor uint64
 	kind   historypb.EventKind
@@ -135,7 +137,7 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 			return nil, err
 		}
 		if len(cursors) != len(sizes) {
-			return nil, fmt.Errorf("event block index lengths disagree")
+			return nil, fmt.Errorf("%w: event block index lengths disagree", errEventStorageCorrupt)
 		}
 		if kind != prev {
 			prev = kind
@@ -210,11 +212,11 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 			entry := &eventlogpb.EventEntry{}
 			if err := proto.Unmarshal(payload, entry); err != nil {
 				rows.Close()
-				return nil, err
+				return nil, fmt.Errorf("%w: decode entry at cursor %d: %v", errEventStorageCorrupt, cursor, err)
 			}
 			if entry.GetCursor() != cursor {
 				rows.Close()
-				return nil, fmt.Errorf("event %d disagrees with its row cursor", entry.GetCursor())
+				return nil, fmt.Errorf("%w: event at cursor %d disagrees with its row cursor", errEventStorageCorrupt, cursor)
 			}
 			byCursor[cursor] = loadedEntry{entry, len(payload)}
 		}
@@ -246,16 +248,16 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 			entries, _, err := decodeBlock(payload)
 			if err != nil {
 				rows.Close()
-				return nil, err
+				return nil, fmt.Errorf("%w: decode event block at cursor %d: %v", errEventStorageCorrupt, first, err)
 			}
 			if len(entries) != len(cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
 				rows.Close()
-				return nil, fmt.Errorf("event block index disagrees with its content")
+				return nil, fmt.Errorf("%w: event block index disagrees with its content at cursor %d", errEventStorageCorrupt, first)
 			}
 			for index, entry := range entries {
 				if int64(entry.Cursor) != cursors[index] || int64(proto.Size(entry)) != sizes[index] || observationNumber(entry) != kind {
 					rows.Close()
-					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
+					return nil, fmt.Errorf("%w: event block index disagrees at cursor %d", errEventStorageCorrupt, entry.Cursor)
 				}
 				if _, requested := byCursor[entry.GetCursor()]; requested {
 					byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
@@ -272,7 +274,7 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 	for _, reference := range references {
 		loaded := byCursor[reference.cursor]
 		if loaded.entry == nil || observationNumber(loaded.entry) != int32(reference.kind) || loaded.indexedSize != reference.size {
-			return nil, fmt.Errorf("event %d disagrees with its storage index", reference.cursor)
+			return nil, fmt.Errorf("%w: event at cursor %d disagrees with its storage index", errEventStorageCorrupt, reference.cursor)
 		}
 		entries = append(entries, loaded.entry)
 	}

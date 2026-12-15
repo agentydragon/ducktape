@@ -7,10 +7,12 @@ go_library(
     srcs = [
         "exporter.go",
         "http_body_handoff.go",
+        "protected_journal.go",
         "queue.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/historyexport",
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/grpc/bearer",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/identity/auth/grpc",
@@ -22,6 +24,8 @@ go_library(
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "@io_k8s_client_go//util/workqueue",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
         "@org_golang_x_sync//errgroup",
     ],

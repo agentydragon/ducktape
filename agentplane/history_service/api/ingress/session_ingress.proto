@@ -92,11 +92,12 @@ message SamplerAnnouncement {
 
 message Heartbeat {}
 
-// Direct Sampler service SVID only. Neither operation binds a writer, reopens a
-// seal, grants Push authority or requires a live execution Identity.
+// Direct Sampler service SVID only. These operations cannot bind a writer, reopen a
+// seal or grant Push authority. The execution Identity may have retired.
 service SamplerJournalRetention {
   rpc GetProtection(SamplerJournalBinding) returns (SamplerJournalProtection);
   rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
+  rpc ReadProtectedJournal(ReadProtectedJournalRequest) returns (ReadProtectedJournalResponse);
 }
 
 message SamplerJournalBinding {
@@ -136,4 +137,21 @@ message ProtectPrefixResponse {
   // May stop early at the page byte limit, a gap, a mismatch, a settlement,
   // a removal or an inline provider diagnostic. Equal to after means no match.
   uint64 verified_through = 3;
+}
+
+message ReadProtectedJournalRequest {
+  SamplerJournalBinding binding = 1;
+  string store_id = 2;
+  uint64 after = 3;
+  // The full prefix the caller relies on. Must be greater than after and
+  // covered by both the committed and protected cursors.
+  uint64 through = 4;
+  // Between 1 and 256. History may return fewer entries to bound page bytes.
+  uint32 max_entries = 5;
+}
+
+message ReadProtectedJournalResponse {
+  // A nonempty consecutive page starting at after+1. These are the original
+  // protected entries, without optional HTTP diagnostic body hydration.
+  repeated agentplane.proto.EventEntry entries = 1;
 }
