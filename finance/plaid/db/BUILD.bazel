@@ -1,5 +1,6 @@
 # gazelle:exclude migrations
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
 py_library(
     name = "products",
@@ -11,6 +12,7 @@ py_library(
     name = "models",
     srcs = ["models.py"],
     visibility = [
+        "//cluster/cdk8s/plaid_mcp:__pkg__",
         "//finance/augur:__subpackages__",
         "//finance/beancount_export:__pkg__",
         "//finance/budget:__pkg__",
@@ -68,14 +70,9 @@ py_library(
     ],
     deps = [
         ":models",
+        "//finance/plaid:models",
         "@pypi//sqlalchemy",
     ],
-)
-
-filegroup(
-    name = "migrations",
-    srcs = glob(["migrations/**"]),
-    visibility = ["//finance/budget:__pkg__"],
 )
 
 py_library(
@@ -89,8 +86,9 @@ py_library(
     deps = [
         ":link_store",
         ":models",
+        "//testing:postgres",
+        "//testing:sqlalchemy_engines",
         "//util:db_url",
-        "//util/testing:postgres",
         "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
@@ -103,9 +101,11 @@ py_test(
     name = "test_link_store",
     size = "medium",
     srcs = ["test_link_store.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
+        ":errors",
         ":link_store",
         ":models",
         ":testing",
@@ -122,14 +122,15 @@ py_test(
     name = "test_read_model",
     size = "medium",
     srcs = ["test_read_model.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         ":link_store",
-        ":models",
         ":read_model",
         ":testing",
         "//:conftest",
+        "//finance/plaid:payloads",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -142,6 +143,7 @@ py_test(
     deps = [
         ":client",
         ":conftest",
+        ":errors",
         ":link_store",
         ":sync",
         "//:conftest",
@@ -168,10 +170,14 @@ py_library(
     data = glob(["migrations/**"]),
     visibility = ["//finance/plaid:__subpackages__"],
     deps = [
+        ":account_deletion",
+        ":errors",
         ":models",
+        ":products",
+        ":read_model",
         "//finance/plaid:models",
         "//finance/plaid:payloads",
-        "@pypi//alembic",
+        "//util:alembic_upgrade",
         "@pypi//pydantic",
         "@pypi//sqlalchemy",
     ],
@@ -190,6 +196,7 @@ py_library(
     visibility = ["//finance/plaid:__subpackages__"],
     deps = [
         ":client",
+        ":errors",
         ":link_store",
         ":products",
         ":secret_store",
@@ -234,7 +241,7 @@ py_library(
         ":link_store",
         ":models",
         ":testing",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres_fixtures",
         "@pypi//pytest",
     ],
 )
@@ -243,16 +250,36 @@ py_test(
     name = "test_capture_migration",
     size = "medium",
     srcs = ["test_capture_migration.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         ":link_store",
+        ":models",
         "//:conftest",
+        "//util:alembic_upgrade",
         "//util:db_url",
-        "//util/testing:postgres",
-        "@pypi//alembic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
+)
+
+py_library(
+    name = "account_deletion",
+    srcs = ["account_deletion.py"],
+    visibility = ["//finance/plaid:__subpackages__"],
+    deps = [
+        ":errors",
+        ":models",
+        ":read_model",
+        "//finance/plaid:models",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "errors",
+    srcs = ["errors.py"],
+    visibility = ["//finance/plaid:__subpackages__"],
 )

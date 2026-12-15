@@ -1,47 +1,54 @@
-"""Shared Thread fixtures and event values used by app and thread-store tests."""
+"""HTTP observations and mutations of real Go app Threads."""
 
-from __future__ import annotations
+from uuid import UUID
 
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+import httpx
+from google.protobuf.json_format import MessageToDict
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from google.protobuf.timestamp_pb2 import Timestamp
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
-
-from agentplane.app.operator_sessions import OperatorSessionStore
-from agentplane.app.testing.history import SeededEventLogStore
-from agentplane.app.threads.models import Thread
-from agentplane.app.threads.store import ThreadStore
-from agentplane.proto import event_log_pb2, event_pb2, runner_pb2
+from agentplane.app import app_service_pb2
+from agentplane.app.testing.models import ThreadMetadata
 
 
-@dataclass(frozen=True)
-class Replica:
-    """Another app replica's stores, over its own connection pool on the same database."""
+class ThreadHTTP:
+    def __init__(self, http: httpx.AsyncClient) -> None:
+        self.http = http
 
-    store: ThreadStore
-    event_logs: SeededEventLogStore
-    operator_sessions: OperatorSessionStore
+    async def wait_for_history(self, thread_id: UUID) -> None:
+        """Wait until History has a summary for this Session, without assuming App metadata exists."""
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(15), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                summary = await self.http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
+                assert summary.status_code == 200, summary.text
 
+    async def rename(self, thread_id: UUID, name: str) -> None:
+        request = app_service_pb2.RenameThreadRequest(thread_id=str(thread_id), name=name)
+        response = await self.http.patch(f"/upstream/app/v1/threads/{thread_id}", json=MessageToDict(request))
+        response.raise_for_status()
 
-SPEC = runner_pb2.SessionSpec(
-    harness=runner_pb2.HARNESS_CLAUDE, cwd="/state/work", model="test-model", reasoning_effort="low"
-)
+    async def archive(self, thread_id: UUID) -> None:
+        response = await self.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:archive", json={})
+        response.raise_for_status()
 
-
-def event_entry(cursor: int, **observation: object) -> event_log_pb2.EventEntry:
-    """One runner event at `cursor`, timestamped from it so a thread's order is its cursor order."""
-    at = Timestamp()
-    at.FromDatetime(datetime(2026, 9, 2, 12, 0, tzinfo=UTC) + timedelta(seconds=cursor))
-    event = event_pb2.Event(at=at, **observation)  # type: ignore[arg-type]
-    return event_log_pb2.EventEntry(
-        cursor=cursor, origin=event_log_pb2.EventOrigin(source_id="test-runner", sequence=cursor), event=event
-    )
-
-
-async def seed_thread(engine: AsyncEngine, *, public_id: UUID | None = None) -> UUID:
-    thread_id = public_id if public_id is not None else uuid4()
-    async with async_sessionmaker(engine).begin() as session:
-        session.add(Thread(id=thread_id))
-    return thread_id
+    async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
+        params = {"limit": "200"}
+        threads: list[ThreadMetadata] = []
+        while True:
+            response = await self.http.get("/upstream/app/v1/threads", params=params)
+            response.raise_for_status()
+            page = response.json()
+            for row in page.get("threads", []):
+                metadata = ThreadMetadata.model_validate(row)
+                summary = await self.http.get(f"/upstream/history/v1/sessions/{metadata.thread_id}/summary")
+                if summary.status_code == httpx.codes.NOT_FOUND:
+                    continue
+                summary.raise_for_status()
+                history_sandbox = (summary.json().get("sandbox") or {}).get("name")
+                if sandbox is None or history_sandbox == sandbox:
+                    threads.append(metadata)
+            page_token = page.get("nextPageToken")
+            if not page_token:
+                return threads
+            params["page_token"] = page_token

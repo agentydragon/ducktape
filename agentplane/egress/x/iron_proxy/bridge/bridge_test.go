@@ -18,14 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/decision"
-	"github.com/agentydragon/ducktape/agentplane/egress/identity"
-	"github.com/agentydragon/ducktape/agentplane/egress/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	transformv1 "github.com/agentydragon/ducktape/agentplane/egress/x/iron_proxy/bridge/proto"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/go/auth"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -33,6 +34,8 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+var ironProxyBinaryRlocation, ironProxyPatchedBinaryRlocation string
 
 const (
 	testAudience = "iron-bridge-test"
@@ -98,12 +101,8 @@ func newTestBridge(t *testing.T) testBridge {
 		t.Fatal(err)
 	}
 
-	index := policy.NewIndex(time.Hour)
-	now := time.Now()
-	for _, kind := range []reader.Kind{policy.Credentials, reader.PolicySets, reader.PolicyBindings, policy.Secrets} {
-		index.Freshness.RecordCycle(kind, now)
-	}
-	index.Freshness.MarkSynced()
+	index := policy.NewIndex()
+	index.Health.MarkSynced()
 	index.PutCredential(resources.Credential{
 		Name:   "api",
 		Source: resources.SecretKey{Name: "keys", Key: "api"},
@@ -126,7 +125,7 @@ func newTestBridge(t *testing.T) testBridge {
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "policies"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.ServiceAccountRef{Namespace: "workloads", Name: "runner"},
+			Subject:    policyapi.Subject{Namespace: "workloads", Name: "runner"},
 			PolicySets: []string{"egress"},
 		},
 	})
@@ -180,7 +179,7 @@ func TestIronCLIUsesCONNECTIdentityForInnerRequestsAndHonorsRevocation(t *testin
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		_, _ = fmt.Fprintf(w, "%s\n%s\n%s\n%s", r.Header.Get("Authorization"), r.Header.Get(proxyAuthorizationHeader), r.Header.Get(identity.ProjectedTokenHeader), body)
+		_, _ = fmt.Fprintf(w, "%s\n%s\n%s\n%s", r.Header.Get("Authorization"), r.Header.Get(proxyAuthorizationHeader), r.Header.Get(identity.UntrustedWorkloadTokenHeader), body)
 	}))
 	t.Cleanup(upstream.Close)
 	_, port, err := net.SplitHostPort(strings.TrimPrefix(upstream.URL, "http://"))
@@ -252,7 +251,7 @@ func exchangeInnerGET(t *testing.T, conn net.Conn, reader *bufio.Reader, target,
 }
 
 type ironProxyConfig struct {
-	binary          string
+	binaryRlocation string
 	caCert          string
 	caKey           string
 	upstreamCA      string
@@ -261,16 +260,12 @@ type ironProxyConfig struct {
 
 func startIronProxy(t *testing.T, transformAddress string) string {
 	t.Helper()
-	return startConfiguredIronProxy(t, transformAddress, ironProxyConfig{binary: "binary", sendRequestBody: true})
+	return startConfiguredIronProxy(t, transformAddress, ironProxyConfig{binaryRlocation: ironProxyBinaryRlocation, sendRequestBody: true})
 }
 
 func startConfiguredIronProxy(t *testing.T, transformAddress string, settings ironProxyConfig) string {
 	t.Helper()
-	files, err := runfiles.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	binary, err := files.Rlocation("ducktape_iron_proxy/" + settings.binary + "_/" + settings.binary)
+	binary, err := runfiles.Rlocation(settings.binaryRlocation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,9 +394,9 @@ func TestTransformConnectThenSubstitutesExactGETHeaderAndJSONBody(t *testing.T) 
 			Url:    "/allowed?preserve=1",
 			Host:   "api.example.test",
 			Headers: map[string]*transformv1.HeaderValues{
-				"Authorization":               {Values: []string{"Bearer agentplane-credential-api"}},
-				"Content-Type":                {Values: []string{"application/json"}},
-				identity.ProjectedTokenHeader: {Values: []string{"sensitive-projected-token"}},
+				"Authorization":                       {Values: []string{"Bearer agentplane-credential-api"}},
+				"Content-Type":                        {Values: []string{"application/json"}},
+				identity.UntrustedWorkloadTokenHeader: {Values: []string{"sensitive-projected-token"}},
 			},
 			Body: body,
 		},
@@ -419,7 +414,7 @@ func TestTransformConnectThenSubstitutesExactGETHeaderAndJSONBody(t *testing.T) 
 	if got := modified.GetHeaders()["Authorization"].GetValues(); len(got) != 1 || got[0] != "Bearer real-api-secret" {
 		t.Errorf("rewritten Authorization = %v, want [Bearer real-api-secret]", got)
 	}
-	if values := modified.GetHeaders()[identity.ProjectedTokenHeader].GetValues(); len(values) > 0 {
+	if values := modified.GetHeaders()[identity.UntrustedWorkloadTokenHeader].GetValues(); len(values) > 0 {
 		t.Errorf("unsupported projected token header was forwarded: %v", values)
 	}
 	if values := modified.GetHeaders()[proxyAuthorizationHeader].GetValues(); len(values) > 0 {
@@ -456,7 +451,7 @@ func TestTransformRequestRejectsRevokedInheritedToken(t *testing.T) {
 	if got := response.GetResponse().GetStatusCode(); got != http.StatusForbidden {
 		t.Errorf("revoked-token status = %d, want 403", got)
 	}
-	if got := response.GetResponse().GetHeaders()[egressReasonHeader].GetValues(); len(got) != 1 || got[0] != "denied; reason="+string(decision.TokenRejected) {
+	if got := response.GetResponse().GetHeaders()[egressReasonHeader].GetValues(); len(got) != 1 || got[0] != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: string(decision.TokenRejected)}) {
 		t.Errorf("revoked-token reason header = %v", got)
 	}
 	if got := lab.reviews.reviewCount(); got != 2 {
@@ -490,7 +485,7 @@ func TestTransformRequestReadinessRejectsBeforeTokenReview(t *testing.T) {
 
 func TestTransformRequestRequiresAvailablePolicyIndex(t *testing.T) {
 	lab := newTestBridge(t)
-	lab.index.Freshness.MarkDraining()
+	lab.index.Health.MarkDraining()
 	response, err := lab.client.TransformRequest(context.Background(), &transformv1.TransformRequestRequest{
 		Request: &transformv1.HttpRequest{
 			Method: http.MethodConnect,

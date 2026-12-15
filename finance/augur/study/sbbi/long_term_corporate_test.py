@@ -28,7 +28,7 @@ from finance.augur.study.sbbi.long_term_corporate import (
     reproduce,
     tracking_error,
 )
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
+from finance.scraper.http_fetch import write_sources
 
 # The published series is stated to a tenth of a point and prices a different yield universe
 # (see the module docstring), so a tight bound would be measuring the yield-source difference
@@ -45,7 +45,7 @@ KNOWN_SHORTFALL_POINTS = (0.0, 0.5)
 @pytest.fixture(scope="module")
 def evidence_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("corporate_evidence")
-    asyncio.run(snapshot_evidence(directory, EVIDENCE))
+    asyncio.run(write_sources(directory, EVIDENCE))
     return directory
 
 
@@ -54,7 +54,7 @@ def reproduced(evidence_dir: Path) -> dict[int, float]:
     return reproduce(evidence_dir)
 
 
-def test_the_published_series_was_read_correctly(reproduced: dict[int, float]) -> None:
+def test_the_published_series_was_read_correctly() -> None:
     """The vendored annual returns are the diagonal of a holding-period matrix, so a misread row
     is the live risk. The monograph's own summary statistics are computed from all 62 years and
     published separately, so agreeing with them is an independent check on the transcription —

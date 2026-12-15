@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/actions/actionHistory.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var executeHistoryAction = (app, appState, updater) => { STMT_LIST; return{captureUpdate:CaptureUpdateAction.EVENTUALLY}; };
+    bindings:
+      - local: executeHistoryAction
+        name: executeHistoryAction

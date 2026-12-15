@@ -13,10 +13,14 @@ from sqlalchemy import text
 from props.agents.critic.conftest import insert_issue, insert_occurrence
 from props.core.ids import SnapshotSlug
 from props.db.database import Database
-from props.db.examples import Example
-from props.db.models import AgentRunStatus, ReportedIssue, ReportedIssueOccurrence
+from props.db.models import AgentRunStatus, Example, ReportedIssue, ReportedIssueOccurrence
 from props.db.snapshots import LocationAnchor
 from props.testing.fixtures.runs import make_fake_critic_run
+
+# gazelle:include_dep //testing:postgres_fixtures
+# gazelle:include_dep //props/testing/fixtures:db
+# gazelle:include_dep //props/testing/fixtures:runs
+pytest_plugins = ("testing.postgres_fixtures", "props.testing.fixtures.db", "props.testing.fixtures.runs")
 
 
 async def test_critic_sql_rls_isolation(test_critic_run, test_snapshot, temp_engine, db: Database):

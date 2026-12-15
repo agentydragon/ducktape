@@ -73,7 +73,7 @@ def run_migrations_online() -> None:
         # CLI usage — create engine from environment
         db_config = DatabaseConfig()
         with ExitStack() as cleanup:
-            engine = create_engine(db_config.url)
+            engine = create_engine(db_config.sqlalchemy_url)
             cleanup.callback(engine.dispose)
             with engine.connect() as conn:
                 context.configure(connection=conn, target_metadata=target_metadata)

@@ -1,22 +1,77 @@
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
-import { IconCheck, IconX } from "../icons";
-import { createContext, type JSX, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { type QueryClient, QueryClientProvider, queryOptions } from "@tanstack/react-query";
+import { IconCheck, IconX } from "../ui/icons";
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { displayableError } from "../client";
-import type { StreamConnection } from "../live_stream";
-import { useOptionalStreamStatus } from "../stream_status";
+import { displayableError } from "../transport/client";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import {
+  useWatchCollection,
+  type CollectionConfig,
+  type CollectionFrame,
+  type CollectionWatchHandlers,
+} from "../transport/watch_collection";
+import { createAppQueryClient } from "../transport/query";
 import { ActionCall } from "./call";
 import {
-  decideAction,
-  followActionRequests,
-  getAction,
-  type ActionRequestView,
-  type ActionState,
-  type Verdict,
-} from "./client";
+  ActionState,
+  Verdict,
+  type ActionGroup,
+  type ActionRequest,
+  type ActionRequestChunk,
+} from "../../../action_service/api/contracts/action_service_pb";
+import { timestampText } from "../transport/response_fields";
+import { decideActionById, followActionRequests, getAction, listActionGroups } from "./client";
+import { executionPrincipal } from "./presentation";
+
+export function actionRequestQuery(requestId: string): ReturnType<typeof queryOptions<ActionRequest>> {
+  return queryOptions<ActionRequest>({
+    queryKey: ["action-request", requestId],
+    queryFn: () => getAction(requestId),
+  });
+}
+
+export function actionGroupsQuery(): ReturnType<typeof queryOptions<ActionGroup[]>> {
+  return queryOptions<ActionGroup[]>({
+    queryKey: ["action-groups"],
+    queryFn: listActionGroups,
+    staleTime: 0,
+  });
+}
 
 export function stateLabel(state: ActionState): string {
-  return state.replaceAll("_", " ");
+  switch (state) {
+    case ActionState.DECISION_PENDING:
+      return "decision pending";
+    case ActionState.ALLOWED:
+      return "allowed";
+    case ActionState.DENIED:
+      return "denied";
+    case ActionState.DISPATCHING:
+      return "dispatching";
+    case ActionState.RUNNING:
+      return "running";
+    case ActionState.SUCCEEDED:
+      return "succeeded";
+    case ActionState.FAILED:
+      return "failed";
+    case ActionState.CANCELLED:
+      return "cancelled";
+    case ActionState.EXECUTION_UNKNOWN:
+      return "execution unknown";
+    default:
+      throw new Error(`Unknown Action state (${state}).`);
+  }
 }
 
 /** Paired human decisions, shared by the Actions list, detail page, and compact card. */
@@ -25,11 +80,13 @@ export function ActionDecisionButtons({
   onDecide,
   size,
   title,
+  approveDisabled = false,
 }: {
   deciding: boolean;
   onDecide: (verdict: Verdict) => void;
   size: "xs" | "sm";
   title?: string;
+  approveDisabled?: boolean;
 }): JSX.Element {
   const iconSize = size === "sm" ? 15 : 13;
   return (
@@ -42,7 +99,7 @@ export function ActionDecisionButtons({
         color="red"
         leftSection={<IconX size={iconSize} aria-hidden="true" />}
         loading={deciding}
-        onClick={() => onDecide("deny")}
+        onClick={() => onDecide(Verdict.DENY)}
       >
         Deny
       </Button>
@@ -54,7 +111,8 @@ export function ActionDecisionButtons({
         color="green"
         leftSection={<IconCheck size={iconSize} aria-hidden="true" />}
         loading={deciding}
-        onClick={() => onDecide("allow")}
+        disabled={approveDisabled}
+        onClick={() => onDecide(Verdict.ALLOW)}
       >
         Approve
       </Button>
@@ -62,193 +120,102 @@ export function ActionDecisionButtons({
   );
 }
 
+const PENDING: CollectionConfig<ActionRequest, ActionRequest> = {
+  kind: "ActionRequest",
+  key: (request) => request.id,
+  // A request that left DECISION_PENDING arrives as an upsert of its new state, which removes what it supersedes.
+  removal: { key: (request) => request.id, matches: (held, request) => request.version >= held.version },
+  // A decision's HTTP answer and the watch both write a request; keep the newer.
+  supersedes: (held, incoming) => incoming.version >= held.version,
+};
+
+const pendingChunk = (chunk: ActionRequestChunk): ActionRequest[] => chunk.actionRequests;
+
+function newestFirst(left: ActionRequest, right: ActionRequest): number {
+  return Date.parse(timestampText(right.createdAt) ?? "") - Date.parse(timestampText(left.createdAt) ?? "");
+}
+
 /** Shared fetch/decide plumbing for the pending and history views, over Action Service watches. */
 export function useActionRequests(enabled = true): {
-  requests: ActionRequestView[];
+  requests: ActionRequest[];
   error: string | null;
   loading: boolean;
   deciding: string | null;
-  decide: (request: ActionRequestView, verdict: Verdict) => void;
-  knownRequests: ReadonlyMap<string, ActionRequestView>;
-  staleRequestIds: ReadonlySet<string>;
-  detailLoadingIds: ReadonlySet<string>;
-  detailErrors: ReadonlyMap<string, string>;
-  loadDetail: (requestId: string, forceRefresh?: boolean) => Promise<ActionRequestView>;
+  decide: (request: ActionRequest, verdict: Verdict) => void;
+  queryClient: QueryClient;
 } {
-  const [requests, setRequests] = useState<ActionRequestView[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [connection, setConnection] = useState<StreamConnection | null>(null);
   const [deciding, setDeciding] = useState<string | null>(null);
-  const [knownRequests, setKnownRequests] = useState<ReadonlyMap<string, ActionRequestView>>(() => new Map());
-  const [staleRequestIds, setStaleRequestIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [detailLoadingIds, setDetailLoadingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [detailErrors, setDetailErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const requestsRef = useRef<ActionRequestView[]>([]);
-  const knownRequestsRef = useRef(new Map<string, ActionRequestView>());
-  const staleRequestIdsRef = useRef(new Set<string>());
-  const detailLoadsRef = useRef(new Map<string, Promise<ActionRequestView>>());
-  useOptionalStreamStatus("Actions", connection);
+  const [queryClient] = useState(() => {
+    const client = createAppQueryClient();
+    client.setQueryDefaults(["action-request"], {
+      // Fence both HTTP and watch writes; other resources have no ActionRequest version.
+      structuralSharing: (previous, incoming) => {
+        const current = previous as ActionRequest | undefined;
+        const next = incoming as ActionRequest;
+        return current !== undefined &&
+          (current.version > next.version || (current.version === next.version && current.state === next.state))
+          ? current
+          : next;
+      },
+    });
+    return client;
+  });
 
-  const rememberRequests = useCallback((rows: readonly ActionRequestView[]): void => {
-    let next = knownRequestsRef.current;
-    let changed = false;
-    for (const request of rows) {
-      const previous = next.get(request.id);
-      if (
-        previous !== undefined &&
-        (previous.version > request.version ||
-          (previous.version === request.version && previous.state === request.state))
-      ) {
-        continue;
-      }
-      if (!changed) next = new Map(next);
-      next.set(request.id, request);
-      changed = true;
-    }
-    if (changed) {
-      knownRequestsRef.current = next;
-      setKnownRequests(next);
-    }
+  useEffect(() => () => queryClient.clear(), [queryClient]);
 
-    const freshIds = rows.filter((request) => staleRequestIdsRef.current.has(request.id)).map((request) => request.id);
-    if (freshIds.length > 0) {
-      const fresh = new Set(staleRequestIdsRef.current);
-      for (const requestId of freshIds) fresh.delete(requestId);
-      staleRequestIdsRef.current = fresh;
-      setStaleRequestIds(fresh);
-    }
-
-    setDetailErrors((current) => {
-      if (!rows.some((request) => current.has(request.id))) return current;
-      const next = new Map(current);
+  const rememberRequests = useCallback(
+    (rows: readonly ActionRequest[]): void => {
       for (const request of rows) {
-        next.delete(request.id);
+        queryClient.setQueryData(actionRequestQuery(request.id).queryKey, request);
       }
-      return next;
-    });
-  }, []);
-
-  const storePendingSnapshot = useCallback(
-    (rows: ActionRequestView[]): void => {
-      const nextIds = new Set(rows.map((request) => request.id));
-      const stale = new Set(staleRequestIdsRef.current);
-      for (const previous of requestsRef.current) {
-        if (
-          previous.state === "decision_pending" &&
-          !nextIds.has(previous.id) &&
-          knownRequestsRef.current.get(previous.id)?.state === "decision_pending"
-        ) {
-          stale.add(previous.id);
-        }
-      }
-      for (const requestId of nextIds) stale.delete(requestId);
-      if (
-        stale.size !== staleRequestIdsRef.current.size ||
-        [...stale].some((id) => !staleRequestIdsRef.current.has(id))
-      ) {
-        staleRequestIdsRef.current = stale;
-        setStaleRequestIds(stale);
-      }
-      requestsRef.current = rows;
-      setRequests(rows);
-      rememberRequests(rows);
     },
-    [rememberRequests]
+    [queryClient]
   );
 
-  const loadDetail = useCallback(
-    (requestId: string, forceRefresh = false): Promise<ActionRequestView> => {
-      const cached = knownRequestsRef.current.get(requestId);
-      if (!forceRefresh && !staleRequestIdsRef.current.has(requestId) && cached !== undefined) {
-        return Promise.resolve(cached);
-      }
-      const inFlight = detailLoadsRef.current.get(requestId);
-      if (inFlight !== undefined) return inFlight;
-      setDetailLoadingIds((current) => new Set(current).add(requestId));
-      setDetailErrors((current) => {
-        if (!current.has(requestId)) return current;
-        const next = new Map(current);
-        next.delete(requestId);
-        return next;
-      });
-      const request = Promise.resolve()
-        .then(() => getAction(requestId))
-        .then((loaded) => {
-          rememberRequests([loaded]);
-          return loaded;
-        })
-        .catch((failure: unknown) => {
-          setDetailErrors((current) => new Map(current).set(requestId, displayableError(failure)));
-          throw failure;
-        })
-        .finally(() => {
-          detailLoadsRef.current.delete(requestId);
-          setDetailLoadingIds((current) => {
-            if (!current.has(requestId)) return current;
-            const next = new Set(current);
-            next.delete(requestId);
-            return next;
-          });
-        });
-      detailLoadsRef.current.set(requestId, request);
-      return request;
-    },
+  const follow = useCallback(
+    (handlers: CollectionWatchHandlers<CollectionFrame<ActionRequest, ActionRequestChunk, ActionRequest>>) =>
+      followActionRequests({
+        ...handlers,
+        onFrame: ({ frame }) => {
+          handlers.onFrame(
+            frame.case === "upsert" && frame.value.state !== ActionState.DECISION_PENDING
+              ? { case: "removed", value: frame.value }
+              : frame
+          );
+          if (frame.case === "upsert") rememberRequests([frame.value]);
+          if (frame.case === "snapshotComplete" || frame.case === "upsert") setError(null);
+        },
+      }),
     [rememberRequests]
   );
+  const watch = useWatchCollection(PENDING, enabled ? follow : null, pendingChunk);
+  useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
+  const requests = useMemo(() => [...(watch.items ?? [])].sort(newestFirst), [watch.items]);
 
+  // A pending request missing from a new snapshot was decided elsewhere: refetch its cached detail.
+  const shown = useRef<readonly ActionRequest[]>([]);
   useEffect(() => {
-    if (!enabled) return;
-    let snapshot: ActionRequestView[] = [];
-    return followActionRequests({
-      onOpen: () => {
-        snapshot = [];
-      },
-      onFrame: (frame) => {
-        switch (frame.kind) {
-          case "snapshot":
-            snapshot.push(...frame.requests);
-            break;
-          case "snapshot_complete":
-            storePendingSnapshot(snapshot);
-            snapshot = [];
-            setError(null);
-            setLoading(false);
-            break;
-          case "upsert": {
-            const current = requestsRef.current;
-            const exists = current.some((item) => item.id === frame.request.id);
-            const next =
-              frame.request.state === "decision_pending"
-                ? exists
-                  ? current.map((item) =>
-                      item.id === frame.request.id && frame.request.version >= item.version ? frame.request : item
-                    )
-                  : [...current, frame.request].sort((left, right) => right.created_at.localeCompare(left.created_at))
-                : current.filter((item) => item.id !== frame.request.id);
-            requestsRef.current = next;
-            setRequests(next);
-            rememberRequests([frame.request]);
-            setError(null);
-            setLoading(false);
-            break;
-          }
-          case "reconnect_required":
-            break;
-        }
-      },
-      onConnection: setConnection,
-    });
-  }, [enabled, rememberRequests, storePendingSnapshot]);
+    const ids = new Set(requests.map((request) => request.id));
+    for (const previous of shown.current) {
+      const queryKey = actionRequestQuery(previous.id).queryKey;
+      if (
+        previous.state === ActionState.DECISION_PENDING &&
+        !ids.has(previous.id) &&
+        queryClient.getQueryData(queryKey)?.state === ActionState.DECISION_PENDING
+      ) {
+        void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+      }
+    }
+    shown.current = requests;
+    rememberRequests(requests);
+  }, [queryClient, rememberRequests, requests]);
 
-  async function decideRequest(request: ActionRequestView, verdict: Verdict): Promise<void> {
+  async function decideRequest(request: ActionRequest, verdict: Verdict): Promise<void> {
     setDeciding(request.id);
     try {
-      const updated = await decideAction(request, verdict);
-      const current = requestsRef.current;
-      const next = current.map((item) => (item.id === updated.id && updated.version >= item.version ? updated : item));
-      requestsRef.current = next;
-      setRequests(next);
+      const updated = await decideActionById(request.id, request.version, verdict);
+      watch.replace(updated);
       rememberRequests([updated]);
       setError(null);
     } catch (failure) {
@@ -261,14 +228,10 @@ export function useActionRequests(enabled = true): {
   return {
     requests,
     error,
-    loading,
+    loading: watch.items === null,
     deciding,
     decide: (request, verdict) => void decideRequest(request, verdict),
-    knownRequests,
-    staleRequestIds,
-    detailLoadingIds,
-    detailErrors,
-    loadDetail,
+    queryClient,
   };
 }
 
@@ -278,7 +241,11 @@ export const ActionRequestsContext: ReturnType<typeof createContext<ReturnType<t
 /** Own one live Action store for the whole app shell, including route transitions. */
 export function ActionRequestsProvider({ children }: { children: ReactNode }): JSX.Element {
   const actions = useActionRequests();
-  return <ActionRequestsContext.Provider value={actions}>{children}</ActionRequestsContext.Provider>;
+  return (
+    <QueryClientProvider client={actions.queryClient}>
+      <ActionRequestsContext.Provider value={actions}>{children}</ActionRequestsContext.Provider>
+    </QueryClientProvider>
+  );
 }
 
 export function PendingActionCard({
@@ -286,18 +253,24 @@ export function PendingActionCard({
   deciding,
   onDecide,
 }: {
-  request: ActionRequestView;
+  request: ActionRequest;
   deciding: boolean;
-  onDecide: (request: ActionRequestView, verdict: Verdict) => void;
+  onDecide: (request: ActionRequest, verdict: Verdict) => void;
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
+  const principal = executionPrincipal(request);
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
         <ActionCall
           request={request}
           headerActions={
-            <ActionDecisionButtons size="sm" deciding={deciding} onDecide={(verdict) => onDecide(request, verdict)} />
+            <ActionDecisionButtons
+              size="sm"
+              deciding={deciding}
+              approveDisabled={principal?.canApprove === false}
+              onDecide={(verdict) => onDecide(request, verdict)}
+            />
           }
           raw={raw}
           onRawChange={setRaw}
@@ -310,22 +283,14 @@ export function PendingActionCard({
 
 /** The primary, actionable view: ActionRequests still awaiting an operator decision. Decided and
  * terminal requests follow these in the unified Actions view. */
-export function ActionRequests({ embedded = false }: { embedded?: boolean }): JSX.Element {
+export function ActionRequests(): JSX.Element {
   const shared = useContext(ActionRequestsContext);
   const local = useActionRequests(shared === null);
   const { requests, error, loading, deciding, decide } = shared ?? local;
-  const pending = requests.filter((request) => request.state === "decision_pending");
+  const pending = requests.filter((request) => request.state === ActionState.DECISION_PENDING);
 
   return (
     <Stack>
-      {!embedded && (
-        <div>
-          <Title order={2}>Actions</Title>
-          <Text c="dimmed" size="sm">
-            Review pending ActionRequests. Allow dispatches the single permitted Execution automatically.
-          </Text>
-        </div>
-      )}
       {error && <Text c="red">{error}</Text>}
       {loading && <Text role="status">Loading actions…</Text>}
       <Title order={3}>{loading || error ? "Pending" : `Pending (${pending.length})`}</Title>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import Decimal from "decimal.js";
 import {
   Alert,
@@ -23,6 +23,7 @@ import { money, time } from "./spend_display";
 import { SustainabilityHistoryChart } from "./SustainabilityHistoryChart";
 import type { SustainabilityPortfolio, SustainabilitySource } from "./types";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
+import { useTooltipInteraction } from "../../../../util/frontend/tooltip_interaction";
 
 type AccountCoverage = NonNullable<SustainabilityView["account_coverage"]>[number];
 
@@ -106,37 +107,7 @@ function ScenarioMarker({
   currentRate: string | null;
   style: CSSProperties;
 }) {
-  const markerRef = useRef<HTMLButtonElement>(null);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const opened = hovered || focused || pinned;
-
-  useEffect(() => {
-    if (!opened) return;
-
-    const dismissOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node) || markerRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[role="tooltip"]')) return;
-      setHovered(false);
-      setFocused(false);
-      setPinned(false);
-    };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setHovered(false);
-      setFocused(false);
-      setPinned(false);
-    };
-
-    document.addEventListener("pointerdown", dismissOnOutsidePointer);
-    document.addEventListener("keydown", dismissOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOnOutsidePointer);
-      document.removeEventListener("keydown", dismissOnEscape);
-    };
-  }, [opened]);
+  const { opened, triggerProps } = useTooltipInteraction<HTMLButtonElement>();
 
   return (
     <Tooltip
@@ -149,26 +120,9 @@ function ScenarioMarker({
       position="top"
     >
       <button
-        ref={markerRef}
+        {...triggerProps}
         type="button"
         aria-label={`Scenario ${index + 1}: ${percent(rate)} draw rate`}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "touch") setHovered(true);
-        }}
-        onPointerLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false);
-          setPinned(false);
-        }}
-        onClick={() => {
-          if (pinned) {
-            setFocused(false);
-            setPinned(false);
-          } else {
-            setPinned(true);
-          }
-        }}
         style={style}
       >
         {percent(rate)}
@@ -185,7 +139,7 @@ function sourceAge(source: SustainabilitySource, generatedAt: string): string {
   return `Updated ${time(source.as_of)} · ${ageDays === 0 ? "under a day old" : `${ageDays} days old`}`;
 }
 
-function PortfolioDetails({
+export function PortfolioDetails({
   portfolio,
   generatedAt,
   currency,
@@ -297,7 +251,7 @@ function PortfolioDetails({
   );
 }
 
-function SpendingComposition({ view }: { view: SustainabilityView }) {
+export function SpendingComposition({ view }: { view: SustainabilityView }) {
   return (
     <Paper component="section" aria-labelledby="spend-composition-title" withBorder radius="lg" p="xl">
       <Stack gap="md">
@@ -452,7 +406,7 @@ function AccountHistoryCoverage({ accounts }: { accounts: AccountCoverage[] }) {
   );
 }
 
-function DrawGauge({ view }: { view: SustainabilityView }) {
+export function DrawGauge({ view }: { view: SustainabilityView }) {
   const headlineRate = view.tax_adjusted_draw_rate;
   const rateLabel = "Tax-adjusted implied draw rate";
   const maximumRate = Decimal.max(
@@ -744,39 +698,39 @@ export function SustainabilityPage() {
       window.history.replaceState(window.history.state, "", windowHash(view.window_days));
     }
   }, [selectedWindowDays, view?.window_days]);
-  const statusLabel = view?.status === "provisional" ? "Provisional" : (view?.status ?? "loading");
+  const statusLabel =
+    view?.status === "provisional"
+      ? "Provisional"
+      : view?.status === "unavailable" && view.annualized_spending_minor_units != null
+        ? "Partial"
+        : (view?.status ?? "loading");
   const statusColor = view ? statusColors[view.status] : "gray";
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="flex-start" gap="md">
-        <div>
-          <Group gap="xs" align="center">
-            <Title order={1} size="h3">
-              Sustainability
-            </Title>
-            <Badge color="violet" variant="light">
-              Experimental
+      <Group justify="space-between" gap="md">
+        <Group gap="xs">
+          <Badge color="violet" variant="light">
+            Experimental
+          </Badge>
+          {view?.status === "provisional" && (
+            <Badge color="yellow" variant="light">
+              Provisional
             </Badge>
-            {view?.status === "provisional" && (
-              <Badge color="yellow" variant="light">
-                Provisional
-              </Badge>
-            )}
-            <HelpTooltip
-              topic="About this estimate"
-              description="This scenario estimate uses observed spending and portfolio data. It depends on spending coverage, current valuations, and tax assumptions; it cannot guarantee that assets will last."
-            />
-          </Group>
-        </div>
+          )}
+          <HelpTooltip
+            topic="About this estimate"
+            description="This scenario estimate uses observed spending and portfolio data. It depends on spending coverage, current valuations, and tax assumptions; it cannot guarantee that assets will last."
+          />
+          <Text size="xs" c="dimmed">
+            {view ? `Updated ${time(view.generated_at)}` : "No result yet"}
+          </Text>
+        </Group>
         <Button variant="light" onClick={() => setRefreshVersion((version) => version + 1)} loading={loading}>
           Refresh
         </Button>
       </Group>
 
-      <Text size="xs" c="dimmed">
-        {view ? `Updated ${time(view.generated_at)}` : "No result yet"}
-      </Text>
       {error && (
         <Alert color="red" title="Couldn't load sustainability data" aria-live="polite">
           {error}
@@ -840,9 +794,17 @@ export function SustainabilityPage() {
                     {view.period_end} (complete days, {view.time_zone})
                   </Text>
                   {view.status === "unavailable" && (
-                    <Alert color="orange" title="Estimate unavailable">
-                      Current spending or portfolio data is not sufficient to calculate this estimate. Review the source
-                      status and issues below.
+                    <Alert
+                      color="orange"
+                      title={
+                        view.annualized_spending_minor_units == null
+                          ? "Estimate unavailable"
+                          : "Withdrawal rate unavailable"
+                      }
+                    >
+                      {view.annualized_spending_minor_units == null
+                        ? "Current spending or portfolio data is not sufficient to calculate this estimate. Review the source status and issues below."
+                        : "Spending information is available, but a withdrawal rate cannot be calculated. Review the portfolio status and issues below."}
                     </Alert>
                   )}
                   {(view.status === "ready" || view.status === "provisional") && (

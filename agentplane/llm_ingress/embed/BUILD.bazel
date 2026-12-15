@@ -1,0 +1,9 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "embed",
+    srcs = ["embed.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed",
+    visibility = ["//agentplane/egress/cmd:__pkg__"],
+    deps = ["//agentplane/llm_ingress/internal/server:server_lib"],
+)

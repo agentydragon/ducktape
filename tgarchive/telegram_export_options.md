@@ -2,9 +2,35 @@
 
 When you want to export only specific groups/channels, not your entire Telegram history.
 
-## API Credentials (prerequisite for all options below except built-in takeout)
+## API credentials
 
-Credentials and provisioning instructions live in <../secrets/shared/telegram-api.yaml> (SOPS-encrypted). Run `sops -d secrets/shared/telegram-api.yaml` to read them, or `sops edit ...` to rotate.
+API credentials live in the SOPS-encrypted <../secrets/shared/telegram-api.yaml>.
+The repository's `tg.sh` and `tg_backup.py` read it directly; the other tools may
+ask you to provide the API ID and hash. Keep the Telegram session file private too.
+
+## This repo's exporter: `tg_backup_bin`
+
+Takeout-API exporter for selected chats (`@username`, numeric ID, `t.me/...` link or
+exact dialog title). Writes `<output>/<slug>/{entity.json,messages.json,media/}`.
+
+```bash
+bb run --run_under="cd $PWD &&" //tgarchive:tg_backup_bin -- "Some Group" @someuser
+```
+
+Saved: full message history (`messages.json`) and each message's photo or document
+(`media/<msgid>_<name>`). **Not saved:** link-preview media (a preview's URL and text stay in
+`messages.json`; its thumbnail or video, which can be hundreds of MB, is skipped), profile
+pictures, deleted messages, edit history, secret chats.
+
+A download running over 15 s is logged every 15 s (`<file>: <received> of <total> MiB after <n>s`), next to
+Telethon's warnings such as `Server closed the connection`.
+
+Rerunning skips media already on disk with the size Telegram reports and re-downloads
+truncated ones. `messages.json` is rewritten before media downloads start.
+
+`--run_under="cd $PWD &&"` keeps the default `--session` (`session.session`) and
+`--output` (`backup/`) relative to your current directory instead of the runfiles tree.
+Needs `sops` access to the secret (repo direnv). First run asks for phone, code and 2FA.
 
 ## Recommended: tg-archive
 
@@ -71,25 +97,25 @@ telethon-cli messages get-messages --session myname --entity chat_username --out
 - **Good for:** Quick dumps, data analysis, custom processing
 - **Docs:** [Telethon documentation](https://docs.telethon.dev/)
 
-## Custom Scripts: Telethon/Pyrogram
+## Repository script: selective JSON and media
 
-Build your own export logic for full control.
+The repository includes [`tg_backup.py`](tg_backup.py), a Telethon Takeout
+exporter for selected entities. It accepts `@username`s, numeric IDs, `t.me/...`
+links, or exact dialog titles, and writes `entity.json`, `messages.json`, and
+downloaded files under `media/` for each entity.
 
-```python
-from telethon.sync import TelegramClient
-import asyncio
+It reads credentials from the SOPS file above. Its default session (`session`)
+and export (`backup/`) paths are relative to the current directory; run with
+`tgarchive/` as the current directory to keep both under the existing
+`.gitignore` rules. A completed run rewrites an entity's `entity.json` and
+`messages.json`; use a new `--output` directory under `backup/` (for example,
+`backup/another-snapshot`) to retain an older snapshot while keeping it ignored.
+The export still contains private messages and media; `.gitignore` only
+prevents accidental commits.
 
-async def export_chat():
-    client = TelegramClient('session', api_id, api_hash)
-    await client.start(phone)  # Prompts for phone + verification code
-
-    async for message in client.iter_messages(chat_id):
-        # Save to your format/database
-        pass
-```
-
-- **Telethon:** [docs.telethon.dev](https://docs.telethon.dev/) - MTProto client
-- **Pyrogram:** [docs.pyrogram.org](https://docs.pyrogram.org/) - Similar alternative
+The script imports `telethon`, `PyYAML`, and `tqdm`. This tree is excluded from
+Bazel and has no local Python dependency manifest; the root dependency manifest
+does not declare `telethon`, so its runnable environment remains unverified.
 
 ## Built-in Takeout (Not Recommended)
 
@@ -101,11 +127,11 @@ Telegram's official export tool at `Settings > Advanced > Export Telegram Data`.
 
 ## Summary
 
-| Tool             | Selective? | Output      | Best For                    |
-| ---------------- | ---------- | ----------- | --------------------------- |
-| tg-archive       | ✓          | Static HTML | Public archives, browsing   |
-| Telethon CLI     | ✓          | JSON        | Quick dumps, analysis       |
-| Custom script    | ✓          | Any         | Full control, custom format |
-| Built-in takeout | ✗          | HTML/JSON   | Full backups only           |
+| Tool              | Selective? | Output       | Best For                       |
+| ----------------- | ---------- | ------------ | ------------------------------ |
+| tg-archive        | ✓          | Static HTML  | Public archives, browsing      |
+| Telethon CLI      | ✓          | JSON         | Quick dumps, analysis          |
+| Repository script | ✓          | JSON + media | Local export; setup unverified |
+| Built-in takeout  | ✗          | HTML/JSON    | Full backups only              |
 
 **Recommendation:** Use **tg-archive** for browsing archives, **Telethon CLI** for data dumps.

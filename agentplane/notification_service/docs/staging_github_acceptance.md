@@ -1,107 +1,84 @@
 # Staging GitHub acceptance
 
-## Initial delivery acceptance — 2026-10-04
+## Asynchronous receipts — 2026-12-13 UTC
 
-App **5188971** is enabled; the operator confirmed installation on all their repositories.
-[Rollout proof](https://github.com/agentydragon/ducktape/issues/8956#issuecomment-5983967691): 2/2 ready replicas, successful migrations, Flux healthy; no database reset.
+After the [receipt and reconciliation split](https://github.com/agentydragon/ducktape/pull/24268)
+and [staging enablement](https://github.com/agentydragon/ducktape/pull/24282), two ready replicas
+ran with `github.async_receipts` enabled. From 04:11 to 04:40 UTC, the
+[receiver and worker metrics](../README.md#github-webhook-troubleshooting) captured a burst.
 
-Verified on `agentydragon/ducktape`, without integration-app API calls:
+- Webhook attempts rose by 4,412 and new acceptances by 4,410. CI accounted for 4,266 new
+  receipts. The first `admission_timeout` sample was already 2 at 04:22:34 and stayed flat.
+  An increase computed from those samples misses both failures. Sampled waiting counts stayed zero.
+- The largest sampled queue held 83 receipts at 04:22:34. Its first receipt was 23 seconds old.
+  Both replicas reported zero depth and age in the 04:24 minute. Worker failures stayed at zero.
+- Enqueued and applied counters rose by 4,410 and 4,414 respectively. These are sums of per-replica
+  changes sampled once a minute at :09 and :34. Use the shared depth gauge to assess backlog.
+  The two counter changes cover different sets of receipts.
 
-- 13 real branch CI events (`workflow_run`, `check_run`, `check_suite`, `status`) reached inbox and harness.
-- [A PR comment](https://github.com/agentydragon/ducktape/pull/8982#issuecomment-5984066218) produced one inbox entry matching both overlapping subscriptions.
-- Reads preserved acknowledgement; the agent explicitly acknowledged through cursor 24 and cancelled test subscriptions.
+Eight slow `github.apply_receipt` transactions took up to 1,738 ms. Other operations also slowed.
+The sample shows the queue draining after a burst. It cannot establish the cause of admission
+timeouts, whether GitHub deliveries were redelivered, or whether agents received or acknowledged them.
 
-Not proved: webhook-redelivery deduplication, restart recovery, revoked access, broader repository/event/fork coverage or negative ingress probes.
-Debounce [#8988](https://github.com/agentydragon/ducktape/pull/8988) is not part of this deployed proof.
+## Compact-fact cutover preflight — 2026-12-05
 
-## Shared GitHub state rollout — 2026-10-09
-
-PR [#9482](https://github.com/agentydragon/ducktape/pull/9482) merged as `00003af`.
-Staging ran notification image `devel-20261009024342-00003af` with 2/2 updated, ready and
-available replicas, no old replicas remaining, and zero restarts at the rollout check.
-Both image-coupled migration init containers exited 0. Readiness passed on both replicas;
-it checks worker tasks, PostgreSQL connectivity and the LISTEN connection.
-
-An authenticated read of an existing cancelled PR subscription returned structured
-`github.access` and `github.subject` observations. Shared repository access was currently valid,
-with a successful refresh and no recorded error/retry deadline. New pods accepted webhooks
-with HTTP 202. This proves rollout and basic status projection, not full behavioral acceptance.
-
-CI passed for the merged change, including 70 GitHub notification tests covering normalized
-entities, structured delivery-subject links, leases/generation fences, refresh reuse, expiry
-rollback, migrations and required nullable response fields. Those are automated tests, not
-live restart/revocation/fork acceptance.
-
-Rollout logs also showed webhook HTTP 400 rejections. A subsequent bounded 35-minute log read
-found 154 webhook 400 responses and 352 webhook 202 responses across the two replicas;
-rejections were recurring, not a single startup blip. At that point the access log did not
-identify an event or rejection reason. The diagnosis and fix are recorded below.
+Both ready replicas ran `agentplane-notification-service:devel-20261205202733-9dc7a7f`
+(commit `9dc7a7f944a316284d0962e0f17d8c49f17f88df`). Its `IngestTx` wrote compact facts.
+Of 606,223 receipts, zero had SQL-NULL facts and 343,536 had expired raw bodies. No existing row
+needed a JSON-null marker that the previous reader could misinterpret. Pre-fact writers omit the
+required column and remain outside the [rollback boundary](../README.md#github-event-retention).
 
 ## Workflow-job and issue delivery — 2026-10-09
 
-Rejection diagnostics from [#9528](https://github.com/agentydragon/ducktape/pull/9528), deployed as
-`devel-20261009042853-3ee90b7`, identified 142 unsupported `workflow_job` events and one unsupported
-`issues` event in the inspected sample. No signature or schema-validation failures appeared in
-that sample. This diagnoses the observed rejections, not every possible ingress failure.
+[Rejection logs](https://github.com/agentydragon/ducktape/pull/9528) explained the sampled HTTP
+400s after the shared-state rollout. The receiver rejected 142 unsupported `workflow_job` events
+and one unsupported `issues` event. No signature or validation failures appeared. After
+[#9531](https://github.com/agentydragon/ducktape/pull/9531), the live schema exposed both events and
+the `issue` subject. All 166 sampled webhook responses were HTTP 202 with no rejection diagnostics.
 
-Support landed in [#9531](https://github.com/agentydragon/ducktape/pull/9531). Staging ran image
-`devel-20261009051250-b7234b2` with 2/2 updated, ready and available replicas, zero restarts,
-and both migration init containers exiting 0. A bounded post-rollout log read contained 166
-webhook responses, all HTTP 202, with no rejection diagnostics. The live source schema exposed
-`workflow_job`, `issues` and the `issue` subject. This is a sampled observation, not a guarantee
-that all future deliveries succeed.
+The exercise used existing workflows and code on `agentydragon/ducktape`.
 
-Live verification on `agentydragon/ducktape`:
+- An explicit `workflow_job` subscription on `devel` received the completed
+  [announce job](https://github.com/agentydragon/ducktape/actions/runs/37888498514/job/113683830200)
+  at inbox cursor 1436 (head `afd8a805dc660ff2786956432996be903061b871`).
+- Issue #8956 passed authorization, shared refresh and subscription processing. Operator-authorized
+  [#9535](https://github.com/agentydragon/ducktape/issues/9535) produced `issues.opened`,
+  [`issue_comment.created`](https://github.com/agentydragon/ducktape/issues/9535#issuecomment-6074921995)
+  and `issues.closed` at cursors 1437–1439. All matched the issue-only subscription. The comment
+  ID and content matched. The opening webhook arrived after subscription creation.
+- The test issue was closed, temporary subscriptions cancelled and entries acknowledged through
+  cursor 1439. Coverage was limited to these paths. Other filters, issue/PR exclusions, forks,
+  revocation and redelivery deduplication were outside this exercise.
 
-- An explicit `workflow_job` subscription on branch `devel` received a real completed
-  [Actions job](https://github.com/agentydragon/ducktape/actions/runs/37888498514/job/113683830200)
-  (`announce`, run 37888498514, head `afd8a805dc660ff2786956432996be903061b871`). The entry matched
-  the test subscription and reached the session inbox at cursor 1436; it was explicitly acknowledged.
-- An ordinary issue subscription to existing issue #8956 passed authorization, shared subject
-  refresh and subscription processing without errors, confirming the installation's issue access.
-- Operator-authorized test issue [#9535](https://github.com/agentydragon/ducktape/issues/9535)
-  produced `issues.opened`,
-  [`issue_comment.created`](https://github.com/agentydragon/ducktape/issues/9535#issuecomment-6074921995),
-  and `issues.closed` at inbox cursors 1437–1439. Each matched the issue-only test subscription;
-  the comment ID and content matched the test comment. The opened webhook arrived after subscription
-  creation; this is live receipt, not historical replay.
-- The test issue is closed, all temporary subscriptions are cancelled, and the inbox was explicitly
-  acknowledged through cursor 1439. No test workflow or repository code change was needed.
+## Shared GitHub state and client rollout — 2026-10-09
 
-These observations close live delivery acceptance for the exercised workflow-job and ordinary
-issue lifecycle/comment paths. They do not establish every action filter, issue/PR exclusion
-case, fork/revocation behavior, redelivery deduplication, or shared refresh reuse across restarts;
-CI coverage is separate from live proof.
+After [#9482](https://github.com/agentydragon/ducktape/pull/9482) (`00003af`), new pods accepted
+webhooks with HTTP 202. An authenticated read of a cancelled PR subscription returned `github.access`
+and `github.subject` with valid repository access and no access error or retry deadline.
+
+After [#9544](https://github.com/agentydragon/ducktape/pull/9544)
+(`2d23dc31af50999a4ca76f41d90612402a3fa8d0`), ten minutes of logs (up to 5,000 lines per pod)
+showed 167 webhook responses (202), 51 readiness responses (200) and no errors, rejections or
+refresh failures. Authenticated status still worked. The cached access success predated rollout,
+so this did not demonstrate a fresh outbound request. CI covered custom endpoints, timeouts,
+version overrides, token caching and redirect rejection.
 
 ## Waived live acceptance exercises
 
-The operator waived deliberate live GitHub failure/backoff injection on 2026-10-09. Error and
-retry-deadline projection through subscription introspection and frontend diagnostics is already
-implemented and covered by automated tests/rendered fixtures; successful status projection was
-checked in staging. No further induced-failure exercise is required for acceptance. This is a
-scope decision, not a claim that a live failure/recovery scenario was performed.
+On 2026-10-09 the operator accepted automated coverage for failure and retry diagnostics
+(including rendered frontend fixtures) and shared refresh reuse across overlapping subscriptions
+and restarts. The operator waived both live exercises. This rollout did not inject failures or
+test shared refresh reuse in staging. Keep the automated regressions.
 
-The operator also waived live verification of shared GitHub refresh reuse across overlapping
-subscriptions and service restarts. Existing automated coverage is sufficient for this behavior;
-there is no remaining deployed-environment exercise or acceptance blocker. This does not claim
-that a live refresh-reuse/restart test was performed or remove the automated regression tests.
+## Initial delivery acceptance — 2026-10-04
 
-## Configurable GitHub client rollout — 2026-10-09
+The operator confirmed App **5188971** on all their repositories. The
+[rollout](https://github.com/agentydragon/ducktape/issues/8956#issuecomment-5983967691) had two
+ready replicas, successful migrations, healthy Flux and no database reset. Without integration-app
+API calls, 13 real `agentydragon/ducktape` branch CI events (`workflow_run`, `check_run`, `check_suite`,
+`status`) reached the inbox and harness. [One PR comment](https://github.com/agentydragon/ducktape/pull/8982#issuecomment-5984066218)
+matched both overlapping subscriptions in a single entry. Reads preserved acknowledgement. The
+agent acknowledged through cursor 24 and cancelled test subscriptions.
 
-PR [#9544](https://github.com/agentydragon/ducktape/pull/9544) merged as
-`2d23dc31af50999a4ca76f41d90612402a3fa8d0`. Staging Deployment generation 49 was observed
-at generation 49 with 2/2 updated, ready and available replicas running
-`devel-20261009071137-2d23dc3`, no old replicas remaining and zero restarts.
-Both migration init containers exited 0.
-
-A bounded log read (`--since=10m`, at most 5000 lines per pod) found 167 webhook responses,
-all HTTP 202, and 51 readiness responses, all HTTP 200. No error, traceback, webhook-rejection
-or shared-refresh-failure diagnostics appeared in the sample. An authenticated subscription
-status read succeeded and returned the structured shared observations without an error.
-Its cached successful access observation predated the rollout; it is not evidence of a fresh
-outbound GitHub request by the new client.
-
-The deployed revision and normal API/ingress health check are complete. Custom API endpoint,
-timeout and version overrides, token-cache behavior and redirect rejection were tested in CI;
-they were not exercised by changing staging configuration. No deliberate GitHub failure/backoff
-injection or refresh-reuse/restart exercise was performed or remains required.
+This exercise excluded redelivery deduplication, restart recovery, revoked access, other repositories,
+broader event and fork coverage, negative ingress probes and [debounce](https://github.com/agentydragon/ducktape/pull/8988).

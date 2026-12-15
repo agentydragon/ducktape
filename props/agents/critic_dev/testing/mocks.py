@@ -3,13 +3,12 @@
 from collections.abc import Generator
 from uuid import UUID
 
-from hamcrest import all_of, assert_that
-
-from agent_core.testing.responses import PlayGen, tool_roundtrip
-from mcp_infra.testing.matchers import exited_successfully, stdout_contains
 from openai_utils.model import FunctionCallItem, ResponsesRequest
+from openai_utils.testing.responses import tool_roundtrip
 from props.agents.critic_dev.loop import ReportFailureArgs, WaitUntilCriticCompletedArgs, WaitUntilGradedToolArgs
 from props.core.eval_api_models import CriticRunStatus, GradingStatusResponse, RunCriticRequest, StartCriticResponse
+from props.core.ids import DefinitionId, SnapshotSlug
+from props.core.models.examples import WholeSnapshotExample
 from props.testing.mocks import SubprocessExecMock
 
 
@@ -17,7 +16,7 @@ class CriticDevMock(SubprocessExecMock):
     """Mock for critic-dev agents (optimizer, improver) with tool convenience methods.
 
     Example:
-        @CriticDevMock.mock()
+        @CriticDevMock
         def mock(m: CriticDevMock) -> PlayGen:
             yield None  # First request
             yield m.report_failure("Test complete")
@@ -51,18 +50,18 @@ class CriticDevMock(SubprocessExecMock):
         args = WaitUntilGradedToolArgs(critic_run_id=critic_run_id, timeout_seconds=timeout_seconds)
         return tool_roundtrip(self.tool_call("wait_until_graded_tool", args), GradingStatusResponse)
 
-
-def make_cli_test_mock(command: list[str], *, expected_output: str) -> CriticDevMock:
-    """Create a mock that runs a CLI command, checks output, then terminates.
-
-    Used by both optimize and improve test_e2e CLI helper tests.
-    """
-
-    @CriticDevMock.mock()
-    def mock(m: CriticDevMock) -> PlayGen:
-        yield None  # First request
-        result = yield from m.exec_roundtrip(command, timeout_ms=30000)
-        assert_that(result, all_of(exited_successfully(), stdout_contains(expected_output)))
-        yield m.report_failure(f"{command[1]} test completed")
-
-    return mock
+    def evaluate_critic_roundtrip(
+        self, *, definition_id: DefinitionId, snapshot_slug: SnapshotSlug, critic_model: str
+    ) -> Generator[FunctionCallItem, ResponsesRequest]:
+        """Start a critic on the whole snapshot, then wait until it has exited and its issues are graded."""
+        started = yield from self.start_critic_roundtrip(
+            RunCriticRequest(
+                definition_id=definition_id,
+                example=WholeSnapshotExample(snapshot_slug=snapshot_slug),
+                timeout_seconds=120,
+                budget_usd=1.0,
+                critic_model=critic_model,
+            )
+        )
+        yield from self.wait_until_critic_completed_roundtrip(started.critic_run_id, timeout_seconds=120)
+        yield from self.wait_until_graded_roundtrip(started.critic_run_id, timeout_seconds=60)

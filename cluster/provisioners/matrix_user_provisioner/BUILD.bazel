@@ -1,10 +1,6 @@
-"""Matrix/Synapse user provisioner OCI image — registers the admin user and
-upserts the Haku bot via the Synapse admin API.
-"""
+"""Matrix/Synapse OCI image for provisioning the admin and Public Coder Agent bot."""
 
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
@@ -25,31 +21,8 @@ py_test(
     ],
 )
 
-aspect_py_binary(
-    name = "provision_matrix_users_bin",
-    main = "provision_matrix_users.py",
-    deps = [":provision_matrix_users"],
-)
-
-py_image_layer(
-    name = "layers",
-    binary = ":provision_matrix_users_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("provision_matrix_users_bin"),
-    env = py_image_env(binary_name = "provision_matrix_users_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":layers"],
-    user = "1000:1000",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["matrix-user-provisioner:latest"],
+    local_repo = "matrix-user-provisioner",
+    module = "provision_matrix_users",
 )

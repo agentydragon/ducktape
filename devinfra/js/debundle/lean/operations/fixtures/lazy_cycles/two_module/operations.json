@@ -1,0 +1,11 @@
+[
+  {
+    "op": "batch",
+    "imports": { "entry.mjs": ["log.mjs", "b.mjs", "a.mjs"] },
+    "moves": [
+      { "source": "entry.mjs", "target": "log.mjs", "units": [0], "importOrder": [] },
+      { "source": "entry.mjs", "target": "a.mjs", "units": [1, 2], "importOrder": ["log.mjs", "b.mjs"] },
+      { "source": "entry.mjs", "target": "b.mjs", "units": [3, 4], "importOrder": ["log.mjs", "a.mjs"] }
+    ]
+  }
+]

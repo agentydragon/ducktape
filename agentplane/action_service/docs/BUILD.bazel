@@ -1,0 +1,5 @@
+filegroup(
+    name = "guide_files",
+    srcs = glob(["agents/*.md"]),
+    visibility = ["//visibility:public"],
+)

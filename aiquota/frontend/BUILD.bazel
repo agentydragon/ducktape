@@ -5,26 +5,17 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
-load("//util/testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 load(":vitest.bzl", "aiquota_vitest_test")
 
 package(default_visibility = ["//visibility:public"])
 
 TSCONFIG = ":tsconfig"
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
 )
 
 filegroup(
@@ -43,7 +34,10 @@ typed_eslint_test(
         ":main",
         ":typed_lint_program_data",
     ],
-    source_data = ["//aiquota/shared:presentation.ts"],
+    source_data = [
+        "//aiquota/shared:presentation.ts",
+        "//util/frontend:typed_lint_srcs",
+    ],
     tsconfig = "tsconfig.json",
 )
 
@@ -60,14 +54,6 @@ openapi_js_library(
 )
 
 ts_library(
-    name = "format",
-    srcs = ["format.ts"],
-    isolated_typecheck = True,
-    tsconfig = TSCONFIG,
-    deps = ["//aiquota/shared:presentation"],
-)
-
-ts_library(
     name = "quotas",
     srcs = ["quotas.ts"],
     isolated_typecheck = True,
@@ -75,17 +61,16 @@ ts_library(
     deps = [":schema"],
 )
 
-# The board is the shareable half: the Haku Console renders it from its own shell, so it must
-# stay free of page chrome and of anything that fetches.
+# Pure quota rendering; app owns the live feed and dashboard owns page chrome.
 ts_library(
     name = "board",
     srcs = ["board.tsx"],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
     deps = [
-        ":format",
         ":quotas",
         ":schema",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//aiquota/shared:presentation",
@@ -99,9 +84,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":board",
-        ":format",
-        ":quotas",
         ":schema",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
     ],
@@ -114,7 +98,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":dashboard",
-        ":quotas",
         ":schema",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -130,6 +113,7 @@ ts_library(
         ":app",
         ":board_css",
         ":page_css",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
@@ -137,8 +121,8 @@ ts_library(
     ],
 )
 
-# Split so an embedder takes the board's styles without the standalone page's body, margins
-# and title chrome. //haku/console/frontend imports board.css into its own stylesheet.
+# Split so a board embedder can take its styles without the standalone page's body, margins and
+# title chrome.
 js_library(
     name = "board_css",
     srcs = ["board.css"],
@@ -164,17 +148,15 @@ spa_bundle(
 #
 # Generated from the scenario YAML the GNOME renders and the CLI snapshot also use, by the
 # Python that serves and renders it: `scenes.json` is exactly what `/v1/quotas` returns for
-# each scenario, `format_cases.json` what the Python renderers print for every window in them.
+# each scenario.
 
 genrule(
     name = "web_fixtures",
     testonly = True,
     outs = [
         "fixtures/scenes.json",
-        "fixtures/format_cases.json",
     ],
-    cmd = "$(location //aiquota/testing:export_web_fixtures_bin) --scenes $(location fixtures/scenes.json) " +
-          "--format-cases $(location fixtures/format_cases.json)",
+    cmd = "$(location //aiquota/testing:export_web_fixtures_bin) --scenes $(location fixtures/scenes.json)",
     tools = ["//aiquota/testing:export_web_fixtures_bin"],
 )
 
@@ -199,8 +181,6 @@ aiquota_vitest_test(
     srcs = ["format.test.ts"],
     isolated_typecheck = True,
     deps = [
-        ":fixtures",
-        ":format",
         "//:node_modules/vitest",
         "//aiquota/shared:presentation",
     ],
@@ -218,16 +198,29 @@ aiquota_vitest_test(
 )
 
 aiquota_vitest_test(
+    name = "board_test",
+    srcs = ["board.test.tsx"],
+    isolated_typecheck = True,
+    deps = [
+        ":board",
+        ":schema",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+aiquota_vitest_test(
     name = "app_test",
     srcs = ["app.test.tsx"],
     isolated_typecheck = True,
     deps = [
         ":app",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -251,12 +244,13 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":app",
+        ":board",
         ":board_css",
         ":dashboard",
         ":fixtures",
         ":page_css",
-        ":quotas",
         ":schema",
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
@@ -280,39 +274,27 @@ esbuild(
     deps = [":screenshot_harness_lib"],
 )
 
-# Single-file views so $(rootpath) resolves to one path each.
-filegroup(
-    name = "screenshot_bundle_js",
-    testonly = True,
-    srcs = ["harness/bundle.js"],
-)
-
-filegroup(
-    name = "screenshot_bundle_css",
-    testonly = True,
-    srcs = ["harness/bundle.css"],
-)
-
 # Peak-burn hours and credit expiries render in the viewer's zone; the sweep's browser context is UTC.
 py_visual_test(
     name = "screenshots",
-    # medium: 13 shots, each on a browser of its own, measured 22s.
+    # medium: fixture states, multi-provider layouts, and focused behavior captures.
     size = "medium",
     assets = [
         ":scenes_json",
         "harness/index.html",
-        ":screenshot_bundle_css",
+        ":harness/bundle.css",
     ],
     env = {"FIXTURE_CATALOG": "$(rlocationpath :scenes_json)"},
-    harness = ":screenshot_bundle_js",
+    harness = ":harness/bundle.js",
     test_deps = [
-        "//util/bazel:runfiles",
-        "//util/testing:viewports",
-        "//util/testing:visual_capture",
+        "//aiquota/testing:quota_fixtures",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:viewports",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
     test_module = "aiquota.frontend.test_visual",
     test_srcs = ["test_visual.py"],

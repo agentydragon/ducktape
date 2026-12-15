@@ -1,116 +1,84 @@
-"""The app's runner path under faults a deployment cannot be made to produce, for both harnesses: a
-harness killed or a runner restarted mid-turn, an app replica exiting, History's archive held back,
-a Dispatcher answering before delivery or ahead of the archive, and a Session opened behind the
-app's back. The runner takes control through the Go Runner Gateway, whose Dispatcher delivers the
-app's commands; the scripted Dispatchers stand in only where a case needs one to answer as no real
-one would on cue. The fault-free flows a browser sees are scenarios in
-`agentplane/system_tests/test_thread_stream.py`."""
+"""The real Go app's Runner Gateway path under faults a deployment cannot be made to produce: a
+harness killed or a runner restarted mid-turn, an app replica exiting, and History's archive held
+back. Also exercises independent History readers and turns archived without a reader."""
 
 from __future__ import annotations
 
 import asyncio
-import json
+import itertools
 import logging
 import shlex
 from collections.abc import AsyncIterator, Callable
-from contextlib import aclosing
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast, override
+from typing import Any
 from uuid import UUID, uuid4
 
 import grpc
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict
-from google.protobuf.timestamp_pb2 import Timestamp
+from google.protobuf.json_format import MessageToDict, ParseDict
 from sqlalchemy import select
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.app.action_policy import ActionPolicyInventory
-from agentplane.app.api import create_app
-from agentplane.app.conftest import listening
-from agentplane.app.database import connect
-from agentplane.app.database_updates import Channel
-from agentplane.app.egress_access import EgressAccess
-from agentplane.app.electric import ElectricProxy
-from agentplane.app.identity import TokenReviewer
-from agentplane.app.live import LiveIndex
-from agentplane.app.notifications_operator_client import NotificationsOperatorClient
-from agentplane.app.operator_sessions import OperatorSessionStore
-from agentplane.app.sandbox_access import SandboxAccess
-from agentplane.app.testing.dispatcher import served_dispatcher
-from agentplane.app.testing.history import SeededEventLogStore
-from agentplane.app.testing.model_test_data import TEST_MODELS
-from agentplane.app.testing.runner_gateway import APP, admitted, delivered_opening, discover, session_dispatcher_client
-from agentplane.app.testing.system_status import answering_system_status
-from agentplane.app.threads.bridge import RunnerBridge
-from agentplane.app.threads.dispatcher_client import SessionDispatcherClient
-from agentplane.app.threads.events.stream import follow
-from agentplane.app.threads.history_watch import SessionOpenings
-from agentplane.app.threads.runner_directory import RunnerDirectory
-from agentplane.app.threads.store import ThreadStore
-from agentplane.app.threads.summaries import Summaries
-from agentplane.app.threads.view.content import ContentStore
-from agentplane.changes import ChangeSignal
-from agentplane.egress.decisions_client import DecisionsClient
-from agentplane.grpc.calls import dial
-from agentplane.grpc.serving import serving
-from agentplane.history_service.client import HistoryServiceClient
+from agentplane.app.testing.client import Client
+from agentplane.app.testing.history import SessionHistory
+from agentplane.app.testing.history_reads import SessionEventReader
+from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
+from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
+from agentplane.env.e2e.testing.failure_journal import FailureEvidence
+from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
+from agentplane.grpc.calls import ServiceError
+from agentplane.harness_host import harness_host_pb2
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity, ThreadPayloadChunk
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.postgres.wakeups import WakeupListener
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2, runner_pb2
-from agentplane.runner import runner_service_pb2
-from agentplane.runner.testing.failure_journal import FailureEvidence
-from agentplane.runner.testing.process import RunningRunner, kill_harness
-from agentplane.runner_gateway.client import SandboxControlClient
-from agentplane.runner_gateway.dispatcher import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.runner_gateway.testing.gateway_process import GatewayProcess
+from agentplane.history_service.testing.protojson import thread_entity_from_record
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
+from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
-from util.testing.asgi import serve_app_in_loop
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # pytest loads this plugin by name from the test target's args.
-# gazelle:include_dep //util/testing:pytest_logfile
+# gazelle:include_dep //agentplane/app/testing:pytest_logfile
 
-SESSION = "8e414bdd-1310-4687-b768-3f1d69047122"
-SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
 @pytest.fixture
 async def failed_bridge_state(
-    request: pytest.FixtureRequest,
-    runner: RunningRunner,
-    event_logs: SeededEventLogStore,
-    history_client: HistoryServiceClient,
-    local_runners: RunnerDirectory,
+    request: pytest.FixtureRequest, runner: RunningRunner, event_logs: SessionHistory, sandbox_runner: SandboxRunner
 ) -> AsyncIterator[None]:
     """Preserve each service's cursor and admission state when an app-level bridge case fails.
 
-    The `runner` fixture keeps the native history files and journal.
+    The `runner` fixture retains the harness-owned history and runner state on failure.
     """
     yield
     if (evidence := FailureEvidence.for_failed_call(request)) is None:
         return
     state: dict[str, Any] = {}
-    for session_id, entries in runner.gateway.ingress.committed.items():
-        observed: dict[str, Any] = {"runner_cursor": entries[-1].cursor if entries else 0}
+    for session in await sandbox_runner.list_sessions():
+        session_id = session.session_id
+        observed: dict[str, Any] = {"runner_cursor": runner.journal_cursor(session_id)}
         state[session_id] = observed
         try:
             async with asyncio.timeout(5):
                 thread_id = UUID(session_id)
-                observed["app_cursor"] = await event_logs.last_cursor(thread_id)
-                snapshot = await event_logs.feed_state(thread_id)
-                observed["app_feed"] = (
+                observed["history_cursor"] = await event_logs.last_cursor(thread_id)
+                observed["history_watermark"] = await event_logs.read_watermark(thread_id)
+                scope = await event_logs.session_summary(thread_id)
+                observed["history_scope"] = (
                     None
-                    if snapshot is None
-                    else {"attached": MessageToDict(snapshot.attached), "end": repr(snapshot.end)}
+                    if scope is None or not scope.HasField("projection_epoch")
+                    else {"projection_epoch": scope.projection_epoch, "through_cursor": scope.folded_through}
                 )
-                page = await history_client.read_session_events(session_id, after_cursor=0, limit=1)
+                page = await event_logs.reader.read_session_events(session_id, after_cursor=0, limit=1)
                 observed["history_cursor"] = page.last_cursor
                 observed["history_feed"] = MessageToDict(page.feed_state) if page.HasField("feed_state") else None
         except Exception as error:
@@ -119,215 +87,38 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(http: httpx.AsyncClient, spec: runner_pb2.SessionSpec, session_id: UUID) -> str:
-    """Create a Session through the app, and wait for the Thread History's record of its opening gives it."""
-    opened = await http.post(SESSIONS, json={"session_id": str(session_id), "spec": MessageToDict(spec)})
-    assert opened.status_code == 201, opened.text
-    thread_id = str(opened.json()["sessionId"])
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
+    """Create a Session through the app, then wait for App metadata and History projection."""
+    session = await Client(http).create_session(
+        uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
+    )
+    thread_id = UUID(session.session_id)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
     ):
         with attempt:
-            assert (await http.get(f"/threads/{thread_id}")).status_code == 200
+            metadata = await http.get(f"/upstream/app/v1/threads/{thread_id}")
+            summary = await http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
+            assert metadata.status_code == 200, metadata.text
+            assert summary.status_code == 200, summary.text
     return thread_id
 
 
-async def _submit_input(
-    bridge: RunnerBridge, thread_id: UUID, sandbox_uid: str, command_id: str, text: str
-) -> session_dispatcher_pb2.Dispatch:
-    response = cast(
-        session_dispatcher_pb2.SubmitInputResponse,
-        await bridge.dispatcher.unary(
-            bridge.dispatcher.stub.SubmitInput,
-            session_dispatcher_pb2.SubmitInputRequest(
-                command_id=command_id, session_id=str(thread_id), sandbox=SANDBOX, sandbox_uid=sandbox_uid, text=text
-            ),
-        ),
-    )
-    return response.dispatch
+async def _runner_session(runner: SandboxRunner, thread_id: str | UUID) -> harness_host_pb2.Session:
+    sessions = await runner.list_sessions()
+    return next(session for session in sessions if session.session_id == str(thread_id))
 
 
-async def test_new_session_always_uses_dispatcher_over_grpc(tmp_path: Path, bridge: RunnerBridge) -> None:
-    session_id = uuid4()
-    spec = runner_pb2.SessionSpec(harness=runner_pb2.HARNESS_CODEX, model="test-model")
-    received: list[session_dispatcher_pb2.OpenSessionRequest] = []
-
-    class QueuedOpenDispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
-        @override
-        async def OpenSession(
-            self, request: session_dispatcher_pb2.OpenSessionRequest, _context: grpc.aio.ServicerContext
-        ) -> session_dispatcher_pb2.OpenSessionResponse:
-            received.append(request)
-            return session_dispatcher_pb2.OpenSessionResponse(
-                opening=session_dispatcher_pb2.SessionOpening(
-                    session_id=request.session_id,
-                    sandbox=request.sandbox,
-                    state=session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER,
-                    reason="sandbox_resuming",
-                )
-            )
-
-    server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(QueuedOpenDispatcher(), server)
-    token_file = tmp_path / "dispatcher-token"
-    await asyncio.to_thread(token_file.write_text, "test-app-command-peer")
-    async with serving(server, "127.0.0.1:0", grace_s=0) as port, dial(f"127.0.0.1:{port}") as channel:
-        bridge.dispatcher = SessionDispatcherClient(channel, token_file=token_file, request_timeout_s=5)
-
-        result = await bridge.create_session(SANDBOX, session_id, spec, "bootstrap")
-
-    assert result.session_id == str(session_id)
-    assert result.sandbox == SANDBOX
-    assert result.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-    assert result.reason == "sandbox_resuming"
-    assert len(received) == 1
-    assert received[0].session_id == str(session_id)
-    assert received[0].sandbox == SANDBOX
-    assert received[0].spec == spec
-    assert received[0].setup_script == "bootstrap"
-
-
-async def _runner_session(runners: RunnerDirectory, thread_id: str | UUID) -> runner_pb2.SessionStatus:
-    status = await runners.client(SANDBOX).status()
-    return next(session for session in status.sessions if session.session_id == str(thread_id))
-
-
-async def _kill_harness(runners: RunnerDirectory, thread_id: str | UUID) -> None:
-    await kill_harness(await runners.client(SANDBOX).status(), str(thread_id))
-
-
-@dataclass(frozen=True)
-class SseMessage:
-    event: str
-    id: int | None
-    data: dict[str, Any]
-
-
-async def next_message(lines: AsyncIterator[str]) -> SseMessage:
-    """The next SSE message; comments (keepalives) are skipped."""
-    event, event_id, data = "", None, ""
-    async for line in lines:
-        if line == "":
-            if event:
-                return SseMessage(event, event_id, json.loads(data))
-            continue
-        if line.startswith(":"):
-            continue
-        field, _, value = line.partition(": ")
-        match field:
-            case "event":
-                event = value
-            case "id":
-                event_id = int(value)
-            case "data":
-                data = value
-    raise AssertionError("the stream ended without a message")
-
-
-async def read_until(lines: AsyncIterator[str], key: str) -> list[SseMessage]:
-    """Entries up to and including the first whose Event payload carries `key`."""
-    seen: list[SseMessage] = []
-    while True:
-        try:
-            message = await next_message(lines)
-        except AssertionError as error:
-            progress = [(row.event, row.id, list(row.data.get("event", {}))) for row in seen[-20:]]
-            raise AssertionError(f"transport EOF before {key}; preceding SSE frames: {progress}") from error
-        seen.append(message)
-        if message.event in ("end", "error"):
-            progress = [(row.event, row.id, list(row.data.get("event", {}))) for row in seen[-20:]]
-            raise AssertionError(f"SSE {message.event} before {key}; preceding SSE frames: {progress}")
-        if key in message.data.get("event", {}):
-            return seen
+async def _kill_harness(runner: RunningRunner, sandbox_runner: SandboxRunner, thread_id: str | UUID) -> None:
+    await kill_harness(runner, await sandbox_runner.status(), str(thread_id))
 
 
 @pytest.fixture
-def register_attached_sessions() -> bool:
-    # The local runner pushes its history to the History Service ingress; the app only reads it.
-    return True
-
-
-@pytest.fixture
-async def history_client(
-    runner: RunningRunner, sandbox: SandboxCluster, history_service: GoHistoryService
-) -> AsyncIterator[HistoryServiceClient]:
-    # The History Service reads what the Sandbox's runner pushes to its ingress, as deployed.
-    async with history_service.ingest(runner, writer=sandbox.owner):
-        yield history_service.reader
-
-
-@pytest.fixture
-async def local_runners(
-    live_index: LiveIndex, sandbox: SandboxCluster, sandbox_control: SandboxControlClient, runner: RunningRunner
-) -> RunnerDirectory:
-    """`SANDBOX` in the app's index, its runner connected to the Gateway."""
-    await discover(live_index, sandbox.server, namespace=sandbox.namespace, name=sandbox.name)
-    return RunnerDirectory(live_index, sandbox_control)
-
-
-@pytest.fixture
-def inventory(sandbox: SandboxCluster) -> SandboxAccess:
-    return SandboxAccess(sandbox.inventory, default_policy_sets=frozenset(), caller=APP)
-
-
-@pytest.fixture
-async def session_openings(
-    history_client: HistoryServiceClient, event_logs: SeededEventLogStore
-) -> AsyncIterator[None]:
-    """A Thread for every Session History records, as `main.py` runs it."""
-    async with history_client.new_client() as client:
-        openings = asyncio.create_task(SessionOpenings(client, event_logs, retry_interval_s=0.05).run())
-        try:
-            yield
-        finally:
-            openings.cancel()
-            await asyncio.gather(openings, return_exceptions=True)
-
-
-@pytest.fixture
-async def app_url(
-    local_runners: RunnerDirectory,
-    session_openings: None,
-    inventory: SandboxAccess,
-    store: ThreadStore,
-    database_updates: WakeupListener,
-    operator_sessions: OperatorSessionStore,
-    egress: EgressAccess,
-    decisions: DecisionsClient,
-    live_index: LiveIndex,
-    action_policy: ActionPolicyInventory,
-    reviewer: TokenReviewer,
-    event_logs: SeededEventLogStore,
-    content: ContentStore,
-    history: History,
-    electric_proxy: ElectricProxy,
-    notifications: NotificationsOperatorClient,
-    session_dispatcher: SessionDispatcherClient,
-) -> AsyncIterator[str]:
-    """The app served by uvicorn, with the one test Sandbox's runner behind the Gateway. The server
-    is real because SSE needs a response that streams, which an in-process ASGI transport would
-    buffer."""
-    bridge = RunnerBridge(runners=local_runners, event_logs=event_logs, content=content, dispatcher=session_dispatcher)
-    app = create_app(
-        inventory,
-        bridge,
-        store,
-        TEST_MODELS,
-        egress,
-        decisions,
-        live_index,
-        action_policy,
-        reviewer=reviewer,
-        event_logs=event_logs,
-        content=content,
-        database_updates=database_updates,
-        operator_sessions=operator_sessions,
-        electric=electric_proxy,
-        notifications=notifications,
-        system_status=answering_system_status(),
-    )
-    async with serve_app_in_loop(app) as origin:
-        yield origin
+def sandbox_runner(
+    sandbox: SandboxCluster, sandbox_control: SandboxControlClient, runner: RunningRunner
+) -> SandboxRunner:
+    """The production Runner Gateway's proxy for this test's Sandbox."""
+    return sandbox_control.runner(sandbox.destination)
 
 
 async def _stored_events(
@@ -335,22 +126,54 @@ async def _stored_events(
     thread_id: str,
     *,
     until: str,
-    matches: Callable[[list[dict[str, Any]]], bool] | None = None,
-) -> list[dict[str, Any]]:
-    """The thread's archived entries, replayed from the start up to the first one carrying `until`
-    after which `matches` holds; the feed archives them a moment after the runner emitted them."""
-    entries: list[dict[str, Any]] = []
-    async with asyncio.timeout(30), http.stream("GET", f"/threads/{thread_id}/events/stream") as response:
-        assert response.status_code == 200
-        lines = response.aiter_lines()
-        while not (any(until in entry["event"] for entry in entries) and (matches is None or matches(entries))):
-            message = await next_message(lines)
-            if message.event == "event":
-                entries.append(message.data)
-    return entries
+    matches: Callable[[list[event_log_pb2.EventEntry]], bool] | None = None,
+) -> list[event_log_pb2.EventEntry]:
+    """Read the corrected durable prefix through the first matching typed History observation."""
+    reader = SessionEventReader(Client(http), UUID(thread_id))
+    async with asyncio.timeout(30):
+        while True:
+            entries = list(reader.entries)
+            for index, entry in enumerate(entries):
+                if entry.event.WhichOneof("observation") != until:
+                    continue
+                prefix = entries[: index + 1]
+                if matches is None or matches(prefix):
+                    return prefix
+            await reader.read_page()
+            await reader.wait_for_next_page()
 
 
-async def _folded_items(history: History, thread_id: str) -> tuple[dict[str, ThreadEntity], list[ThreadPayloadChunk]]:
+def _turn_completed_for_command(
+    entries: list[event_log_pb2.EventEntry], command_id: str, *, status: int | None = None
+) -> bool:
+    admissions = [
+        entry
+        for entry in entries
+        if entry.event.WhichOneof("observation") == "command_admitted"
+        and entry.event.command_admitted.command.command_id == command_id
+    ]
+    if not admissions:
+        return False
+    admission_cursor = admissions[0].cursor
+    turn_ids = {
+        entry.event.harness_user_message_confirmed.turn_id
+        for entry in entries
+        if entry.cursor > admission_cursor
+        and entry.event.WhichOneof("observation") == "harness_user_message_confirmed"
+        and command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+    }
+    return any(
+        entry.cursor > admission_cursor
+        and entry.event.WhichOneof("observation") == "turn_completed"
+        and entry.event.turn_completed.turn_id in turn_ids
+        and (status is None or entry.event.turn_completed.status == status)
+        for entry in entries
+    )
+
+
+async def _folded_items(
+    history: History, thread_id: str
+) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
     """The current item rows and payload chunks from the History Service's thread fold."""
     async with history.sessions() as session:
         checkpoint = await session.get(ThreadCheckpoint, UUID(thread_id))
@@ -369,27 +192,28 @@ async def _folded_items(history: History, thread_id: str) -> tuple[dict[str, Thr
                 ThreadPayloadChunk.projection_epoch == checkpoint.projection_epoch,
             )
         )
-        return {row.entity_id: row for row in rows}, list(chunks)
+        return {row.entity_id: thread_entity_from_record(row) for row in rows}, list(chunks)
 
 
-def _folded_body(chunks: list[ThreadPayloadChunk], reference: dict[str, Any] | None) -> str:
-    if reference is None:
-        return ""
+def _folded_body(chunks: list[ThreadPayloadChunk], reference: history_service_pb2.ThreadPayloadReference) -> str:
+    field = history_service_pb2.ThreadPayloadField.Name(reference.field).removeprefix("THREAD_PAYLOAD_FIELD_").lower()
     indexed = {
         chunk.chunk_index: chunk.text
         for chunk in chunks
-        if chunk.projection_epoch == reference["projection_epoch"]
-        and chunk.owner_cursor == int(reference["owner_cursor"])
-        and chunk.owner_id == reference["owner_id"]
-        and chunk.field == reference["field"]
-        and str(chunk.generation) == str(reference["generation"])
+        if chunk.projection_epoch == reference.projection_epoch
+        and chunk.owner_cursor == reference.owner_cursor
+        and chunk.owner_id == reference.owner_id
+        and chunk.field == field
+        and chunk.generation == reference.generation
     }
-    return "".join(indexed[index] for index in range(int(reference["chunk_count"])) if index in indexed)
+    return "".join(indexed[index] for index in range(reference.chunk_count) if index in indexed)
 
 
 async def _wait_for_folded_items(
-    history: History, thread_id: str, matches: Callable[[dict[str, ThreadEntity], list[ThreadPayloadChunk]], bool]
-) -> tuple[dict[str, ThreadEntity], list[ThreadPayloadChunk]]:
+    history: History,
+    thread_id: str,
+    matches: Callable[[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]], bool],
+) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(10), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError)
     ):
@@ -397,10 +221,10 @@ async def _wait_for_folded_items(
             items, chunks = await _folded_items(history, thread_id)
             details = {
                 item_id: {
-                    "state": item.state,
-                    "text": _folded_body(chunks, item.text_ref),
-                    "arguments": _folded_body(chunks, item.arguments_ref),
-                    "output": _folded_body(chunks, item.output_ref),
+                    "state": MessageToDict(item.item),
+                    "text": _folded_body(chunks, item.item.text_ref),
+                    "arguments": _folded_body(chunks, item.item.arguments_ref),
+                    "output": _folded_body(chunks, item.item.output_ref),
                 }
                 for item_id, item in items.items()
             }
@@ -414,119 +238,158 @@ async def _next_model_request(model: ScriptedModel) -> Any:
         return await model.request()
 
 
-async def _open_thread_with_seed(
-    http: httpx.AsyncClient, model: ScriptedModel, spec: runner_pb2.SessionSpec, *, seed_prompt: str, seed_answer: str
-) -> str:
-    thread_id = await _create(http, spec, uuid4())
-    accepted = await http.post(
-        f"/threads/{thread_id}/submit-input", json={"commandId": "seed-input", "text": seed_prompt}
+async def _submit_input(
+    http: httpx.AsyncClient, thread_id: str | UUID, sandbox_uid: str, *, command_id: str, text: str
+) -> httpx.Response:
+    response = await http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
+        json={"sandbox": SANDBOX, "sandboxUid": sandbox_uid, "commandId": command_id, "text": text},
     )
-    assert accepted.status_code == 200, accepted.text
+    assert response.status_code == 200, response.text
+    return response
+
+
+async def _open_thread_with_seed(
+    http: httpx.AsyncClient,
+    model: ScriptedModel,
+    spec: session_pb2.SessionSpec,
+    sandbox: SandboxCluster,
+    *,
+    seed_prompt: str,
+    seed_answer: str,
+) -> str:
+    thread_id = str(await _create(http, spec, sandbox))
+    await _submit_input(http, thread_id, sandbox.uid, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
     await model.reply(request, Text(seed_answer))
-    await _stored_events(http, thread_id, until="turnCompleted")
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: _turn_completed_for_command(
+            entries, "seed-input", status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
     return thread_id
 
 
-def _has_turn_status(entries: list[dict[str, Any]], status: str) -> bool:
-    return any(entry["event"].get("turnCompleted", {}).get("status") == status for entry in entries)
+# Interrupt keeps the runner alive, shutdown restarts it, and kill loses the harness
+# without a clean turn completion. Exercise each at all three persistence boundaries.
+recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
-    app_url: str,
-    agent_auth: dict[str, str],
-    local_runners: RunnerDirectory,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
+    sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
-    spec: runner_pb2.SessionSpec,
+    spec: session_pb2.SessionSpec,
     failed_bridge_state: None,
     stop_mode: str,
 ) -> None:
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
-    async with httpx.AsyncClient(base_url=app_url, timeout=60, headers=agent_auth) as http:
-        thread_id = await _open_thread_with_seed(http, model, spec, seed_prompt=seed_prompt, seed_answer=seed_answer)
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input", json={"commandId": "streaming-input", "text": "Start a long answer"}
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        await model.hold_after_first_delta(request, Text(partial))
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: any(_folded_body(payloads, row.text_ref) == partial for row in rows.values()),
-        )
-        item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.text_ref) == partial)
-        assert items[item_id].state["completion"] is None
-        turn_id, before = await _interrupt_and_recover(http, runner, local_runners, thread_id, stop_mode)
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input",
-            json={"commandId": "stream-recovery-input", "text": "Continue after recovery"},
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: (
-                rows[item_id].revision_cursor >= recovery_cursor
-                and rows[item_id].state["recovery"]
-                in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
-            ),
-        )
-        assert _folded_body(chunks, items[item_id].text_ref) == partial
-        disposition = items[item_id].state["recovery"]
-        assert seed_prompt in request.user_texts
-        assert seed_answer in request.assistant_texts
-        assert (partial in request.assistant_texts) == (disposition == event_pb2.RECOVERY_DISPOSITION_RETAINED)
-        await model.reply(request, Text("STREAM_RECOVERY_DONE"))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turnCompleted",
-            matches=lambda entries: any(
-                entry["event"].get("itemCompleted", {}).get("text") == "STREAM_RECOVERY_DONE" for entry in entries
-            ),
-        )
-
-
-async def _interrupt_and_recover(
-    http: httpx.AsyncClient, runner: RunningRunner, runners: RunnerDirectory, thread_id: str, mode: str
-) -> tuple[str, int]:
-    session = await _runner_session(runners, thread_id)
-    turn_id = session.active_turn_id
-    assert turn_id
-    existing = runner.entries(thread_id)
-    before = existing[-1].cursor if existing else 0
-    if mode == "kill":
-        await _kill_harness(runners, thread_id)
-    elif mode == "interrupt":
-        response = await http.post(
-            f"/threads/{thread_id}/interrupt-turn", json={"commandId": "interrupt-for-recovery", "turnId": turn_id}
-        )
-        assert response.status_code == 200, response.text
-        assert response.json()["kind"] == "interrupt_result"
-        assert response.json()["result"]["state"] == "DELIVERY_STATE_RUNNER_ADMITTED"
-    else:
-        await runner.restart()
-    expected = "TURN_STATUS_PROCESS_LOST" if mode == "kill" else "TURN_STATUS_INTERRUPTED"
+    thread_id = await _open_thread_with_seed(
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    )
+    await _submit_input(http, thread_id, sandbox.uid, command_id="streaming-input", text="Start a long answer")
+    request = await _next_model_request(model)
+    await model.hold_after_first_delta(request, Text(partial))
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: any(_folded_body(payloads, row.item.text_ref) == partial for row in rows.values()),
+    )
+    item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
+    assert items[item_id].item.WhichOneof("completion") is None
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    await _submit_input(
+        http, thread_id, sandbox.uid, command_id="stream-recovery-input", text="Continue after recovery"
+    )
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            rows[item_id].revision_cursor >= recovery_cursor
+            and rows[item_id].item.recovery
+            in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
+        ),
+    )
+    assert _folded_body(chunks, items[item_id].item.text_ref) == partial
+    disposition = items[item_id].item.recovery
+    assert seed_prompt in request.user_texts
+    assert seed_answer in request.assistant_texts
+    assert (partial in request.assistant_texts) == (disposition == event_pb2.RECOVERY_DISPOSITION_RETAINED)
+    await model.reply(request, Text("STREAM_RECOVERY_DONE"))
     await _stored_events(
         http,
         thread_id,
-        until="turnCompleted",
+        until="turn_completed",
+        matches=lambda entries: (
+            any(
+                entry.event.WhichOneof("observation") == "item_completed"
+                and entry.event.item_completed.WhichOneof("outcome") == "text"
+                and entry.event.item_completed.text == "STREAM_RECOVERY_DONE"
+                for entry in entries
+            )
+            and _turn_completed_for_command(entries, "stream-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED)
+        ),
+    )
+
+
+async def _interrupt_and_recover(
+    http: httpx.AsyncClient, runner: RunningRunner, sandbox_runner: SandboxRunner, thread_id: str, mode: str
+) -> tuple[str, int]:
+    session = await _runner_session(sandbox_runner, thread_id)
+    turn_id = session.active_turn_id
+    assert turn_id
+    existing = await runner.history_entries(thread_id)
+    before = existing[-1].cursor if existing else 0
+    if mode == "kill":
+        await _kill_harness(runner, sandbox_runner, thread_id)
+    elif mode == "interrupt":
+        response = await http.post(
+            f"/upstream/dispatcher/v1/sessions/{thread_id}:interruptTurn",
+            json={
+                "expectedSandboxUid": sandbox_runner.destination.target.uid,
+                "commandId": "interrupt-for-recovery",
+                "turnId": turn_id,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["dispatch"]["state"] == "DELIVERY_STATE_QUEUED_IN_DISPATCHER"
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                receipt = await http.get("/upstream/dispatcher/v1/dispatches/interrupt-for-recovery")
+                assert receipt.status_code == 200, receipt.text
+                dispatch = receipt.json()["dispatch"]
+                assert dispatch["commandId"] == "interrupt-for-recovery"
+                assert dispatch["sessionId"] == thread_id
+                assert dispatch["state"] == "DELIVERY_STATE_RUNNER_ADMITTED", dispatch
+    else:
+        await runner.restart()
+    expected = event_pb2.TURN_STATUS_PROCESS_LOST if mode == "kill" else event_pb2.TURN_STATUS_INTERRUPTED
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
         matches=lambda entries: any(
-            entry["event"].get("turnCompleted", {}).get("turnId") == turn_id
-            and entry["event"]["turnCompleted"]["status"] == expected
+            entry.event.WhichOneof("observation") == "turn_completed"
+            and entry.event.turn_completed.turn_id == turn_id
+            and entry.event.turn_completed.status == expected
             for entry in entries
         ),
     )
     if mode != "interrupt":
-        await _stored_events(http, thread_id, until="harnessExited")
+        await _stored_events(http, thread_id, until="harness_exited")
 
     return turn_id, before
 
@@ -540,7 +403,7 @@ async def _wait_for_conversation_reconciliation(
         with attempt:
             reports = [
                 entry
-                for entry in runner.entries(thread_id, after=before)
+                for entry in await runner.history_entries(thread_id, after=before)
                 if entry.event.HasField("conversation_reconciled")
                 and entry.event.conversation_reconciled.turn_id == turn_id
             ]
@@ -549,30 +412,32 @@ async def _wait_for_conversation_reconciliation(
     entries = await _stored_events(
         http,
         thread_id,
-        until="conversationReconciled",
+        until="conversation_reconciled",
         matches=lambda entries: any(
-            int(entry["origin"]["sequence"]) == expected_report
-            and entry["event"].get("conversationReconciled", {}).get("turnId") == turn_id
+            entry.origin.sequence == expected_report
+            and entry.event.WhichOneof("observation") == "conversation_reconciled"
+            and entry.event.conversation_reconciled.turn_id == turn_id
             for entry in entries
         ),
     )
     return next(
-        int(entry["cursor"])
+        entry.cursor
         for entry in entries
-        if int(entry["origin"]["sequence"]) == expected_report
-        and entry["event"].get("conversationReconciled", {}).get("turnId") == turn_id
+        if entry.origin.sequence == expected_report
+        and entry.event.WhichOneof("observation") == "conversation_reconciled"
+        and entry.event.conversation_reconciled.turn_id == turn_id
     )
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
-    app_url: str,
-    agent_auth: dict[str, str],
-    local_runners: RunnerDirectory,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
+    sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
-    spec: runner_pb2.SessionSpec,
+    spec: session_pb2.SessionSpec,
     workspace: Path,
     failed_bridge_state: None,
     stop_mode: str,
@@ -587,7 +452,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
         f"printf '%s\\n' ready > {shlex.quote(str(ready))}; "
         "printf 'partial tool output'; exec sleep 3600"
     )
-    codex = spec.harness == runner_pb2.HARNESS_CODEX
+    codex = spec.placement.environment_hosted.harness == session_pb2.HARNESS_CODEX
     expected = (
         {event_pb2.RECOVERY_DISPOSITION_UNKNOWN}
         if codex
@@ -597,87 +462,80 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
             event_pb2.RECOVERY_DISPOSITION_REVISED,
         }
     )
-    async with httpx.AsyncClient(base_url=app_url, timeout=60, headers=agent_auth) as http:
-        thread_id = await _open_thread_with_seed(http, model, spec, seed_prompt=seed_prompt, seed_answer=seed_answer)
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input",
-            json={"commandId": "tool-input", "text": "Run the blocking side effect once"},
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        await model.reply(request, ShellCall("inflight-tool", command))
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
-            with attempt:
-                assert ready.exists(), "the shell tool did not reach its controlled blocking point"
-        assert marker.read_text().splitlines() == [token]
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: any(
-                row.state["completion"] is None and token in _folded_body(payloads, row.arguments_ref)
-                for row in rows.values()
-            ),
-        )
-        incomplete_tools = [
-            row
-            for row in items.values()
-            if row.state["completion"] is None and token in _folded_body(chunks, row.arguments_ref)
-        ]
-        assert len(incomplete_tools) == 1
-        assert _folded_body(chunks, incomplete_tools[0].output_ref) == ""
+    thread_id = await _open_thread_with_seed(
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    )
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-input", text="Run the blocking side effect once")
+    request = await _next_model_request(model)
+    await model.reply(request, ShellCall("inflight-tool", command))
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+    ):
+        with attempt:
+            assert ready.exists(), "the shell tool did not reach its controlled blocking point"
+    assert marker.read_text().splitlines() == [token]
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: any(
+            row.item.WhichOneof("completion") is None and token in _folded_body(payloads, row.item.arguments_ref)
+            for row in rows.values()
+        ),
+    )
+    incomplete_tools = [
+        row
+        for row in items.values()
+        if row.item.WhichOneof("completion") is None and token in _folded_body(chunks, row.item.arguments_ref)
+    ]
+    assert len(incomplete_tools) == 1
+    assert _folded_body(chunks, incomplete_tools[0].item.output_ref) == ""
 
-        item_id = incomplete_tools[0].entity_id
-        turn_id, before = await _interrupt_and_recover(http, runner, local_runners, thread_id, stop_mode)
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input", json={"commandId": "tool-recovery-input", "text": recovery_prompt}
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: (
-                rows[item_id].revision_cursor >= recovery_cursor and rows[item_id].state["recovery"] in expected
-            ),
-        )
-        recovered = items[item_id]
-        assert recovered.state["tool_succeeded"] is not True
-        if stop_mode == "kill":
-            assert recovered.state["completion"] is None
-        assert marker.read_text().splitlines() == [token]
-        assert seed_prompt in request.user_texts
-        assert seed_answer in request.assistant_texts
-        assert ("inflight-tool" in request.tool_calls) == (
-            recovered.state["recovery"] != event_pb2.RECOVERY_DISPOSITION_ABSENT
-        )
-        recovered_output = _folded_body(chunks, recovered.output_ref)
-        # Codex's display history cannot establish the synthetic model output of an
-        # interrupted command. Preserve the observed output without presenting it as retained.
-        if not codex and recovered_output and recovered.state["recovery"] != event_pb2.RECOVERY_DISPOSITION_ABSENT:
-            assert any(output.contains(recovered_output) for output in request.tool_outputs)
-        assert marker.read_text().splitlines() == [token]
-        await model.reply(request, Text("TOOL_RECOVERY_DONE"))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turnCompleted",
-            matches=lambda entries: _has_turn_status(entries, "TURN_STATUS_COMPLETED"),
-        )
-        assert marker.read_text().splitlines() == [token]
+    item_id = incomplete_tools[0].entity_id
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-recovery-input", text=recovery_prompt)
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            rows[item_id].revision_cursor >= recovery_cursor and rows[item_id].item.recovery in expected
+        ),
+    )
+    recovered = items[item_id]
+    assert not (recovered.item.WhichOneof("completion") == "tool" and recovered.item.tool.succeeded)
+    if stop_mode == "kill":
+        assert recovered.item.WhichOneof("completion") is None
+    assert marker.read_text().splitlines() == [token]
+    assert seed_prompt in request.user_texts
+    assert seed_answer in request.assistant_texts
+    assert ("inflight-tool" in request.tool_calls) == (recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT)
+    recovered_output = _folded_body(chunks, recovered.item.output_ref)
+    # Codex's display history cannot establish the synthetic model output of an
+    # interrupted command. Preserve the observed output without presenting it as retained.
+    if not codex and recovered_output and recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT:
+        assert any(output.contains(recovered_output) for output in request.tool_outputs)
+    await model.reply(request, Text("TOOL_RECOVERY_DONE"))
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: _turn_completed_for_command(
+            entries, "tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert marker.read_text().splitlines() == [token]
 
 
-@pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
+@recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
-    app_url: str,
-    agent_auth: dict[str, str],
-    local_runners: RunnerDirectory,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
+    sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
-    spec: runner_pb2.SessionSpec,
+    spec: session_pb2.SessionSpec,
     workspace: Path,
     failed_bridge_state: None,
     stop_mode: str,
@@ -691,351 +549,528 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         f"printf '%s\\n' {shlex.quote(token)} >> {shlex.quote(str(marker))}; printf '%s' {shlex.quote(tool_output)}"
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
-    async with httpx.AsyncClient(base_url=app_url, timeout=60, headers=agent_auth) as http:
-        thread_id = await _open_thread_with_seed(http, model, spec, seed_prompt=seed_prompt, seed_answer=seed_answer)
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input",
-            json={"commandId": "completed-tool-input", "text": "Run one completed tool"},
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        await model.reply(request, ShellCall("completed-tool", command))
-        continuation = await _next_model_request(model)
-        assert any(result.contains(tool_output) for result in continuation.tool_outputs)
-        assert marker.read_text().splitlines() == [token]
-        await model.hold_after_first_delta(continuation, Text(partial))
-        await _stored_events(
-            http,
-            thread_id,
-            until="textDelta",
-            matches=lambda entries: any(
-                entry["event"].get("textDelta", {}).get("text") == partial for entry in entries
-            ),
-        )
-        await _wait_for_folded_items(
+    thread_id = await _open_thread_with_seed(
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+    )
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-input", text="Run one completed tool")
+    request = await _next_model_request(model)
+    await model.reply(request, ShellCall("completed-tool", command))
+    continuation = await _next_model_request(model)
+    assert any(result.contains(tool_output) for result in continuation.tool_outputs)
+    assert marker.read_text().splitlines() == [token]
+    await model.hold_after_first_delta(continuation, Text(partial))
+    await _stored_events(
+        http,
+        thread_id,
+        until="text_delta",
+        matches=lambda entries: any(
+            entry.event.WhichOneof("observation") == "text_delta" and entry.event.text_delta.text == partial
+            for entry in entries
+        ),
+    )
+    await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            any(
+                row.item.WhichOneof("completion") == "tool"
+                and row.item.tool.succeeded
+                and tool_output in _folded_body(payloads, row.item.output_ref)
+                for row in rows.values()
+            )
+            and any(
+                row.item.WhichOneof("completion") is None and _folded_body(payloads, row.item.text_ref) == partial
+                for row in rows.values()
+            )
+        ),
+    )
+
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    items, chunks = await _folded_items(history, thread_id)
+    completed_tools = [
+        row
+        for row in items.values()
+        if row.item.WhichOneof("completion") == "tool" and tool_output in _folded_body(chunks, row.item.output_ref)
+    ]
+    assert len(completed_tools) == 1
+    assert completed_tools[0].item.tool.succeeded
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    async with request._exchange as exchange:
+        assert seed_prompt in request.user_texts
+        assert seed_answer in request.assistant_texts
+        items, chunks = await _wait_for_folded_items(
             history,
             thread_id,
             lambda rows, payloads: (
-                any(
-                    row.state["completion"] == "tool"
-                    and row.state["tool_succeeded"] is True
-                    and tool_output in _folded_body(payloads, row.output_ref)
-                    for row in rows.values()
-                )
-                and any(
-                    row.state["completion"] is None and _folded_body(payloads, row.text_ref) == partial
-                    for row in rows.values()
-                )
+                rows[completed_tools[0].entity_id].revision_cursor >= recovery_cursor
+                and rows[completed_tools[0].entity_id].item.recovery
+                in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
             ),
         )
-
-        turn_id, before = await _interrupt_and_recover(http, runner, local_runners, thread_id, stop_mode)
-        items, chunks = await _folded_items(history, thread_id)
-        completed_tools = [
-            row
-            for row in items.values()
-            if row.state["completion"] == "tool" and tool_output in _folded_body(chunks, row.output_ref)
-        ]
-        assert len(completed_tools) == 1
-        assert completed_tools[0].state["tool_succeeded"] is True
-        accepted = await http.post(
-            f"/threads/{thread_id}/submit-input",
-            json={"commandId": "completed-tool-recovery-input", "text": recovery_prompt},
-        )
-        assert accepted.status_code == 200, accepted.text
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        async with request._exchange as exchange:
-            assert seed_prompt in request.user_texts
-            assert seed_answer in request.assistant_texts
-            items, chunks = await _wait_for_folded_items(
-                history,
-                thread_id,
-                lambda rows, payloads: (
-                    rows[completed_tools[0].entity_id].revision_cursor >= recovery_cursor
-                    and rows[completed_tools[0].entity_id].state["recovery"]
-                    in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
-                ),
-            )
-            recovered_tool = items[completed_tools[0].entity_id]
-            assert recovered_tool.state["tool_succeeded"] is True
-            assert tool_output in _folded_body(chunks, recovered_tool.output_ref)
-            assert any(result.contains(tool_output) for result in request.tool_outputs) == (
-                recovered_tool.state["recovery"] == event_pb2.RECOVERY_DISPOSITION_RETAINED
-            )
-            assert marker.read_text().splitlines() == [token]
-            await exchange.send(*model.stream(request, [Text("COMPLETED_TOOL_RECOVERY_DONE")]))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turnCompleted",
-            matches=lambda entries: _has_turn_status(entries, "TURN_STATUS_COMPLETED"),
+        recovered_tool = items[completed_tools[0].entity_id]
+        assert recovered_tool.item.WhichOneof("completion") == "tool"
+        assert recovered_tool.item.tool.succeeded
+        assert tool_output in _folded_body(chunks, recovered_tool.item.output_ref)
+        assert any(result.contains(tool_output) for result in request.tool_outputs) == (
+            recovered_tool.item.recovery == event_pb2.RECOVERY_DISPOSITION_RETAINED
         )
         assert marker.read_text().splitlines() == [token]
+        await exchange.send(*model.stream(request, [Text("COMPLETED_TOOL_RECOVERY_DONE")]))
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: _turn_completed_for_command(
+            entries, "completed-tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert marker.read_text().splitlines() == [token]
 
 
-async def test_command_returns_dispatch_receipt_before_app_archive_catches_up(
+async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
+    app: AppProcess,
+    db_url: str,
+    history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    bridge: RunnerBridge,
-    event_logs: SeededEventLogStore,
-    content: ContentStore,
-    history: History,
-    tmp_path: Path,
+    gateway_access: GatewayAccess,
+    http: httpx.AsyncClient,
+    runner: RunningRunner,
+    session_dispatcher: SessionDispatcherClient,
+    model: ScriptedModel,
+    spec: session_pb2.SessionSpec,
 ) -> None:
-    thread = await event_logs.seed(SANDBOX, SESSION)
-    await history.open(thread)
-    command = command_pb2.Command(
-        command_id="ahead-of-archive", interrupt_turn=command_pb2.InterruptTurn(turn_id="target")
-    )
-    timestamp = Timestamp()
-    timestamp.GetCurrentTime()
-    receipt = event_log_pb2.EventEntry(
-        cursor=1,
-        origin=event_log_pb2.EventOrigin(source_id="test-runner", sequence=1),
-        event=event_pb2.Event(at=timestamp, command_admitted=event_pb2.CommandAdmitted(command=command)),
-    )
-    received: list[session_dispatcher_pb2.InterruptTurnRequest] = []
+    sandboxes = SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace)
+    async with (
+        app_process(db_url, history_service, sandboxes=sandboxes, gateway=gateway_access) as survivor,
+        httpx.AsyncClient(
+            base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
+        ) as survivor_http,
+    ):
+        thread = await _create(http, spec, sandbox)
+        await accepted_session(session_dispatcher, thread)
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                response = await survivor_http.get(f"/upstream/app/v1/threads/{thread}")
+                assert response.status_code == 200, response.text
 
-    class AdmittedInterrupt(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
-        @override
-        async def InterruptTurn(self, request, _context):
-            received.append(request)
-            return session_dispatcher_pb2.InterruptTurnResponse(
-                state=session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED, admission=receipt
-            )
-
-    async with served_dispatcher(
-        AdmittedInterrupt(), tmp_path / "admitted-dispatcher-token", request_timeout_s=5
-    ) as client:
-        bridge.dispatcher = client
-        response = await bridge.dispatcher.unary(
-            bridge.dispatcher.stub.InterruptTurn,
-            session_dispatcher_pb2.InterruptTurnRequest(
-                command_id=command.command_id,
-                session_id=str(thread),
-                sandbox=SANDBOX,
-                sandbox_uid=sandbox.uid,
-                turn_id=command.interrupt_turn.turn_id,
+        await _submit_input(survivor_http, thread, sandbox.uid, command_id="input-1", text="FIRST_REPLICA_TURN")
+        await model.reply(await model.request(), Text("FIRST_REPLICA_TURN"))
+        first = await _stored_events(
+            survivor_http,
+            str(thread),
+            until="turn_completed",
+            matches=lambda entries: _turn_completed_for_command(
+                entries, "input-1", status=event_pb2.TURN_STATUS_COMPLETED
             ),
         )
-        assert isinstance(response, session_dispatcher_pb2.InterruptTurnResponse)
-        assert response.state == session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED
-        assert response.admission == receipt
-        assert await content.admitted_command(thread, command) is None
-        assert await event_logs.events(thread, limit=10) == []
 
-        await history.record(thread, [receipt])
-        assert await content.admitted_command(thread, command) == receipt
-        # The archive, not the runner, answers exact retries once it has caught up.
-        assert await content.admitted_command(thread, command) == receipt
-    assert [(request.sandbox, request.session_id, request.command_id, request.turn_id) for request in received] == [
-        (SANDBOX, str(thread), command.command_id, command.interrupt_turn.turn_id)
-    ]
-
-
-@dataclass
-class Replicas:
-    owner: RunnerBridge
-    # The owner replica's Session openings, which a test stops as the replica exiting would.
-    owner_openings: asyncio.Task[None]
-    survivor: RunnerBridge
-    # What the survivor streams a thread from: its own pool and its own listener.
-    survivor_event_logs: SeededEventLogStore
-    survivor_changes: ChangeSignal
-    sandbox_uid: str
-
-
-@pytest.fixture
-async def replicas(
-    gateway_service: GatewayProcess,
-    app_token_file: Path,
-    local_runners: RunnerDirectory,
-    live_index: LiveIndex,
-    database_updates: WakeupListener,
-    db_url: str,
-    event_logs: SeededEventLogStore,
-    content: ContentStore,
-    history: History,
-    history_client: HistoryServiceClient,
-    session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
-) -> AsyncIterator[Replicas]:
-    replica_engine = connect(db_url)
-    survivor_event_logs = SeededEventLogStore(
-        replica_engine,
-        history=event_logs.history,
-        history_reader=history_client,
-        summaries=Summaries(history_client),
-        sandbox_namespaces=event_logs.sandbox_namespaces,
-    )
-    owner = RunnerBridge(runners=local_runners, event_logs=event_logs, content=content, dispatcher=session_dispatcher)
-    try:
-        async with (
-            listening(replica_engine, history_client) as replica_updates,
-            history_client.new_client() as owner_openings_client,
-            history_client.new_client() as survivor_openings_client,
-        ):
-            survivor_runners = RunnerDirectory(live_index, gateway_service.gateway_client(app_token_file))
-            async with session_dispatcher_client(gateway_service, app_token_file) as survivor_dispatcher:
-                survivor = RunnerBridge(
-                    runners=survivor_runners,
-                    event_logs=survivor_event_logs,
-                    content=ContentStore(replica_engine, history_reader=history_client),
-                    dispatcher=survivor_dispatcher,
-                )
-                owner_openings = asyncio.create_task(
-                    SessionOpenings(owner_openings_client, event_logs, retry_interval_s=0.05).run()
-                )
-                survivor_openings = asyncio.create_task(
-                    SessionOpenings(survivor_openings_client, survivor_event_logs, retry_interval_s=0.05).run()
-                )
-                try:
-                    yield Replicas(
-                        owner,
-                        owner_openings,
-                        survivor,
-                        survivor_event_logs,
-                        replica_updates.changes[Channel.THREADS],
-                        sandbox.uid,
-                    )
-                finally:
-                    owner_openings.cancel()
-                    survivor_openings.cancel()
-                    await asyncio.gather(owner_openings, survivor_openings, return_exceptions=True)
-    finally:
-        await replica_engine.dispose()
-
-
-async def frame_lines(frames: AsyncIterator[bytes]) -> AsyncIterator[str]:
-    async for frame in frames:
-        for line in frame.decode().splitlines():
-            yield line
-
-
-async def test_replica_commands_and_database_stream_survive_owner_replica_exit(
-    runner: RunningRunner,
-    replicas: Replicas,
-    event_logs: SeededEventLogStore,
-    model: ScriptedModel,
-    spec: runner_pb2.SessionSpec,
-) -> None:
-    thread = UUID((await replicas.owner.create_session(SANDBOX, uuid4(), spec)).session_id)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
-        with attempt:
-            # The Thread row comes from the Session openings once History records the opening.
-            assert await replicas.survivor_event_logs.exists(thread)
-            assert await event_logs.feed_state(thread) is not None
-    async with aclosing(
-        follow(replicas.survivor_event_logs, replicas.survivor_changes, thread, after_cursor=0)
-    ) as frames:
-        lines = frame_lines(frames)
-        assert (await next_message(lines)).event == "attached"
-        await _submit_input(replicas.survivor, thread, replicas.sandbox_uid, "input-1", "FIRST_REPLICA_TURN")
-        await model.reply(await model.request(), Text("FIRST_REPLICA_TURN"))
-        async with asyncio.timeout(10):
-            first = await read_until(lines, "turnCompleted")
-
-        await _submit_input(replicas.survivor, thread, replicas.sandbox_uid, "input-2", "AFTER_OWNER_EXIT")
+        await app.process.kill()
+        await _submit_input(survivor_http, thread, sandbox.uid, command_id="input-2", text="AFTER_OWNER_EXIT")
         request = await model.request()
-        replicas.owner_openings.cancel()
         await model.reply(request, Text("AFTER_OWNER_EXIT"))
-        async with asyncio.timeout(10):
-            second = await read_until(lines, "turnCompleted")
-        seen = [*first, *second]
-        assert [message.id for message in seen] == list(range(1, len(seen) + 1))
+        seen = await _stored_events(
+            survivor_http,
+            str(thread),
+            until="turn_completed",
+            matches=lambda entries: _turn_completed_for_command(
+                entries, "input-2", status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+        )
+        assert _turn_completed_for_command(first, "input-1", status=event_pb2.TURN_STATUS_COMPLETED)
+        assert _turn_completed_for_command(seen, "input-1", status=event_pb2.TURN_STATUS_COMPLETED)
+        assert _turn_completed_for_command(seen, "input-2", status=event_pb2.TURN_STATUS_COMPLETED)
+        cursors = [entry.cursor for entry in seen]
+        assert cursors == sorted(set(cursors))
         assert [
-            message.data["event"]["itemCompleted"]["text"]
-            for message in seen
-            if "itemCompleted" in message.data["event"]
+            entry.event.item_completed.text
+            for entry in seen
+            if entry.event.WhichOneof("observation") == "item_completed"
+            and entry.event.item_completed.WhichOneof("outcome") == "text"
         ] == ["FIRST_REPLICA_TURN", "AFTER_OWNER_EXIT"]
         await runner.restart()
-        async with asyncio.timeout(10):
-            await read_until(lines, "harnessExited")
-            assert (await next_message(lines)).event == "end"
-
-
-async def test_history_openings_give_a_session_the_app_did_not_start_a_thread(
-    sandbox: SandboxCluster,
-    sandbox_control: SandboxControlClient,
-    runner: RunningRunner,
-    store: ThreadStore,
-    spec: runner_pb2.SessionSpec,
-    session_openings: None,
-) -> None:
-    # The app's informer has never seen the Sandbox: the Thread comes from the History Service alone.
-    session_id = uuid4()
-    # This seeds a runner-owned Session without going through Dispatcher admission or app open.
-    await sandbox_control.runner_unary(
-        sandbox.destination,
-        lambda stub: stub.OpenSession,
-        runner_service_pb2.OpenSessionRequest(session_id=str(session_id), spec=spec),
-        timeout_s=sandbox_control.lifecycle_timeout_s,
-    )
-    # Only the openings can create this row: no bridge exists, so no command or SSE request ran.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
-        with attempt:
-            rows = await store.list_threads()
-            assert len(rows) == 1
-            thread = rows[0]
-            assert thread.id == session_id
-    assert thread.sandbox == SANDBOX
+        await _stored_events(survivor_http, str(thread), until="harness_exited")
 
 
 async def test_open_and_inputs_reach_the_runner_while_history_lags(
-    sandbox: SandboxCluster,
     runner: RunningRunner,
-    local_runners: RunnerDirectory,
-    event_logs: SeededEventLogStore,
-    content: ContentStore,
+    sandbox: SandboxCluster,
+    sandbox_runner: SandboxRunner,
+    event_logs: SessionHistory,
+    http: httpx.AsyncClient,
     model: ScriptedModel,
-    spec: runner_pb2.SessionSpec,
+    spec: session_pb2.SessionSpec,
     session_dispatcher: SessionDispatcherClient,
+    history: History,
 ) -> None:
-    """The Dispatcher opens the Session and delivers its inputs, before and after a harness kill, while
+    """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    async with runner.gateway.ingress.forwarding_paused():
-        bridge = RunnerBridge(
-            runners=local_runners, event_logs=event_logs, content=content, dispatcher=session_dispatcher
+    thread_id = await _create(http, spec, sandbox)
+    await accepted_session(session_dispatcher, thread_id)
+    await history.service.settled(thread_id, lambda _summary: True)
+    opened_cursor = runner.journal_cursor(str(thread_id))
+    assert opened_cursor == 0
+    async with history.fence_ingress(thread_id):
+        seed_response = await _submit_input(
+            http, thread_id, sandbox_runner.destination.target.uid, command_id="seed-before-archive", text="SEED"
         )
-        opened = await bridge.create_session(SANDBOX, uuid4(), spec)
-        thread_id = UUID(opened.session_id)
-        await delivered_opening(session_dispatcher, thread_id)
-        (runner_session,) = await local_runners.client(SANDBOX).list_sessions()
-        assert runner_session.session_id == opened.session_id
-        opened_cursor = runner_session.last_cursor
-        assert opened_cursor == 0
-
         seed = await admitted(
-            session_dispatcher, await _submit_input(bridge, thread_id, sandbox.uid, "seed-before-archive", "SEED")
+            session_dispatcher, ParseDict(seed_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
-        await model.reply(await model.request(), Text("SEED_REPLY"))
+        assert await event_logs.read_watermark(thread_id) == 0
+        await model.reply(await _next_model_request(model), Text("SEED_REPLY"))
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
         ):
             with attempt:
-                (summary,) = await local_runners.client(SANDBOX).list_sessions()
-                assert summary.last_cursor > seed.admission.cursor
-                assert not summary.active_turn_id
+                (session,) = await sandbox_runner.list_sessions()
+                assert runner.journal_cursor(str(thread_id)) > seed.admission.cursor
+                assert not session.active_turn_id
 
-        await _kill_harness(local_runners, thread_id)
+        if spec.placement.environment_hosted.harness == session_pb2.HARNESS_CLAUDE:
+            await wait_for_claude_transcript(
+                spec, str(thread_id), runner.journal_entries(str(thread_id)), runner.state_dir, "SEED_REPLY"
+            )
+        await _kill_harness(runner, sandbox_runner, thread_id)
         # The native process exited while History stayed behind; later input prepares it again.
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
         ):
             with attempt:
-                (summary,) = await local_runners.client(SANDBOX).list_sessions()
-                assert summary.harness_state == runner_pb2.HARNESS_STATE_STOPPED
+                (summary,) = await sandbox_runner.list_sessions()
+                assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
+        receipt_response = await _submit_input(
+            http, thread_id, sandbox_runner.destination.target.uid, command_id="after-archive-lag", text="CONTINUE"
+        )
         receipt = await admitted(
-            session_dispatcher, await _submit_input(bridge, thread_id, sandbox.uid, "after-archive-lag", "CONTINUE")
+            session_dispatcher, ParseDict(receipt_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
         assert receipt.admission.cursor > opened_cursor
-        await model.reply(await model.request(), Text("CONTINUED"))
-        # History never saw any of it.
+        await model.reply(await _next_model_request(model), Text("CONTINUED"))
+        control_cursor = 0
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+        ):
+            with attempt:
+                (session,) = await sandbox_runner.list_sessions()
+                assert runner.journal_cursor(str(thread_id)) > receipt.admission.cursor
+                assert not session.active_turn_id
+                control_cursor = runner.journal_cursor(str(thread_id))
+        # Runner progress is visible in the local journal while the ingress transaction
+        # waits on the History row; the app archive remains behind until the lock is released.
+        # This cursor is a controlled prefix, not a quiescence barrier: Claude can emit its native
+        # command_lifecycle completed frame after the result has already completed the turn.
         assert await event_logs.last_cursor(thread_id) == 0
+
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(20), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+    ):
+        with attempt:
+            assert runner.journal_cursor(str(thread_id)) >= control_cursor
+            assert await event_logs.read_watermark(thread_id) >= control_cursor
+            assert await event_logs.last_cursor(thread_id) >= control_cursor
+            archived = await event_logs.events(thread_id, limit=1000)
+            assert seed.admission in archived
+            assert receipt.admission in archived
+
+            dispatches = (seed, receipt)
+            confirmations = []
+            for dispatch in dispatches:
+                command_id = dispatch.admission.event.command_admitted.command.command_id
+                matched = [
+                    entry.event.harness_user_message_confirmed
+                    for entry in archived
+                    if entry.event.HasField("harness_user_message_confirmed")
+                    and command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+                ]
+                assert len(matched) == 1
+                confirmations.extend(matched)
+
+            completed_turn_ids = [
+                entry.event.turn_completed.turn_id for entry in archived if entry.event.HasField("turn_completed")
+            ]
+            assert len(completed_turn_ids) == 2
+            assert len(set(completed_turn_ids)) == 2
+            assert {confirmation.turn_id for confirmation in confirmations} == set(completed_turn_ids)
+
+
+# History settlement can remove streamed entries after their paired completion is archived.
+_SETTLEABLE = frozenset({"native", "text_delta", "tool_arguments_delta", "tool_output_delta"})
+
+
+async def _history_until(
+    reader: SessionEventReader,
+    predicate: Callable[[event_log_pb2.EventEntry, list[event_log_pb2.EventEntry]], bool],
+    *,
+    after_cursor: int = 0,
+) -> list[event_log_pb2.EventEntry]:
+    async with asyncio.timeout(45):
+        while True:
+            entries = [entry for entry in reader.entries if entry.cursor > after_cursor]
+            for index, entry in enumerate(entries):
+                prefix = entries[: index + 1]
+                if predicate(entry, prefix):
+                    return prefix
+            await reader.wait_for_next_page()
+            await reader.read_page()
+
+
+def _input(label: str, text: str) -> command_pb2.Command:
+    return command_pb2.Command(command_id=f"{label}-{uuid4()}", submit_input=command_pb2.SubmitInput(text=text))
+
+
+async def _submit_history_input(
+    dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: SandboxCluster, command: command_pb2.Command
+) -> None:
+    answer = await dispatcher.submit_input(str(thread_id), command.command_id, command.submit_input.text)
+    assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
+
+
+async def _turn_status(client: Client, thread_id: UUID, status: str) -> None:
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(45), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            assert (await client.thread(thread_id)).last_turn_status == status
+
+
+def _ordered(entries: list[event_log_pb2.EventEntry]) -> None:
+    cursors = [entry.cursor for entry in entries]
+    assert cursors == sorted(set(cursors)), cursors
+
+
+def _same_log(one: list[event_log_pb2.EventEntry], other: list[event_log_pb2.EventEntry]) -> None:
+    """Independent reads agree on shared retained entries after settlement corrections."""
+    held = {entry.cursor: entry.SerializeToString(deterministic=True) for entry in other}
+    assert [entry.SerializeToString(deterministic=True) for entry in one if entry.cursor in held] == [
+        held[entry.cursor] for entry in one if entry.cursor in held
+    ]
+    assert _retained(one) == _retained(other)
+
+
+def _settleable(entry: event_log_pb2.EventEntry) -> bool:
+    return entry.event.WhichOneof("observation") in _SETTLEABLE
+
+
+def _retained(entries: list[event_log_pb2.EventEntry]) -> list[bytes]:
+    return [entry.SerializeToString(deterministic=True) for entry in entries if not _settleable(entry)]
+
+
+def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
+    return [
+        entry.event.item_completed.text
+        for entry in entries
+        if entry.event.WhichOneof("observation") == "item_completed"
+        and entry.event.item_completed.WhichOneof("outcome") == "text"
+    ]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    """Independent readers resume at observed cursors; command IDs remain idempotent."""
+    client = Client(http)
+    thread_id = await _create(http, spec, sandbox)
+    first_reader = SessionEventReader(client, thread_id)
+    second_reader = SessionEventReader(client, thread_id)
+
+    command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    with pytest.raises(ServiceError) as reused:
+        await session_dispatcher.submit_input(str(thread_id), command.command_id, "Something else")
+    assert reused.value.code == grpc.StatusCode.ALREADY_EXISTS
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+    request = await model.request()
+    assert request.user_texts[-1] == command.submit_input.text
+    await model.reply(request, Text("HISTORY_FIRST"))
+
+    first = await _history_until(
+        first_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _ordered(first)
+    terminal = first[-1]
+    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    assert _texts(first) == ["HISTORY_FIRST"]
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in first
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [command.command_id]
+    assert all(entry.origin.source_id for entry in first)
+    assert any(entry.event.WhichOneof("observation") == "native" for entry in first)
+
+    replayed = await _history_until(
+        second_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _same_log(first, replayed)
+
+    next_command = _input("test-history-second", "Reply with exactly: HISTORY_SECOND")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, next_command)
+    request = await model.request()
+    assert request.user_texts[-1] == next_command.submit_input.text
+    await model.reply(request, Text("HISTORY_SECOND"))
+    on_first, on_second = await asyncio.gather(
+        _history_until(
+            first_reader,
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+            after_cursor=terminal.cursor,
+        ),
+        _history_until(
+            second_reader,
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+            after_cursor=terminal.cursor,
+        ),
+    )
+    _ordered(on_first)
+    _same_log(on_first, on_second)
+    assert on_first[0].cursor > terminal.cursor
+    assert _texts(on_first) == ["HISTORY_SECOND"]
+
+    # The page which contained the first completion may also have covered later entries. A fresh
+    # reader resumes from that exact terminal entry, not from the page's broader coverage cursor.
+    resumed_reader = SessionEventReader(client, thread_id, after_cursor=terminal.cursor)
+    resumed = await _history_until(
+        resumed_reader,
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    _same_log(on_first, resumed)
+
+    archived = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, next_command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    stable_pair = next(
+        (one, other) for one, other in itertools.pairwise(archived) if not (_settleable(one) or _settleable(other))
+    )
+    cut, following = stable_pair
+    reconnect = SessionEventReader(client, thread_id, after_cursor=cut.cursor)
+    following_rows = await _history_until(reconnect, lambda entry, _prefix: entry.cursor == following.cursor)
+    assert following_rows == [following]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    """No history reader is open while either turn runs; the runner archives both outcomes."""
+    client = Client(http)
+    thread_id = await _create(http, spec, sandbox)
+
+    failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, failing)
+    for _ in range(3):
+        request = await model.request()
+        assert request.user_texts[-1] == failing.submit_input.text
+        await model.http_error(request)
+    await _turn_status(client, thread_id, "TURN_STATUS_FAILED")
+
+    failed = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
+        ),
+    )
+    _ordered(failed)
+    failed_terminal = failed[-1]
+    assert failed_terminal.event.turn_completed.status == event_pb2.TURN_STATUS_FAILED
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in failed
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [failing.command_id]
+    assert any(entry.event.WhichOneof("observation") == "native" for entry in failed)
+
+    reloaded = await _history_until(
+        SessionEventReader(client, thread_id),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, failing.command_id, status=event_pb2.TURN_STATUS_FAILED
+        ),
+    )
+    _same_log(failed, reloaded)
+
+    follow_up = _input("test-follow-up-input", "Reply with exactly: AFTER_HTTP_ERROR_OK")
+    await _submit_history_input(session_dispatcher, thread_id, sandbox, follow_up)
+    request = await model.request()
+    assert request.user_texts[-1] == follow_up.submit_input.text
+    await model.reply(request, Text("AFTER_HTTP_ERROR_OK"))
+    await _turn_status(client, thread_id, "TURN_STATUS_COMPLETED")
+
+    resumed = await _history_until(
+        SessionEventReader(client, thread_id, after_cursor=failed_terminal.cursor),
+        lambda _entry, prefix: _turn_completed_for_command(
+            prefix, follow_up.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert resumed[-1].event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    assert resumed[-1].event.turn_completed.turn_id != failed_terminal.event.turn_completed.turn_id
+    assert [
+        entry.event.command_admitted.command.command_id
+        for entry in resumed
+        if entry.event.WhichOneof("observation") == "command_admitted"
+    ] == [follow_up.command_id]
+    assert _texts(resumed) == ["AFTER_HTTP_ERROR_OK"]
+
+
+@pytest.mark.usefixtures("runner")
+async def test_standing_instructions_reach_only_the_session_that_set_them(
+    http: httpx.AsyncClient,
+    session_dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    model: ScriptedModel,
+) -> None:
+    instruction = "The standing instruction for this session is to end each reply with CHECKSUM_MARKER."
+    instructed_spec = session_pb2.SessionSpec()
+    instructed_spec.CopyFrom(spec)
+    instructed_spec.instructions = instruction
+    instructed = await _create(http, instructed_spec, sandbox)
+    control = await _create(http, spec, sandbox)
+    client = Client(http)
+
+    async def check(thread_id: UUID, *, has_instruction: bool) -> None:
+        command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
+        await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
+        request = await model.request()
+        assert command.submit_input.text in request.user_texts
+        assert (instruction in request.system_text) == has_instruction
+        answer = "A checksum detects corrupted data." + (" CHECKSUM_MARKER" if has_instruction else "")
+        await model.reply(request, Text(answer))
+        rows = await _history_until(
+            SessionEventReader(client, thread_id),
+            lambda _entry, prefix: _turn_completed_for_command(
+                prefix, command.command_id, status=event_pb2.TURN_STATUS_COMPLETED
+            ),
+        )
+        assert _texts(rows) == [answer]
+
+    await check(instructed, has_instruction=True)
+    await check(control, has_instruction=False)
 
 
 if __name__ == "__main__":

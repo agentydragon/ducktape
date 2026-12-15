@@ -2,47 +2,22 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from urllib.parse import urlencode
 
 import pytest
 import pytest_bazel
 from playwright.async_api import Browser, Page
+from python.runfiles import Runfiles
 
+from finance.augur.testing.property_lifecycle import PROPERTY_LIFECYCLE_URL
 from finance.augur.testing.server import run_server
-from util.bazel.runfiles import get_required_path
 
 # pytest_plugins loads util.playwright by name; gazelle cannot see the dependency.
 # gazelle:include_dep //util:playwright
 
 pytest_plugins = ("util.playwright",)
-
-# A single Base scenario that buys the fixture property `location_a_property` (so the recurring
-# property-expense events — tax, insurance, maintenance — fire) plus three mid-horizon lifecycle
-# events. Encoded in the `?scenarios=` base+overrides codec (v3); the horizon rides the tab-shared
-# `?h=` control and every other knob inherits `productInputDefaults`.
-_PROPERTY_LIFECYCLE_SCENARIOS = {
-    "v": 3,
-    "base": {
-        "label": "Base",
-        "input": {
-            "propertyId": "location_a_property",
-            "propertyLifecycleEvents": [
-                {"kind": "set_rented_fraction", "month": 24, "rentedFractionPct": 50},
-                {"kind": "capital_improvement", "month": 60, "amount": 50000},
-                {"kind": "property_sale", "month": 120, "closingCostPct": 6},
-            ],
-        },
-    },
-    "variants": [],
-}
-# Exercise real trajectories without making browser interaction checks a throughput gate.
-_PROPERTY_LIFECYCLE_URL = "/product?" + urlencode(
-    {"scenarios": json.dumps(_PROPERTY_LIFECYCLE_SCENARIOS), "h": "240", "n": "32"}
-)
 
 
 # The shared `browser` launches the container base flags only, not the deterministic set the
@@ -62,7 +37,7 @@ def page_errors(page: Page) -> list[str]:
 
 @pytest.fixture
 def augur_server(tmp_path: Path) -> Iterator[str]:
-    with run_server(binary=get_required_path("_main/finance/augur/dev"), tmp_path=tmp_path) as origin:
+    with run_server(binary=Runfiles.CreateOrRaise().root() / "ducktape/finance/augur/dev", tmp_path=tmp_path) as origin:
         yield origin
 
 
@@ -75,20 +50,20 @@ async def test_product_shell_renders_metric_fan_charts(page: Page, page_errors: 
     await page.locator("[data-product-results-ready]").wait_for(state="visible", timeout=30_000)
     await page.get_by_label("Metric to plot").wait_for(state="visible", timeout=15_000)
     await page.get_by_label("Metric to plot").select_option("cash")
-    await page.locator("[data-product-fan-chart='cashQuanta']").wait_for(state="visible", timeout=30_000)
+    await page.locator("[data-product-fan-chart='cash_quanta']").wait_for(state="visible", timeout=30_000)
     # The linear/log scale toggle is in the sidebar's SharedControls.
     await page.get_by_label("Chart scale").get_by_text("Log", exact=True).click()
-    await page.locator("[data-product-fan-chart='cashQuanta'][data-product-scale='log']").wait_for(
+    await page.locator("[data-product-fan-chart='cash_quanta'][data-product-scale='log']").wait_for(
         state="visible", timeout=15_000
     )
     await page.locator("[data-product-distribution-scale='log']").wait_for(state="visible", timeout=15_000)
     await page.get_by_label("Chart scale").get_by_text("Linear", exact=True).click()
-    await page.locator("[data-product-fan-chart='cashQuanta'][data-product-scale='linear']").wait_for(
+    await page.locator("[data-product-fan-chart='cash_quanta'][data-product-scale='linear']").wait_for(
         state="visible", timeout=15_000
     )
     await page.locator("[data-product-distribution-scale='linear']").wait_for(state="visible", timeout=15_000)
     await page.get_by_label("Metric to plot").select_option("holding_value")
-    await page.locator("[data-product-fan-chart='holdingValueQuanta']").wait_for(state="visible", timeout=30_000)
+    await page.locator("[data-product-fan-chart='holding_value_quanta']").wait_for(state="visible", timeout=30_000)
     await page.get_by_text("Initial portfolio").wait_for(state="visible", timeout=15_000)
     # Grand total (cash + holdings + bond face) is shown in the collapsed accordion summary.
     assert await page.locator("[data-product-portfolio-subtotal='total']").inner_text() == "USD\u00a01,260,500.00"
@@ -109,11 +84,10 @@ async def test_product_shell_renders_metric_fan_charts(page: Page, page_errors: 
 
 
 async def test_property_recurring_expense_events_start_hidden_on_rollout_graph(page: Page, augur_server: str) -> None:
-    await page.goto(f"{augur_server}{_PROPERTY_LIFECYCLE_URL}", wait_until="domcontentloaded")
+    await page.goto(f"{augur_server}{PROPERTY_LIFECYCLE_URL}", wait_until="domcontentloaded")
     await page.locator("[data-augur-surface='product']").wait_for(state="visible", timeout=15_000)
-    await page.locator("[data-product-fan-chart='netWorthQuanta']").wait_for(state="visible", timeout=30_000)
-    # Select a rollout by clicking the terminal-distribution plot (the per-rollout "sliver" strip
-    # was replaced by the quantile-line distribution in #1848; the plot is the click-to-inspect surface).
+    await page.locator("[data-product-fan-chart='net_worth_quanta']").wait_for(state="visible", timeout=30_000)
+    # Select a rollout by clicking the terminal-distribution plot, the click-to-inspect surface.
     plot = page.locator("[data-product-terminal-distribution-plot]")
     await plot.wait_for(state="visible", timeout=30_000)
     box = await plot.bounding_box()
@@ -139,9 +113,9 @@ async def test_property_recurring_expense_events_start_hidden_on_rollout_graph(p
 async def test_distribution_click_away_clears_selection(page: Page, augur_server: str) -> None:
     """Selecting a rollout from the distribution chart and then clicking well clear of the line
     clears the selection (click-away-to-deselect)."""
-    await page.goto(f"{augur_server}{_PROPERTY_LIFECYCLE_URL}", wait_until="domcontentloaded")
+    await page.goto(f"{augur_server}{PROPERTY_LIFECYCLE_URL}", wait_until="domcontentloaded")
     await page.locator("[data-augur-surface='product']").wait_for(state="visible", timeout=15_000)
-    await page.locator("[data-product-fan-chart='netWorthQuanta']").wait_for(state="visible", timeout=30_000)
+    await page.locator("[data-product-fan-chart='net_worth_quanta']").wait_for(state="visible", timeout=30_000)
     plot = page.locator("[data-product-terminal-distribution-plot]")
     await plot.wait_for(state="visible", timeout=30_000)
     box = await plot.bounding_box()

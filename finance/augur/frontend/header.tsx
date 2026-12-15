@@ -1,7 +1,7 @@
 import { NativeSelect, NumberInput, SegmentedControl } from "@mantine/core";
 import type { ReactNode } from "react";
 
-import type { AugurDeployment } from "./client";
+import type { fetchAugurDeployment } from "./client";
 import { replaceSearchParams } from "./url_state";
 
 const SCALE_OPTIONS = [
@@ -9,20 +9,11 @@ const SCALE_OPTIONS = [
   { value: "log" as const, label: "Log" },
 ];
 
-const CURRENCY_DISPLAY_OPTIONS = [
-  { value: "exact" as const, label: "Exact" },
-  { value: "compact" as const, label: "Compact" },
-];
-
 type MetricScale = (typeof SCALE_OPTIONS)[number]["value"];
-export type CurrencyDisplay = (typeof CURRENCY_DISPLAY_OPTIONS)[number]["value"];
+type Deployment = Awaited<ReturnType<typeof fetchAugurDeployment>>;
 
 function isMetricScale(value: string): value is MetricScale {
   return SCALE_OPTIONS.some((option) => option.value === value);
-}
-
-function isCurrencyDisplay(value: string): value is CurrencyDisplay {
-  return CURRENCY_DISPLAY_OPTIONS.some((option) => option.value === value);
 }
 
 type SharedControlsProps = {
@@ -34,8 +25,6 @@ type SharedControlsProps = {
   models: readonly string[];
   metricScale: MetricScale;
   onChangeMetricScale?: (value: MetricScale) => void;
-  currencyDisplay: CurrencyDisplay;
-  onChangeCurrencyDisplay?: (value: CurrencyDisplay) => void;
   settingsOpen: boolean;
   onChangeSettingsOpen: (open: boolean) => void;
 };
@@ -57,8 +46,6 @@ export function SharedControls({
   models,
   metricScale,
   onChangeMetricScale,
-  currencyDisplay,
-  onChangeCurrencyDisplay,
   settingsOpen,
   onChangeSettingsOpen,
 }: SharedControlsProps) {
@@ -114,22 +101,6 @@ export function SharedControls({
       ),
     });
   }
-  if (onChangeCurrencyDisplay) {
-    rows.push({
-      label: "Currency",
-      input: (
-        <SegmentedControl
-          aria-label="Currency display"
-          size="xs"
-          value={currencyDisplay}
-          data={CURRENCY_DISPLAY_OPTIONS}
-          onChange={(value) => {
-            if (isCurrencyDisplay(value)) onChangeCurrencyDisplay(value);
-          }}
-        />
-      ),
-    });
-  }
 
   return (
     <details
@@ -180,8 +151,6 @@ export function AugurHeader({
   );
 }
 
-// -- Tab navigation ------------------------------------------------------------
-//
 // Top-level views. "product" is the default; the active tab is mirrored to the URL `?tab=`
 // (omitted for the default), following the same replaceState pattern as the product `?scenarios=` state.
 const TABS = [
@@ -225,8 +194,6 @@ export function AugurTabBar({ tab, onSelectTab }: { tab: AugurTab; onSelectTab: 
   );
 }
 
-// -- Deployment status chip (header rightSlot) ---------------------------------
-
 function shortCommit(commit: string | null | undefined) {
   if (!commit) return null;
   return commit.slice(0, 12);
@@ -237,17 +204,17 @@ function DeploymentCommitItem({
   image,
 }: {
   label: string;
-  image: NonNullable<AugurDeployment["api"]> | null | undefined;
+  image: NonNullable<Deployment["api"]> | null | undefined;
 }) {
-  const commit = shortCommit(image?.sourceCommit);
+  const commit = shortCommit(image?.source_commit);
   if (!commit) return null;
   const className = "mono font-semibold text-slate-700 dark:text-slate-200";
-  const title = image?.imageTag ? `${label}: ${image.imageTag}` : label;
+  const title = image?.image_tag ? `${label}: ${image.image_tag}` : label;
   return (
     <span className="whitespace-nowrap" title={title}>
       {label}{" "}
-      {image?.sourceCommitUrl ? (
-        <a className={`${className} augur-link`} href={image.sourceCommitUrl}>
+      {image?.source_commit_url ? (
+        <a className={`${className} augur-link`} href={image.source_commit_url}>
           {commit}
         </a>
       ) : (
@@ -257,9 +224,9 @@ function DeploymentCommitItem({
   );
 }
 
-export function DeploymentCommitSummary({ deployment }: { deployment: AugurDeployment | null }) {
-  const apiCommit = deployment?.api?.sourceCommit ?? null;
-  const frontendCommit = deployment?.frontend?.sourceCommit ?? null;
+export function DeploymentCommitSummary({ deployment }: { deployment: Deployment | null }) {
+  const apiCommit = deployment?.api?.source_commit ?? null;
+  const frontendCommit = deployment?.frontend?.source_commit ?? null;
   if (!apiCommit && !frontendCommit) return null;
   if (deployment != null && apiCommit && frontendCommit && apiCommit === frontendCommit) {
     return <DeploymentCommitItem label="Deployed" image={deployment.api} />;

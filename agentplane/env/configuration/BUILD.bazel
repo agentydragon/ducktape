@@ -1,0 +1,47 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/env:__subpackages__"])
+
+go_library(
+    name = "configuration",
+    srcs = [
+        "configuration.go",
+        "guest.go",
+        "resolved.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/env/configuration",
+    deps = [
+        "//agentplane/env/runtime/codexappserver",
+        "//agentplane/env/runtime/execution/backend",
+        "//agentplane/env/runtime/execution/settings",
+        "//agentplane/env/runtime/harness",
+        "//agentplane/env/runtime/session",
+        "//agentplane/env/runtime/supervision",
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/net/peertls",
+        "//agentplane/session_instructions",
+        "@com_github_prometheus_procfs//:procfs",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zapcore",
+    ],
+)
+
+go_test(
+    name = "configuration_test",
+    srcs = [
+        "configuration_test.go",
+        "environment_test.go",
+        "guest_test.go",
+    ],
+    data = ["//agentplane/env/runtime/cmd:agentplane-environment-runtime"],
+    embed = [":configuration"],
+    race = "on",
+    x_defs = {"github.com/agentydragon/ducktape/agentplane/env/configuration.environmentRuntimeRlocation": "$(rlocationpath //agentplane/env/runtime/cmd:agentplane-environment-runtime)"},
+    deps = [
+        "//agentplane/env/runtime/codexappserver",
+        "//agentplane/env/runtime/execution/backend",
+        "//agentplane/env/runtime/supervision",
+        "@io_bazel_rules_go//go/runfiles",
+        "@org_uber_go_zap//zapcore",
+    ],
+)

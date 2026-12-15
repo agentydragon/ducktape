@@ -1,0 +1,38 @@
+# Upstream owner: packages/excalidraw/scene/selection.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var excludeElementsInFramesFromSelection = selected => {
+        let frames = new Set;
+        return selected.forEach(element => { isFrameLikeElement(element) && frames.add(element.id); }), selected.filter(element => !(element.frameId && frames.has(element.frameId)));
+      };
+    bindings:
+      - excludeElementsInFramesFromSelection
+  - match: |
+      var getCommonAttributeOfSelectedElements = (elements, state, getAttribute) => {
+        let attributes = Array.from(new Set(EXPR(elements, state).map(element => getAttribute(element))));
+        return attributes.length === 1 ? attributes[0] : null;
+      };
+    bindings:
+      - getCommonAttributeOfSelectedElements
+  - match: |
+      var getTargetElements = (elements, state) => state.editingTextElement ? [state.editingTextElement] : state.newElement ? [state.newElement] : EXPR(elements, state, {includeBoundTextElement: !0});
+    bindings:
+      - getTargetElements
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getElementsWithinSelection = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleAndNonSelectedElements = (arg0, arg1, arg2, arg3) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        isSomeElementSelected = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getVisibleAndNonSelectedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE, getElementsWithinSelection = AST_CONTAINS_STRING("selection"),
+        getVisibleAndNonSelectedElements = EXPR, isSomeElementSelected = function() { STMT_LIST; }(),
+        getCommonAttributeOfSelectedElements = EXPR, getSelectedElements = EXPR,
+        getTargetElements = (elements, appState) => appState.editingTextElement ? [appState.editingTextElement]
+          : appState.newElement ? [appState.newElement] : getSelectedElements(elements, appState, {includeBoundTextElement: !0}),
+        makeNextSelectedElementIds = (ids, appState) => shallowEqual(appState.selectedElementIds, ids) ? appState.selectedElementIds : ids,
+        DECLARATORS_AFTER;
+    bindings: [getElementsWithinSelection, isSomeElementSelected, getSelectedElements, makeNextSelectedElementIds]

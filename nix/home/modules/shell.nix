@@ -27,6 +27,9 @@ in
 
     oh-my-zsh = {
       enable = true;
+      package = pkgs.oh-my-zsh.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./bazel-zsh-workspace.patch ];
+      });
       plugins = [
         "alias-finder"
         "bazel"
@@ -52,6 +55,7 @@ in
     ];
 
     sessionVariables = {
+      BAZEL = "bazelisk";
       ZSH_ALIAS_FINDER_AUTOMATIC = "true";
       COMPLETION_WAITING_DOTS = "%F{yellow}...%f";
       DISABLE_UNTRACKED_FILES_DIRTY = "true";

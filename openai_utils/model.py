@@ -16,11 +16,6 @@ from openai.types.responses.response_reasoning_item import Content as SdkReasoni
 from pydantic import BaseModel, ConfigDict, Field
 
 from openai_utils.errors import translate_context_length
-from openai_utils.types import ReasoningEffort, ReasoningParams, build_reasoning_params
-
-# ------------------------------
-# Usage types (wrapped from OpenAI SDK)
-# ------------------------------
 
 
 class InputTokensDetails(BaseModel):
@@ -59,11 +54,6 @@ class ResponseUsage(BaseModel):
         return cls.model_validate(sdk_usage.model_dump(exclude_unset=True))
 
 
-# ------------------------------
-# Typed, tolerant input items we compose into Responses API "input"
-# ------------------------------
-
-
 class InputTextPart(BaseModel):
     type: Literal["input_text"] = "input_text"
     text: str
@@ -79,6 +69,7 @@ class OutputTextPart(BaseModel):
 
     type: Literal["output_text"] = "output_text"
     text: str
+    annotations: list[dict[str, Any]] | None = None
     model_config = ConfigDict(extra="allow")
 
 
@@ -144,11 +135,8 @@ class ReasoningOutputTextItem(BaseModel):
     this as a distinct type (rather than widening ReasoningContentItem) so the
     OpenAI-standard model stays strict.
 
-    TODO: this is a workaround for a LiteLLM bridge mislabel. Prefer a real fix:
-    a LiteLLM config/version that emits "reasoning_text", or have props speak
-    chat/completions directly (it is currently Responses-API-only, see
-    props/backend/routes/llm.py) so reasoning doesn't round-trip through the
-    lossy Responses bridge at all. Track in props/TODO.md.
+    TODO: this is a workaround for a LiteLLM bridge mislabel. The real fix is a
+    LiteLLM config/version that emits "reasoning_text".
     """
 
     text: str
@@ -229,64 +217,20 @@ class ResponsesRequest(BaseModel):
     parallel_tool_calls: bool | None = None
     stream: bool = False
     store: bool | None = None
-    reasoning: ReasoningParams | None = None
     max_output_tokens: int | None = None
 
     # Allow unknown fields for forward-compat (timeouts, metadata, etc.)
     model_config = ConfigDict(extra="allow")
 
 
-# ------------------------------
-# Structured response types (our layer)
-# ------------------------------
-
-
-class OutputText(BaseModel):
-    text: str
-    annotations: list[dict[str, Any]] | None = None
-    model_config = ConfigDict(extra="allow")
-
-
-class AssistantMessageOut(BaseModel):
-    """Adapter-level assistant message output (text content only for now).
-
-    Matches the SDK's message content shape we actually use: a list of text items
-    with optional annotations. This keeps a stable, Pydantic-validated shape
-    for downstream use and can be extended if we support non-text content later.
-
-    When an assistant message follows a reasoning item, OpenAI requires the message
-    id when sending back as input (to link the message to the reasoning item).
-
-    Uses type="message" to match the OpenAI Responses API wire format.
-    """
-
-    type: Literal["message"] = "message"
-    content: list[OutputText]
-    id: str | None = None  # Message ID from SDK response (required for reasoning continuation)
-    model_config = ConfigDict(extra="allow")
-
-    @property
-    def text(self) -> str:
-        return "\n".join(part.text for part in self.content if part.text)
-
-    def to_input_item(self) -> AssistantMessage:
-        content_parts: list[OutputTextPart] = []
-        for part in self.content:
-            part_data = part.model_dump()
-            part_data.setdefault("type", "output_text")
-            content_parts.append(OutputTextPart.model_validate(part_data))
-        # When following a reasoning item, OpenAI requires id
-        return AssistantMessage(role="assistant", content=content_parts, id=self.id)
-
-
 ResponseOutItem = Annotated[
-    ReasoningItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessageOut, Field(discriminator="type")
+    ReasoningItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessage, Field(discriminator="type")
 ]
 
 
-def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMessageOut:
+def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMessage:
     parts = [
-        OutputText(
+        OutputTextPart(
             text=content_item.text,
             annotations=[annotation.model_dump() for annotation in content_item.annotations]
             if content_item.annotations
@@ -298,7 +242,7 @@ def _message_output_to_assistant(message: ResponseOutputMessage) -> AssistantMes
     if not parts:
         raise ValueError("ResponseOutputMessage has no text parts")
     # Preserve id - OpenAI requires it when the message follows a reasoning item
-    return AssistantMessageOut(content=parts, id=message.id)
+    return AssistantMessage(content=parts, id=message.id)
 
 
 def _reasoning_content_from_sdk(content: SdkReasoningContent) -> ReasoningContent:
@@ -350,42 +294,33 @@ class ResponsesResult(BaseModel):
         return cls(id=sdk_resp.id, usage=usage, output=out_items)
 
 
-# ------------------------------
-# Protocol for bound model interface
-# ------------------------------
-
-
-class OpenAIModelProto(ABC):
-    """Abstract base class for AsyncOpenAI adapters with bound model."""
-
+class Model(ABC):
     @property
     @abstractmethod
     def model(self) -> str: ...
 
+    def prepare(self, request: ResponsesRequest) -> ResponsesRequest:
+        return request.model_copy(update={"model": self.model})
+
     @abstractmethod
-    async def responses_create(self, req: ResponsesRequest) -> ResponsesResult: ...
+    async def sample(self, request: ResponsesRequest) -> ResponsesResult: ...
 
 
-class BoundOpenAIModel(OpenAIModelProto):
-    """AsyncOpenAI adapter that binds a specific model and returns Pydantic results."""
-
-    def __init__(self, *, client: AsyncOpenAI, model: str, reasoning_effort: ReasoningEffort | None = None) -> None:
+class ResponsesModel(Model):
+    def __init__(self, *, client: AsyncOpenAI, model: str) -> None:
         self._client = client
         self._model = model
-        self._reasoning_effort = reasoning_effort
 
     @property
     def model(self) -> str:
         return self._model
 
-    async def responses_create(self, req: ResponsesRequest) -> ResponsesResult:
-        kwargs = req.model_dump()
-        kwargs["model"] = self._model
-        if self._reasoning_effort and "reasoning" not in kwargs:
-            kwargs["reasoning"] = build_reasoning_params(effort=self._reasoning_effort)
+    def prepare(self, request: ResponsesRequest) -> ResponsesRequest:
+        return ResponsesRequest.model_validate({**request.model_dump(), "model": self._model})
 
+    async def sample(self, request: ResponsesRequest) -> ResponsesResult:
         create: Callable[..., Awaitable[Response]] = cast(
             Callable[..., Awaitable[Response]], self._client.responses.create
         )
-        sdk_resp: Response = await translate_context_length(create, **kwargs)
+        sdk_resp: Response = await translate_context_length(create, **request.model_dump())
         return ResponsesResult.from_sdk(sdk_resp)

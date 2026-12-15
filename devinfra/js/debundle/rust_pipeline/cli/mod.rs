@@ -1,0 +1,854 @@
+pub mod gate;
+mod module_apply;
+pub mod scc_cluster;
+pub mod validate;
+
+mod bindings_commands;
+mod contract_audit;
+mod inspection_commands;
+mod integrity_explanation;
+mod module_proposals;
+mod modules_commands;
+mod propose_commutations;
+mod selected_view_apply;
+mod selector_explanation;
+mod selector_input;
+mod snapshot;
+mod source_unit_apply;
+mod spec_commands;
+mod spec_lint;
+mod static_imports;
+
+use analyze_command::AnalyzeArgs;
+use anyhow::{Context, Result, bail};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use command_output::{
+    has_report_output_error, report_cli_error, report_output_broken_pipe, write_report,
+};
+use graph_provenance::{CurrentRoots, GraphMismatch};
+use invocation::InvocationArgs;
+use peel::output_format::OutputFormat;
+use peel::patch_plan::PatchPlanArgs;
+use peel::plan::{AtomicGroupsArgs, GraphSummaryArgs};
+use pipeline::{GATE_REJECTED_EXIT_CODE, GateRejected};
+use run_args::RunArgs;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use crate::bindings_commands::BindingsNs;
+use crate::gate::{GateArgs, run_gate_cli};
+use crate::inspection_commands::{DescribeArgs, InspectSourceArgs};
+use crate::modules_commands::ModulesNs;
+use crate::scc_cluster::{ClusterArgs, SccArgs, run_cluster, run_scc};
+use crate::spec_commands::SpecNs;
+use graph_compatibility::{
+    GraphCompatibilityScope, VerifiedGraphContexts, verify_graph_compatibility,
+    verify_graph_compatibility_with_scope,
+};
+
+/// `--limit 0` is not a smaller request but a request for every row, which
+/// these commands spell `--all`. Their Clap wiring already makes the two flags
+/// conflict, so a zero limit can only be an explicit `--limit 0`.
+pub(crate) fn ensure_explicit_limit(limit: Option<usize>, exhaustive: bool) -> Result<()> {
+    if limit == Some(0) && !exhaustive {
+        bail!("--limit must be greater than zero; use --all for exhaustive results");
+    }
+    Ok(())
+}
+
+fn single_graph_context(
+    context: Option<graph_provenance::VerifiedGraphSourceContext>,
+) -> VerifiedGraphContexts {
+    context
+        .into_iter()
+        .map(|context| (context.chunk_id().to_owned(), context))
+        .collect()
+}
+
+/// Reuse the normal run parser for the graph's fully relocated transform
+/// context. This only prepares inputs; it never dispatches the recorded run.
+pub(crate) fn graph_transform_request(
+    context: &graph_provenance::VerifiedGraphSourceContext,
+) -> Result<transform_inputs::TransformRequest> {
+    let (_, arguments) = context
+        .regeneration_command()
+        .split_first()
+        .context("verified graph regeneration context requires an executable")?;
+    let run = RunArgs::parse_replay(arguments)
+        .context("parsing the verified graph's canonical run context")?;
+    run.transform.context.resolve()
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "debundle",
+    version,
+    about = "Author debundle specs and inspect generated dependency graphs."
+)]
+pub struct DebundleArgs {
+    /// Current authoring root for graph compatibility after relocating a spec.
+    /// The value overrides DEBUNDLE_SPEC_ROOT; required only when a saved graph
+    /// is combined with a relocated spec tree.
+    #[arg(long, global = true, env = "DEBUNDLE_SPEC_ROOT")]
+    spec_root: Option<std::path::PathBuf>,
+    /// Current root for graph generation inputs after relocating a source tree.
+    /// Distinct from the authoring commands' --source-root selector path.
+    #[arg(long, global = true, env = "DEBUNDLE_GRAPH_SOURCE_ROOT")]
+    graph_source_root: Option<std::path::PathBuf>,
+    /// Relocated root containing the saved graph's captured ownership subset.
+    #[arg(long, global = true, env = "DEBUNDLE_GRAPH_OWNERSHIP_SUBSET_ROOT")]
+    graph_ownership_subset_root: Option<std::path::PathBuf>,
+    /// Relocated package root used by graph compatibility; repeat for each package.
+    #[arg(long = "graph-package-root", global = true, value_name = "NAME=DIR", value_parser = package_args::parse_package_root_kv)]
+    graph_package_roots: Vec<(String, std::path::PathBuf)>,
+    #[command(flatten)]
+    invocation: InvocationArgs,
+    #[command(subcommand)]
+    command: DebundleCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum DebundleCommand {
+    /// Compute the analysis (cross-module summaries and every analysed
+    /// chunk's facts) from a projection written by `debundle spec
+    /// project-analysis`, as an artifact `debundle-run --analysis` reads.
+    ///
+    /// The projection is the only spec input, so the artifact stays valid
+    /// across every spec edit that leaves the projection unchanged.
+    Analyze(AnalyzeArgs),
+    /// Per-binding spec verbs (list, assign, unassign, rename, comment).
+    Bindings(BindingsNs),
+    /// Module-level spec verbs (list, merge, delete, propose, check, apply, comment).
+    Modules(ModulesNs),
+    /// List atomic groups (source-unit-level SCCs of the constraining-edge
+    /// graph; per rust_pipeline/docs/design.md § "Two classes of atom").
+    Atoms(AtomicGroupsArgs),
+    /// Report spec coverage against atomic groups: which groups are claimed,
+    /// which fall through to residual.
+    Coverage(PatchPlanArgs),
+    /// High-level graph counts (source_units, edges, atomic groups,
+    /// residual-eligible bindings, …).
+    #[command(name = "graph-summary")]
+    GraphSummary(GraphSummaryArgs),
+    /// Describe a binding, module path, atomic group or source unit with
+    /// full graph and spec context.
+    Describe(DescribeArgs),
+    /// Inspect source by graph ID, binding, or numbered top-level item.
+    #[command(name = "inspect-source")]
+    InspectSource(InspectSourceArgs),
+    /// Explain which native-integrity guards a source unit failed and which
+    /// census witnesses leave each required intrinsic slot unknown.
+    #[command(name = "explain-integrity")]
+    ExplainIntegrity(integrity_explanation::ExplainIntegrityArgs),
+    /// Query original chunks' resolved ordinary static ESM import paths.
+    #[command(name = "static-imports")]
+    StaticImports(static_imports::StaticImportsArgs),
+    /// List SCCs in the module-quotient graph.
+    Scc(SccArgs),
+    /// List the module-quotient neighbors of a binding's source_unit.
+    Cluster(ClusterArgs),
+    /// Spec-wide queries (e.g. `spec stats`).
+    Spec(SpecNs),
+    /// Query the realizability gate's rejected SCCs (list / describe / cut).
+    Gate(GateArgs),
+    /// Create and verify isolated input snapshots for delegated work.
+    Snapshot(snapshot::SnapshotArgs),
+}
+
+fn cli_command() -> clap::Command {
+    DebundleArgs::command().mut_subcommand("modules", |modules| {
+        modules.mut_subcommand("apply", |apply| {
+            apply
+                .mut_arg("tree_source_root", |arg| arg.env(None::<&'static str>))
+                .mut_arg("out_root", |arg| arg.env(None::<&'static str>))
+        })
+    })
+}
+
+/// Parse the current process arguments with Clap metadata available for
+/// resolving environment values and defaults, then dispatch the command.
+pub fn run_debundle_cli_from_process(analysis_engine_sha256: &'static str) -> ExitCode {
+    let raw_argv = std::env::args_os().collect::<Vec<_>>();
+    let command = cli_command();
+    let matches = command.clone().get_matches_from(raw_argv.clone());
+    if let Err(error) = transform_inputs::validate_transform_arg_matches(&matches) {
+        command
+            .clone()
+            .error(clap::error::ErrorKind::ArgumentConflict, error.to_string())
+            .exit();
+    }
+    let args = DebundleArgs::from_arg_matches(&matches)
+        .expect("Clap validated DebundleArgs before constructing ArgMatches");
+    let query_format = top_level_query_format(&args.command);
+    let stdout = io::stdout();
+    let mut stdout = stdout.lock();
+    let mut stderr = io::stderr();
+    let result = (|| {
+        if args
+            .invocation
+            .report(&command, &matches, &raw_argv, &mut stdout)?
+        {
+            return Ok(());
+        }
+        run_debundle_cli(&mut stderr, args, analysis_engine_sha256, &mut stdout)
+    })();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            if report_output_broken_pipe(&error) {
+                return ExitCode::SUCCESS;
+            }
+            if let Some(format) = query_format
+                .filter(|format| *format != OutputFormat::Text)
+                .filter(|_| !has_report_output_error(&error))
+            {
+                let output_error = if error.downcast_ref::<GraphMismatch>().is_some() {
+                    emit_graph_mismatch_json(&mut stdout, format, &error)
+                } else {
+                    emit_query_failure(&mut stdout, format, &error)
+                };
+                if let Err(output_error) = output_error {
+                    let error = command_output::retain_operation_error(error, Err(output_error));
+                    return report_cli_error(&mut stderr, &error, 1);
+                }
+            }
+            let code = if error.downcast_ref::<GateRejected>().is_some() {
+                GATE_REJECTED_EXIT_CODE
+            } else {
+                1
+            };
+            report_cli_error(&mut stderr, &error, code)
+        }
+    }
+}
+
+fn run_debundle_cli(
+    stderr: &mut (dyn std::io::Write + Send),
+    args: DebundleArgs,
+    analysis_engine_sha256: &'static str,
+    output: &mut dyn Write,
+) -> Result<()> {
+    let roots = CurrentRoots {
+        spec: args.spec_root,
+        source: args.graph_source_root,
+        ownership_subset: args.graph_ownership_subset_root,
+        packages: package_args::collect_package_roots(args.graph_package_roots)?,
+    };
+    let describe_query = match &args.command {
+        DebundleCommand::Describe(describe_args) => {
+            Some(inspection_commands::validate_describe_query(describe_args)?)
+        }
+        _ => None,
+    };
+    let source_contexts = match verify_mixed_graph_command(&args.command, &roots) {
+        Ok(source_context) => source_context,
+        Err(error) => {
+            if top_level_query_format(&args.command).is_none() {
+                let emission =
+                    emit_graph_mismatch_json(output, command_output_format(&args.command), &error);
+                return Err(command_output::retain_operation_error(error, emission));
+            }
+            return Err(error);
+        }
+    };
+    // Every other graph-backed command consumes exactly one graph. Modules
+    // receives the full collection and selects each corpus chunk by identity.
+    let source_context = source_contexts.values().next();
+    let edits_with_graph = match &args.command {
+        DebundleCommand::Bindings(args) => args.edits_with_graph(),
+        DebundleCommand::Modules(args) => args.edits_with_graph(),
+        _ => false,
+    };
+    let writes_with_graph = match &args.command {
+        DebundleCommand::Bindings(args) => args.writes_with_graph(),
+        DebundleCommand::Modules(args) => args.writes_with_graph(),
+        _ => false,
+    };
+    let supports_selected_ownership_edit = match &args.command {
+        DebundleCommand::Modules(args) => args.supports_selected_ownership_edit(),
+        _ => false,
+    };
+    if edits_with_graph
+        && !supports_selected_ownership_edit
+        && source_contexts
+            .values()
+            .any(|context| context.selected_ownership().is_some())
+    {
+        anyhow::bail!(
+            "this edit does not support selected-ownership graphs; use modules propose/check/apply to append a fresh residual owner"
+        );
+    }
+    let result = match args.command {
+        DebundleCommand::Analyze(args) => args.run(stderr, analysis_engine_sha256),
+        DebundleCommand::Bindings(args) => {
+            bindings_commands::run(stderr, args, source_context, analysis_engine_sha256, output)
+        }
+        DebundleCommand::Modules(args) => modules_commands::run(
+            stderr,
+            args,
+            &source_contexts,
+            analysis_engine_sha256,
+            output,
+        ),
+        DebundleCommand::Atoms(args) => inspection_commands::run_atoms(args, output),
+        DebundleCommand::Coverage(args) => {
+            inspection_commands::run_coverage(args, source_context, output)
+        }
+        DebundleCommand::GraphSummary(args) => inspection_commands::run_graph_summary(args, output),
+        DebundleCommand::Describe(describe_args) => inspection_commands::run_describe(
+            describe_args,
+            source_context.cloned(),
+            describe_query.expect("Describe query was validated before graph preflight"),
+            output,
+        ),
+        DebundleCommand::InspectSource(args) => {
+            inspection_commands::run_inspect_source(args, source_context, output)
+        }
+        DebundleCommand::StaticImports(args) => static_imports::run(args, output),
+        DebundleCommand::ExplainIntegrity(explain_args) => {
+            integrity_explanation::run(stderr, explain_args, roots, output)
+        }
+        DebundleCommand::Scc(args) => run_scc(args, output),
+        DebundleCommand::Cluster(args) => run_cluster(args, output),
+        DebundleCommand::Spec(args) => spec_commands::run(stderr, args, source_context, output),
+        // Don't wrap with a generic context — `gate` subcommands
+        // already carry enough context in their bail messages (e.g.
+        // "no blocking SCC with id ..."), and an outer wrap would
+        // hide them since `main.rs` prints only the top context.
+        DebundleCommand::Gate(gate_args) => run_gate_cli(gate_args, roots, output),
+        DebundleCommand::Snapshot(snapshot_args) => snapshot::run(output, snapshot_args, roots),
+    };
+    let operation_completed = result.is_ok()
+        || result.as_ref().is_err_and(|error| {
+            has_report_output_error(error)
+                && error
+                    .downcast_ref::<command_output::FailedOperationOutput>()
+                    .is_none()
+        });
+    if operation_completed && writes_with_graph {
+        return command_diagnostics::finish(
+            result,
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "saved graph describes the pre-edit inputs; if spec bytes changed, regenerate it before another graph-backed edit"
+                ),
+            ),
+        );
+    }
+    result
+}
+
+fn command_output_format(command: &DebundleCommand) -> OutputFormat {
+    let format = match command {
+        DebundleCommand::Bindings(args) => args.format(),
+        DebundleCommand::Modules(args) => args.format(),
+        DebundleCommand::Coverage(args) => args.format,
+        DebundleCommand::GraphSummary(args) => args.format,
+        DebundleCommand::Describe(args) => args.format,
+        DebundleCommand::InspectSource(args) => args.format,
+        DebundleCommand::StaticImports(args) => args.format,
+        DebundleCommand::ExplainIntegrity(args) => args.format,
+        _ => None,
+    };
+    OutputFormat::resolve(format)
+}
+
+fn emit_graph_mismatch_json(
+    output: &mut dyn Write,
+    format: OutputFormat,
+    error: &anyhow::Error,
+) -> Result<()> {
+    let Some(mismatch) = error.downcast_ref::<GraphMismatch>() else {
+        return Ok(());
+    };
+    if format == OutputFormat::Text {
+        return Ok(());
+    }
+    #[derive(serde::Serialize)]
+    struct Rejection<'a> {
+        kind: &'static str,
+        action: &'static str,
+        mismatch: &'a GraphMismatch,
+    }
+    let value = Rejection {
+        kind: "graph_compatibility",
+        action: "rejected",
+        mismatch,
+    };
+    write_report(&value, format, output, |_, _| Ok(())).context("writing graph mismatch output")
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+enum QueryFailureReason<'a> {
+    Io,
+    InvalidJson,
+    SourceUnitNotFound,
+    UnsupportedIdentifierPrefix {
+        identifier: &'a str,
+        prefix: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggestion: Option<&'a str>,
+        accepted_prefixes: &'static [&'static str],
+        examples: &'static [&'static str],
+    },
+    QueryFailed,
+}
+
+#[derive(serde::Serialize)]
+struct QueryFailure<'a> {
+    #[serde(flatten)]
+    reason: QueryFailureReason<'a>,
+    message: &'a str,
+}
+
+fn emit_query_failure(
+    output: &mut dyn Write,
+    format: OutputFormat,
+    error: &anyhow::Error,
+) -> Result<()> {
+    let unsupported_prefix = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<inspection_commands::UnsupportedIdentifierPrefix>());
+    let reason = if let Some(failure) = unsupported_prefix {
+        QueryFailureReason::UnsupportedIdentifierPrefix {
+            identifier: &failure.identifier,
+            prefix: &failure.prefix,
+            suggestion: failure.suggestion.as_deref(),
+            accepted_prefixes: inspection_commands::ACCEPTED_IDENTIFIER_PREFIXES,
+            examples: inspection_commands::ACCEPTED_IDENTIFIER_EXAMPLES,
+        }
+    } else if error
+        .chain()
+        .any(|cause| cause.downcast_ref::<serde_json::Error>().is_some())
+    {
+        QueryFailureReason::InvalidJson
+    } else if error
+        .chain()
+        .any(|cause| cause.downcast_ref::<std::io::Error>().is_some())
+    {
+        QueryFailureReason::Io
+    } else if error.chain().any(|cause| {
+        cause
+            .downcast_ref::<peel::selection::SourceUnitNotFound>()
+            .is_some()
+    }) {
+        QueryFailureReason::SourceUnitNotFound
+    } else {
+        QueryFailureReason::QueryFailed
+    };
+    let message = format!("{error:#}");
+    let failure = QueryFailure {
+        reason,
+        message: &message,
+    };
+    write_report(&failure, format, output, |_, _| Ok(())).context("writing query failure output")
+}
+
+fn top_level_query_format(command: &DebundleCommand) -> Option<OutputFormat> {
+    match command {
+        DebundleCommand::Atoms(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::Coverage(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::GraphSummary(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::Describe(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::InspectSource(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::StaticImports(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::ExplainIntegrity(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::Scc(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::Cluster(args) => Some(OutputFormat::resolve(args.format)),
+        DebundleCommand::Spec(args) => args.query_format(),
+        _ => None,
+    }
+}
+
+fn verify_mixed_graph_command(
+    command: &DebundleCommand,
+    roots: &CurrentRoots,
+) -> Result<VerifiedGraphContexts> {
+    if let DebundleCommand::Modules(args) = command {
+        return args.verify_graph(roots);
+    }
+    let context = match command {
+        DebundleCommand::Bindings(args) => args.verify_graph(roots),
+        DebundleCommand::Coverage(args) => verify_graph_compatibility(
+            &args.common.dependency_graph_path,
+            &args.common.modules_root,
+            args.source_root.as_deref(),
+            roots,
+            None,
+        )
+        .map(Some),
+        DebundleCommand::Describe(args) => verify_graph_compatibility(
+            &args.common.dependency_graph_path,
+            &args.common.modules_root,
+            args.source_root.as_deref(),
+            roots,
+            args.tree_config.as_deref(),
+        )
+        .map(Some),
+        DebundleCommand::InspectSource(args) if args.id.is_some() => {
+            let graph = args.graph.as_deref().context("--id requires --graph")?;
+            let modules = args.modules.as_deref().context("--id requires --modules")?;
+            inspection_commands::validate_query_id(
+                args.id.as_deref().expect("guarded by is_some"),
+                modules,
+            )?;
+            verify_graph_compatibility_with_scope(
+                graph,
+                Some(modules),
+                args.source_root.as_deref(),
+                roots,
+                if args.id.as_deref().is_some_and(|id| id.starts_with("unit:")) {
+                    GraphCompatibilityScope::ExactSourceUnit
+                } else {
+                    GraphCompatibilityScope::AuthoredModuleTree { tree_config: None }
+                },
+            )
+            .map(Some)
+        }
+        DebundleCommand::Spec(args) => args.verify_graph(roots),
+        _ => Ok(None),
+    }?;
+    Ok(single_graph_context(context))
+}
+
+/// Shared tail of every report subcommand: resolve `format` (tty-aware default),
+/// render `report`, and tag IO errors with `context`.
+fn emit_report<T, F>(
+    output: &mut dyn Write,
+    format: Option<OutputFormat>,
+    report: &T,
+    text_render: F,
+    context: &'static str,
+) -> Result<()>
+where
+    T: serde::Serialize,
+    F: FnOnce(&T, &mut String) -> Result<()>,
+{
+    write_report(report, OutputFormat::resolve(format), output, text_render).context(context)
+}
+
+/// One flattened, tagged NDJSON row. Each caller owns its section order and payload schema.
+fn write_section<T: serde::Serialize>(
+    output: &mut dyn Write,
+    section: &str,
+    payload: &T,
+) -> Result<()> {
+    #[derive(serde::Serialize)]
+    struct Line<'a, T> {
+        section: &'a str,
+        #[serde(flatten)]
+        payload: &'a T,
+    }
+    write_report(
+        &Line { section, payload },
+        OutputFormat::Ndjson,
+        output,
+        |_, _| Ok(()),
+    )
+    .context("writing NDJSON section")
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Error;
+    use clap::Parser;
+    use std::io;
+
+    use command_output::ReportOutputError;
+
+    use super::{DebundleArgs, DebundleCommand, report_output_broken_pipe};
+
+    #[test]
+    fn only_stdout_write_and_flush_broken_pipe_is_suppressed() {
+        let output_error = Error::new(ReportOutputError::Write(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "closed output",
+        )));
+        assert!(report_output_broken_pipe(&output_error));
+
+        let callback_error = Error::new(ReportOutputError::Render(Error::new(
+            ReportOutputError::Write(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "callback's unrelated pipe",
+            )),
+        )));
+        assert!(!report_output_broken_pipe(&callback_error));
+    }
+
+    #[test]
+    fn modules_apply_requires_assignments_or_plan_before_dispatch() {
+        let error = super::cli_command()
+            .try_get_matches_from([
+                "debundle",
+                "modules",
+                "apply",
+                "--graph",
+                "graph.json.gz",
+                "--modules",
+                "modules",
+                "--source-root",
+                "source",
+                "--readable-names",
+                "names.json",
+            ])
+            .unwrap_err();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(error.to_string().contains("--assignments"));
+    }
+
+    #[test]
+    fn metrics_file_is_scoped_to_analyze_and_project_analysis() {
+        let analyze = DebundleArgs::try_parse_from([
+            "debundle",
+            "analyze",
+            "--projection",
+            "projection.bin",
+            "--tree-source-root",
+            "source",
+            "--out",
+            "analysis.bin",
+            "--metrics-file",
+            "analyze.jsonl",
+        ])
+        .expect("analyze metrics option");
+        let DebundleCommand::Analyze(analyze) = analyze.command else {
+            panic!("expected analyze")
+        };
+        assert_eq!(analyze.metrics_file, Some("analyze.jsonl".into()));
+
+        DebundleArgs::try_parse_from([
+            "debundle",
+            "spec",
+            "project-analysis",
+            "--spec",
+            "spec.yaml",
+            "--out",
+            "projection.bin",
+            "--metrics-file",
+            "project.jsonl",
+        ])
+        .expect("project-analysis metrics option");
+
+        let unsupported = DebundleArgs::try_parse_from([
+            "debundle",
+            "spec",
+            "stats",
+            "--metrics-file",
+            "unsupported.jsonl",
+        ])
+        .unwrap_err();
+        assert!(unsupported.to_string().contains("--metrics-file"));
+    }
+}
+
+#[cfg(test)]
+mod output_failure_tests {
+    use super::*;
+    use analysis::diagnostics::{ChunkDiagnostic, InvocationDiagnostic};
+    use analysis_vocabulary::report_schema::PurityCompletionDisagreement;
+    use anyhow::Error;
+    use command_diagnostics::{DiagnosticOutputError, finish};
+    use command_output::ReportOutputError;
+    use std::error::Error as _;
+
+    struct FailingWriter {
+        flush: bool,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.flush {
+                Ok(bytes.len())
+            } else {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+    }
+
+    fn purity_disagreement_diagnostic() -> ChunkDiagnostic {
+        ChunkDiagnostic::PurityCompletionDisagreement {
+            ordinal: source_identity::SourceUnitOrdinal(3),
+            source_location: Some(analysis_vocabulary::execution_evidence::SourceLocation {
+                source_path: "src/main.js".to_owned(),
+                start_line: 4,
+                end_line: 4,
+                start_column: Some(7),
+            }),
+            evidence: Box::new(PurityCompletionDisagreement {
+                prepared: analysis_vocabulary::purity::Purity::pure(),
+                completed: analysis_vocabulary::purity::Purity::NotPure {
+                    reasons: vec![analysis_vocabulary::purity::PurityReason {
+                        rule: analysis_vocabulary::purity::PurityRule::UnknownCall,
+                        source_location: None,
+                        detail: Some("injected monitoring evidence".to_owned()),
+                        author_guidance: None,
+                        cause_ref: None,
+                        cause: None,
+                        span: Default::default(),
+                    }],
+                },
+            }),
+        }
+    }
+
+    const PURITY_DISAGREEMENT_DIAGNOSTIC: &str = "warning: chunk main: synchronous purity completion disagreed at statement #3 \
+         (src/main.js:4:7): prepared pure, completed not pure \
+         (unknown_call: injected monitoring evidence)\n";
+
+    #[test]
+    fn diagnostic_write_and_flush_failures_retain_the_operation_and_native_io_causes() {
+        for flush in [false, true] {
+            for operation_fails in [false, true] {
+                let mut stderr = FailingWriter { flush };
+                let native_operation = "not-an-integer".parse::<u32>().unwrap_err();
+                let result = command_diagnostics::run(&mut stderr, |diagnostics| {
+                    diagnostics.record_invocation(InvocationDiagnostic::OwnershipSubset);
+                    if operation_fails {
+                        Err(Error::new(native_operation).context("operation context"))
+                    } else {
+                        Ok(())
+                    }
+                });
+                let error = result.unwrap_err();
+                assert_eq!(
+                    error.downcast_ref::<std::num::ParseIntError>().is_some(),
+                    operation_fails
+                );
+                let emission = error.downcast_ref::<DiagnosticOutputError>().unwrap();
+                let native = emission
+                    .source()
+                    .unwrap()
+                    .downcast_ref::<io::Error>()
+                    .unwrap();
+                assert_eq!(
+                    native.kind(),
+                    if flush {
+                        io::ErrorKind::PermissionDenied
+                    } else {
+                        io::ErrorKind::BrokenPipe
+                    }
+                );
+                assert!(!report_output_broken_pipe(&error));
+            }
+        }
+    }
+
+    #[test]
+    fn purity_completion_disagreement_renders_one_source_and_ordinal_diagnostic() {
+        let mut stderr = Vec::new();
+        let result = command_diagnostics::run(&mut stderr, |diagnostics| {
+            diagnostics.record_chunk("main", purity_disagreement_diagnostic());
+            Ok(())
+        });
+
+        result.expect("diagnostic write succeeds");
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            PURITY_DISAGREEMENT_DIAGNOSTIC
+        );
+    }
+
+    #[test]
+    fn purity_completion_disagreement_is_rendered_when_analysis_fails() {
+        let mut stderr = Vec::new();
+        let result: Result<()> = command_diagnostics::run(&mut stderr, |diagnostics| {
+            diagnostics.record_chunk("main", purity_disagreement_diagnostic());
+            Err(Error::msg("analysis failed"))
+        });
+
+        assert_eq!(result.unwrap_err().to_string(), "analysis failed");
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            PURITY_DISAGREEMENT_DIAGNOSTIC
+        );
+    }
+
+    #[test]
+    fn simultaneous_stdout_and_stderr_failures_are_not_successful_pipe_termination() {
+        let stdout = Error::new(ReportOutputError::Write(io::Error::from(
+            io::ErrorKind::BrokenPipe,
+        )));
+        let error = finish::<()>(
+            Err(stdout),
+            Err(DiagnosticOutputError::Write(io::Error::from(
+                io::ErrorKind::BrokenPipe,
+            ))),
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .downcast_ref::<ReportOutputError>()
+                .unwrap()
+                .is_broken_pipe()
+        );
+        assert!(error.downcast_ref::<DiagnosticOutputError>().is_some());
+        assert!(!report_output_broken_pipe(&error));
+    }
+
+    #[test]
+    fn failed_operation_stays_failed_when_its_stdout_diagnostic_pipe_is_closed() {
+        let operation = "invalid".parse::<u32>().unwrap_err();
+        let error = command_output::retain_operation_error(
+            Error::new(operation),
+            Err(ReportOutputError::Write(io::Error::from(io::ErrorKind::BrokenPipe)).into()),
+        );
+        assert!(error.downcast_ref::<std::num::ParseIntError>().is_some());
+        let emission = error
+            .downcast_ref::<command_output::FailedOperationOutput>()
+            .unwrap();
+        assert!(
+            emission
+                .0
+                .downcast_ref::<ReportOutputError>()
+                .unwrap()
+                .is_broken_pipe()
+        );
+        assert!(!report_output_broken_pipe(&error));
+    }
+
+    #[test]
+    fn comment_write_is_applied_before_output_failure() -> Result<()> {
+        for flush in [false, true] {
+            let directory = tempfile::tempdir()?;
+            let module = directory.path().join("module.yaml");
+            std::fs::write(&module, "members: [{selector: {binding: {name: a}}}]\n")?;
+            let args = DebundleArgs::try_parse_from([
+                "debundle",
+                "modules",
+                "comment",
+                "module",
+                "persisted",
+                "--modules",
+                directory.path().to_str().unwrap(),
+                "--format",
+                "json",
+            ])?;
+            let mut stderr = Vec::new();
+            let error = run_debundle_cli(
+                &mut stderr,
+                args,
+                "test-engine",
+                &mut FailingWriter { flush },
+            )
+            .unwrap_err();
+            let emission = error.downcast_ref::<ReportOutputError>().unwrap();
+            assert_eq!(report_output_broken_pipe(&error), !flush);
+            assert!(matches!(
+                emission,
+                ReportOutputError::Write(_) | ReportOutputError::Flush(_)
+            ));
+            let document = spec_modules::read_module_file(&module)?;
+            assert_eq!(document.comment.as_deref(), Some("persisted"));
+            assert!(stderr.is_empty());
+        }
+        Ok(())
+    }
+}

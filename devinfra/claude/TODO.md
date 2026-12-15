@@ -2,6 +2,10 @@
 
 ## Session setup and Bazel
 
+- Audit and trim the Ducktape Claude Code web setup's `.#devtools` closure. Start
+  with `bb`, `bbapi`, pre-commit dependencies, and Claude integration as likely
+  essentials; verify actual consumers before removing tools. Account for other
+  users of the shared bundle, including Haku and CI, and the public Attic cache.
 - Consider making `devinfra/secrets/ci_env.sh` a fuller CI setup step for registry
   logins and release credentials after auditing their in-repo consumers.
 - Revisit an external-RBE Docker CI path only if tests need the cluster `docker-ci`
@@ -15,6 +19,10 @@
   its proxy and JVM settings are session-local.
 
 ## Rust hook profile
+
+- Consider defining the startup jobs shared by the two [web profiles](claude_hook/profiles/web/)
+  once. Both YAML paths are selected in the web UI. Preserve each mode’s shell setup,
+  including the full Home Manager session environment.
 
 - Decide whether connectivity diagnostics remain part of the hook contract;
   README currently says the Rust daemon does not implement them.

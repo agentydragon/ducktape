@@ -37,6 +37,27 @@ keys:
   # Bootstrap deploys it to the cluster as a k8s Secret.
   - &cluster-secrets age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
 creation_rules:
+  # Personal Google account: only agentydragon's user SSH keys may decrypt it.
+  - path_regex: secrets/google-alt-01\.sops\.yaml$
+    key_groups:
+      - age:
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+          - *gecko-agentydragon
+
+  # AirSense BLE application credentials, portable between user workstations.
+  - path_regex: secrets/cpap-ble\.sops\.json$
+    key_groups:
+      - age:
+          - *admin
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+          - *gecko-agentydragon
+
   # LiteLLM's instance master key and encryption salt are Flux-only Secrets.
   # The master key is mirrored into selected runtime namespaces after Flux
   # decrypts it; neither consumer needs the age private key.
@@ -122,9 +143,45 @@ creation_rules:
           - *agent-box-codex-user
           - *haku
 
+  # Gaffer's private-repository fetch PAT is read only by Flux and the
+  # github-secrets-sync Workspace; the GitHub Actions consumer receives it from
+  # OpenTofu instead of decrypting the source file.
+  - path_regex: cluster/k8s/external-creds/gaffer-repo-fetch-pat\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+
+  # OVH billing: Flux applies the canonical Secret; workstations can decrypt it.
+  - path_regex: cluster/k8s/external-creds/ovh-billing-credentials\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+
+  # SF Public Library credentials: Flux applies the Secret, and the user's
+  # workstations can decrypt it to update the card number and PIN.
+  - path_regex: cluster/k8s/external-creds/sfpl-credentials\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+          - *gecko-agentydragon
+
   # BuildBuddy org-admin API key for managing encrypted BuildBuddy secrets.
-  # Flux applies it only for the litellm-keys Terraform runner; admin and
-  # personal machine user keys derived from ~/.ssh/id_ed25519 can also decrypt it.
+  # Flux applies it for the BuildBuddy Crossplane provider; admin and personal
+  # machine user keys derived from ~/.ssh/id_ed25519 can also decrypt it.
   - path_regex: cluster/k8s/litellm/keys-tf/buildbuddy-org-admin-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
@@ -139,9 +196,7 @@ creation_rules:
 
   # Brave Search API key — external-creds is canonical and ESO distributes it
   # to the egress proxy; workstations read it directly via ducktape.sopsEnv.
-  # The legacy shared-secrets copy remains managed during the initial cutover
-  # and is removed under pruning after the consumer ExternalSecret is verified.
-  - path_regex: cluster/k8s/(agents/shared-secrets|external-creds)/brave-search-api-key\.sops\.yaml$
+  - path_regex: cluster/k8s/external-creds/brave-search-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -271,20 +326,38 @@ creation_rules:
           - *admin
           - *cluster-secrets
 
-  # Shared Plaid Spend display settings: Flux applies them, and the user's
-  # workstations can decrypt them to edit the card selection and limits.
-  - path_regex: cluster/k8s/agents/plaid-mcp/cards\.sops\.yaml$
+  # Per-machine Atlas inference keys are readable by Flux and their workstation.
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-rugged-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
           - *admin
           - *cluster-secrets
-          - *ci
-          - *wyrm2-agentydragon
           - *rugged-agentydragon
-          - *atlas-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-iguana-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
           - *iguana-agentydragon
-          - *gecko-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-atlas-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *atlas-agentydragon
+
+  - path_regex: cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-wyrm2-key\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age:
+          - *admin
+          - *cluster-secrets
+          - *wyrm2-agentydragon
 
   # Crossplane's laptop client tokens are applied in-cluster and consumed from
   # the same SOPS files by home-manager. Keep each token readable
@@ -314,7 +387,7 @@ creation_rules:
           - *gecko-agentydragon
 
   # Cluster (active and parked), Props, Wayback, and Haku managed-agent deployment secrets (Flux + admin can decrypt).
-  - path_regex: (cluster/k8s|cluster/parked|props/deploy|loom/wayback/deploy|haku/runtime/x/managed_agent/self_hosted/deploy)/.*\.sops\.yaml$
+  - path_regex: (cluster/k8s|cluster/parked|props/deploy|x/loom/wayback/deploy|haku/runtime/x/managed_agent/self_hosted/deploy)/.*\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:
@@ -329,17 +402,10 @@ creation_rules:
           - *ci
 
   # ducktape-automation GitHub App private key (RSA PEM, SOPS binary).
-  # Decryptable by admin, in-cluster Flux, and CI. CI here covers both
-  # ducktape and gaffer-private GHA — they share the same age key today
-  # (synced by tf/gitops/github-secrets-sync). TODO: consider splitting
-  # &ci into separate &ducktape-ci and &gaffer-ci recipients. Concretely,
-  # the existing CI rule above (`secrets/ci/.*\.sops\.yaml$`) currently
-  # encrypts BOTH `secrets/ci/attic-main-writer.sops.yaml` (ducktape CI's
-  # cache:rw) and `secrets/ci/attic-gaffer-writer.sops.yaml` (gaffer CI's
-  # cache:rw) to the shared `&ci` recipient — so a compromise of either
-  # repo's age key grants access to both writer tokens. Splitting would
-  # mean the gaffer-ci token is only decryptable by gaffer's age key,
-  # and vice versa.
+  # Decryptable by admin, in-cluster Flux, and CI. Ducktape and gaffer-private
+  # currently share the CI age key, so either repository can decrypt the
+  # App key. TODO: retire the shared CI recipient after all remaining
+  # CI decryption consumers have migrated.
   - path_regex: secrets/ducktape-automation\..*\.private-key\.sops\.pem$
     store_type: binary
     key_groups:
@@ -568,16 +634,6 @@ creation_rules:
       - age:
           - *admin
           - *rugged-agentydragon
-  - path_regex: secrets/home/atlas/.*\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *atlas-agentydragon
-  - path_regex: secrets/home/gecko/.*\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *gecko-agentydragon
 
   # --- Plaid API credentials (admin + all user keys) ---
   - path_regex: secrets/plaid\.sops\.yaml$
@@ -658,18 +714,6 @@ creation_rules:
           - *admin
           - *wyrm2-host
           - *rugged-host
-  # Manifold Markets API key — for human/agent local use. The cluster-side
-  # copy at cluster/k8s/agents/manifold-mcp/app/api-key.sops.yaml is encrypted
-  # to admin + cluster-secrets (matches the cluster/k8s/.* rule below).
-  - path_regex: secrets/manifold-api-key\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *claude-web
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
   # Home Wi-Fi credentials are consumed by system-level NetworkManager on the
   # named NixOS hosts, so encrypt to their host identities rather than users.
   - path_regex: secrets/shared/home-wifi\.yaml$
@@ -685,6 +729,7 @@ creation_rules:
     key_groups:
       - age:
           - *admin
+          - *cluster-secrets
           - *wyrm2-agentydragon
           - *rugged-agentydragon
           - *iguana-agentydragon
@@ -726,6 +771,18 @@ creation_rules:
           - *rugged-agentydragon
           - *atlas-agentydragon
           - *iguana-agentydragon
+  # Recovery-only copies of GitLab's Rails encryption keys and SSH host identity.
+  - path_regex: ^secrets/gitlab-recovery\.sops\.json$
+    encrypted_regex: ".*" # Kubernetes data keys may end in the default _unencrypted suffix.
+    key_groups:
+      - age:
+          - *admin
+          - *wyrm2-agentydragon
+          - *rugged-agentydragon
+          - *atlas-agentydragon
+          - *iguana-agentydragon
+          - *gecko-agentydragon
+
   # Private half of the haku age keypair. Encrypted only to agentydragon's
   # user ssh keys (+ admin) so the operator can retrieve it for the Haku routine's
   # env; haku itself is deliberately NOT a reader (it would be circular).
@@ -749,32 +806,9 @@ creation_rules:
           - *rugged-agentydragon
           - *atlas-agentydragon
           - *iguana-agentydragon
-  # Haku Forgejo tea token (auto-rotated by forgejo-token-rotation). Decrypted
-  # by the Haku routine directly and also materialized as a k8s Secret for web
-  # bootstrap + the self-hosted worker.
-  - path_regex: secrets/haku-forgejo-tea-token\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *haku
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
-  # codex-pod Forgejo tea token (auto-rotated by forgejo-token-rotation). The pod
-  # consumes the cluster/k8s Secret manifest; this bare SOPS file is the rotator's
-  # encrypted stamp/raw-token output and operator break-glass copy.
-  - path_regex: secrets/codex-pod-forgejo-tea-token\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
   # Tana's parked client key is retained for recovery; its Crossplane resource and
   # route are intentionally absent until Tana is re-enabled with a reviewed allowlist.
-  - path_regex: tf/gitops/litellm-keys/litellm-tana-clients-key\.yaml$
+  - path_regex: secrets/litellm-tana-clients-key\.yaml$
     key_groups:
       - age:
           - *admin
@@ -840,12 +874,13 @@ creation_rules:
           - *atlas-agentydragon
           - *iguana-agentydragon
 
-  # OVH API credentials for Terraform (US endpoint, HIL Kimsufi node).
+  # OVH US server-management credential.
   # cluster-secrets: the infra-drift tf-runner (cluster/generated/infra-drift) needs
   # the ovh provider to configure during a plan. tf-runner-role already grants
   # cluster-wide secret read, so a narrow key here would buy nothing the runner
   # cannot already take.
   - path_regex: secrets/ovh-credentials\.sops\.yaml$
+    encrypted_regex: ^(application_key|application_secret|consumer_key)$
     key_groups:
       - age:
           - *admin

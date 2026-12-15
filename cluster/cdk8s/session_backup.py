@@ -24,7 +24,7 @@ from cdk8s_plus_34 import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import namespaces
+from cluster.cdk8s import namespaces, piraeus_storage
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -36,36 +36,30 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 NAME = NAMESPACE = "session-backup"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
 HOSTNAME = "ai-session-backups.allegedly.works"
-_DATA_CLAIM = "session-backup-data"
-_STORAGE_CLASS = "piraeus-ssd-2-autodiskful"
-_REST_SERVER_AUTH = "session-backup-rest-server-auth"
-_SERVER_PORT = 8000
-_LABELS = {"app.kubernetes.io/name": NAME}
-_SERVER = ServiceRef(
-    name=NAME, port=Port(name="http", number=_SERVER_PORT), pods=Pods(NAMESPACE, tuple(_LABELS.items()))
-)
+_HDD_CLAIM = "session-backup-data-hdd"
+REST_SERVER_AUTH_SECRET = "session-backup-rest-server-auth"
+SERVER = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8000))
 
 
-def chart(app: App) -> Chart:
+def chart(app: App, *, importer: Pods) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.DISABLED)
 
-    claim = PersistentVolumeClaim(
+    hdd_claim = PersistentVolumeClaim(
         chart,
-        "data-claim",
+        "hdd-data-claim",
         metadata=ApiObjectMetadata(
-            name=_DATA_CLAIM, namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/prune": "disabled"}
+            name=_HDD_CLAIM, namespace=NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/prune": "disabled"}
         ),
         access_modes=[PersistentVolumeAccessMode.READ_WRITE_ONCE],
-        storage_class_name=_STORAGE_CLASS,
+        storage_class_name=piraeus_storage.HDD_REPLICATED,
         storage=Size.gibibytes(100),
     )
-
     deployment = Deployment(
         chart,
         "rest-server-deployment",
-        metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE, labels=_LABELS),
-        pod_metadata=ApiObjectMetadata(labels=_LABELS),
+        metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE, labels=SERVER.pods.selector),
+        pod_metadata=ApiObjectMetadata(labels=SERVER.pods.selector),
         replicas=1,
         strategy=DeploymentStrategy.recreate(),
         automount_service_account_token=False,
@@ -73,45 +67,45 @@ def chart(app: App) -> Chart:
     )
     deployment.add_container(
         name="rest-server",
-        # Upstream's multi-architecture 0.14.0 manifest-list digest; keep this critical
+        # Upstream's multi-architecture 0.15.0 manifest-list digest; keep this critical
         # backup endpoint independent of our Forgejo registry during a Forgejo outage.
-        image="docker.io/restic/rest-server:0.14.0@sha256:d2aff06f47eb38637dff580c3e6bce4af98f386c396a25d32eb6727ec96214a5",
+        image="docker.io/restic/rest-server:0.15.0@sha256:5922067eb6f1ed8a632bc56101677ab4968a3b88a28806423e95ebb5eeecdebb",
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
         env_variables={
             "DATA_DIRECTORY": EnvValue.from_value("/data"),
             "PASSWORD_FILE": EnvValue.from_value("/auth/.htpasswd"),
             "OPTIONS": EnvValue.from_value("--append-only --private-repos"),
         },
-        ports=[_SERVER.port.container_port()],
-        readiness=Probe.from_tcp_socket(port=_SERVER.pod_port),
-        liveness=Probe.from_tcp_socket(port=_SERVER.pod_port, initial_delay_seconds=Duration.seconds(15)),
+        ports=[SERVER.container_port()],
+        readiness=Probe.from_tcp_socket(port=SERVER.pod_port),
+        liveness=Probe.from_tcp_socket(port=SERVER.pod_port, initial_delay_seconds=Duration.seconds(15)),
         resources=ContainerResources(
             cpu=CpuResources(request=Cpu.millis(100), limit=Cpu.millis(500)),
             memory=MemoryResources(request=Size.mebibytes(128), limit=Size.mebibytes(512)),
         ),
         security_context=ContainerSecurityContextProps(read_only_root_filesystem=False),
     )
-    auth = Secret.from_secret_name(chart, "rest-server-auth-secret", _REST_SERVER_AUTH)
+    auth = Secret.from_secret_name(chart, "rest-server-auth-secret", REST_SERVER_AUTH_SECRET)
     auth_volume = Volume.from_secret(
         chart, "rest-server-auth-volume", auth, default_mode=0o440, items={".htpasswd": PathMapping(path=".htpasswd")}
     )
     deployment.containers[0].mount("/auth", auth_volume, read_only=True)
-    deployment.containers[0].mount("/data", Volume.from_persistent_volume_claim(chart, "data-volume", claim))
+    deployment.containers[0].mount("/data", Volume.from_persistent_volume_claim(chart, "data-volume", hdd_claim))
     harden(deployment)
 
     Service(
         chart,
         "rest-server-service",
-        metadata=ApiObjectMetadata(name=_SERVER.name, namespace=NAMESPACE, labels=_SERVER.labels),
+        metadata=ApiObjectMetadata(name=SERVER.name, namespace=NAMESPACE, labels=SERVER.labels),
         selector=deployment,
-        ports=[_SERVER.port.service_port()],
+        ports=[SERVER.service_port()],
     )
     https_route(
         chart,
         "rest-server-route",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         hostnames=[HOSTNAME],
-        backend=_SERVER,
+        backend=SERVER,
         hsts=True,
         listener=None,
     )
@@ -119,8 +113,8 @@ def chart(app: App) -> Chart:
         chart,
         "rest-server-network-policy",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-        endpoint_selector=_SERVER.pods.selector,
-        ingress=[IngressRule.from_gateway(_SERVER.pod_port)],
+        endpoint_selector=SERVER.pods.selector,
+        ingress=[IngressRule.from_gateway(SERVER.pod_port), importer.admit(SERVER.pod_port)],
         egress_deny=deny_all_egress(),
     )
 

@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
-import { MantineProvider } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { deferred } from "../../../../util/frontend/testing/deferred";
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import type { CoverageResponse, OverviewResponse } from "../lib/schema";
 import { fetchCoverage } from "../lib/api/client";
+import { createPropsQueryClient } from "../lib/queryClient";
 import { RunModalContext } from "../lib/runModalContext";
 import { toast } from "../lib/toast";
 import OverviewPage from "./OverviewPage";
@@ -24,24 +26,6 @@ vi.mock("../components/stats/DistributionChart", () => ({
   ),
 }));
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason?: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function coverage(maxRecall: number): CoverageResponse {
   return {
     examples: [],
@@ -54,24 +38,19 @@ function coverage(maxRecall: number): CoverageResponse {
 
 const initialOverview = { definitions: [], example_counts: {} } as OverviewResponse;
 
-let root: Root | null = null;
+const queryClient = createPropsQueryClient();
 let container: HTMLDivElement;
 
 async function mount(): Promise<void> {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => {
-    root?.render(
-      <MantineProvider env="test">
-        <MemoryRouter>
-          <RunModalContext.Provider value={{ open: () => undefined }}>
-            <OverviewPage initialData={initialOverview} />
-          </RunModalContext.Provider>
-        </MemoryRouter>
-      </MantineProvider>
-    );
-  });
+  container = await renderWithMantine(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <RunModalContext.Provider value={{ open: () => undefined }}>
+          <OverviewPage initialData={initialOverview} />
+        </RunModalContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
 }
 
 async function selectSplit(split: "valid" | "train"): Promise<void> {
@@ -82,18 +61,13 @@ async function selectSplit(split: "valid" | "train"): Promise<void> {
   await act(async () => tab.click());
 }
 
-async function unmount(): Promise<void> {
-  await act(async () => root?.unmount());
-  root = null;
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
 });
 
 afterEach(async () => {
-  if (root) await unmount();
-  container?.remove();
+  await cleanupMounted();
+  queryClient.clear();
 });
 
 it("clears valid coverage while train loads and after the train request fails", async () => {

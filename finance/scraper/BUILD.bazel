@@ -11,6 +11,7 @@ py_library(
     name = "http_fetch",
     srcs = ["http_fetch.py"],
     deps = [
+        "//finance/evidence:sources",
         "@pypi//certifi",
         "@pypi//httpx",
         "@pypi//tenacity",
@@ -36,7 +37,6 @@ py_binary(
     deps = [":scrape"],
 )
 
-# ── OCI image: augur-evidence (git-scrape CronJob) ──────────────────────
 # CA bundle (//third_party/debian_slim:cacerts): pygit2's Settings() eagerly
 # loads libgit2's OpenSSL cert locations at *import* time, so `import pygit2` raises
 # GitError on the bare slim base before the scraper does anything. The upstream HTTPS
@@ -138,7 +138,7 @@ py_test(
         "//:conftest",
         "//finance/augur/calibration:catalog",
         "//finance/evidence:markets",
-        "//util/bazel:runfiles",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )

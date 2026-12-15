@@ -1,7 +1,4 @@
-"""haku-workspaces: credential mirrors consumed by Haku workloads in haku-sandbox.
-
-The Console sandbox template, warm pool, and image pin were retired with the Sandbox MCP lane.
-"""
+"""haku-workspaces: credential mirrors consumed by Haku workloads in haku-sandbox."""
 
 from __future__ import annotations
 
@@ -75,12 +72,10 @@ def _external_secrets(chart: Chart) -> None:
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         target_name="haku-sandbox-coinbase-api-credentials",
     )
-    # tf/gitops/haku-state's `haku` account: its git credentials, which Reflector mirrors on to
-    # the other haku-state git consumers, and the pull secret for Haku's own UI image.
+    # tf/gitops/haku-state's `haku` account: its Forgejo login and the pull secret for Haku's
+    # own UI image.
     reader = secret_copy.reader(chart, NAMESPACE)
-    secret_copy.secret_copy(
-        chart, "haku-forgejo-git", reader=reader, mirror_namespaces=["haku-egress-proxy", "flux-system"]
-    )
+    secret_copy.secret_copy(chart, "haku-forgejo-git", reader=reader)
     secret_copy.secret_copy(
         chart, "haku-forgejo-registry-pull", reader=reader, secret_type="kubernetes.io/dockerconfigjson"
     )
@@ -91,17 +86,13 @@ def chart(app: App) -> Chart:
     _external_secrets(chart)
     # Consumer-owned identity for reading approved canonical credentials.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE)
+        chart, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     return chart
 
 
 def haku_workspaces(
-    chart: Chart,
-    directory: RenderedDirectory,
-    haku_rbac: Kustomization,
-    haku_egress_proxy: Kustomization,
-    external_secrets_operator: Kustomization,
+    chart: Chart, directory: RenderedDirectory, haku_rbac: Kustomization, external_secrets_operator: Kustomization
 ) -> Kustomization:
     name = "haku-workspaces"
     return flux_kustomization(
@@ -112,7 +103,6 @@ def haku_workspaces(
         depends_on=flux_kustomization_depends_on_many(
             # Namespace and mirrored-secret destinations
             haku_rbac,
-            haku_egress_proxy,
             # ExternalSecret CRD and ESO's failurePolicy: Fail webhook
             external_secrets_operator,
         ),

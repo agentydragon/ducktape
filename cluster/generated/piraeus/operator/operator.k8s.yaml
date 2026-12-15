@@ -6,6 +6,7 @@ metadata:
     pod-security.kubernetes.io/audit: privileged
     pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/warn: privileged
+    rbac.ducktape.io/agent-readable-logs: "true"
   name: piraeus-datastore
 spec: {}
 ---
@@ -31,7 +32,7 @@ spec:
         kind: HelmRepository
         name: piraeus-operator
         namespace: flux-system
-      version: 2.12.0
+      version: 2.12.1
   install:
     remediation:
       retries: 3
@@ -41,5 +42,10 @@ spec:
     installCRDs: true
     nodeSelector:
       topology.kubernetes.io/region: hil
+    operator:
+      resources:
+        requests:
+          cpu: 200m
+          memory: 192Mi
     podDisruptionBudget:
       enabled: false

@@ -1,0 +1,491 @@
+package sessionstore
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) {
+	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages, protocol.APIStyleChatCompletions} {
+		t.Run(string(api), func(t *testing.T) {
+			transcript, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := transcript.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "earlier turn"}}, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+			completed := json.RawMessage(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"earlier answer"}]}`)
+			callRecord := json.RawMessage(`{"type":"function_call","call_id":"call_fixture","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`)
+			summary := json.RawMessage(`{"type":"compaction","encrypted_content":"opaque-fixture"}`)
+			switch api {
+			case protocol.APIStyleChatCompletions:
+				completed = json.RawMessage(`{"role":"assistant","content":"earlier answer"}`)
+				callRecord = json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"call_fixture","type":"function","function":{"name":"exec","arguments":"{}"}}]}`)
+				summary = json.RawMessage(`{"role":"system","content":"earlier summary","sampler_compaction_summary":true}`)
+			case protocol.APIStyleAnthropicMessages:
+				completed = json.RawMessage(`{"id":"msg_fixture_earlier","role":"assistant","content":[{"type":"text","text":"earlier answer"}],"stop_reason":"end_turn"}`)
+				callRecord = json.RawMessage(`{"id":"msg_fixture_call","role":"assistant","content":[{"type":"tool_use","id":"call_fixture","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`)
+				summary = json.RawMessage(`{"id":"msg_fixture_summary","role":"assistant","content":[{"type":"compaction","content":"earlier summary","signature":"fixture-signature"}],"stop_reason":"compaction"}`)
+			}
+			if err := transcript.AppendRecords([]json.RawMessage{completed}); err != nil {
+				t.Fatal(err)
+			}
+			if err := transcript.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "current turn"}}, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := transcript.AppendRecords([]json.RawMessage{callRecord}); err != nil {
+				t.Fatal(err)
+			}
+			active, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := active.AppendRecords([]json.RawMessage{summary}); err != nil {
+				t.Fatal(err)
+			}
+			if err := active.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "current turn"}}, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := active.AppendRecords([]json.RawMessage{callRecord}); err != nil {
+				t.Fatal(err)
+			}
+			conversation := &Conversation{API: api, Transcript: transcript, ActiveContext: active}
+			before, err := json.Marshal(transcript)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls, err := transcript.PendingCalls()
+			if err != nil || len(calls) != 1 {
+				t.Fatalf("pending calls: %v %v", calls, err)
+			}
+			after, err := json.Marshal(transcript)
+			if err != nil || string(before) != string(after) {
+				t.Fatalf("deriving execution decisions changed native records: %v", err)
+			}
+			call := calls[0]
+			activeCall, err := active.FindCall(call.CallID)
+			if err != nil || call.SourceRecord == activeCall.SourceRecord {
+				t.Fatalf("fixture must exercise different source ordinals: %v %v %v", call, activeCall, err)
+			}
+			forged := call
+			forged.SourceRecord++
+			if err := conversation.appendToolResult(forged, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
+				t.Fatalf("incorrect source record was accepted: %v", err)
+			}
+			forged = call
+			forged.SourceRecord = 0
+			forged.Input = "changed"
+			if err := conversation.appendToolResult(forged, nil, protocol.RecordOrigin{}); !errors.Is(err, protocol.ErrInvalid) {
+				t.Fatalf("changed input without a source record was accepted: %v", err)
+			}
+			if err := conversation.appendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, state := range []protocol.Context{transcript, active} {
+				if err := state.CheckSettled(); err != nil {
+					t.Fatalf("result did not settle the native call: %v", err)
+				}
+				records, err := state.Records()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var last map[string]json.RawMessage
+				if err := json.Unmarshal(records[len(records)-1], &last); err != nil {
+					t.Fatal(err)
+				}
+				if api == protocol.APIStyleChatCompletions {
+					if string(last["role"]) != `"tool"` || string(last["tool_call_id"]) != `"call_fixture"` {
+						t.Fatalf("Chat Completions result did not answer the native call: %s", records[len(records)-1])
+					}
+				}
+				if api == protocol.APIStyleAnthropicMessages {
+					var role string
+					if err := json.Unmarshal(last["role"], &role); err != nil || role != "user" {
+						t.Fatalf("Anthropic tool result was not a native user message: %s (role %q, err %v)", records[len(records)-1], role, err)
+					}
+				}
+				if api == protocol.APIStyleResponses {
+					var itemType string
+					if err := json.Unmarshal(last["type"], &itemType); err != nil || itemType != "function_call_output" {
+						t.Fatalf("Responses result has wrong native type: %s (type %q, err %v)", records[len(records)-1], itemType, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestInputCheckpointForHostCheckAndFirstAdvance(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+
+	// Force the Session write to fail after recording the input in the conversation.
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session ADD CONSTRAINT reject_turn CHECK (active_turn IS NULL)`)
+	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil || turnCheckpoint(ctx).snapshot.Load() != nil {
+		t.Fatalf("failed input must leave the checkpoint empty, err=%v", err)
+	}
+	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_session DROP CONSTRAINT reject_turn`)
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("retry input: command=%v err=%v", cmd, err)
+	}
+
+	// A reload now fails. Both reads must use independent copies of the committed input.
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+		WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
+		t.Fatal("a fresh turn reused the previous turn's transcript")
+	}
+	host, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.appendUserCommand("local", "uncommitted"); err != nil {
+		t.Fatal(err)
+	}
+	step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+	if err != nil || step.Conversation == nil {
+		t.Fatalf("first advance after input: %v", err)
+	}
+	transcript := step.Conversation.Transcript
+	last := transcript.OriginAt(transcript.RecordCount() - 1)
+	if last.Kind != protocol.RecordOriginUserInput || last.SourceID != "turn" {
+		t.Fatalf("first advance has wrong input origin: %+v", last)
+	}
+	expireLease(t, store, session)
+	if _, err := store.Read(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("checkpoint bypassed the lease fence: %v", err)
+	}
+}
+
+func TestInputCheckpointRespectsDisabledSourceWrites(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	store.contextSourceWrites = false
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	admitInput(t, store, session.ID, "turn", "start")
+	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.ID != "turn" {
+		t.Fatalf("input: command=%v err=%v", cmd, err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := conversation.Transcript
+	if transcript.RecordCount() == 0 || transcript.OriginAt(transcript.RecordCount()-1).Kind != protocol.RecordOriginUnknown {
+		t.Fatal("checkpoint retained an input origin that was not persisted")
+	}
+}
+
+func TestTurnCheckpointAfterSettlement(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithTurnCheckpoint(t.Context(), owner)
+	checkSource := func(want string) {
+		t.Helper()
+		if snapshot := turnCheckpoint(ctx).snapshot.Load(); snapshot == nil || snapshot.source != want {
+			t.Fatalf("expected a %s checkpoint, got %+v", want, snapshot)
+		}
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"checkpoint-call","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkSource("settlement")
+	var id string
+	var original []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
+        JOIN sampler_context c ON c.content_id=b.id JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1`, owner.ConversationID).Scan(&id, &original); err != nil {
+		t.Fatal(err)
+	}
+	setPayload := func(payload []byte) {
+		t.Helper()
+		if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_content SET payload=$2 WHERE id=$1`, id, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPayload([]byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
+		t.Fatal("a new turn should reload the damaged record")
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall("checkpoint-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "result"}}}
+	if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Transcript.RecordCount() != conversation.Transcript.RecordCount()+1 {
+		t.Fatal("cell settlement must extend the transcript without mutating earlier reads")
+	}
+	// Neither drain should force the next step to decode the retained history.
+	admitInput(t, store, session.ID, "steer", "continue")
+	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+		t.Fatalf("steering drain=%v err=%v", drained, err)
+	}
+	checkSource("steering")
+	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("advance after steering: %v", err)
+	}
+	if err := store.QueueNotification(ctx, owner, call.CallID, "cell", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
+		t.Fatalf("notification drain=%v err=%v", drained, err)
+	}
+	checkSource("notification")
+	after, err = store.Read(ctx, owner)
+	if err != nil || after.Transcript.RecordCount() != step.Conversation.Transcript.RecordCount()+1 {
+		t.Fatalf("read after notification: %v", err)
+	}
+	// Reject a later notification in the same drain after appending a valid
+	// one to the working copy. A rollback must leave the old checkpoint usable.
+	for _, callID := range []string{call.CallID, "missing-call"} {
+		if err := store.QueueNotification(ctx, owner, callID, "cell", "uncommitted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if drained, err := store.DrainNotifications(ctx, owner); drained || !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("failed notification drain=%v err=%v", drained, err)
+	}
+	rolledBack, err := store.Read(ctx, owner)
+	if err != nil || rolledBack.Transcript.RecordCount() != after.Transcript.RecordCount() {
+		t.Fatalf("read after rollback: %v", err)
+	}
+	setPayload(original)
+	if err := store.AppendInput(t.Context(), owner, "intervening input"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.Read(ctx, owner)
+	if err != nil || fresh.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("changed context head must invalidate the checkpoint: %v", err)
+	}
+}
+
+func TestNativeContextCloneBranches(t *testing.T) {
+	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
+		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
+		protocol.APIStyleAnthropicMessages: json.RawMessage(`{"id":"msg_async","role":"assistant","content":[{"type":"tool_use","id":"async-call","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`),
+		protocol.APIStyleChatCompletions:   json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"async-call","type":"function","function":{"name":"exec","arguments":"{\"code\":\"text(1)\"}"}}]}`),
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			base, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range 32 {
+				if err := base.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "user"}}, protocol.RecordOrigin{}); err != nil {
+					t.Fatal(i, err)
+				}
+			}
+			if err := base.AppendRecords([]json.RawMessage{modelCall}); err != nil {
+				t.Fatal(err)
+			}
+			call, err := base.FindCall("async-call")
+			if err != nil || call.SourceRecord != 33 {
+				t.Fatalf("call=%+v err=%v", call, err)
+			}
+			left, right := base.Clone(), base.Clone()
+			finish := func(branch protocol.Context, text string) {
+				t.Helper()
+				if err := branch.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: text}); err != nil {
+					t.Fatal(err)
+				}
+				if err := branch.CheckSettled(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish(left, "first")
+			finish(right, "second")
+			finish(base, "third")
+			for i, branch := range []protocol.Context{left, right, base} {
+				text := []string{"first", "second", "third"}[i]
+				records, err := branch.RecordsFrom(33)
+				if err != nil || len(records) != 1 || !bytes.Contains(records[0], []byte(text)) || branch.OriginAt(33).SourceID != text {
+					t.Fatalf("branch %s records=%s err=%v", text, records, err)
+				}
+				second := bytes.ReplaceAll(modelCall, []byte("async-call"), []byte("other-call"))
+				if err := branch.AppendRecords([]json.RawMessage{second, json.RawMessage("invalid")}); err == nil {
+					t.Fatal("accepted invalid batch")
+				}
+				if _, err := branch.FindCall("other-call"); !errors.Is(err, protocol.ErrMissing) {
+					t.Fatalf("failed append left a call behind: %v", err)
+				}
+				if err := branch.AppendRecords([]json.RawMessage{second}); err != nil {
+					t.Fatal(err)
+				}
+				if pending, err := branch.PendingCalls(); err != nil || len(pending) != 1 || pending[0].SourceRecord != 35 {
+					t.Fatalf("pending=%+v err=%v", pending, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testing.T) {
+	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
+		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
+		protocol.APIStyleAnthropicMessages: json.RawMessage(`{"id":"msg_async","role":"assistant","content":[{"type":"tool_use","id":"async-call","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`),
+		protocol.APIStyleChatCompletions:   json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"async-call","type":"function","function":{"name":"exec","arguments":"{\"code\":\"text(1)\"}"}}]}`),
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			ctx := t.Context()
+			store, dsn := newTestStoreWithDSN(t)
+			request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
+			session, err := openStoreSession(t, store, request, "fixture-account", api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := claim(t, store, session)
+			admitInput(t, store, session.ID, "turn", "run the cell")
+			if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+				t.Fatal(err)
+			}
+			sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{modelCall}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "before summary started"); err != nil {
+				t.Fatal(err)
+			}
+			if drained, err := store.DrainNotifications(ctx, owner); err == nil || drained {
+				t.Fatalf("drain with unanswered tool: drained=%v err=%v", drained, err)
+			}
+			conversation, err := store.Read(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			call, err := conversation.Transcript.FindCall("async-call")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cell, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "yielded live-cell"}}}
+			if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
+				t.Fatal(err)
+			}
+			conversation, err = store.Read(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			origins := conversation.Transcript
+			if origins.OriginAt(call.SourceRecord-1) != (protocol.RecordOrigin{Kind: protocol.RecordOriginProviderResult, SourceID: sampling}) ||
+				origins.OriginAt(conversation.Transcript.RecordCount()-1) != (protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: cell}) {
+				t.Fatal("the accepted call and tool result did not retain their own intent IDs")
+			}
+			compaction, _, err := store.BeginCompaction(ctx, owner, IntentPayload{Kind: PendingIntentCompaction}, conversation.Context(), nil, providerAttemptTestPolicy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "while summary ran"); err != nil {
+				t.Fatal(err)
+			}
+			store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
+			replacement, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := replacement.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "compacted summary"}}, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishCompaction(ctx, owner, compaction, map[string]any{}, conversation.Context(), replacement, nil); err != nil {
+				t.Fatal(err)
+			}
+			if replacement.RecordCount() != 1 {
+				t.Fatal("persistence mutated the replacement that a retry would reuse")
+			}
+			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "after replacement committed"); err != nil {
+				t.Fatal(err)
+			}
+			if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
+				t.Fatalf("drain after compaction: drained=%v err=%v", drained, err)
+			}
+			if drained, err := store.DrainNotifications(ctx, owner); err != nil || drained {
+				t.Fatalf("second drain: drained=%v err=%v", drained, err)
+			}
+			conversation, err = store.Read(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := conversation.Transcript.FindCall("async-call"); err != nil || got != call {
+				t.Fatalf("originating transcript call changed: call=%+v err=%v", got, err)
+			}
+			if _, err := conversation.Context().FindCall("async-call"); !errors.Is(err, protocol.ErrMissing) {
+				t.Fatalf("compacted context should have a notice without a tool call: %v", err)
+			}
+			for _, native := range []protocol.Context{conversation.Transcript, conversation.Context()} {
+				if err := native.CheckSettled(); err != nil {
+					t.Fatal(err)
+				}
+				wire, err := json.Marshal(native)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, marker := range []string{"before summary started", "while summary ran", "after replacement committed"} {
+					if count := bytes.Count(wire, []byte(marker)); count != 1 {
+						t.Fatalf("%q occurred %d times in context %s", marker, count, wire)
+					}
+				}
+			}
+			if err := store.QueueNotification(ctx, owner, "unknown-call", "live-cell", "untrusted origin"); err != nil {
+				t.Fatal(err)
+			}
+			if drained, err := store.DrainNotifications(ctx, owner); drained || !errors.Is(err, protocol.ErrMissing) {
+				t.Fatalf("notification with unknown transcript origin: drained=%v err=%v", drained, err)
+			}
+		})
+	}
+}
+
+func TestReopeningSessionCannotChangeItsNativeAPI(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	request := &sessionconfig.Configuration{}
+	if err := proto.Unmarshal(session.Configuration, request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openStoreSession(t, store, request, session.OwnerKey, protocol.APIStyleAnthropicMessages); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("reopening a Responses conversation as Anthropic: %v", err)
+	}
+	if _, err := openStoreSession(t, store, request, session.OwnerKey, protocol.APIStyleResponses); err != nil {
+		t.Fatalf("reopening the original protocol: %v", err)
+	}
+}

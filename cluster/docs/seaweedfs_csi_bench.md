@@ -1,12 +1,13 @@
 # SeaweedFS CSI driver — Tana-workload benchmark
 
+This benchmark used the former `seaweedfs-ovh` class, which has since been retired.
+
 The CSI driver (chart v0.2.21 / image `chrislusf/seaweedfs-csi-driver:v1.4.14`,
 FUSE-backed) was stood up to evaluate whether `seaweedfs-ovh` is suitable
 storage for a Chromium-profile workload (`tana-mcp`'s `~/.config/tana`,
 ~200 MB, heavy small writes + sync from SQLite/IndexedDB).
 
-The companion install lives at <../generated/seaweedfs-csi/>; see
-<seaweedfs_trial_baseline.md> for SeaweedFS hardware/topology.
+The companion install lives at <../generated/seaweedfs-csi/>.
 
 ## Test setup (2026-05-23)
 
@@ -14,7 +15,7 @@ Both PVCs bound to the same OVH kimsufi worker (`talos-kimsufi-worker-1`),
 so the only variable is the storage class. Identical `fio` jobs against
 each, run in `swfs-bench` namespace.
 
-Hardware (per <seaweedfs_trial_baseline.md>): OVH KS-5 dedicated server,
+Hardware: OVH KS-5 dedicated server,
 Intel Xeon E3-1270 v6 (4c/8t), 32 GB RAM, 2× 2 TB SATA spinning HDD in
 JBOD. Talos uses `/dev/sda` for system; user data (both the local-path
 hostpath and the SeaweedFS volume server) lives on `/dev/sdb`, XFS,
@@ -49,7 +50,6 @@ Tana's profile fsyncs Cookies / DIPS-wal / IndexedDB sqlite on every change.
 A FUSE-over-network filesystem fundamentally can't serve SQLite-style
 sync writes the way a local filesystem can.
 
-The CSI driver is kept installed for blob-shaped workloads where SeaweedFS
-is the right tool (large, mostly-append, no fsync-per-update). Tana stays
-on `local-path-ovh`, with a periodic Volsync backup _into_ seaweedfs (which
-plays to the backend's strengths).
+The CSI driver is kept installed for workloads suited to SeaweedFS. Tana now uses
+`emptyDir` for its re-derivable profile rather than the local-path PVC and VolSync
+backup described at the time of this test; see <../cdk8s/tana_mcp.py>.

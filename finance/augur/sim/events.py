@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from types import MappingProxyType
 from typing import Any
 
 import polars as pl
@@ -26,8 +25,8 @@ TRANSFER_EVENT_SCHEMA = pl.Schema(
         "to_agent_id": pl.Utf8(),
         "to_account_id": pl.Utf8(),
         "amount_quanta": pl.Int64(),
-        # Tax classification: when set (e.g. "ordinary" for W-2 wages),
-        # apply_events increments the recipient's ordinary_income_ytd.
+        # Tax classification: when set (e.g. "ordinary" for W-2 wages), the transfer
+        # accrues to the recipient's income for that source in the open tax year.
         # Null for non-income transfers (e.g. expense payments).
         "income_category": pl.Utf8(),
     }
@@ -36,8 +35,8 @@ TRANSFER_EVENT_SCHEMA = pl.Schema(
 # `TaxAccrual` records a year-end tax computation: a single
 # year's ordinary income for one agent under one jurisdiction has
 # been bracket-walked, and the resulting tax `amount_quanta` is now
-# owed. apply_events appends a row to `state.tax_liabilities` and
-# zeroes the agent's `ordinary_income_ytd` for the next year.
+# owed. `TaxAuthority.close_month` appends a row to `accounting.tax_liabilities` and
+# resets the agent's tax-year facts for the next year.
 TAX_ACCRUAL_EVENT_SCHEMA = pl.Schema(
     {
         "rollout_id": pl.Int64(),
@@ -50,9 +49,7 @@ TAX_ACCRUAL_EVENT_SCHEMA = pl.Schema(
     }
 )
 
-# `TaxBreakdown` records the inputs and component tax amounts behind
-# each year-end accrual. It is audit/output only; `apply_events` does
-# not mutate state from this frame.
+# The inputs and component tax amounts behind each `TaxAccrual` row.
 TAX_BREAKDOWN_EVENT_SCHEMA = pl.Schema(
     {
         "rollout_id": pl.Int64(),
@@ -66,7 +63,7 @@ TAX_BREAKDOWN_EVENT_SCHEMA = pl.Schema(
         "stcg_quanta": pl.Int64(),
         "standard_deduction_quanta": pl.Int64(),
         # MID under this jurisdiction's principal cap, summed across the profile's qualifying
-        # mortgages. Zero when no MortgageInterestDeductionPolicy applies (e.g. cash buy, owner
+        # mortgages. Zero when no MortgageInterestDeduction applies (e.g. cash buy, owner
         # doesn't live in the property, or jurisdiction excluded from the policy's cap map).
         "mortgage_interest_deduction_quanta": pl.Int64(),
         # Federal SALT deduction allowed this year: property tax paid this calendar year + state
@@ -90,9 +87,8 @@ TAX_BREAKDOWN_EVENT_SCHEMA = pl.Schema(
     }
 )
 
-# `TaxSettlement` applies paid tax dollars against already-accrued
-# liabilities for an agent and tax year. Cash still moves through
-# Transfer events; this frame is the liability-side settlement.
+# A `TaxSettlementOutcome`: paid tax dollars applied against already-accrued liabilities for an
+# agent and tax year. Cash still moves through `transfers`; this frame is the liability-side settlement.
 TAX_SETTLEMENT_EVENT_SCHEMA = pl.Schema(
     {
         "rollout_id": pl.Int64(),
@@ -186,17 +182,14 @@ MORTGAGE_PAYMENT_EVENT_SCHEMA = pl.Schema(
     }
 )
 
-# `RolloutFailure` flags a rollout where a required due-now
-# obligation could not be paid in full after liquidity policy sale
-# decisions. Once flagged, the rollout stays failed for the rest of the
-# simulation; the actual stopped book is retained and later months are unobserved.
+# The obligations a rollout failed to pay in full (`ObligationOutcome.failure_active`). A failed
+# rollout stays failed; its actual stopped book is retained and later months are unobserved.
 ROLLOUT_FAILURE_EVENT_SCHEMA = pl.Schema(
     {
         "rollout_id": pl.Int64(),
         "month_index": pl.Int64(),
         "cause_id": pl.Utf8(),
         "agent_id": pl.Utf8(),
-        "deficit_quanta": pl.Int64(),
         "obligation_id": pl.Utf8(),
         "obligation_type": pl.Utf8(),
         "amount_due_quanta": pl.Int64(),
@@ -205,12 +198,8 @@ ROLLOUT_FAILURE_EVENT_SCHEMA = pl.Schema(
     }
 )
 
-# `LotDisposition` records the consumption of part (or all) of one
-# lot by one logical sale. A single AssetSale "sell N units of vti"
-# decomposes into one disposition row per lot the sale ate into;
-# `cause_id` groups all dispositions of the same sale for downstream
-# tax classification. Holding period for LTCG/STCG is
-# `month_index - purchase_month_index`.
+# One row per lot a `Sell` consumed from, in part or whole (`holdings.Disposition`); `cause_id` groups
+# the rows of one sale. The LTCG/STCG holding period is `month_index - purchase_month_index`.
 LOT_DISPOSITION_EVENT_SCHEMA = pl.Schema(
     {
         "rollout_id": pl.Int64(),
@@ -342,77 +331,54 @@ PRIVATE_EQUITY_OPPORTUNITY_SCHEMA = pl.Schema(
 
 
 @dataclass(frozen=True)
-class EventFrameCatalog:
-    """Schemas for every frame carried by `EventLog`."""
+class _EventFrames[T]:
+    """Named event relations, shared by the schema catalog and each recorded log."""
 
-    transfers: FrameSpec
-    lot_dispositions: FrameSpec
-    tlh_financial_effects: FrameSpec
-    tax_accruals: FrameSpec
-    tax_breakdowns: FrameSpec
-    tax_settlements: FrameSpec
-    obligation_accruals: FrameSpec
-    obligation_settlements: FrameSpec
-    property_purchases: FrameSpec
-    mortgage_originations: FrameSpec
-    mortgage_payments: FrameSpec
-    rollout_failures: FrameSpec
-    set_rented_fraction_events: FrameSpec
-    set_primary_residence_events: FrameSpec
-    capital_improvement_events: FrameSpec
-    property_sale_events: FrameSpec
-    private_equity_events: FrameSpec
-    private_equity_opportunities: FrameSpec
-
-    def ordered(self) -> tuple[FrameSpec, ...]:
-        return (
-            self.transfers,
-            self.lot_dispositions,
-            self.tlh_financial_effects,
-            self.tax_accruals,
-            self.tax_breakdowns,
-            self.tax_settlements,
-            self.obligation_accruals,
-            self.obligation_settlements,
-            self.property_purchases,
-            self.mortgage_originations,
-            self.mortgage_payments,
-            self.rollout_failures,
-            self.set_rented_fraction_events,
-            self.set_primary_residence_events,
-            self.capital_improvement_events,
-            self.property_sale_events,
-            self.private_equity_events,
-            self.private_equity_opportunities,
-        )
+    transfers: T
+    lot_dispositions: T
+    tlh_financial_effects: T
+    tax_accruals: T
+    tax_breakdowns: T
+    tax_settlements: T
+    obligation_accruals: T
+    obligation_settlements: T
+    property_purchases: T
+    mortgage_originations: T
+    mortgage_payments: T
+    rollout_failures: T
+    set_rented_fraction_events: T
+    set_primary_residence_events: T
+    capital_improvement_events: T
+    property_sale_events: T
+    private_equity_events: T
+    private_equity_opportunities: T
 
 
-EVENT_FRAMES = EventFrameCatalog(
-    transfers=FrameSpec("transfers", TRANSFER_EVENT_SCHEMA),
-    lot_dispositions=FrameSpec("lot_dispositions", LOT_DISPOSITION_EVENT_SCHEMA),
-    tlh_financial_effects=FrameSpec("tlh_financial_effects", TLH_FINANCIAL_EFFECT_SCHEMA),
-    tax_accruals=FrameSpec("tax_accruals", TAX_ACCRUAL_EVENT_SCHEMA),
-    tax_breakdowns=FrameSpec("tax_breakdowns", TAX_BREAKDOWN_EVENT_SCHEMA),
-    tax_settlements=FrameSpec("tax_settlements", TAX_SETTLEMENT_EVENT_SCHEMA),
-    obligation_accruals=FrameSpec("obligation_accruals", OBLIGATION_ACCRUAL_EVENT_SCHEMA),
-    obligation_settlements=FrameSpec("obligation_settlements", OBLIGATION_SETTLEMENT_EVENT_SCHEMA),
-    property_purchases=FrameSpec("property_purchases", PROPERTY_PURCHASE_EVENT_SCHEMA),
-    mortgage_originations=FrameSpec("mortgage_originations", MORTGAGE_ORIGINATION_EVENT_SCHEMA),
-    mortgage_payments=FrameSpec("mortgage_payments", MORTGAGE_PAYMENT_EVENT_SCHEMA),
-    rollout_failures=FrameSpec("rollout_failures", ROLLOUT_FAILURE_EVENT_SCHEMA),
-    set_rented_fraction_events=FrameSpec("set_rented_fraction_events", SET_RENTED_FRACTION_EVENT_SCHEMA),
-    set_primary_residence_events=FrameSpec("set_primary_residence_events", SET_PRIMARY_RESIDENCE_EVENT_SCHEMA),
-    capital_improvement_events=FrameSpec("capital_improvement_events", CAPITAL_IMPROVEMENT_EVENT_SCHEMA),
-    property_sale_events=FrameSpec("property_sale_events", PROPERTY_SALE_EVENT_SCHEMA),
-    private_equity_events=FrameSpec("private_equity_events", PRIVATE_EQUITY_EVENT_SCHEMA),
-    private_equity_opportunities=FrameSpec("private_equity_opportunities", PRIVATE_EQUITY_OPPORTUNITY_SCHEMA),
+EVENT_FRAME_SPECS = (
+    FrameSpec("transfers", TRANSFER_EVENT_SCHEMA),
+    FrameSpec("lot_dispositions", LOT_DISPOSITION_EVENT_SCHEMA),
+    FrameSpec("tlh_financial_effects", TLH_FINANCIAL_EFFECT_SCHEMA),
+    FrameSpec("tax_accruals", TAX_ACCRUAL_EVENT_SCHEMA),
+    FrameSpec("tax_breakdowns", TAX_BREAKDOWN_EVENT_SCHEMA),
+    FrameSpec("tax_settlements", TAX_SETTLEMENT_EVENT_SCHEMA),
+    FrameSpec("obligation_accruals", OBLIGATION_ACCRUAL_EVENT_SCHEMA),
+    FrameSpec("obligation_settlements", OBLIGATION_SETTLEMENT_EVENT_SCHEMA),
+    FrameSpec("property_purchases", PROPERTY_PURCHASE_EVENT_SCHEMA),
+    FrameSpec("mortgage_originations", MORTGAGE_ORIGINATION_EVENT_SCHEMA),
+    FrameSpec("mortgage_payments", MORTGAGE_PAYMENT_EVENT_SCHEMA),
+    FrameSpec("rollout_failures", ROLLOUT_FAILURE_EVENT_SCHEMA),
+    FrameSpec("set_rented_fraction_events", SET_RENTED_FRACTION_EVENT_SCHEMA),
+    FrameSpec("set_primary_residence_events", SET_PRIMARY_RESIDENCE_EVENT_SCHEMA),
+    FrameSpec("capital_improvement_events", CAPITAL_IMPROVEMENT_EVENT_SCHEMA),
+    FrameSpec("property_sale_events", PROPERTY_SALE_EVENT_SCHEMA),
+    FrameSpec("private_equity_events", PRIVATE_EQUITY_EVENT_SCHEMA),
+    FrameSpec("private_equity_opportunities", PRIVATE_EQUITY_OPPORTUNITY_SCHEMA),
 )
-
-EVENT_FRAME_SPECS = EVENT_FRAMES.ordered()
+EVENT_FRAMES = _EventFrames[FrameSpec](**{spec.name: spec for spec in EVENT_FRAME_SPECS})
 
 
 @dataclass(frozen=True)
-class EventLog:
+class EventLog(_EventFrames[pl.DataFrame]):
     """Events and their owning original paths, including eventless trajectories."""
 
     rollout_ids: tuple[int, ...]
@@ -427,16 +393,11 @@ class EventLog:
             self.frame(spec).equals(other.frame(spec)) for spec in EVENT_FRAME_SPECS
         )
 
-    _frames: Mapping[str, pl.DataFrame]
-
-    @classmethod
-    def empty(cls) -> EventLog:
-        return cls.from_frames({}, rollout_ids=())
-
     @classmethod
     def from_frames(cls, frames: Mapping[str, pl.DataFrame], *, rollout_ids: Sequence[int]) -> EventLog:
         ids = tuple(rollout_ids)
-        if len(set(ids)) != len(ids) or any(id_ < 0 for id_ in ids):
+        declared = set(ids)
+        if len(declared) != len(ids) or any(id_ < 0 for id_ in ids):
             raise ValueError("event rollout IDs must be unique and nonnegative")
         unknown = set(frames) - {spec.name for spec in EVENT_FRAME_SPECS}
         if unknown:
@@ -449,9 +410,9 @@ class EventLog:
         }
         for name, frame in by_name.items():
             actual = frame.get_column("rollout_id")
-            if actual.null_count() or set(actual) - set(ids):
+            if actual.null_count() or set(actual) - declared:
                 raise ValueError(f"event frame {name!r} contains an undeclared rollout ID")
-        return cls(ids, MappingProxyType(by_name))
+        return cls(rollout_ids=ids, **by_name)
 
     @classmethod
     def from_serialized(cls, frames: Mapping[str, list[dict[str, Any]]], *, rollout_ids: Sequence[int]) -> EventLog:
@@ -481,79 +442,11 @@ class EventLog:
         )
 
     def frame(self, spec: FrameSpec) -> pl.DataFrame:
-        return self._frames[spec.name]
-
-    @property
-    def transfers(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.transfers)
-
-    @property
-    def lot_dispositions(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.lot_dispositions)
-
-    @property
-    def tlh_financial_effects(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.tlh_financial_effects)
-
-    @property
-    def tax_accruals(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.tax_accruals)
-
-    @property
-    def tax_breakdowns(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.tax_breakdowns)
-
-    @property
-    def tax_settlements(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.tax_settlements)
-
-    @property
-    def obligation_accruals(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.obligation_accruals)
-
-    @property
-    def obligation_settlements(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.obligation_settlements)
-
-    @property
-    def property_purchases(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.property_purchases)
-
-    @property
-    def mortgage_originations(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.mortgage_originations)
-
-    @property
-    def mortgage_payments(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.mortgage_payments)
-
-    @property
-    def rollout_failures(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.rollout_failures)
-
-    @property
-    def set_rented_fraction_events(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.set_rented_fraction_events)
-
-    @property
-    def set_primary_residence_events(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.set_primary_residence_events)
-
-    @property
-    def capital_improvement_events(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.capital_improvement_events)
-
-    @property
-    def property_sale_events(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.property_sale_events)
-
-    @property
-    def private_equity_events(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.private_equity_events)
-
-    @property
-    def private_equity_opportunities(self) -> pl.DataFrame:
-        return self.frame(EVENT_FRAMES.private_equity_opportunities)
+        # The catalog constructor checks every spec name against the same required fields.
+        frame = vars(self)[spec.name]
+        if not isinstance(frame, pl.DataFrame):
+            raise KeyError(spec.name)
+        return frame
 
 
 def _decode_frame(spec: FrameSpec, rows: list[dict[str, Any]]) -> pl.DataFrame:

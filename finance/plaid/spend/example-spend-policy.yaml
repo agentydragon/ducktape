@@ -1,0 +1,97 @@
+# Synthetic policy for the allowance guide and configuration tests.
+# monthly_minor_units is in cents. amount_exact matches signed dollars.
+time_zone: UTC
+cards: []
+allowance:
+  monthly_minor_units: 100000
+  activation_at: 2026-01-31
+  spending_account_ids:
+    - example-credit-id
+    - example-checking-id
+  currency: USD
+  max_sync_age_hours: 72
+  forecast_basis_period_id: rolling_7d
+  analysis_categories:
+    travel:
+      label: Travel
+      color: "#DB2777"
+    fixed_housing:
+      label: Housing
+      color: "#64748B"
+    elastic_online_services:
+      label: Online services
+      color: "#7C3AED"
+    excluded_transfer_or_fee:
+      label: Transfer or fee
+      color: "#94A3B8"
+    unclassified:
+      label: Unclassified
+      color: "#D97706"
+  # Put the confirmed hotel charge before the standing rule for other stays.
+  rules:
+    - condition:
+        type: all_of
+        conditions:
+          - type: name_prefix
+            field: name
+            prefix: EXAMPLE HOTEL
+          - type: date_range
+            start: 2026-06-04
+            end: 2026-06-04
+          - type: amount_exact
+            value: "2430.78"
+      kind: fixed
+      scope: one_off
+      id: example-hotel-2026-06-04
+      analysis_category: travel
+      description: Confirmed example holiday stay. The date and amount limit this to the observed charge.
+    - condition:
+        type: name_prefix
+        field: name
+        prefix: EXAMPLE HOTEL
+      kind: flexible
+      analysis_category: travel
+    - condition:
+        type: name_prefix
+        field: name
+        prefix: EXAMPLE RENT
+      kind: fixed
+      analysis_category: fixed_housing
+    - condition:
+        type: category_exact
+        field: pfc_detailed
+        value: EXAMPLE_TRANSFER_DETAIL
+      kind: excluded
+      analysis_category: excluded_transfer_or_fee
+    - condition:
+        type: name_prefix
+        field: name
+        prefix: EXAMPLE ONLINE
+      kind: flexible
+      analysis_category: elastic_online_services
+      description: Example subscription.
+  reversal_pairs:
+    - id: example-full-reversal
+      description: Synthetic example of a fully reversed purchase.
+      original:
+        type: all_of
+        conditions:
+          - type: name_prefix
+            field: merchant_name
+            prefix: EXAMPLE ORIGINAL SHOP
+          - type: amount_exact
+            value: "45.00"
+          - type: date_range
+            start: 2026-02-10
+            end: 2026-02-10
+      reversal:
+        type: all_of
+        conditions:
+          - type: name_prefix
+            field: name
+            prefix: EXAMPLE SHOP REVERSAL
+          - type: amount_exact
+            value: "-45.00"
+          - type: date_range
+            start: 2026-02-12
+            end: 2026-02-12

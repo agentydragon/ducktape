@@ -1,6 +1,4 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
@@ -17,40 +15,19 @@ py_library(
     name = "controller",
     srcs = ["controller.py"],
     deps = [
+        ":kubernetes_watch",
         ":settings",
-        "//util:kubernetes_watch",
         "@pypi//kubernetes_asyncio",
         "@pypi//pydantic",
     ],
 )
 
-aspect_py_binary(
-    name = "controller_bin",
-    main = "controller.py",
-    deps = [":controller"],
-)
-
-py_image_layer(
-    name = "controller_layer",
-    binary = ":controller_bin",
-    group = "65532",
-    owner = "65532",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("controller_bin"),
-    env = py_image_env(binary_name = "controller_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":controller_layer"],
-    user = "65532:65532",
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["vm-image-restart:latest"],
+    layer_name = "controller_layer",
+    local_repo = "vm-image-restart",
+    module = "controller",
+    uid = "65532",
 )
 
 py_test(
@@ -58,10 +35,20 @@ py_test(
     srcs = ["test_controller.py"],
     deps = [
         ":controller",
+        ":kubernetes_watch",
         ":settings",
         "//:conftest",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "kubernetes_watch",
+    srcs = ["kubernetes_watch.py"],
+    deps = [
+        "@pypi//kubernetes_asyncio",
+        "@pypi//tenacity",
     ],
 )

@@ -1,0 +1,535 @@
+module
+
+public import Lean.Data.Json
+public import Selector.Diagnostics
+public import Selector.Resolution
+public import Selector.Source
+
+@[expose] public section
+
+/-!
+# Selector outcome and placement export
+
+Project settled selector decisions into the Rust resolver's public JSON shapes.
+The in-memory records are also available to Operations callers, which should
+consume `Output.placement` directly instead of round-tripping through JSON.
+-/
+
+open Lean (Json)
+
+namespace Selector.Export
+
+inductive EntityName where
+  | export (name : String)
+  | anonymousStatement (index : Nat)
+  deriving Repr, BEq, Ord, Inhabited
+
+inductive SelectorKind where
+  | sourceMatches
+  | anonymousStatement
+  | binding
+  | unparsedMember
+  | annotations
+  deriving Repr, BEq, Ord, Inhabited
+
+def SelectorKind.label : SelectorKind → String
+  | .sourceMatches => "source_matches"
+  | .anonymousStatement => "anonymous_statement"
+  | .binding => "binding"
+  | .unparsedMember => "unparsed_member"
+  | .annotations => "annotations"
+
+structure EntityReference where
+  logicalModule : String
+  entity : Option EntityName := none
+  deriving Repr, BEq, Ord, Inhabited
+
+structure ReferenceInfo where
+  name : String
+  target : EntityReference
+  deriving Repr, BEq, Inhabited
+
+structure Target where
+  entity : EntityName
+  /-- Selector-local binding name, present for `source_matches[].bindings[]`. -/
+  targetBinding : Option String := none
+  deriving Repr, BEq, Inhabited
+
+/-- Metadata for one `Resolution.Entity`. `targets` is in the same order as
+`Resolution.Entity.exports`; a grouped selector therefore has one target per
+readable export, sharing the parsed-template preview and references. -/
+structure EntityInfo where
+  chunk : String
+  /-- Authored spelling used by Rust's outcome diagnostics. -/
+  logicalModule : String
+  /-- Canonical path used for ownership and placement identity. -/
+  placementModule : String
+  selectorKind : SelectorKind
+  /-- Zero-based index in the authored selector list named by `selectorKind`.
+  For `source_matches[]`, this is the original index before candidates are
+  filtered or settled. -/
+  selectorIndex : Nat
+  targets : Array Target
+  selectorPreview : Option String
+  references : Array ReferenceInfo := #[]
+  deriving Repr, Inhabited
+
+inductive ImportEntry where
+  | module (path : String)
+  | chunk (id : String)
+  | qualified (id owner : String)
+  deriving Repr, BEq, Inhabited
+
+structure Owner where
+  path : String
+  imports : Option (Array ImportEntry) := none
+  deriving Repr, Inhabited
+
+structure Candidate where
+  bodyIndex : Nat
+  binding : Option String := none
+  deriving Repr, BEq, Ord, Inhabited
+
+structure NearMiss where
+  bodyIndex : Nat
+  bindings : Array String
+  score : Nat
+  reason : Json
+  deriving Inhabited
+
+structure Differentiator where
+  candidateBodyIndex : Nat
+  anchorBodyIndex : Nat
+  anchor : Json
+  deriving Inhabited
+
+structure Declaration where
+  bodyIndex : Nat
+  kind : String
+  deriving Repr, Inhabited
+
+structure InvalidDiagnostic where
+  message : String
+  /-- Flattened `InvalidSelectorCause` fields, including the `cause` tag. -/
+  cause : Json
+  deriving Inhabited
+
+inductive OutcomeValue where
+  | resolved (bodyIndex : Nat) (binding : Option String) (references : Array EntityReference)
+  | noMatch (nearestUnclaimed : Array NearMiss)
+  | unsatisfiable (group : EntityReference) (witness : Option Json)
+  | ambiguous (candidates : Array Candidate) (truncated : Bool)
+      (differentiators : Array Differentiator)
+  | conflict (references : Array EntityReference)
+  | tooBroad (count : Nat) (limit : Nat)
+  | duplicateClaim (binding : String) (declaration : Declaration) (claimedBy : EntityReference)
+  | invalid (diagnostic : InvalidDiagnostic)
+  deriving Inhabited
+
+structure OutcomeRow where
+  chunk : String
+  logicalModule : String
+  entity : EntityName
+  selectorKind : SelectorKind
+  selectorIndex : Nat
+  targetBinding : Option String
+  selectorPreview : Option String
+  outcome : OutcomeValue
+  deriving Inhabited
+
+structure OutcomeIdentity where
+  chunk : String
+  placement : EntityReference
+  selectorKind : SelectorKind
+  selectorIndex : Nat
+  targetBinding : Option String
+  selectorPreview : Option String
+  deriving Repr, Ord
+
+structure OutcomeReport where
+  outcomes : Array OutcomeRow
+  deriving Inhabited
+
+structure PlacementUnit where
+  ordinal : Nat
+  owner : Option String := none
+  members : Array (String × String) := #[]
+  deriving Repr, Inhabited
+
+structure Placement where
+  chunkId : String
+  sourceSha256 : String
+  importOrder : Array String
+  moduleImports : Array (String × Array ImportEntry) := #[]
+  chunkImports : Option (Array ImportEntry) := none
+  units : Array PlacementUnit
+  deriving Repr, Inhabited
+
+structure Output where
+  placement : Placement
+  outcomes : OutcomeReport
+  deriving Inhabited
+
+def entityJson : EntityName → Json
+  | .export name => Json.mkObj [("export", .str name)]
+  | .anonymousStatement index => Json.mkObj [("anonymous_statement", Lean.toJson index)]
+
+def entityReferenceJson (reference : EntityReference) : Json :=
+  Json.mkObj <| [("logical_module", .str reference.logicalModule)] ++
+    reference.entity.toList.map fun entity => ("entity", entityJson entity)
+
+def placementIdentityJson (row : OutcomeRow) : Json :=
+  Json.mkObj [
+    ("logical_module", .str row.logicalModule),
+    ("entity", entityJson row.entity),
+    ("selector_kind", .str row.selectorKind.label)]
+
+def candidateJson (candidate : Candidate) : Json :=
+  Json.mkObj <| [("body_index", Lean.toJson candidate.bodyIndex)] ++
+    candidate.binding.toList.map fun binding => ("binding", .str binding)
+
+def nearMissJson (nearMiss : NearMiss) : Json := Json.mkObj [
+  ("body_index", Lean.toJson nearMiss.bodyIndex),
+  ("bindings", Lean.toJson nearMiss.bindings),
+  ("score", Lean.toJson nearMiss.score),
+  ("reason", nearMiss.reason)]
+
+def differentiatorJson (differentiator : Differentiator) : Json := Json.mkObj [
+  ("candidate_body_index", Lean.toJson differentiator.candidateBodyIndex),
+  ("anchor_body_index", Lean.toJson differentiator.anchorBodyIndex),
+  ("anchor", differentiator.anchor)]
+
+def outcomeJson : OutcomeValue → Json
+  | .resolved bodyIndex binding references =>
+    let resolvedBy := if references.isEmpty then
+      Json.mkObj [("by", .str "own_selector")]
+    else Json.mkObj [
+      ("by", .str "own_references"),
+      ("references", .arr <| references.map entityReferenceJson)]
+    Json.mkObj <| [("kind", .str "resolved"), ("body_index", Lean.toJson bodyIndex)] ++
+      binding.toList.map (fun name => ("binding", .str name)) ++ [("resolved_by", resolvedBy)]
+  | .noMatch nearestUnclaimed => Json.mkObj <| [("kind", .str "no_match")] ++
+      if nearestUnclaimed.isEmpty then [] else
+        [("nearest_unclaimed", .arr <| nearestUnclaimed.map nearMissJson)]
+  | .unsatisfiable group witness => Json.mkObj <| [
+      ("kind", .str "unsatisfiable"), ("group", entityReferenceJson group)] ++
+      witness.toList.map fun value => ("witness", value)
+  | .ambiguous candidates truncated differentiators => Json.mkObj <| [
+      ("kind", .str "ambiguous"),
+      ("candidates", .arr <| candidates.map candidateJson),
+      ("truncated", Lean.toJson truncated)] ++
+      if differentiators.isEmpty then [] else
+        [("differentiators", .arr <| differentiators.map differentiatorJson)]
+  | .conflict references => Json.mkObj [
+      ("kind", .str "conflict"),
+      ("with", .arr <| references.map entityReferenceJson)]
+  | .tooBroad count limit => Json.mkObj [
+      ("kind", .str "too_broad"), ("count", Lean.toJson count), ("limit", Lean.toJson limit)]
+  | .duplicateClaim binding declaration claimedBy => Json.mkObj [
+      ("kind", .str "duplicate_claim"),
+      ("binding", .str binding),
+      ("declaration", Json.mkObj [
+        ("body_index", Lean.toJson declaration.bodyIndex),
+        ("kind", .str declaration.kind)]),
+      ("claimed_by", entityReferenceJson claimedBy)]
+  | .invalid diagnostic =>
+    let causeFields := match diagnostic.cause.getObj? with
+      | .ok fields => fields.toList
+      | .error _ => []
+    Json.mkObj [
+      ("kind", .str "invalid"),
+      ("error", Json.mkObj <| [("message", .str diagnostic.message)] ++ causeFields)]
+
+def outcomeSeverity : OutcomeValue → String
+  | .resolved .. => "ok"
+  | .noMatch .. | .unsatisfiable .. | .ambiguous .. | .conflict .. |
+    .tooBroad .. | .duplicateClaim .. | .invalid .. => "error"
+
+def outcomeRowJson (row : OutcomeRow) (includeSelectorIndex := false) : Json := Json.mkObj <|
+  [
+    ("chunk", .str row.chunk),
+    ("placement", placementIdentityJson row)] ++
+  (if includeSelectorIndex then [("selector_index", Lean.toJson row.selectorIndex)] else []) ++
+  row.targetBinding.toList.map (fun value => ("target_binding", .str value)) ++
+  row.selectorPreview.toList.map (fun value => ("selector_preview", .str value)) ++
+  [("outcome", outcomeJson row.outcome), ("severity", .str (outcomeSeverity row.outcome))]
+
+def outcomeKind : OutcomeValue → String
+  | .resolved .. => "resolved"
+  | .noMatch .. => "no_match"
+  | .unsatisfiable .. => "unsatisfiable"
+  | .ambiguous .. => "ambiguous"
+  | .conflict .. => "conflict"
+  | .tooBroad .. => "too_broad"
+  | .duplicateClaim .. => "duplicate_claim"
+  | .invalid .. => "invalid"
+
+def outcomeIdentity (row : OutcomeRow) :
+    OutcomeIdentity :=
+  { chunk := row.chunk
+    placement := { logicalModule := row.logicalModule, entity := some row.entity }
+    selectorKind := row.selectorKind
+    selectorIndex := row.selectorIndex
+    targetBinding := row.targetBinding
+    selectorPreview := row.selectorPreview }
+
+def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
+  report.outcomes.toList.mergeSort (fun left right =>
+    compare (outcomeIdentity left) (outcomeIdentity right) == .lt) |>.toArray
+
+/-- The sorted JSON array written by Rust `resolve-placement --outcomes-out`.
+Optional selector identity fields are omitted, and each row includes severity. -/
+def OutcomeReport.toRowsJson (report : OutcomeReport) : Json :=
+  .arr ((orderedOutcomes report).map fun row => outcomeRowJson row)
+
+def OutcomeReport.toJson (report : OutcomeReport) : Json := Id.run do
+  let ordered := orderedOutcomes report
+  let mut counts : Std.HashMap String Nat := {}
+  for row in ordered do counts := counts.insert (outcomeKind row.outcome) (counts.getD (outcomeKind row.outcome) 0 + 1)
+  let countRows := counts.toList.mergeSort (fun left right => left.1 < right.1)
+  return Json.mkObj [
+    ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
+    ("outcomes", .arr <| ordered.map outcomeRowJson)]
+
+/-- Error outcomes with their original authored selector indices. This is the
+diagnostic payload attached to a rejected `--spec-config` operation run; the
+Rust-compatible outcome export remains unchanged. -/
+def OutcomeReport.failureDiagnosticsJson? (report : OutcomeReport) : Option Json := Id.run do
+  let failures := (orderedOutcomes report).filter fun row => outcomeSeverity row.outcome == "error"
+  if failures.isEmpty then return none
+  let mut counts : Std.HashMap String Nat := {}
+  for row in failures do
+    let kind := outcomeKind row.outcome
+    counts := counts.insert kind (counts.getD kind 0 + 1)
+  let countRows := counts.toList.mergeSort (fun left right => left.1 < right.1)
+  return some <| Json.mkObj [
+    ("counts", Json.mkObj <| countRows.map fun (kind, count) => (kind, Lean.toJson count)),
+    ("outcomes", .arr <| failures.map fun row => outcomeRowJson row true)]
+
+def importEntryJson : ImportEntry → Json
+  | .module path => Json.mkObj [("module", .str path)]
+  | .chunk id => Json.mkObj [("chunk", .str id)]
+  | .qualified id owner => Json.mkObj [("chunk", .str id), ("module", .str owner)]
+
+def optionalStringJson : Option String → Json
+  | none => .null
+  | some value => .str value
+
+def placementUnitJson (unit : PlacementUnit) : Json :=
+  Json.mkObj <| [
+    ("ordinal", Lean.toJson unit.ordinal),
+    ("owner", optionalStringJson unit.owner)] ++
+    if unit.members.isEmpty then [] else
+      [("members", Json.mkObj <| unit.members.toList.mergeSort (fun a b => a.1 < b.1) |>.map fun (binding, name) =>
+        (binding, .str name))]
+
+def Placement.toJson (placement : Placement) : Json :=
+  Json.mkObj <| [
+    ("chunk_id", .str placement.chunkId),
+    ("source_sha256", .str placement.sourceSha256),
+    ("import_order", Lean.toJson placement.importOrder),
+    ("units", .arr <| placement.units.map placementUnitJson)] ++
+    (if placement.moduleImports.isEmpty then [] else
+      [("module_imports", Json.mkObj <|
+        (placement.moduleImports.toList.mergeSort (fun a b => a.1 < b.1)).map fun (owner, imports) =>
+          (owner, .arr <| imports.map importEntryJson))]) ++
+    (placement.chunkImports.map fun imports => ("chunk_imports", .arr (imports.map importEntryJson))).toList
+
+def Output.toJson (output : Output) : Json := Json.mkObj [
+  ("placement", output.placement.toJson),
+  ("outcomes", output.outcomes.toJson)]
+
+def statementIndex (source : Source.Index) (unit : Selector.Source.SourceUnitOrdinal) : Except String Nat := do
+  match source.units[Selector.Source.SourceUnitOrdinal.toNat unit]? with
+  | some sourceUnit => pure (Selector.Source.StatementIndex.toNat sourceUnit.statement)
+  | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat unit}"
+
+def targetOutcomeName : EntityName → Option String
+  | .export name => some name
+  | .anonymousStatement _ => none
+
+def targetBinding (target : Target) (place : Resolution.Place) : Option String :=
+  if (targetOutcomeName target.entity).isSome then place.binding else none
+
+def referenceTargets (info : EntityInfo) (names : Array String) : Array EntityReference := Id.run do
+  let mut result := #[]
+  for name in names do
+    for reference in info.references do
+      if reference.name == name && !result.contains reference.target then
+        result := result.push reference.target
+  return result
+
+def placeCandidate (source : Source.Index) (target : Target) (place : Resolution.Place) :
+    Except String Candidate := do
+  return {
+    bodyIndex := ← statementIndex source place.unit
+    binding := targetBinding target place
+  }
+
+def rejectedValue (info : EntityInfo) (reason : Resolution.Rejection) : OutcomeValue :=
+  match reason with
+  | .noMatch => .noMatch #[]
+  | .tooBroad count => .tooBroad count 100
+  | .conflict names => .conflict (referenceTargets info names)
+  | .invalid message => .invalid {
+      message,
+      cause := Json.mkObj [("cause", .str "unsupported"), ("reason", .str message)] }
+
+def decisionValue (program : ESTree.Program) (source : Source.Index)
+    (info : EntityInfo) (target : Target)
+    (decision : Resolution.Decision) (colliding : Bool) (collisionGroup : EntityReference) :
+    Except String OutcomeValue := do
+  if colliding then return .unsatisfiable collisionGroup none
+  match decision with
+  | .resolved place byReferences =>
+    let references := if byReferences then info.references.map (·.target) else #[]
+    return .resolved (← statementIndex source place.unit) (targetBinding target place) references
+  | .ambiguous places =>
+    let mut candidates := #[]
+    for place in places do
+      let candidate ← placeCandidate source target place
+      if !candidates.contains candidate then candidates := candidates.push candidate
+    let orderedCandidates := candidates.toList.mergeSort (fun left right => compare left right == .lt)
+    let truncated := orderedCandidates.length > 5
+    let differentiators ← if truncated then pure #[] else do
+      let hints ← Selector.Diagnostics.differentiators program
+        ((orderedCandidates.toArray).map (·.bodyIndex))
+      pure <| hints.map fun hint => {
+        candidateBodyIndex := hint.candidateBodyIndex
+        anchorBodyIndex := hint.anchorBodyIndex
+        anchor := hint.anchor
+      }
+    return .ambiguous (orderedCandidates.take 5 |>.toArray) truncated differentiators
+  | .rejected reason => return rejectedValue info reason
+
+def collisionReference (info : EntityInfo) : Except String EntityReference := do
+  match info.targets[0]? with
+  | some target => pure { logicalModule := info.logicalModule, entity := some target.entity }
+  | none => throw "a colliding selector entity has no exported targets"
+
+def firstResolvedPlace (decisions : Array Resolution.Decision) : Option Resolution.Place := do
+  match decisions[0]? with
+  | some (Resolution.Decision.resolved place _) => some place
+  | _ => none
+
+def collisionGroupIndex (entities : Array Resolution.Entity)
+    (decisions : Array (Array Resolution.Decision)) (entityIndex : Nat) : Nat := Id.run do
+  let some ownPlace := firstResolvedPlace (decisions[entityIndex]?.getD #[]) | return entityIndex
+  for otherIndex in [0:entityIndex] do
+    if let some otherEntity := entities[otherIndex]? then
+      if otherEntity.distinct then
+        if let some otherPlace := firstResolvedPlace (decisions[otherIndex]?.getD #[]) then
+          if otherPlace.unit == ownPlace.unit then return otherIndex
+  return entityIndex
+
+def buildOutcomeRows (program : ESTree.Program) (source : Source.Index)
+    (entities : Array Resolution.Entity)
+    (infos : Array EntityInfo) (results : Array Resolution.Result) :
+    Except String (Array OutcomeRow) := do
+  unless entities.size == infos.size && entities.size == results.size do
+    throw "selector export entity, metadata, and result counts differ"
+  let decisions := entities.mapIdx fun index entity =>
+    Resolution.decisions entity (results[index]!)
+  let collisions := Resolution.collisions entities decisions
+  let mut rows := #[]
+  for (entity, entityIndex) in entities.zipIdx do
+    let info := infos[entityIndex]!
+    let entityDecisions := decisions[entityIndex]!
+    unless info.targets.size == entity.exports.size && info.targets.size == entityDecisions.size do
+      throw s!"selector export metadata cardinality differs for entity {entityIndex}"
+    let colliding := collisions.contains entityIndex
+    let collisionGroup : EntityReference ←
+      if colliding then do
+        let priorIndex := collisionGroupIndex entities decisions entityIndex
+        collisionReference (infos[priorIndex]!)
+      else
+        pure { logicalModule := info.logicalModule, entity := info.targets[0]?.map (·.entity) }
+    for (decision, position) in entityDecisions.zipIdx do
+      let target := info.targets[position]!
+      let outcome ← decisionValue program source info target decision colliding collisionGroup
+      rows := rows.push {
+        chunk := info.chunk
+        logicalModule := info.logicalModule
+        entity := target.entity
+        selectorKind := info.selectorKind
+        selectorIndex := info.selectorIndex
+        targetBinding := target.targetBinding
+        selectorPreview := info.selectorPreview
+        outcome
+      }
+  return rows
+
+def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
+    (entities : Array Resolution.Entity)
+    (infos : Array EntityInfo) (results : Array Resolution.Result) :
+    Except String OutcomeReport := do
+  return { outcomes := ← buildOutcomeRows program source entities infos results }
+
+def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
+    (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
+    (infos : Array EntityInfo) (results : Array Resolution.Result)
+    (chunkImports : Option (Array ImportEntry) := none) : Except String Placement := do
+  unless entities.size == infos.size && entities.size == results.size do
+    throw "selector placement entity, metadata, and result counts differ"
+  let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
+  let decisions := entities.mapIdx fun index entity =>
+    Resolution.decisions entity (results[index]!)
+  let collisions := Resolution.collisions entities decisions
+  for (entity, entityIndex) in entities.zipIdx do
+    let info := infos[entityIndex]!
+    unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
+      throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
+    if collisions.contains entityIndex then
+      let collisionIndex := collisionGroupIndex entities decisions entityIndex
+      throw s!"selector entity {entityIndex} shares a resolved source unit with selector entity {collisionIndex}; cannot export canonical placement"
+    for (decision, position) in decisions[entityIndex]!.zipIdx do
+      match decision with
+      | .resolved place _ =>
+        let target := info.targets[position]!
+        let mut unit ← match units[Selector.Source.SourceUnitOrdinal.toNat place.unit]? with
+          | some unit => pure unit
+          | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit}"
+        match unit.owner with
+        | none => unit := { unit with owner := some info.placementModule }
+        | some previous =>
+          unless previous == info.placementModule do
+            throw s!"source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit} has claims from {previous} and {info.placementModule}"
+        if let some readable := targetOutcomeName target.entity then
+          let some binding := place.binding
+            | throw s!"member {info.placementModule}::{readable} resolved without a binding"
+          if unit.members.any (·.1 == binding) then
+            throw s!"duplicate resolved member binding {binding} on source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit}"
+          unit := { unit with members := unit.members.push (binding, readable) }
+        units := units.set! (Selector.Source.SourceUnitOrdinal.toNat place.unit) unit
+      | .ambiguous _ =>
+        throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
+      | .rejected reason =>
+        throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
+  let retainedOwners := units.foldl (fun names unit => match unit.owner with
+    | some owner => if names.contains owner then names else names.push owner
+    | none => names) (#[] : Array String)
+  for owner in retainedOwners do
+    unless importOrder.contains owner do
+      throw s!"resolved owner {owner} is absent from the authored import order"
+  let retainedOrder := importOrder.filter retainedOwners.contains
+  let mut moduleImports := #[]
+  for owner in owners do
+    if retainedOrder.contains owner.path then
+      if let some imports := owner.imports then
+        moduleImports := moduleImports.push (owner.path, imports)
+  return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, chunkImports, units }
+
+/-- Project settled decisions into Rust-compatible source-match outcomes and
+canonical placement. `source.units` maps every split ordinal back to its
+original ESTree top-level statement index. -/
+def buildOutput (program : ESTree.Program) (chunkId sourceSha256 : String)
+    (importOrder : Array String) (owners : Array Owner)
+    (source : Source.Index) (entities : Array Resolution.Entity) (infos : Array EntityInfo)
+    (results : Array Resolution.Result) : Except String Output := do
+  let outcomes ← buildOutcomeReport program source entities infos results
+  let placement ← buildPlacement chunkId sourceSha256 importOrder owners source entities infos results
+  return { placement, outcomes }
+
+end Selector.Export
+
+end

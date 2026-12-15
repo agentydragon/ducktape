@@ -189,15 +189,13 @@ in
     services.llama-cpp = {
       enable = true;
       package = llama-router;
-      host = "127.0.0.1";
-      inherit port;
-      extraFlags = [
-        "--models-preset"
-        "/etc/llama-router/models.ini"
-        "--models-max"
-        "1"
-        "--offline"
-      ];
+      settings = {
+        host = "127.0.0.1";
+        inherit port;
+        models-preset = "/etc/llama-router/models.ini";
+        models-max = 1;
+        offline = true;
+      };
     };
 
     systemd.services.llama-cpp = {

@@ -67,9 +67,9 @@ routing/DNS, problem.
 ### Example
 
 `oci-cache`'s Service is `:80 → targetPort 5000`. Exposing it on `:80` did **not**
-let `haku-ci`'s `toEntities: cluster` rule (ports `80/443/3000`) reach it — the
+let a `toEntities: cluster` rule on ports `80/443/3000` reach it — the
 policy had to allow **5000**, the pod's container port. See
-<../cdk8s/haku_ci/runner.py>.
+<../cdk8s/haku_gitlab_ci/runner.py>.
 
 ### Debugging
 
@@ -109,8 +109,7 @@ unrestricted pod on the same node reaches without trouble.
 ```
 
 `toEntities: [cluster]` also covers it — `cluster` expands to include
-`remote-node` and `host` — and is why `haku-egress-proxy` reaches these IPs
-today (`haku_cloud_api` in <../cdk8s/egress_fences.py>). Prefer
+`remote-node` and `host`. Prefer
 the narrower pair when the pod is deliberately barred from in-cluster pod-to-pod
 egress.
 
@@ -125,7 +124,7 @@ An egress allowlist built from `toFQDNs` is a fence over the real internet only.
 Every `*.allegedly.works` name is outside what it can express, so such a name
 appearing in a `toFQDNs` block **grants nothing** — either a `toEntities` rule
 elsewhere in the same policy is what actually permits it, or it does not work at
-all. Both cases are live today; see the comments in <../cdk8s/egress_fences.py>.
+all.
 
 The layer that _can_ fence these names is the DNS rule under
 `toPorts.rules.dns`: the DNS proxy matches on the **query name** the pod sends,
@@ -154,7 +153,7 @@ Allowing `host`/`remote-node`:443 alone completes TLS but returns HTTP 403
 pod policy, so the same request can succeed there (#9495).
 
 Keep public-origin Agentplane egress rules in sync with the shared backend
-Cilium grants in `agentplane/egress_staging_credentials.py`. Reference the Service's selector and
+Cilium grants in `cluster/cdk8s/agentplane/egress_staging_credentials.py`. Reference the Service's selector and
 **target** port: ActivityWatch's read Service maps 5600 to 5603, and Grocy's public
 route targets Authentik on 9000. The proxy's application policy continues to scope
 hosts, paths, methods and credentials. Validate HTTP from a restricted source pod;

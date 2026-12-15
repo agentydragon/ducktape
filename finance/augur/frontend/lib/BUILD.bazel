@@ -1,5 +1,6 @@
 load("//devinfra/js:openapi_zod_ts_library.bzl", "openapi_zod_ts_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -7,15 +8,7 @@ TSCONFIG = "//finance/augur/frontend:tsconfig"
 
 openapi_zod_ts_library(
     name = "schema_zod",
-    config = "openapi-ts.config.mjs",
     schema = "//finance/augur/api:frontend_openapi_json",
-    tsconfig = TSCONFIG,
-    deps = ["//:node_modules/zod"],
-)
-
-ts_library(
-    name = "casing",
-    srcs = ["casing.ts"],
     tsconfig = TSCONFIG,
 )
 
@@ -44,6 +37,12 @@ ts_library(
 )
 
 ts_library(
+    name = "errors",
+    srcs = ["errors.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "format",
     srcs = ["format.ts"],
     tsconfig = TSCONFIG,
@@ -53,15 +52,13 @@ ts_library(
     name = "toast",
     srcs = ["toast.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/@mantine/notifications"],
+    deps = [
+        ":errors",
+        "//:node_modules/@mantine/notifications",
+    ],
 )
 
-# This package's half of //finance/augur/frontend:typed_lint_srcs — a glob cannot cross a package
-# boundary. Include the generated source alongside this package's hand-written TS modules.
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]) + [":schema_zod.ts"],
+    extra_srcs = [":schema_zod.ts"],
 )

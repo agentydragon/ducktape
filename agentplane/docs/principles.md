@@ -6,8 +6,8 @@ explicit reason recorded in its design doc, not a silent exception.
 
 ## Composable services, not a platform you sign up for whole
 
-Agentplane is a set of separately deployable services, each useful without the others. Running an
-agent does not require running approvals; using approvals does not require running an agent.
+Operators can deploy the capabilities they use. A hosted agent can run with Actions disabled.
+An external MCP client can use approvals without deploying an Agentplane runner.
 
 - The Action Service is an MCP aggregator with operator approvals and auto-approval policies. The
   standalone MCP edge exposes it to external products (Claude.ai today) over OAuth, without
@@ -19,8 +19,9 @@ agent does not require running approvals; using approvals does not require runni
 - The integration app is a client of the backends, never their dependency
   ([dependency rule](service_boundaries.md)).
 
-Composability is among services on Kubernetes, which is a shared baseline rather than an optional
-piece.
+Staging deploys these services on Kubernetes. The design must also support a useful installation
+with no Kubernetes cluster. A capability that provisions Pods or grants cluster RBAC needs a
+target cluster. For other capabilities, name the operation that would require one.
 
 The integration app exists to serve people: one frontend over Actions, sandboxes, threads and the
 rest. Its ideal form is a thin facade in front of N small services that serves that frontend and
@@ -37,7 +38,7 @@ Agentplane does not have a monolithic "agent" object that silently decides ident
 network reach and approvals together. Each concern is its own visible object, and a configuration
 is a combination of them:
 
-- identity: a Kubernetes ServiceAccount;
+- identity: an `Identity`, which Sandboxes and Sessions name;
 - what may run without a human: `PolicySet`/`PolicyBinding` ([action policies](action_policies.md));
 - network reach and credentials: `PolicySet`/`PolicyBinding` rules of type `egress` ([egress](../egress/SPEC.md));
 - cluster permissions: ordinary RBAC bindings;
@@ -92,7 +93,7 @@ happened rather than a summary of it.
 The boundary where this matters most is **harness ↔ runner**. Claude Code and Codex are
 third-party binaries we do not control, so when one misbehaves the exact frames it sent and
 received are the evidence. The runner journals those frames verbatim in both directions, and
-derived events cite the native frames they came from ([runner spec](../runner/SPEC.md)). A weird
+derived events cite the native frames they came from ([Runtime session protocol](../env/runtime/docs/session_protocol.md)). A weird
 bug's frames can then be pulled straight out of the log and turned into a harness ↔ runner
 behavior test ([scripted harness tests](../native/README.md)). Any change that trims or
 reshapes payloads must keep this boundary verbatim.
@@ -108,10 +109,20 @@ Preserving is the default; storage is mostly cheap. Dropping data happens only a
 design-level decision, such as compacting streamed deltas once a turn completes, never as a side
 effect of a convenient schema.
 
-Errors follow the same rule. There is no `except: return "something went wrong"`: a failure
-propagates with its cause, or is logged with its detail where a fallback is genuinely correct
-([`STYLE.md`](../../STYLE.md) § Exceptions). A failed Thread, Action or request says what failed and
-why.
+Errors follow the same rule. There is no `except: return "something went wrong"`: a failed Thread,
+Action or request tells the operator what failed, why, and what is known about its outcome. Show
+failure and stale-update details where the operator is working, without requiring a hover or a
+log search. Retain enough evidence to inspect the failure after a reload or from another browser.
+Distinguish a confirmed refusal from an unknown outcome; do not present an uncertain operation as
+safe to retry. A fallback logs its cause when it is genuinely correct
+([`STYLE.md`](../../STYLE.md) § Exceptions).
+
+The app user is currently the trusted system operator, not an untrusted tenant. Give that operator
+useful diagnostic context, including the failing component and actionable upstream cause when
+available. This does not grant the same visibility to workload identities or external clients, or
+require exposing credentials and bearer tokens. If a detail cannot cross a boundary, preserve it in
+operator-accessible diagnostics and identify the affected component and operation in the user-facing
+failure.
 
 **Question for a proposal:** what does it discard or summarize, and who decided that? If it fails,
 what will the operator see?
@@ -127,9 +138,28 @@ Restarting or breaking one service affects only the work that actually needs it 
   When the notification service has crashed, agents saw its errors, noted that it was having
   trouble, and carried on with their work.
 - Backend paths are accepted with the integration app unavailable.
+- A roll is not an incident (operator, 2026-11-10). Losing reachable process handles, abandoning
+  accepted work or requiring an operator to recover a Session when an unrelated server restarts
+  mid-operation is a defect, not a cost of deploying. Resume a dropped stream inside the peer's
+  retention window when possible; hand off ownership and continue committed work.
+- Treat the Session and the user's view of it as the continuity boundary. A brief outage or roll
+  should not strand a turn, prevent retained History from catching up, or leave the user unable to
+  send the next input. Retain queued input and partial output. If an executor has actually
+  disappeared, tell the agent what was lost and let the Session continue when safe; do not present
+  unknown work as completed.
+- Design orderly handoff and crash recovery separately. On shutdown, stop local admission before
+  releasing ownership; fence stale owners so a successor can take over promptly. A crash or
+  partition may need lease expiry. Closing a connection does not prove an admitted remote effect
+  stopped: preserve its uncertain outcome, and retry only operations whose replay is safe.
+- Specify bounded, cancelable retries, retention budgets and what happens to accepted, in-flight and
+  unknown work. Exercise the relevant service restart or connection loss through real boundaries,
+  including History and a subsequent user input; a mocked retry test alone does not establish
+  Session recovery.
 
 **Question for a proposal:** while this component is down or rolling, what else stops? Anything
-that does not need it should not.
+that does not need it should not. What does a restart in the middle of its longest operation cost
+the agent and the user? What happens if the old owner or executor does not return, and how does
+the next input get through?
 
 ## Strong outer sandbox, free agent inside it
 
@@ -163,9 +193,9 @@ can query a subfield, pipe results through `jq`, loop, and write scripts against
 spending a model turn per tool call. This is the Agentplane-level counterpart of harness modes
 that let an agent script MCP tools from code.
 
-- Egress rules, Actions, policies and notification inboxes are HTTP APIs with OpenAPI schemas,
-  reached through the egress proxy with the workload placeholder; the platform instructions point
-  agents at them ([`platform_instructions.j2`](../runner/platform_instructions.j2)).
+- Agents script egress rules, Actions, and policies through the egress proxy using documented schemas.
+  Notification workload operations use the gRPC-backed `agentplane notifications` CLI; the App also
+  exposes its generated browser facade ([`platform_instructions.j2`](../session_instructions/platform_instructions.j2)).
 - Kubernetes access is the agent's own `kubectl`, not a wrapper tool.
 - MCP is an additional surface, not the only one: the Action Service also serves its operations as
   MCP tools over OAuth.

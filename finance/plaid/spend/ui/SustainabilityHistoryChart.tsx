@@ -1,24 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, Group, Paper, Stack, Switch, Text, Title } from "@mantine/core";
-import { CategoryScale, Chart, LinearScale, LineController, LineElement, PointElement, Tooltip } from "chart.js";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Checkbox, Group, Paper, Portal, Stack, Switch, Text, Title, useComputedColorScheme } from "@mantine/core";
 import Decimal from "decimal.js";
 
+import { chartPalette, mountChart, movingAverageColor } from "./chart";
 import type { SustainabilityView } from "./schema";
-import { annualFundingMinorUnits } from "./decimal_math";
+import { annualFundingMinorUnits, fundingFromSpendingMinorUnits } from "./decimal_math";
 import { money } from "./spend_display";
 import type { SustainabilityHistory } from "./types";
-
-const WINDOW_COLORS: Record<number, string> = {
-  7: "#6741D9",
-  30: "#1971C2",
-  90: "#0C8599",
-  180: "#2F9E44",
-  365: "#E67700",
-  730: "#D6336C",
-};
-const REFERENCE_SCENARIO_COLOR = "#868E96";
-
-Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
 
 type HistoryWindow = {
   view: SustainabilityView;
@@ -28,15 +16,9 @@ type HistoryWindow = {
 
 type HistoryTooltip = {
   endpoint: string;
-  left: number;
-  top: number;
   windows: { label: string; color: string; lines: string[] }[];
-  references: string[];
+  references: string | null;
 };
-
-function windowColor(windowDays: number): string {
-  return WINDOW_COLORS[windowDays] ?? `hsl(${((windowDays * 137.508) % 360).toFixed(1)} 58% 42%)`;
-}
 
 function percent(value: string | number): string {
   const formatter = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
@@ -57,7 +39,7 @@ function fullDate(value: string): string {
   );
 }
 
-function inclusiveWindowRange(endDate: string, windowDays: number): string {
+function windowStartDate(endDate: string, windowDays: number): string {
   const end = new Date(`${endDate}T00:00:00Z`);
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (windowDays - 1));
@@ -67,7 +49,7 @@ function inclusiveWindowRange(endDate: string, windowDays: number): string {
     year: "numeric",
     timeZone: "UTC",
   });
-  return `${formatter.format(start)} – ${formatter.format(end)}`;
+  return formatter.format(start);
 }
 
 function missingWindowMessage(view: SustainabilityView, hasRates: boolean): string | null {
@@ -88,9 +70,10 @@ function tooltipLines(
   endpoint: string,
   hasRates: boolean,
   currency: string,
-  portfolioMinorUnits: number | null
+  portfolioMinorUnits: number | null,
+  effectiveTaxRate: string | null
 ): string[] {
-  const lines = [`${window.view.window_days}-day window · ${inclusiveWindowRange(endpoint, window.view.window_days)}`];
+  const lines: string[] = [];
   const point = window.pointsByDate.get(endpoint);
   if (!point) {
     lines.push("No history point is available at this endpoint.");
@@ -99,29 +82,36 @@ function tooltipLines(
   if (point.status === "provisional") {
     lines.push("Provisional point: a reversal is unverified, so ordinary accounting is retained.");
   } else if (point.status === "unavailable") {
-    lines.push("This history point is unavailable.");
+    lines.push(
+      point.annualized_spending_minor_units == null
+        ? "This history point is unavailable."
+        : "Withdrawal rate unavailable; spending history remains available."
+    );
   }
 
   const spending = point.annualized_spending_minor_units;
-  lines.push(`Annual spending excluding taxes: ${spending == null ? "unavailable" : money(spending, currency)}`);
+  lines.push(`Spending (excl. tax): ${spending == null ? "unavailable" : money(spending, currency)}`);
   if (hasRates && portfolioMinorUnits != null) {
     const rate = point.tax_adjusted_draw_rate;
     if (rate == null || spending == null) {
-      lines.push("Estimated withdrawal taxes: unavailable · Annual funding including taxes: unavailable");
-      lines.push(
-        `Required withdrawal rate including taxes: unavailable · Based on ${point.covered_days} complete days`
-      );
+      lines.push("Taxes: unavailable · Funding (incl. tax): unavailable");
+      lines.push(`Withdrawal rate: unavailable · ${point.covered_days} days covered`);
     } else {
       const funding = annualFundingMinorUnits(portfolioMinorUnits, rate);
       lines.push(
-        `Estimated withdrawal taxes: ${money(funding.minus(spending), currency)} · Annual funding including taxes: ${money(funding, currency)}`
+        `Taxes: ${money(funding.minus(spending), currency)} · Funding (incl. tax): ${money(funding, currency)}`
       );
-      lines.push(
-        `Required withdrawal rate including taxes: ${percent(rate)} · Based on ${point.covered_days} complete days`
-      );
+      lines.push(`Withdrawal rate: ${percent(rate)} · ${point.covered_days} days covered`);
     }
   } else {
-    lines.push(`Based on ${point.covered_days} complete calendar days`);
+    if (spending != null && effectiveTaxRate != null) {
+      const funding = fundingFromSpendingMinorUnits(spending, effectiveTaxRate);
+      lines.push(
+        `Taxes: ${money(funding.minus(spending), currency)} · Funding (incl. tax): ${money(funding, currency)}`
+      );
+    }
+    lines.push("Withdrawal rate: unavailable");
+    lines.push(`${point.covered_days} days covered`);
   }
   return lines;
 }
@@ -142,22 +132,59 @@ export function SustainabilityHistoryChart({
   effectiveTaxRate: string | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  function positionTooltip() {
+    const element = tooltipRef.current;
+    const pointer = pointerRef.current;
+    if (!element || !pointer) return;
+
+    const margin = 8;
+    const gap = 14;
+    const { width, height } = element.getBoundingClientRect();
+    const clamp = (value: number, max: number) => Math.max(margin, Math.min(value, max - margin));
+    let left: number;
+    let top: number;
+    if (pointer.x + gap + width <= window.innerWidth - margin) {
+      left = pointer.x + gap;
+      top = clamp(pointer.y - height / 2, window.innerHeight - height);
+    } else if (pointer.x - gap - width >= margin) {
+      left = pointer.x - gap - width;
+      top = clamp(pointer.y - height / 2, window.innerHeight - height);
+    } else {
+      left = clamp(pointer.x - width / 2, window.innerWidth - width);
+      top = pointer.y - gap - height >= margin ? pointer.y - gap - height : pointer.y + gap;
+      top = clamp(top, window.innerHeight - height);
+    }
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
+    element.style.visibility = "visible";
+  }
+
   const [includeTaxes, setIncludeTaxes] = useState(true);
   const [hiddenWindowDays, setHiddenWindowDays] = useState<Set<number>>(() => new Set());
   const [tooltip, setTooltip] = useState<HistoryTooltip | null>(null);
-  const hasRates = effectiveTaxRate != null && portfolioMinorUnits != null && portfolioMinorUnits > 0;
-  const amountLabel = includeTaxes ? "Annual funding including taxes" : "Annual spending excluding taxes";
+  useLayoutEffect(() => {
+    positionTooltip();
+  }, [tooltip]);
 
+  const hasRates = effectiveTaxRate != null && portfolioMinorUnits != null && portfolioMinorUnits > 0;
+  const showTaxes = includeTaxes && effectiveTaxRate != null;
+  const amountLabel = showTaxes ? "Annual funding including taxes" : "Annual spending excluding taxes";
+
+  const colorScheme = useComputedColorScheme("light");
+  const referenceColor = chartPalette[colorScheme].reference;
   const historyWindows = useMemo(
     () =>
       [...windows]
         .sort((left, right) => left.window_days - right.window_days)
-        .map((view) => ({
+        .map((view, index) => ({
           view,
-          color: windowColor(view.window_days),
+          color: movingAverageColor(colorScheme, view.window_days, index),
           pointsByDate: new Map(view.history.map((point) => [point.date, point] as const)),
         })),
-    [windows]
+    [colorScheme, windows]
   );
   const visibleWindows = useMemo(
     () => historyWindows.filter(({ view }) => !hiddenWindowDays.has(view.window_days)),
@@ -171,7 +198,11 @@ export function SustainabilityHistoryChart({
     const curveValues = visibleWindows.map(({ pointsByDate }) =>
       dates.map((date) => {
         const point = pointsByDate.get(date);
-        if (!hasRates) return point?.annualized_spending_minor_units ?? null;
+        if (!hasRates) {
+          const spending = point?.annualized_spending_minor_units;
+          if (spending == null) return null;
+          return showTaxes ? fundingFromSpendingMinorUnits(spending, effectiveTaxRate ?? "0").toNumber() : spending;
+        }
         const rate = point?.tax_adjusted_draw_rate;
         return rate == null ? null : new Decimal(rate).toNumber();
       })
@@ -209,8 +240,8 @@ export function SustainabilityHistoryChart({
             type: "line" as const,
             label: `Reference scenario ${index + 1} (${percent(rate)})`,
             data: dates.map(() => new Decimal(rate).toNumber()),
-            borderColor: REFERENCE_SCENARIO_COLOR,
-            backgroundColor: REFERENCE_SCENARIO_COLOR,
+            borderColor: referenceColor,
+            backgroundColor: referenceColor,
             borderWidth: 1,
             borderDash: [2, 4],
             pointRadius: 0,
@@ -225,12 +256,21 @@ export function SustainabilityHistoryChart({
       datasets,
       curveValues,
     };
-  }, [dates, hasRates, referenceDrawRates, selectedWindowDays, visibleWindows]);
+  }, [
+    dates,
+    effectiveTaxRate,
+    hasRates,
+    referenceColor,
+    referenceDrawRates,
+    selectedWindowDays,
+    showTaxes,
+    visibleWindows,
+  ]);
 
   const hasVisibleCurveData = chart.curveValues.some((values) =>
     values.some((value) => value != null && Number.isFinite(value))
   );
-  const canPlot = visibleWindows.length > 0 && hasVisibleCurveData && (!includeTaxes || hasRates);
+  const canPlot = visibleWindows.length > 0 && hasVisibleCurveData;
   const missingMessages = historyWindows
     .map(({ view }) => ({ view, message: missingWindowMessage(view, hasRates) }))
     .filter((item): item is { view: SustainabilityView; message: string } => item.message != null);
@@ -238,55 +278,31 @@ export function SustainabilityHistoryChart({
   useEffect(() => {
     if (!canvasRef.current || !canPlot) return;
     const amountPerRate = hasRates
-      ? new Decimal(portfolioMinorUnits).mul(includeTaxes ? 1 : new Decimal(1).minus(effectiveTaxRate ?? 0))
+      ? new Decimal(portfolioMinorUnits).mul(showTaxes ? 1 : new Decimal(1).minus(effectiveTaxRate ?? 0))
       : new Decimal(1);
-    const instance = new Chart(canvasRef.current, {
+    const destroy = mountChart(canvasRef.current, {
       type: "line",
       data: { labels: chart.labels, datasets: chart.datasets },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { display: false },
           tooltip: {
             enabled: false,
-            external: ({ chart: chartInstance, tooltip: chartTooltip }) => {
+            external: ({ tooltip: chartTooltip }) => {
               if (chartTooltip.opacity === 0 || chartTooltip.dataPoints.length === 0) {
                 setTooltip(null);
                 return;
               }
 
               const endpoint = dates[chartTooltip.dataPoints[0].dataIndex];
-              const parent = chartInstance.canvas.parentElement;
-              if (!endpoint || !parent) return;
-
-              const parentBounds = parent.getBoundingClientRect();
-              const canvasBounds = chartInstance.canvas.getBoundingClientRect();
-              const tooltipWidth = Math.min(Math.max(0, parent.clientWidth - 16), 360);
-              const estimatedHeight = Math.min(
-                parent.clientHeight - 16,
-                48 + visibleWindows.length * 112 + (hasRates ? referenceDrawRates.length * 20 : 0)
-              );
-              const pointerX = chartTooltip.caretX + canvasBounds.left - parentBounds.left;
-              const pointerY = chartTooltip.caretY + canvasBounds.top - parentBounds.top;
-              const left = Math.max(8, Math.min(parent.clientWidth - tooltipWidth - 8, pointerX - tooltipWidth / 2));
-              const top = Math.max(
-                8,
-                Math.min(parent.clientHeight - estimatedHeight - 8, pointerY - estimatedHeight / 2)
-              );
+              if (!endpoint) return;
               setTooltip({
                 endpoint,
-                left,
-                top,
                 windows: visibleWindows.map((window) => ({
-                  label: `${window.view.window_days}-day trailing average`,
+                  label: `${window.view.window_days}-day average · from ${windowStartDate(endpoint, window.view.window_days)}`,
                   color: window.color,
-                  lines: tooltipLines(window, endpoint, hasRates, currency, portfolioMinorUnits),
+                  lines: tooltipLines(window, endpoint, hasRates, currency, portfolioMinorUnits, effectiveTaxRate),
                 })),
-                references: hasRates
-                  ? referenceDrawRates.map((rate, index) => `Reference scenario ${index + 1}: ${percent(rate)}`)
-                  : [],
+                references: hasRates ? `Reference scenarios: ${referenceDrawRates.map(percent).join(" · ")}` : null,
               });
             },
           },
@@ -314,11 +330,10 @@ export function SustainabilityHistoryChart({
             ticks: { count: 6, autoSkip: false, callback: (value) => percent(Number(value)) },
           },
         },
-        animation: false,
       },
     });
     return () => {
-      instance.destroy();
+      destroy();
       setTooltip(null);
     };
   }, [
@@ -329,7 +344,7 @@ export function SustainabilityHistoryChart({
     dates,
     effectiveTaxRate,
     hasRates,
-    includeTaxes,
+    showTaxes,
     portfolioMinorUnits,
     referenceDrawRates,
     visibleWindows,
@@ -350,7 +365,9 @@ export function SustainabilityHistoryChart({
             windows remain visible.
           </Text>
           <Text size="xs" c="dimmed">
-            Withdrawal percentages include taxes and use TODAY&apos;S portfolio valuation for every date shown.
+            {hasRates
+              ? "Withdrawal percentages include taxes and use today's portfolio valuation for every date shown."
+              : "Withdrawal percentages require a usable portfolio valuation and tax assumption."}
           </Text>
         </div>
         <Group role="group" aria-label="Visible history windows" gap="md" wrap="wrap">
@@ -394,20 +411,26 @@ export function SustainabilityHistoryChart({
         </Text>
         <Switch
           label="Include withdrawal taxes in dollar amounts"
-          checked={includeTaxes}
+          checked={showTaxes}
+          disabled={effectiveTaxRate == null}
           onChange={(event) => setIncludeTaxes(event.currentTarget.checked)}
         />
         <Text size="xs" c="dimmed">
           {effectiveTaxRate == null
-            ? "Withdrawal taxes are not modeled; funding amounts and withdrawal percentages are unavailable. Turn off withdrawal taxes in dollar amounts to view spending."
-            : `Modeled withdrawal tax: ${percent(effectiveTaxRate)} of gross funding. Switching dollar amounts keeps the same tax-inclusive withdrawal percentage.`}
+            ? "Withdrawal taxes are not modeled; the chart shows spending excluding taxes. Funding amounts and withdrawal percentages are unavailable."
+            : `Modeled withdrawal tax: ${percent(effectiveTaxRate)} of gross funding.${hasRates ? " Switching dollar amounts keeps the same tax-inclusive withdrawal percentage." : ""}`}
         </Text>
+        {!hasRates && effectiveTaxRate != null && (
+          <Text size="sm" c="dimmed">
+            Portfolio value is unavailable or non-positive; withdrawal percentages and reference comparisons are hidden.
+          </Text>
+        )}
         {hasRates && referenceDrawRates.length > 0 && (
           <Group gap="xs" wrap="wrap" role="list" aria-label="Reference scenario legend">
             <Group gap={6} wrap="nowrap" role="listitem">
               <span
                 aria-hidden="true"
-                style={{ borderTop: `2px dotted ${REFERENCE_SCENARIO_COLOR}`, display: "inline-block", width: 20 }}
+                style={{ borderTop: `2px dotted ${referenceColor}`, display: "inline-block", width: 20 }}
               />
               <Text size="xs">Reference withdrawal scenarios</Text>
             </Group>
@@ -431,67 +454,88 @@ export function SustainabilityHistoryChart({
           <Text size="sm" c="dimmed">
             Select at least one history window to show its curve.
           </Text>
-        ) : includeTaxes && !hasRates ? (
-          <Text size="sm" c="dimmed">
-            Turn off withdrawal taxes in dollar amounts to view spending excluding taxes.
-          </Text>
         ) : !hasVisibleCurveData ? (
           <Text size="sm" c="dimmed">
             No data is available for the visible history windows.
           </Text>
         ) : (
           <div style={{ height: Math.max(320, 230 + historyWindows.length * 70), minWidth: 0, position: "relative" }}>
-            <canvas ref={canvasRef} aria-label={`${amountLabel} by day`} role="img" />
+            <canvas
+              ref={canvasRef}
+              aria-label={`${amountLabel} by day`}
+              role="img"
+              onMouseMove={(event) => {
+                pointerRef.current = { x: event.clientX, y: event.clientY };
+                positionTooltip();
+              }}
+              onTouchStart={(event) => {
+                const touch = event.touches[0];
+                if (touch) pointerRef.current = { x: touch.clientX, y: touch.clientY };
+                positionTooltip();
+              }}
+              onTouchMove={(event) => {
+                const touch = event.touches[0];
+                if (touch) pointerRef.current = { x: touch.clientX, y: touch.clientY };
+                positionTooltip();
+              }}
+            />
             {tooltip && (
-              <div
-                role="tooltip"
-                aria-label={`History ending ${fullDate(tooltip.endpoint)}`}
-                style={{
-                  position: "absolute",
-                  left: tooltip.left,
-                  top: tooltip.top,
-                  width: 360,
-                  maxWidth: "calc(100% - 16px)",
-                  padding: 10,
-                  border: "1px solid var(--mantine-color-default-border)",
-                  borderRadius: 8,
-                  background: "var(--mantine-color-body)",
-                  boxShadow: "var(--mantine-shadow-md)",
-                  pointerEvents: "none",
-                  zIndex: 2,
-                }}
-              >
-                <Text size="xs" fw={700} mb={6}>
-                  {fullDate(tooltip.endpoint)}
-                </Text>
-                <Stack gap="xs">
-                  {tooltip.windows.map((window) => (
-                    <div key={window.label}>
-                      <Group gap={6} wrap="nowrap">
-                        <span
-                          aria-hidden="true"
-                          style={{ borderTop: `2px solid ${window.color}`, display: "inline-block", width: 16 }}
-                        />
-                        <Text size="xs" fw={600}>
-                          {window.label}
-                        </Text>
-                      </Group>
-                      <Stack gap={0} ml={22}>
-                        {window.lines.map((line) => (
-                          <Text key={line} size="xs">
-                            {line}
+              <Portal>
+                <div
+                  ref={(element) => {
+                    tooltipRef.current = element;
+                    if (element) positionTooltip();
+                  }}
+                  role="tooltip"
+                  aria-label={`History ending ${fullDate(tooltip.endpoint)}`}
+                  style={{
+                    position: "fixed",
+                    left: 0,
+                    top: 0,
+                    visibility: "hidden",
+                    width: 320,
+                    maxWidth: "calc(100vw - 16px)",
+                    padding: 8,
+                    border: "1px solid var(--mantine-color-default-border)",
+                    borderRadius: 8,
+                    background: "var(--mantine-color-body)",
+                    boxShadow: "var(--mantine-shadow-md)",
+                    pointerEvents: "none",
+                    zIndex: 2,
+                  }}
+                >
+                  <Text size="xs" fw={700} mb={6}>
+                    {fullDate(tooltip.endpoint)} · annualized
+                  </Text>
+                  <Stack gap="xs">
+                    {tooltip.windows.map((window) => (
+                      <div key={window.label}>
+                        <Group gap={6} wrap="nowrap">
+                          <span
+                            aria-hidden="true"
+                            style={{ borderTop: `2px solid ${window.color}`, display: "inline-block", width: 16 }}
+                          />
+                          <Text size="xs" fw={600}>
+                            {window.label}
                           </Text>
-                        ))}
-                      </Stack>
-                    </div>
-                  ))}
-                  {tooltip.references.map((reference) => (
-                    <Text key={reference} size="xs" c="dimmed">
-                      {reference}
-                    </Text>
-                  ))}
-                </Stack>
-              </div>
+                        </Group>
+                        <Stack gap={0} ml={22}>
+                          {window.lines.map((line) => (
+                            <Text key={line} size="xs">
+                              {line}
+                            </Text>
+                          ))}
+                        </Stack>
+                      </div>
+                    ))}
+                    {tooltip.references && (
+                      <Text size="xs" c="dimmed">
+                        {tooltip.references}
+                      </Text>
+                    )}
+                  </Stack>
+                </div>
+              </Portal>
             )}
           </div>
         )}

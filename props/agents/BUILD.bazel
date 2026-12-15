@@ -20,11 +20,10 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":schema",
-        "//mako_utils:preprocessor",
         "//props/db:database",
         "//props/db:models",
-        "//props/db:queries",
         "//props/db:snapshot_io",
+        "//props/mako_utils:preprocessor",
         "@pypi//mako",
         "@pypi//sqlalchemy",
     ],
@@ -34,9 +33,8 @@ py_library(
     name = "push_images",
     srcs = ["push_images.py"],
     deps = [
-        "//util:env",
-        "//util:oci",
-        "//util/bazel:runfiles",
+        "//devinfra/oci",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -61,7 +59,6 @@ py_binary(
 
 py_test(
     name = "test_system_prompts",
-    size = "medium",
     srcs = ["test_system_prompts.py"],
     data = [
         "//props/agents/critic:prompt.md.mako",
@@ -83,29 +80,16 @@ py_test(
         "//props/agents/docs:system_access.md",
         "//props/agents/grader:prompt.md.mako",
     ],
-    requires_docker = True,
     deps = [
-        ":conftest",
         ":runtime",
+        ":schema",
         "//:conftest",
+        "//devinfra/testing:undeclared_outputs",
         "//props:conftest",
         "//props/core:agent_types",
         "//props/core:ids",
         "//props/core/models:examples",
-        "//props/db:database",
-        "//util/testing:undeclared_outputs",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    visibility = ["//props/agents:__subpackages__"],
-    deps = [
-        "//props/testing/fixtures:e2e_container",
-        "//props/testing/fixtures:e2e_infra",
     ],
 )

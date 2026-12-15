@@ -2,32 +2,30 @@
 
 # Debundler Implementation Constraints
 
-Read <docs/design.md> (problem, correct emit strategies, the realizability theorem
-the validator enforces) before working on the splitting pipeline.
+Rust analysis pipeline constraints: <rust_pipeline/AGENTS.md>.
 
 ## Spec authoring
 
 - Invest in tools and side-output analyses that make spec authoring cheap; the
   pipeline emits machine-readable artifacts for suggesting source-unit/module splits and
   renames.
-- Treat each spec as the exact contract for one configured input program. Do not
-  add cross-version reasoning, multi-spec comparison, or automatic promotion or
-  migration commands. For a new upstream snapshot, use the authoring workflow in
-  <README.md>: inspect that source, review diagnostics and candidate selectors,
-  apply only justified edits, validate the exact source/spec pair, and report
+- Record encountered tooling friction in this project's `TODO.md` or `debug/`
+  and commit it: confusing or insufficient output, unproductive investigation
+  paths, and missing guidance. Fix small issues directly; preserve larger
+  follow-ups with the observed behavior and a concrete next action.
+- Treat each spec as the exact contract for one configured input program
+  (<SPEC.md> § Input and spec scope). Do not add cross-version reasoning,
+  multi-spec comparison, or automatic promotion or migration commands. For a new
+  upstream snapshot, follow the task table in <README.md> and
+  <docs/selectors.md> § Bulk conversion loop: inspect that source, review
+  diagnostics and candidate selectors, apply only justified edits, validate the
+  exact source/spec pair (<rust_pipeline/docs/cli.md> § Running the pipeline), and report
   remaining mismatches.
 - Heuristics produce diagnostics and candidate sets only; the spec author decides.
 - When a new bundle shape exposes a missing capability, extend the debundler,
   reproducing the failure minimally first. When debundle tooling blocks a task,
   follow <docs/bug_reproductions.md> before working around it. Keep private source
   out of public bug reports and fixtures.
-
-## Profiling
-
-`-c opt` binary, pre-staged inputs, `perf_wrapper.sh` (<docs/bazel_integration.md>
-§ Profiling). Progress markers: `perf_record_stderr.txt`; self-cost:
-`perf_report_flat_symbols.txt`; callgraphs: the children report. Keep production
-telemetry coarse.
 
 ## Parallel workers
 
@@ -42,22 +40,12 @@ narrow exception: ephemeral worker worktrees commit `--no-gpg-sign` and push uns
 (squash/merge signs on `devel`); the orchestrator in the canonical path signs
 normally.
 
-## AST only
-
-Transform JS via AST operations on the SWC parse — never text/regex rewrites or ad
-hoc patching. Syntax-derived facts come from the single SWC parse in
-`prepare_js_chunks` via `ChunkManifest` / the `ArtifactIndexes` query API, not
-phase-local rescans; mutation passes use an AST visitor to apply a rewrite but take
-the decision from the manifest. A question the manifest can't answer → extend the
-shallow analysis once, don't re-derive it in another stage.
-
 ## Selector resolution
 
 Read <docs/selector_resolution.md> before touching
-`selectors/resolution/selector_resolve.rs`, `selectors/matching/source_match/`,
-`selector_ir_lowering` or `selector_constraint_model_builder`. Commands never decide
-exactly-one themselves; they call `selector_resolve`. § Rejected: tree matching as
-solver constraints and § Rejected: localizing a contradiction with assumption cores
+`selectors/resolution/selector_resolve/` or `selectors/matching/source_match/`.
+Commands never decide exactly-one themselves; they call `selector_resolve`.
+§ Rejected: tree matching as solver constraints and § Rejected: joint assignment
 are measured dead ends — reopen only with a new measurement.
 
 **Debugging a selector**: <docs/debugging_selectors.md>. Statement indices belong to
@@ -66,38 +54,37 @@ the parsed input file, not a prepared dependency graph; check the printed range 
 `limited`/`unsupported` are inconclusive; a failed backtracking branch is not proof
 of a matcher bug — reduce the range/pattern and establish a supported control first.
 
-## Soundness over completeness
-
-A validator-accepted spec must emit a bundle that runs correctly; over-restriction
-is acceptable, under-restriction is a soundness bug. Conditionally-correct analyses
-check their precondition and fall back conservatively — never widen a rule because
-the common case is fine. If the easy fix isn't the deepest correct fix, do the deeper
-one or stop and explain the blocker. Theorem: <docs/design.md> § Soundness over
-completeness. Read <docs/purity_soundness.md> before touching
-<purity/whitelists.rs> or adding a purity annotation to a spec.
-
 ## Testing
 
-- **Default: e2e through the `debundle` CLI** (`e2e/`, `e2e/support/`), even for a
-  bug in one internal stage. Assert the external contract (module exports, entry
-  output under Node, layout, source shape).
+- Use either a complete, unchanged entry workload or a minimal, standalone synthetic
+  fixture in every test, including `manual` targets. Never test a package subgraph in
+  isolation or extract, copy, transcribe or inline package code as a fixture.
+- Whole libraries and apps are rungs on the [E2E complexity ladder](lean/integration/library_splits/COMPLEXITY_LADDER.md).
+  Run the real workload, require a genuine split, load the emitted entry and exercise a small
+  public behavior (parse a snippet, draw a rectangle without browser errors). Keep recovery
+  counts and placement inventories in separate diagnostic reports. A different valid layout should pass.
+- When a rung exposes a bug, reduce it to a minimal, package-independent reproducer. Test
+  rejection of an unsafe move in its own fixture through the actual checker, with a safe
+  control where useful. Never mine a library for a convenient expression or mutate its
+  output to test an individual rule.
+- Keep source inspection, private framework state, unit numbers, exact diagnostics and startup
+  trace replay out of smoke assertions. Use traces for diagnosis. Label placement previews
+  explicitly; running one successfully does not establish certified publication.
+- Observe synthetic effects through local state or generic host interactions.
+  Add host semantics only for a demonstrated need (e.g. the unchanged ladder or
+  Excalidraw), never for incidental fixture APIs such as console logging.
+- Delete checks with no independent correctness claim. Avoid hashes of entire parser dumps:
+  test the relevant syntax on a small input. An input digest can guard a workload whose
+  move requests rely on a particular release.
+- Name changed Rust library targets explicitly in Bazel validation, alongside
+  their tests. Dependent E2E tests can pass without running a library's own
+  Clippy check. Remove orphaned production helpers with their callers.
 - Synthetic fixtures use neutral descriptive names (`factory`, `lazyLoader`) or
   simple placeholders (`a`, `b`, `foo`, `bar`). Never carry arbitrary minified
   identifiers from the source being reproduced into a fixture.
-- Use the assertion helpers re-exported by `e2e/support/mod.rs`
-  (`assert_module_exports`, `assert_module_source`, `assert_entry_output`, …); add a
-  helper for a repeated shape — a test is one or two helper calls, not `fs::read` +
-  substring matches.
-- Unit tests only for combinatorial corner cases of pure functions or invariants
-  awkward to expose via the CLI.
-- **Forbidden**: mocking the pipeline or a stage; hand-constructing intermediate
-  artifact/manifest types when a real-pipeline fixture reaches the same path.
 
 ## Rust shapes
 
-- Semantic passes take `AnalysisInputs`: keep author contracts in
-  `AnalysisAssumptions`, separate from imported summaries and analysis policy.
-  An asserted contract is not an inferred source fact.
 - Typed structs/enums, not string discriminators or `Map<String, Value>` mirrors of
   JSON. File roles are `FileRole`. Owned serialized enums use
   `#[serde(rename_all = "snake_case")]` unless an external contract says otherwise.
@@ -118,3 +105,11 @@ completeness. Read <docs/purity_soundness.md> before touching
   never hand-rolled segment splitting.
 - **Deviation** from STYLE.md (every field needs a reader): spec `note:` fields are a
   ratified exemption, since the rewriters drop `#` comments.
+
+## Enum names
+
+All Debundle-owned enum identifiers in specs, CLI values, and serialized
+reports use `snake_case`. Derive the spelling with `serde`, `strum`, or Clap
+rather than maintaining per-variant names or aliases. Human explanations and
+external JavaScript module specifiers may use their natural syntax; convert at
+the boundary. Update downstream consumers when changing enum names.

@@ -1,41 +1,38 @@
 import pytest
 import pytest_bazel
-from cdk8s import Testing as Cdk8sTesting  # pytest auto-collects classes named Test*
+from cdk8s import Chart
 
 from cluster.cdk8s.seaweedfs import cluster, namespace, s3
+from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME
 
 _TENANT = min(cluster.TENANTS)
 _NOT_A_TENANT = "test-not-a-tenant"
 
 
-def test_seaweed_ref_names_the_seaweedfs_namespace_only_from_a_tenant() -> None:
-    chart = Cdk8sTesting.chart()
-    s3.identity(chart, "local", name="test-local")
-    s3.credentials(
-        chart, "local-credentials", identity="test-local", namespace=namespace.NAME, secret="test", key_fields=None
+@pytest.mark.parametrize(
+    ("owner", "expected_ref"),
+    [(namespace.NAME, {"name": CLUSTER_NAME}), (_TENANT, {"name": CLUSTER_NAME, "namespace": namespace.NAME})],
+)
+def test_s3_objects_reference_the_seaweed_cluster(
+    scratch_chart: Chart, owner: str, expected_ref: dict[str, str]
+) -> None:
+    identity = s3.identity(scratch_chart, "identity", name="test", namespace=owner)
+    credentials = s3.credentials(
+        scratch_chart, "credentials", identity=identity.name, namespace=owner, secret="test", key_fields=None
     )
-    s3.identity(chart, "tenant", name="test-tenant", namespace=_TENANT)
-    s3.credentials(
-        chart, "tenant-credentials", identity="test-tenant", namespace=_TENANT, secret="test", key_fields=None
-    )
-    in_cluster_namespace = {"name": cluster.NAME}
-    from_tenant = {"name": cluster.NAME, "namespace": namespace.NAME}
-    assert [(o["kind"], o["spec"]["seaweedRef"]) for o in Cdk8sTesting.synth(chart)] == [
-        ("S3Identity", in_cluster_namespace),
-        ("S3Credentials", in_cluster_namespace),
-        ("S3Identity", from_tenant),
-        ("S3Credentials", from_tenant),
-    ]
+    for resource in (identity, credentials):
+        assert resource.to_json()["spec"]["seaweedRef"] == expected_ref
 
 
-def test_s3_objects_refuse_a_namespace_the_tenants_grant_does_not_admit() -> None:
-    chart = Cdk8sTesting.chart()
+def test_s3_objects_refuse_a_namespace_the_tenants_grant_does_not_admit(scratch_chart: Chart) -> None:
     with pytest.raises(ValueError, match="TENANTS"):
-        s3.bucket(chart, "bucket", name="test", namespace=_NOT_A_TENANT, access=[], adopt_existing=False)
+        s3.bucket(scratch_chart, "bucket", name="test", namespace=_NOT_A_TENANT, access=[], adopt_existing=False)
     with pytest.raises(ValueError, match="TENANTS"):
-        s3.identity(chart, "identity", name="test", namespace=_NOT_A_TENANT)
+        s3.identity(scratch_chart, "identity", name="test", namespace=_NOT_A_TENANT)
     with pytest.raises(ValueError, match="TENANTS"):
-        s3.credentials(chart, "credentials", identity="test", namespace=_NOT_A_TENANT, secret="test", key_fields=None)
+        s3.credentials(
+            scratch_chart, "credentials", identity="test", namespace=_NOT_A_TENANT, secret="test", key_fields=None
+        )
 
 
 if __name__ == "__main__":

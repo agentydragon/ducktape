@@ -1,7 +1,15 @@
+import { ResourceWarningBadge, useResourceWarnings } from "./resources";
+import { SandboxStatusTrigger } from "./status_tooltip";
+import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
+import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
+import { clone, create as createProto } from "@bufbuild/protobuf";
+import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionIcon,
   Button,
   Checkbox,
+  Fieldset,
+  Autocomplete,
   Group,
   Menu,
   MultiSelect,
@@ -13,26 +21,41 @@ import {
   Textarea,
   TextInput,
   Title,
-  Tooltip,
 } from "@mantine/core";
-import type { NewSandbox, NewSandboxDefaults, SandboxPresetView, SandboxView, SandboxesSnapshot } from "../schema";
-import { IconDotsVertical } from "../icons";
-import { type JSX, useEffect, useMemo, useState } from "react";
+import { IconDotsVertical } from "../ui/icons";
+import { type JSX, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { api, displayableError } from "../client";
+import { displayableError } from "../transport/client";
+import { getSandboxForm, listSandboxPresets } from "../app_config/client";
+import type { NewSandboxDefaults, SandboxPreset } from "../../app_service_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
-import { liveSandboxesUrl } from "./live";
-import { useLive } from "../live";
-import { MarkGlyph } from "../mark_glyph";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
-import { podIp, sandboxStatusDetail, sandboxSummary } from "../sandbox_status";
-import { SANDBOX_STATUS_MARKS } from "../status_mark";
-import { TopbarTitle } from "../topbar";
+import { podIp } from "./sandbox_status";
+import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
+import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
+import { useIdentities } from "../policy/watch";
+import {
+  createEnvironment,
+  launchEnvironment,
+  listEnvironmentTemplates,
+  resumeSandbox,
+  suspendEnvironment,
+} from "./client";
 
-const EMPTY_FORM: NewSandbox = {
+type NewSandboxForm = {
+  name: string;
+  template: string;
+  policy_sets: string[];
+  inbox_tags: string[];
+  bootstrap: string;
+  wake_on_send: boolean;
+  idle_suspend_after_seconds?: number | null;
+};
+const EMPTY_FORM: NewSandboxForm = {
   name: "",
   template: "",
   policy_sets: [],
@@ -40,43 +63,68 @@ const EMPTY_FORM: NewSandbox = {
   bootstrap: "",
   wake_on_send: false,
 };
+/** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
+type DefaultFields = Pick<NewSandboxForm, "wake_on_send" | "idle_suspend_after_seconds">;
+function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
+  return {
+    wake_on_send: defaults.wakeOnSend,
+    idle_suspend_after_seconds:
+      defaults.idleSuspendAfterSeconds === undefined ? null : Number(defaults.idleSuspendAfterSeconds),
+  };
+}
 // The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.
 const PRESET_PARAM = "preset";
-
-function StatusIcon({ row }: { row: SandboxView }): JSX.Element {
-  const summary = sandboxSummary(row);
-  return (
-    <Tooltip label={sandboxStatusDetail(row)} multiline style={{ whiteSpace: "pre-line" }} withArrow>
-      <span aria-label={summary.label} data-status={summary.kind}>
-        <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
-      </span>
-    </Tooltip>
-  );
-}
 
 export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   // The list is pushed; an action's own failure is what this holds.
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<NewSandbox>(EMPTY_FORM);
-  // The app's starting wake and idle suspension values; a preset leaves them alone.
-  const [defaults, setDefaults] = useState<NewSandboxDefaults>({ wake_on_send: false });
-  const [presets, setPresets] = useState<SandboxPresetView[]>([]);
+  const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
+  const { identities, error: identityError } = useIdentities();
+  const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
+  const [defaults, setDefaults] = useState<DefaultFields>({
+    wake_on_send: false,
+    idle_suspend_after_seconds: null,
+  });
+  const [presets, setPresets] = useState<SandboxPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const [templates, setTemplates] = useState<string[]>([]);
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
-  // The sandbox whose deletion is being confirmed, by name; deleting takes its volume with it.
-  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
-  const live = useLive<SandboxesSnapshot>(liveSandboxesUrl(), "Sandboxes");
-  const rows: SandboxView[] = useMemo(() => live.snapshot?.sandboxes ?? [], [live.snapshot?.sandboxes]);
+  // Keep the exact UID selected when opening the confirmation, even if its name is reused.
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    target: EnvironmentTarget;
+    identityName: string;
+    identityUid?: string;
+  } | null>(null);
+  const live = useRequiredSandboxesLive();
+  const fresh = sandboxInventoryFresh(live);
+  const rows = live.snapshot ?? [];
+  const resourceWarnings = useResourceWarnings();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPreset = searchParams.get(PRESET_PARAM);
-  // An empty Name field creates the Sandbox under this free name, derived from the preset's.
-  const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", new Set(rows.map((row) => row.name)));
-  const nameError = sandboxNameError(form.name || placeholderName);
+  const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
+  // The suggested name is also the new Identity's name. An Identity can outlive its Sandbox.
+  const takenNames = new Set([...rows.map((row) => row.target!.name), ...identityNames]);
+  const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", takenNames);
+  const sandboxName = form.name || placeholderName;
+  const suggestedIdentity = identityNames.includes(sandboxName)
+    ? placeholderSandboxName(sandboxName, takenNames)
+    : sandboxName;
+  const identityInput = identityOverride?.name ?? suggestedIdentity;
+  const identityName = identityInput || suggestedIdentity;
+  const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
+  const selectedIdentityUid = identityOverride?.uid;
+  const existing = !!currentIdentity || !!selectedIdentityUid;
+  const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
+  const nameError = sandboxNameError(sandboxName);
+
+  function pickIdentity(name: string): void {
+    const uid = identities?.find((item) => item.identity?.name === name)?.identity?.uid;
+    setIdentityOverride({ name, uid });
+  }
 
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
-  function pickPreset(preset: SandboxPresetView | null): void {
+  function pickPreset(preset: SandboxPreset | null): void {
     setSelectedPreset(preset?.name ?? null);
     if (!preset) {
       setForm((current) => ({
@@ -91,8 +139,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     setForm((current) => ({
       ...current,
       template: preset.template,
-      policy_sets: preset.policy_sets,
-      inbox_tags: preset.inbox_tags,
+      policy_sets: preset.policySets,
+      inbox_tags: preset.inboxTags,
       bootstrap: preset.bootstrap,
     }));
   }
@@ -106,43 +154,58 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   useEffect(() => {
     void (async () => {
-      const { data: sandboxForm, error: formFailure } = await api.GET("/sandboxes/form");
-      if (formFailure) setError(displayableError(formFailure));
-      else {
-        setPolicySets(sandboxForm.policy_sets);
-        setDefaults(sandboxForm.new_sandbox_defaults);
-        setForm((current) => ({ ...current, ...sandboxForm.new_sandbox_defaults }));
+      try {
+        const sandboxForm = await getSandboxForm();
+        const fields = defaultFields(sandboxForm.newSandboxDefaults);
+        setPolicySets(sandboxForm.policySets);
+        setDefaults(fields);
+        setForm((current) => ({ ...current, ...fields }));
+      } catch (failure) {
+        setError(displayableError(failure));
       }
-      const { data: presetViews } = await api.GET("/presets");
-      setPresets(presetViews ?? []);
-      const { data: templateNames, error: templateFailure } = await api.GET("/sandboxes/templates");
-      if (templateFailure) setError(displayableError(templateFailure));
-      else setTemplates(templateNames);
+      try {
+        setPresets(await listSandboxPresets());
+      } catch (failure) {
+        setError(displayableError(failure));
+      }
+      try {
+        setTemplates(await listEnvironmentTemplates());
+      } catch (failure) {
+        setError(displayableError(failure));
+      }
     })();
   }, []);
 
   // No refresh after an action: the change reaches the API server, and the watch behind the
   // stream brings the new row back on its own.
-  async function act(name: string, action: "suspend" | "resume" | "delete"): Promise<void> {
-    const params = { params: { path: { name } } };
-    const { error: failure } =
-      action === "delete"
-        ? await api.DELETE("/sandboxes/{name}", params)
-        : await api.POST(`/sandboxes/{name}/${action}`, params);
+  async function act(target: EnvironmentTarget, action: "suspend" | "resume"): Promise<void> {
+    const failure = await (action === "resume" ? resumeSandbox(target) : suspendEnvironment(target)).then(
+      () => null,
+      (reason: unknown) => reason
+    );
     setError(failure ? displayableError(failure) : null);
   }
 
   async function create(): Promise<void> {
-    const body = {
-      ...form,
-      name: form.name || placeholderName,
+    if (identityChanged) return;
+    const request = createProto(CreateEnvironmentRequestSchema, {
+      name: sandboxName,
+      actingIdentityUid: selectedIdentityUid,
+      template: form.template,
+      inboxTags: form.inbox_tags,
+      bootstrap: form.bootstrap,
+      wakeOnSend: form.wake_on_send,
+      idleSuspendAfter:
+        form.idle_suspend_after_seconds == null
+          ? undefined
+          : createProto(DurationSchema, { seconds: BigInt(form.idle_suspend_after_seconds) }),
       preset: selectedPreset ?? undefined,
-    };
-    const { data, error: failure } = await api.POST("/sandboxes", {
-      body,
     });
-    if (failure) setError(displayableError(failure));
-    else {
+    try {
+      const data = existing
+        ? await createEnvironment(request)
+        : await launchEnvironment(request, identityName, form.policy_sets);
+      setIdentityOverride(null);
       setForm({ ...EMPTY_FORM, ...defaults });
       setSelectedPreset(null);
       const params = new URLSearchParams(searchParams);
@@ -150,6 +213,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       setSearchParams(params, { replace: true });
       setError(null);
       onOpen(data.name);
+    } catch (failure) {
+      setError(displayableError(failure));
     }
   }
 
@@ -162,91 +227,133 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       </TopbarTitle>
       {confirmingDelete !== null && (
         <ConfirmDelete
-          name={confirmingDelete}
+          target={confirmingDelete.target}
+          identityName={confirmingDelete.identityName}
+          identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
-          onConfirm={() => {
-            void act(confirmingDelete, "delete");
-            setConfirmingDelete(null);
-          }}
+          onDeleted={() => setConfirmingDelete(null)}
         />
       )}
       {error && <Text c="red">{error}</Text>}
-      <Group align="flex-end">
-        <Select
-          clearable
-          label="Preset"
-          description="Fills the template, policy sets, inbox tags, and bootstrap below; session defaults stay in app configuration"
-          data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
-          value={selectedPreset}
-          onChange={(name) => {
-            const preset = presets.find((candidate) => candidate.name === name) ?? null;
-            pickPreset(preset);
-            const params = new URLSearchParams(searchParams);
-            if (preset) params.set(PRESET_PARAM, preset.name);
-            else params.delete(PRESET_PARAM);
-            setSearchParams(params, { replace: true });
-          }}
-          style={{ flex: "1 1 12rem" }}
-        />
-        <TextInput
-          label="Name"
-          value={form.name}
-          placeholder={placeholderName}
-          error={form.name ? nameError : null}
-          onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
-          style={{ flex: "1 1 10rem" }}
-        />
-        <Select
-          label="Sandbox template"
-          description="The pod or VM shape it runs on"
-          searchable
-          clearable
-          data={templates}
-          value={form.template || null}
-          onChange={(template) => setForm({ ...form, template: template ?? "" })}
-          placeholder={templates.length > 0 ? "Choose a template" : "Loading templates…"}
-          style={{ flex: "1 1 14rem" }}
-        />
-      </Group>
-      <MultiSelect
-        label="Policy sets"
-        description="What this sandbox may reach and do"
-        hidePickedOptions
-        data={policySets}
-        value={form.policy_sets ?? []}
-        onChange={(picked) => setForm({ ...form, policy_sets: picked })}
-        w="100%"
+      <Select
+        clearable
+        label="Launch preset"
+        description="Fills the runtime template, policy sets, inbox tags, and bootstrap below; session defaults stay in app configuration"
+        data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
+        value={selectedPreset}
+        onChange={(name) => {
+          const preset = presets.find((candidate) => candidate.name === name) ?? null;
+          pickPreset(preset);
+          const params = new URLSearchParams(searchParams);
+          if (preset) params.set(PRESET_PARAM, preset.name);
+          else params.delete(PRESET_PARAM);
+          setSearchParams(params, { replace: true });
+        }}
+        maw={420}
       />
-      <TagsInput
-        label="Inbox tags"
-        description="Groups a send grant can name this sandbox by"
-        value={form.inbox_tags ?? []}
-        onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
-        maxLength={63}
-        w="100%"
-      />
-      <Group align="flex-end" gap="sm">
-        <Checkbox
-          label="Wake on message"
-          checked={form.wake_on_send ?? false}
-          onChange={(event) => setForm({ ...form, wake_on_send: event.currentTarget.checked })}
-        />
-        <IdleSuspendField
-          seconds={form.idle_suspend_after_seconds}
-          onChange={(seconds) => setForm({ ...form, idle_suspend_after_seconds: seconds })}
-        />
-        <Button onClick={() => void create()} disabled={nameError !== null || !form.template}>
+      <Fieldset legend="Sandbox">
+        <Stack>
+          <Group align="flex-end">
+            <TextInput
+              label="Name"
+              value={form.name}
+              placeholder={placeholderName}
+              error={form.name ? nameError : null}
+              onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
+              style={{ flex: "1 1 10rem" }}
+            />
+            <Select
+              label="Runtime template"
+              description="The Pod or VM shape this Sandbox runs on"
+              searchable
+              clearable
+              data={templates}
+              value={form.template || null}
+              onChange={(template) => setForm({ ...form, template: template ?? "" })}
+              placeholder={templates.length > 0 ? "Choose a template" : "Loading templates…"}
+              style={{ flex: "1 1 14rem" }}
+            />
+          </Group>
+          <TagsInput
+            label="Inbox tags"
+            description="Groups a send grant can name this sandbox by"
+            value={form.inbox_tags ?? []}
+            onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
+            maxLength={63}
+            w="100%"
+          />
+          <Group align="flex-end" gap="sm">
+            <Checkbox
+              label="Wake on message"
+              checked={form.wake_on_send ?? false}
+              onChange={(event) => setForm({ ...form, wake_on_send: event.currentTarget.checked })}
+            />
+            <IdleSuspendField
+              seconds={form.idle_suspend_after_seconds}
+              onChange={(seconds) => setForm({ ...form, idle_suspend_after_seconds: seconds })}
+            />
+          </Group>
+          <Disclosure summary="Bootstrap script" keepMounted>
+            <DisclosureBody>
+              {" "}
+              <Textarea
+                aria-label="Bootstrap script"
+                description="Runs once before this Sandbox's first session"
+                autosize
+                minRows={2}
+                value={form.bootstrap}
+                onChange={(event) => setForm({ ...form, bootstrap: event.currentTarget.value })}
+              />
+            </DisclosureBody>
+          </Disclosure>
+        </Stack>
+      </Fieldset>
+      <Fieldset legend="Identity">
+        <Stack>
+          <Autocomplete
+            label="Identity name"
+            data={identityNames}
+            value={identityInput}
+            placeholder={suggestedIdentity}
+            onChange={pickIdentity}
+            onOptionSubmit={pickIdentity}
+            error={identityError ?? (identityChanged ? "Choose the current Identity again." : undefined)}
+            description={
+              identities === null
+                ? "Checking identities…"
+                : existing
+                  ? "Uses this existing identity and its current grants."
+                  : `Creates a new identity: ${identityName}`
+            }
+          />
+          {identities !== null && !existing && (
+            <MultiSelect
+              label="Policy sets"
+              description="Grants for the new identity"
+              hidePickedOptions
+              data={policySets}
+              value={form.policy_sets ?? []}
+              onChange={(picked) => setForm({ ...form, policy_sets: picked })}
+              w="100%"
+            />
+          )}
+        </Stack>
+      </Fieldset>
+      <Group>
+        <Button
+          onClick={() => void create()}
+          disabled={
+            nameError !== null ||
+            !form.template ||
+            identities === null ||
+            identityError !== null ||
+            identityChanged ||
+            (!form.name && live.snapshot === null)
+          }
+        >
           New sandbox
         </Button>
       </Group>
-      <Textarea
-        label="Bootstrap script"
-        description="Runs once before this Sandbox's first session"
-        autosize
-        minRows={2}
-        value={form.bootstrap}
-        onChange={(event) => setForm({ ...form, bootstrap: event.currentTarget.value })}
-      />
       <Table>
         <Table.Thead>
           <Table.Tr>
@@ -261,15 +368,20 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         <Table.Tbody>
           {rows.map((row) => {
             const ip = podIp(row);
-            const node = `${row.pod?.node_name ?? "—"} ${ip ? `(${ip})` : ""}`;
+            const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
             return (
-              <Table.Tr key={row.name}>
+              <Table.Tr key={row.target!.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                  <StatusIcon row={row} />
+                  <Stack gap={4} align="flex-start">
+                    <SandboxStatusTrigger stale={!fresh} sandbox={row} />
+                    {resourceWarnings.get(row.target!.uid)?.map(({ warning, stale }) => (
+                      <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
+                    ))}
+                  </Stack>
                 </Table.Td>
                 <Table.Td>
-                  <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
-                    {row.name}
+                  <Button variant="subtle" px="xs" onClick={() => onOpen(row.target!.name)}>
+                    {row.target!.name}
                   </Button>
                   {/* On a phone the other columns fold under the name, leaving room for the actions. */}
                   <Stack gap="xs" hiddenFrom="sm">
@@ -278,35 +390,44 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                     </Text>
                     <WakeOnSendCheckbox
                       sandbox={row}
-                      disabled={deleting(row)}
+                      disabled={!fresh || deleting(row)}
                       label="Wake on message"
                       onError={setError}
                     />
                     <Group gap="xs" wrap="nowrap">
                       <Text size="sm">Suspend when idle (min)</Text>
-                      <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                      <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                     </Group>
                   </Stack>
                 </Table.Td>
                 <Table.Td visibleFrom="sm">{node}</Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <WakeOnSendCheckbox sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Group gap="xs" wrap="nowrap" justify="flex-end">
-                    <SuspendResume sandbox={row} onAct={(action) => void act(row.name, action)} />
+                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row.target!, action)} />
                     <Menu position="bottom-end">
                       <Menu.Target>
-                        <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
+                        <ActionIcon variant="subtle" aria-label={`More actions for ${row.target!.name}`}>
                           <IconDotsVertical size={16} />
                         </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
-                        {/* The API refuses a running sandbox (inventory.py); suspend is one click left. */}
-                        <Menu.Item color="red" disabled={!deletable(row)} onClick={() => setConfirmingDelete(row.name)}>
+                        <Menu.Item
+                          color="red"
+                          disabled={!fresh || !deletable(row)}
+                          onClick={() =>
+                            setConfirmingDelete({
+                              target: clone(EnvironmentTargetSchema, row.target!),
+                              identityName: row.identityName ?? "",
+                              identityUid: row.identityUid,
+                            })
+                          }
+                        >
                           Delete
                         </Menu.Item>
                       </Menu.Dropdown>

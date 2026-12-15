@@ -8,18 +8,17 @@ from pathlib import Path
 
 import pytest
 import pytest_bazel
+from python.runfiles import Runfiles
 
-from agentplane.native.claude import wire
 from agentplane.native.claude.testing import anthropic_sse
 from agentplane.native.claude.testing.harness import ClaudeLauncher
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.claude.testing.model import MODEL
-from util.bazel.runfiles import get_required_path
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 @pytest.mark.parametrize("scenario", ["clean-completed", "crash-completed", "crash-active"])
-async def test_child_resume(tmp_path: Path, scenario: str) -> None:
+async def test_child_resume(runfiles: Runfiles, tmp_path: Path, scenario: str) -> None:
     crash = scenario != "clean-completed"
     active = scenario == "crash-active"
     logs = undeclared_outputs_dir() / f"stdio-{scenario}"
@@ -32,7 +31,7 @@ async def test_child_resume(tmp_path: Path, scenario: str) -> None:
         workspace=tmp_path,
         logs=logs,
         config=config,
-        binary=str(get_required_path("claude_remote_io_cli_linux_x64/claude")),
+        binary=str(runfiles.root() / "claude_remote_io_cli_linux_x64/claude"),
         base_environment={"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "NO_PROXY": "127.0.0.1"},
     )
     async with AnthropicMessages() as model:
@@ -107,11 +106,10 @@ async def test_child_resume(tmp_path: Path, scenario: str) -> None:
             )
         async with harness.start(model, subagents=True, resume_id=initial.session_id, initialize=False) as resumed:
             async with asyncio.timeout(45):
-                # Keep background results independently observable while the
-                # shared facade waits for the correlated initialization reply.
+                # Keep background results independently observable while `initialize`
+                # waits for the correlated initialization reply.
                 automatic = resumed.events()
                 reply = await resumed.initialize()
-                assert isinstance(reply, wire.ControlResponseFrame)
                 assert reply.response.subtype == "success"
                 if active:
                     notification_result = await automatic.result()

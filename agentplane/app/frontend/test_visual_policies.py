@@ -11,6 +11,7 @@ from agentplane.app.frontend.testing.app import BOUND_CONNECTION, IDLE_THREAD, A
 from agentplane.app.frontend.testing.visual_assertions import (
     _focus,
     _in_viewport,
+    _mount_code_blocks,
     _open_phone_navigation,
     _open_raw_switches,
     _open_select,
@@ -18,20 +19,30 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _select_reconnect,
 )
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
-from util.testing.page_capture import wait_for_stable
-from util.testing.viewports import DESKTOP, MOBILE, Viewport
-from util.testing.visual_capture import VisualPage
+from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.page_capture import wait_for_stable
+from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
-pytest_plugins = ("util.testing.visual_fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+def _presentation_contract(group: str, name: str) -> str:
+    family = {
+        "gmail": "gmail",
+        "grocy_sf": "grocy",
+        "github": "github",
+        "tana": "tana",
+        "google_calendar": "google_calendar",
+    }.get(group)
+    return f"{family}.{name}" if family else ""
+
 
 # Actions whose closed compact card already shows every argument of the calls below, so it has no expanded version.
 CLOSED_CARD_SHOWS_EVERYTHING = frozenset(
     {
-        ("kubernetes_admin", "pods_list_in_namespace"),
         ("kubernetes_admin", "pods_get"),
-        ("kubernetes_admin", "pods_log"),
-        ("kubernetes_admin", "events_list"),
+        ("grocy_sf", "products_list"),
+        ("grocy_sf", "quantity_units_list"),
         ("sandbox", "create"),
         ("sandbox", "get"),
         ("sandbox", "dispose"),
@@ -39,20 +50,6 @@ CLOSED_CARD_SHOWS_EVERYTHING = frozenset(
         ("tana", "get_or_create_calendar_node"),
     }
 )
-
-
-@DESKTOP_AND_MOBILE
-async def test_actions_sidebar_queue(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
-    await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
-    await expect(section.get_by_text("restart the test backup service")).to_be_visible()
-    await expect(page.get_by_label("Message")).to_have_count(1)
-    await view.capture()
 
 
 async def _close_navigation_for_strip(page: Page, viewport: Viewport) -> Locator:
@@ -117,7 +114,7 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
     ids=["landing", "thread", "sandboxes", "sandbox", "actions"],
 )
 async def test_pending_actions_on_every_route(
-    view: VisualPage, app: AgentplaneFixture, route: str, sidebar_open: bool
+    view: VisualPage, app: AgentplaneFixture, route: str, sidebar_open: bool, viewport: Viewport
 ) -> None:
     """Where pending Actions show on each top-level route: the sidebar queue while it is open, the
     strip under the top bar while it is closed, and neither on the Actions page, which is the queue."""
@@ -135,6 +132,24 @@ async def test_pending_actions_on_every_route(
     strip = page.locator(".agentplane-actions-attention")
     await expect(strip).to_have_count(0 if sidebar_open or route == "/actions" else 1)
     await expect(page.locator(".agentplane-actions-sidebar")).to_have_count(0 if route == "/actions" else 1)
+
+    if route == f"/threads/{IDLE_THREAD}" and sidebar_open:
+        section = page.locator(".agentplane-actions-sidebar")
+        await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
+        await expect(section.get_by_text("restart the test backup service")).to_be_visible()
+        await expect(page.get_by_label("Message")).to_have_count(1)
+
+    if route == "/actions":
+        await page.wait_for_selector(".ui-disclosure-summary", state="attached")
+        if (viewport == DESKTOP and sidebar_open) or (viewport == MOBILE and not sidebar_open):
+            approve = page.get_by_role("button", name="Approve").first
+            deny = page.get_by_role("button", name="Deny").first
+            await expect(approve).to_be_visible()
+            await expect(deny).to_be_visible()
+            if viewport == DESKTOP:
+                assert await approve.evaluate("element => element.getBoundingClientRect().width") >= 112
+                assert await deny.evaluate("element => element.getBoundingClientRect().width") >= 112
+
     await view.capture(target=page.locator("#app"))
 
 
@@ -176,11 +191,9 @@ async def test_sidebar_compact_pod_approval(view: VisualPage, app: AgentplaneFix
     )
     await expect(section.get_by_role("link", name="View details for inspect running demo pods")).to_be_visible()
     await expect(section.get_by_text("kubernetes_admin / pods_list_in_namespace", exact=True)).to_have_count(0)
-    await expect(section.get_by_role("button", name="Expand inspect running demo pods")).to_have_count(0)
     summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
-    await expect(summary.get_by_text("Matching pods where")).to_be_visible()
-    await expect(summary.get_by_text("app=demo")).to_be_visible()
-    await expect(summary.get_by_text("status.phase=Running")).to_be_visible()
+    await expect(summary.get_by_text("app=demo")).to_have_count(0)
+    await expect(summary.get_by_text("status.phase=Running")).to_have_count(0)
     await expect(summary.get_by_text("test-apps")).to_have_count(0)
     await expect(section.get_by_text("test-apps", exact=True)).to_have_count(1)
     await expect(section.get_by_text("Requested by", exact=False)).to_have_count(0)
@@ -188,6 +201,9 @@ async def test_sidebar_compact_pod_approval(view: VisualPage, app: AgentplaneFix
     await expect(section.get_by_role("button", name="Approve inspect running demo pods")).to_be_visible()
     await expect(section.get_by_role("button", name="Deny inspect running demo pods")).to_be_visible()
     await view.capture(target=section)
+    await section.get_by_role("button", name="Expand inspect running demo pods").click()
+    await expect(section.get_by_text("app=demo")).to_be_visible()
+    await expect(section.get_by_text("status.phase=Running")).to_be_visible()
 
 
 ARGUMENT_LAYOUTS = [
@@ -200,14 +216,14 @@ ARGUMENT_LAYOUTS = [
             "fieldSelector": "status.phase=Running," + "x" * 48,
         },
         ["test-namespace-", "label selector", "status.phase=Running"],
-        "Matching pods where",
+        "List pods in namespace",
         id="long-target-and-selectors",
     ),
     pytest.param(
         "gmail",
         "threads_list",
         {"q": "from:deployments@example.com " + "query-" * 12, "maxResults": 23},
-        ['"maxResults": 23', "from:deployments@example.com"],
+        ["Up to 23 threads", "from:deployments@example.com"],
         "from:deployments@example.com",
         id="gmail-query-limit",
     ),
@@ -221,7 +237,7 @@ ARGUMENT_LAYOUTS = [
             "previous": True,
             "tail": -1,
         },
-        ["container sidecar-", "previous run", "tail -1"],
+        ["container sidecar-", "previous run", "last 100 lines (default)"],
         "previous run",
         id="previous-pod-logs",
     ),
@@ -236,7 +252,7 @@ ARGUMENT_LAYOUTS = [
             "labelSelector": "app=" + "demo-" + "d" * 56,
         },
         ["field selector status.phase=Running", "label selector app=demo-"],
-        "Matching resources where",
+        "List Pod resources in namespace apps",
         id="resource-list-selectors",
     ),
     pytest.param(
@@ -244,8 +260,21 @@ ARGUMENT_LAYOUTS = [
         "events_list",
         {"namespace": "apps", "fieldSelector": "type=Warning," + "reason-" * 8},
         ["Show events matching", "type=Warning"],
-        "Show events matching",
+        "List events in namespace apps",
         id="event-field-selector",
+    ),
+    pytest.param(
+        "github",
+        "update_pull_request_branch",
+        {
+            "owner": "example",
+            "repo": "service",
+            "pullNumber": 42,
+            "expectedHeadSha": "0123456789abcdef" * 2 + "01234567",
+        },
+        ["Only if the PR head is", "0123456789abcdef" * 2 + "01234567"],
+        "If unchanged",
+        id="conditional-pull-request-branch",
     ),
     pytest.param(
         "kubernetes_admin",
@@ -259,8 +288,8 @@ ARGUMENT_LAYOUTS = [
         "tana",
         "get_or_create_calendar_node",
         {"workspaceId": "workspace-123", "granularity": "week", "date": "2026-10-12"},
-        ["week calendar node", "2026-10-12", "workspace-123"],
-        "week calendar node",
+        ["For week containing 2026-10-12", "2026-10-12", "workspace-123"],
+        "For week containing 2026-10-12",
         id="calendar-context",
     ),
 ]
@@ -285,7 +314,7 @@ async def test_action_argument_layouts(
     visible: list[str],
     overview: str,
 ) -> None:
-    await app.show_action_preview(group, name, arguments)
+    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await _open_phone_navigation(page)
@@ -300,68 +329,20 @@ async def test_action_argument_layouts(
         await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
     else:
         await expect(section.get_by_text(overview, exact=False)).to_be_visible()
+        if name == "update_pull_request_branch":
+            await expect(section).not_to_contain_text(str(arguments["expectedHeadSha"]))
         if (group, name) in CLOSED_CARD_SHOWS_EVERYTHING:
             await expect(disclosure).to_have_count(0)
             for value in visible:
                 await expect(section.get_by_text(value, exact=False)).to_be_visible()
-        if (group, name) != ("tana", "get_or_create_calendar_node"):
-            await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
-            await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
+        await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
+        await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
+    if group == "tana" and name == "get_or_create_calendar_node":
+        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
+            "Get or create Tana calendar node"
+        )
+        await expect(section.get_by_role("link", name=f"View details for {title}")).to_be_visible()
     await view.capture(target=section)
-
-
-@DESKTOP_AND_MOBILE
-@pytest.mark.parametrize(
-    ("name", "arguments", "result", "visible"),
-    [
-        (
-            "exec",
-            {"name": "timed-out-sandbox", "script": 'echo "$HOME"', "timeout_seconds": 1, "max_output_bytes": 32},
-            {
-                "exit": {"kind": "timed_out"},
-                "stdout": {"truncated_text": "partial output", "total_bytes": 256},
-                "stderr": "deadline reached",
-                "duration_seconds": 1.01,
-            },
-            "Timed out",
-        ),
-        (
-            "get",
-            {"name": "waiting-sandbox"},
-            {
-                "name": "waiting-sandbox",
-                "template": "python",
-                "phase": "Pending",
-                "conditions": [
-                    {
-                        "type": "Ready",
-                        "status": "False",
-                        "reason": "ContainersNotReady",
-                        "message": "Waiting for container startup",
-                    }
-                ],
-                "node_name": "worker-1",
-                "pod_ips": ["10.0.0.1"],
-            },
-            "ContainersNotReady",
-        ),
-        ("list", {}, {"sandboxes": []}, "No sandboxes."),
-        ("dispose", {"name": "absent-sandbox"}, {"name": "absent-sandbox", "existed": False}, "already absent"),
-    ],
-    ids=["exec-timeout-truncated", "get-not-ready", "list-empty", "dispose-absent"],
-)
-async def test_sandbox_action_results(
-    view: VisualPage,
-    app: AgentplaneFixture,
-    name: str,
-    arguments: dict[str, object],
-    result: dict[str, object],
-    visible: str,
-) -> None:
-    await app.show_action_result(name, arguments, result)
-    await app.mount_app("/actions/70000000-0000-4000-8000-000000000007")
-    await expect(view.page.get_by_text(visible, exact=False)).to_be_visible()
-    await view.capture()
 
 
 @DESKTOP_AND_MOBILE
@@ -396,7 +377,7 @@ async def test_sandbox_action_results(
             "kubernetes_admin",
             "pods_log",
             {"name": "web-0", "previous": True, "tail": -1},
-            "previous run, tail -1",
+            "Read last 100 lines (default)",
             id="pod-log",
         ),
         pytest.param(
@@ -451,6 +432,18 @@ async def test_sandbox_action_results(
         ),
         pytest.param(
             "gmail",
+            "drafts_create",
+            {
+                "to": ["reviewer@example.com"],
+                "cc": ["team@example.com"],
+                "subject": "Deployment review",
+                "body": "Please review.\nConfirm the rollout.\nCheck the deployment notes.\nReply with any blockers.",
+            },
+            "reviewer@example.com",
+            id="gmail-draft-new",
+        ),
+        pytest.param(
+            "gmail",
             "threads_list",
             {"q": "from:deployments@example.com", "maxResults": 5},
             "from:deployments@example.com",
@@ -477,27 +470,23 @@ async def test_sandbox_action_results(
             "sandbox", "dispose", {"name": "disposed-sandbox"}, "Dispose sandbox disposed-sandbox", id="sandbox-dispose"
         ),
         pytest.param("sandbox", "list", {}, "List sandboxes", id="sandbox-list"),
-        pytest.param("grocy_sf", "products_list", {"detail": "full"}, "Full Product records", id="grocy-products"),
-        pytest.param("grocy_sf", "quantity_units_list", {}, "Quantity unit names", id="grocy-units"),
-        pytest.param(
-            "tana",
-            "get_or_create_calendar_node",
-            {"workspaceId": "workspace-123", "granularity": "week", "date": "2026-10-12"},
-            "week calendar node",
-            id="tana-calendar-node",
-        ),
+        pytest.param("grocy_sf", "products_list", {"detail": "full"}, "List Grocy products", id="grocy-products"),
+        pytest.param("grocy_sf", "quantity_units_list", {}, "List quantity units", id="grocy-units"),
     ],
 )
 async def test_compact_action_summaries(
-    view: VisualPage,
-    app: AgentplaneFixture,
-    capture_name: str,
-    group: str,
-    name: str,
-    arguments: dict[str, object],
-    visible: str,
+    view: VisualPage, app: AgentplaneFixture, group: str, name: str, arguments: dict[str, object], visible: str
 ) -> None:
-    await app.show_action_preview(group, name, arguments)
+    draft = group == "gmail" and name == "drafts_create"
+    reply_draft = draft and "thread_id" in arguments
+    summaries: dict[str, object] | None = (
+        {"gmail-thread-summaries": {"threads": [{"threadId": "existing-thread-123", "subject": "Rollout planning"}]}}
+        if reply_draft
+        else None
+    )
+    await app.show_action_preview(
+        group, name, arguments, summaries, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_thread(IDLE_THREAD)
     await _open_phone_navigation(view.page)
     section = view.page.locator(".agentplane-actions-sidebar")
@@ -507,17 +496,22 @@ async def test_compact_action_summaries(
         title = f"review {name.replace('_', ' ')}"
     disclosure = section.get_by_role("button", name=f"Expand {title}")
     collapsed_summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
-    if group == "gmail" and name == "drafts_create":
+    if draft:
+        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("Create unsent draft")
         await expect(collapsed_summary.get_by_text("Deployment review", exact=True)).to_be_visible()
+        if reply_draft:
+            thread_link = collapsed_summary.get_by_role("link", name="Rollout planning", exact=True)
+            await expect(thread_link).to_have_attribute(
+                "href", "https://mail.google.com/mail/u/0/#all/existing-thread-123"
+            )
         await expect(collapsed_summary.get_by_text("Cc team@example.com", exact=True)).to_be_visible()
-        await expect(
-            collapsed_summary.get_by_text("Replying to thread existing-thread-123", exact=True)
-        ).to_be_visible()
-        await view.capture(f"{capture_name}-collapsed", target=section)
+        await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
+        await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
+        await view.capture("collapsed", target=section)
     if group == "github" and name == "create_pull_request":
         for chip in ("draft", "maintainers cannot edit", "review from reviewer1, reviewer2"):
             await expect(collapsed_summary.get_by_text(chip, exact=True)).to_be_visible()
-        await view.capture(f"{capture_name}-collapsed", target=section)
+        await view.capture("collapsed", target=section)
     if (group, name) in CLOSED_CARD_SHOWS_EVERYTHING:
         await expect(disclosure).to_have_count(0)
     else:
@@ -525,12 +519,18 @@ async def test_compact_action_summaries(
         assert bounds is not None
         await disclosure.click(position={"x": bounds["width"] - 4, "y": bounds["height"] - 3})
     await expect(section.get_by_text(visible)).to_be_visible()
+    if draft:
+        preview = section.locator(".agentplane-actions-sidebar-preview")
+        await expect(preview.get_by_text("Reply with any blockers.", exact=False)).to_be_visible()
+        await expect(preview.get_by_role("button", name=f"Approve {title}")).to_be_visible()
+        await expect(preview.get_by_role("button", name=f"Deny {title}")).to_be_visible()
     if group == "kubernetes_admin" and name == "pods_list_in_namespace":
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("List pods in namespace")
     if group == "gmail" and name == "threads_list":
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("Gmail: Search threads")
+        await expect(collapsed_summary.get_by_text("Up to 5 threads", exact=True)).to_have_count(0)
         await expect(
-            section.locator(".agentplane-actions-sidebar-preview").get_by_text('"maxResults": 5', exact=False)
+            section.locator(".agentplane-actions-sidebar-preview").get_by_text("Up to 5 threads")
         ).to_be_visible()
     if group == "grocy_sf":
         expected_label = {
@@ -539,10 +539,6 @@ async def test_compact_action_summaries(
             "get_system_info": "Show Grocy system information",
         }[name]
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(expected_label)
-    if group == "tana" and name == "get_or_create_calendar_node":
-        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
-            "Get or create Tana calendar node"
-        )
     await expect(section.get_by_role("link", name=f"View details for {title}")).to_be_visible()
     if (group, name) in {
         ("kubernetes_admin", "resources_get"),
@@ -600,14 +596,13 @@ async def test_compact_action_summaries(
 async def test_compact_exec_long_command(
     view: VisualPage,
     app: AgentplaneFixture,
-    capture_name: str,
     group: str,
     name: str,
     arguments: dict[str, object],
     token: str,
     expanded: bool,
 ) -> None:
-    await app.show_action_preview(group, name, arguments)
+    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await _open_phone_navigation(page)
@@ -616,10 +611,10 @@ async def test_compact_exec_long_command(
     if expanded:
         await section.get_by_role("button", name=f"Expand {title}").click()
         await expect(section.locator(".agentplane-actions-sidebar-preview")).to_be_visible()
-        await expect(section.locator(".agentplane-code-block-placeholder")).to_have_count(0)
+        await expect(section.locator(".ui-code-block-placeholder")).to_have_count(0)
     else:
         summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
-        await expect(summary.locator(f".agentplane-tok-{token}").first).to_be_visible()
+        await expect(summary.locator(f".ui-tok-{token}").first).to_be_visible()
         # However narrow the card, a command takes three lines and the rest is cut off. A chip makes
         # its own line a little taller, so a whole fourth line is what this must not reach.
         measured = await summary.evaluate(
@@ -646,7 +641,9 @@ async def test_compact_exec_long_command(
 async def test_action_argument_fallbacks_use_json_view(
     view: VisualPage, app: AgentplaneFixture, group: str, name: str
 ) -> None:
-    await app.show_action_preview(group, name, {"vendor_field": "fixture"})
+    await app.show_action_preview(
+        group, name, {"vendor_field": "fixture"}, presentation_contract=_presentation_contract(group, name)
+    )
     await app.mount_thread(IDLE_THREAD)
     page = view.page
 
@@ -661,9 +658,7 @@ async def test_action_argument_fallbacks_use_json_view(
 
 
 @DESKTOP_AND_MOBILE
-async def test_compact_pr_with_description_offers_card_decisions(
-    view: VisualPage, app: AgentplaneFixture, capture_name: str
-) -> None:
+async def test_compact_pr_with_description_offers_card_decisions(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.show_action_preview(
         "github",
         "create_pull_request",
@@ -677,6 +672,7 @@ async def test_compact_pr_with_description_offers_card_decisions(
             "Second paragraph explains the rollout and its verification.\n"
             "Final paragraph lists the remaining review questions.",
         },
+        presentation_contract="github.create_pull_request",
     )
     await app.mount_thread(IDLE_THREAD)
     section = view.page.locator(".agentplane-actions-sidebar")
@@ -687,7 +683,7 @@ async def test_compact_pr_with_description_offers_card_decisions(
     ).to_be_visible()
     await expect(section.get_by_role("button", name="Approve review create pull request")).to_be_visible()
     await expect(section.get_by_role("button", name="Deny review create pull request")).to_be_visible()
-    await view.capture(f"{capture_name}-collapsed", target=section)
+    await view.capture("collapsed", target=section)
     await section.get_by_role("button", name="Expand review create pull request").click()
     await expect(
         section.get_by_text("Important PR description visible on the compact card.", exact=False)
@@ -699,9 +695,7 @@ async def test_compact_pr_with_description_offers_card_decisions(
 
 
 @DESKTOP_AND_MOBILE
-async def test_compact_pull_request_search_offers_card_decisions(
-    view: VisualPage, app: AgentplaneFixture, capture_name: str
-) -> None:
+async def test_compact_pull_request_search_offers_card_decisions(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.show_action_preview(
         "github",
         "search_pull_requests",
@@ -715,6 +709,7 @@ async def test_compact_pull_request_search_offers_card_decisions(
             "order": "desc",
             "fields": ["number", "title", "state", "html_url"],
         },
+        presentation_contract="github.search_pull_requests",
     )
     await app.mount_thread(IDLE_THREAD)
     section = view.page.locator(".agentplane-actions-sidebar")
@@ -730,41 +725,12 @@ async def test_compact_pull_request_search_offers_card_decisions(
     await expect(collapsed_summary).not_to_contain_text("Fields:")
     await expect(section.get_by_role("button", name="Approve review search pull requests")).to_be_visible()
     await expect(section.get_by_role("button", name="Deny review search pull requests")).to_be_visible()
-    await expect(section.get_by_role("button", name="Expand review search pull requests")).to_have_count(0)
-    await view.capture(f"{capture_name}-collapsed", target=section)
-
-
-@DESKTOP_AND_MOBILE
-async def test_wide_action_decisions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions")
-    page = view.page
-    approve = page.get_by_role("button", name="Approve").first
-    deny = page.get_by_role("button", name="Deny").first
-    await expect(approve).to_be_visible()
-    await expect(deny).to_be_visible()
-    if viewport == DESKTOP:
-        assert await approve.evaluate("element => element.getBoundingClientRect().width") >= 112
-        assert await deny.evaluate("element => element.getBoundingClientRect().width") >= 112
-    await view.capture(target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_action_detail_ssh_raw_view(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions/70000000-0000-4000-8000-000000000006")
-    await view.check(context="fixture ready")
-    page = view.page
-    await expect(
-        page.locator(".agentplane-shell-main-content").get_by_text("restart the test backup service")
-    ).to_be_visible()
-    await expect(page.get_by_role("button", name="Approve")).to_be_visible()
-    await expect(page.get_by_role("button", name="Deny")).to_be_visible()
-    await view.capture(target=page.locator("#app"), name=f"action_detail_ssh_pretty_{viewport.width}")
-    await _open_raw_switches(page)
-    await expect(page.get_by_role("switch", name="Raw")).to_be_checked()
-    await expect(page.get_by_text('"command": "systemctl --user restart test-backup.service')).to_be_visible()
-    await view.capture(target=page.locator("#app"), name=f"action_detail_ssh_raw_{viewport.width}")
+    await view.capture("collapsed", target=section)
+    await section.get_by_role("button", name="Expand review search pull requests").click()
+    opened = section.locator(".agentplane-actions-sidebar-preview")
+    await expect(opened.get_by_text("Page 2", exact=True)).to_be_visible()
+    await expect(opened.get_by_text("Page size 10", exact=True)).to_be_visible()
+    await view.capture("expanded", target=section)
 
 
 async def capture_long_ssh_preview_scrolled(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -818,12 +784,28 @@ async def test_actions_raw_switches(view: VisualPage, app: AgentplaneFixture) ->
 
 
 @DESKTOP_AND_MOBILE
+async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_app("/sandboxes/ready-sandbox?tab=egress_log")
+    page = view.page
+    await expect(page.get_by_text("Requests made as Identity sandbox-policy-identity", exact=False)).to_be_visible()
+    if viewport == MOBILE:
+        await expect(
+            page.get_by_text("Egress decisions for Identity sandbox-policy-identity are unavailable", exact=False)
+        ).to_be_visible()
+    else:
+        await expect(page.get_by_text("example.invalid", exact=False)).to_be_visible()
+    await view.check(context="Egress watch has answered")
+    await view.capture(target=page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
 async def test_sandbox_status_raw_switches(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
     await view.check(context="fixture ready")
     page = view.page
+    await expect(page.get_by_role("rowheader", name="ServiceAccount", exact=True)).to_have_count(0)
     await _open_raw_switches(page)
-    await expect(page.locator(".agentplane-code-block").first).to_be_visible()
+    await expect(page.locator(".ui-code-block").first).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -833,15 +815,16 @@ async def test_external_caller_grants(view: VisualPage, app: AgentplaneFixture) 
     page = view.page
     await _open_settings(page)
     await page.get_by_role("button", name="View grants", exact=True).first.click()
-    grants = page.get_by_role("region", name="Grants for agentplane-test/personal")
+    grants = page.get_by_role("region", name="Grants for personal")
     await expect(grants.get_by_role("heading", name="Bindings", exact=True)).to_be_visible()
-    await expect(grants.get_by_role("heading", name="Auto-approve if", exact=True)).to_be_visible()
-    await expect(grants.get_by_role("button", name="Refresh grants")).to_be_visible()
     await expect(grants.get_by_role("button", name="Revoke", exact=True)).to_have_count(0)
-    await expect(grants.get_by_role("button", name="Rules", exact=True).first).to_be_visible()
-    await grants.get_by_role("button", name="Rules", exact=True).first.click()
-    assert await page.locator(".mantine-Modal-content").evaluate("el => el.scrollWidth <= el.clientWidth")
-    await view.capture(target=page.locator(".mantine-Modal-content"))
+    policy_set = grants.get_by_role("button", name="kube-reader")
+    await expect(policy_set).to_be_visible()
+    await policy_set.click()
+    details = page.get_by_role("dialog", name="Policy set: kube-reader")
+    await expect(details).to_be_visible()
+    assert await details.evaluate("el => el.scrollWidth <= el.clientWidth")
+    await view.capture(target=details)
 
 
 @DESKTOP_AND_MOBILE
@@ -859,14 +842,14 @@ async def test_connections_settings_modal_connections(view: VisualPage, app: Age
 
 
 @DESKTOP_AND_MOBILE
-async def test_connection_sa_rebind_confirmation(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_connection_identity_rebind_confirmation(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/")
     await view.check(context="fixture ready")
     page = view.page
     await _open_settings(page)
-    picker = page.get_by_role("combobox", name="Service account for Claude desktop")
+    picker = page.get_by_role("combobox", name="Identity for Claude desktop")
     await picker.click()
-    await page.get_by_role("option", name="agentplane-visual/operator-assistant").click()
+    await page.get_by_role("option", name="operator-assistant · UID", exact=False).click()
     await page.get_by_role("button", name="Apply").click()
     confirm = page.get_by_role("button", name="Confirm change")
     await expect(confirm).to_be_visible()
@@ -890,7 +873,7 @@ async def test_connection_unlink_confirmation(view: VisualPage, app: AgentplaneF
     await row.get_by_role("button", name="Unlink", exact=True).click()
     confirm = row.get_by_role("button", name="Confirm unlink")
     await expect(confirm).to_be_visible()
-    await expect(row.get_by_text("Already claimed executions are not stopped", exact=False)).to_be_visible()
+    await expect(row.get_by_text("Work already claimed will continue", exact=False)).to_be_visible()
     await expect(row.get_by_role("button", name="Unlink", exact=True)).to_have_count(0)
     if page.viewport_size and page.viewport_size["width"] < 600:
         assert await page.locator(".mantine-Modal-content").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -924,17 +907,6 @@ async def test_oauth_clients_update_while_settings_stays_open(view: VisualPage, 
     await view.capture(name="oauth_clients_live_rename")
 
 
-@MOBILE_ONLY
-async def test_connections_settings_modal_connections_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/")
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_settings(page)
-    await expect(page.locator("[data-connection-id]").first).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(target=view.page.locator("#app"))
-
-
 @pytest_asyncio.fixture(loop_scope="session")
 async def reconnect_review(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     """The consent page with an existing Connection picked for reconnecting."""
@@ -956,6 +928,8 @@ async def _open_history_receipts(page: Page) -> None:
     for control in await page.get_by_role("button", name="Receipt details", exact=True).all():
         if await control.get_attribute("aria-expanded") == "false":
             await control.click()
+    # Later scrolling moves content under the clicked spot; whether it then shows hover is timing.
+    await page.mouse.move(0, 0)
 
 
 @DESKTOP_AND_MOBILE
@@ -978,9 +952,10 @@ async def test_action_history_receipt(view: VisualPage, app: AgentplaneFixture) 
     await app.set_flag(Flag.PENDING_ACTIONS)
     await app.mount_app("/actions")
     await _open_history_receipts(view.page)
-    await view.page.wait_for_selector(".agentplane-disclosure-summary", state="attached")
+    await view.page.wait_for_selector(".ui-disclosure-summary", state="attached")
     await view.page.wait_for_selector('img[src^="data:image/"]', state="attached")
     await view.check(context="fixture ready")
+    await _mount_code_blocks(view.page)
     page = view.page
     receipt = page.get_by_text("list the test backup archive", exact=True)
     await _focus(page, receipt)
@@ -1002,13 +977,13 @@ async def test_gmail_draft_history_keeps_request_and_result_together(view: Visua
     )
     await _in_viewport(card)
     await view.check(context="Gmail draft compact history card")
-    await view.capture("gmail_draft_history_compact", target=card)
+    await view.capture("compact", target=card)
 
     await _open_history_receipts(page)
     await expect(page.get_by_text("prepare the release email", exact=True)).to_be_visible()
     await expect(page.get_by_role("link", name="Release notes", exact=True)).to_be_visible()
     await expect(page.get_by_text("Please review it before sending.", exact=True)).to_be_visible()
-    await expect(page.get_by_role("link", name="Reply in Gmail thread")).to_be_visible()
+    await expect(card.locator('a[href="https://mail.google.com/mail/u/0/#all/release-thread-123"]')).to_be_visible()
     await expect(page.get_by_text("Result", exact=True)).to_have_count(0)
     await view.check(context="Gmail draft request and result rendered")
     await view.capture(target=page.locator("#app"))
@@ -1019,9 +994,10 @@ async def test_action_history_diagram(view: VisualPage, app: AgentplaneFixture) 
     await app.set_flag(Flag.PENDING_ACTIONS)
     await app.mount_app("/actions")
     await _open_history_receipts(view.page)
-    await view.page.wait_for_selector(".agentplane-disclosure-summary", state="attached")
+    await view.page.wait_for_selector(".ui-disclosure-summary", state="attached")
     await view.page.wait_for_selector('img[src^="data:image/"]', state="attached")
     await view.check(context="fixture ready")
+    await _mount_code_blocks(view.page)
     page = view.page
     image = page.locator('img[src^="data:image/"]').first
     await _focus(page, image)
@@ -1056,8 +1032,8 @@ async def test_action_history_automatic_paging(view: VisualPage, app: Agentplane
     await expect(result_sections).to_have_count(1)
     result_section = result_sections.first
     await result_section.scroll_into_view_if_needed()
-    await expect(result_section.locator(".agentplane-code-block-placeholder")).to_have_count(0)
-    await expect(result_section.locator(".agentplane-code-block-container .cm-editor")).to_be_visible()
+    await expect(result_section.locator(".ui-code-block-placeholder")).to_have_count(0)
+    await expect(result_section.locator(".ui-code-block-container .cm-editor")).to_be_visible()
     await wait_for_stable(page)
     await _focus(page, page.get_by_text("End of action history.", exact=True))
     await view.capture(target=page.locator("#app"))
@@ -1072,6 +1048,36 @@ async def test_mcp_servers_linked_and_expired(view: VisualPage, app: AgentplaneF
     await _in_viewport(page.locator('[data-mcp-server="linkage:example_docs"]').get_by_text("linked", exact=True))
     await _in_viewport(page.locator('[data-mcp-server="linkage:example_cluster"]').get_by_text("expired", exact=True))
     await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
+async def test_mcp_servers_schema_warning(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/mcp-servers")
+    row = view.page.locator('[data-mcp-server="group:example_notes"]')
+    await expect(row.get_by_text("Some tool arguments are not validated")).to_be_visible()
+    await row.scroll_into_view_if_needed()
+    await view.capture(target=row)
+
+
+async def test_mcp_servers_unknown_linkage_status(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.UNKNOWN_MCP_STATUS)
+    await app.mount_app("/mcp-servers")
+    page = view.page
+    row = page.locator('[data-mcp-server="linkage:example_future"]')
+    await expect(row.get_by_text("OAuth link", exact=True)).to_be_visible()
+    await expect(row.get_by_text("Connection", exact=True)).to_be_visible()
+    await expect(row.get_by_text("unknown (91)", exact=True)).to_have_count(2)
+    await expect(row.get_by_text("unknown refresh action (91)", exact=False)).to_be_visible()
+    await view.check(context="unknown MCP linkage and health are rendered")
+    await row.scroll_into_view_if_needed()
+    await _in_viewport(row)
+    await view.capture(name="mcp_unknown_linkage_and_health", target=row)
+
+    reason_row = page.locator('[data-mcp-server="group:example_future_reason"]')
+    await expect(reason_row.get_by_text("unknown (92)", exact=True)).to_be_visible()
+    await reason_row.scroll_into_view_if_needed()
+    await _in_viewport(reason_row)
+    await view.capture(name="mcp_unknown_health_reason", target=reason_row)
 
 
 async def test_mcp_servers_linkage_and_health_update_while_open(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -1157,6 +1163,14 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
 @DESKTOP_AND_MOBILE
 async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes?preset=test-coder")
+    await expect(view.page.get_by_role("combobox", name="Launch preset")).to_be_visible()
+    await expect(view.page.get_by_role("combobox", name="Runtime template")).to_be_visible()
+    await expect(
+        view.page.get_by_text(
+            "Fills the runtime template, policy sets, inbox tags, and bootstrap below; session defaults stay in app configuration"
+        )
+    ).to_be_visible()
+    await expect(view.page.get_by_text("The Pod or VM shape this Sandbox runs on")).to_be_visible()
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-pr-failed-jobs")', state="attached")
     await expect(view.page.locator(".mantine-Pill-root")).to_have_count(14)
     headers = view.page.locator("thead tr th")
@@ -1170,30 +1184,39 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=policy&rules=ready-sandbox-github-public")
-    await view.check(context="fixture ready")
-    page = view.page
-    await page.get_by_role("button", name="Grant policy sets", exact=True).click()
-    await _open_select(page, label="Policy sets", available="pypi")
-    await page.get_by_role("option", name=re.compile("pypi")).click()
-    await expect(page.locator(".mantine-Pill-root", has_text="pypi")).to_be_visible()
-    await expect(page.get_by_role("option", name=re.compile("github-public"))).to_be_visible()
-    await expect(page.get_by_role("option", name=re.compile("pypi"))).to_have_count(0)
-    await page.mouse.move(0, 0)
-    await expect(page.get_by_role("tooltip")).to_have_count(0)
-    await wait_for_stable(page)
+async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.mount_app("/sandboxes?preset=test-coder")
+    await view.page.get_by_role("combobox", name="Identity name", exact=True).fill("referenced")
+    await view.page.get_by_role("option", name="referenced-identity", exact=True).click()
+    await expect(view.page.get_by_role("combobox", name="Policy sets")).to_have_count(0)
+    await expect(view.page.get_by_role("textbox", name="Name", exact=True)).to_have_attribute(
+        "placeholder", "test-coder-1"
+    )
     await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_action_history_filter(view: VisualPage, app: AgentplaneFixture, capture_name: str) -> None:
+async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
+    await expect(view.page.get_by_role("link", name="Manage Identity bindings")).to_be_visible()
+    await expect(view.page.get_by_text("github: create_issue", exact=True)).to_be_visible()
+    await view.capture("sandbox_identity", target=view.page.locator("#app"))
+    await view.page.get_by_role("link", name="Manage Identity bindings").click()
+    await expect(view.page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
+    await expect(view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")).to_be_visible()
+    # test_identity_bindings captures the destination on both viewports.
+    await view.check(context="Manage Identity bindings opened the Bindings tab")
+
+
+@DESKTOP_AND_MOBILE
+async def test_action_history_filter(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PENDING_ACTIONS)
     await app.mount_app("/actions")
     page = view.page
     filtered = page.get_by_role("radio", name="Not auto-allowed", exact=True)
     all_actions = page.get_by_role("radio", name="All actions", exact=True)
-    auto_allowed = page.get_by_text("search ducktape for auto_allow", exact=True)
+    auto_allowed = page.get_by_text("search test-repository for auto_allow", exact=True)
     await expect(filtered).to_be_checked()
     await expect(page.get_by_text("list the test backup archive", exact=True)).to_be_visible()
     await expect(auto_allowed).to_have_count(0)
@@ -1203,198 +1226,9 @@ async def test_action_history_filter(view: VisualPage, app: AgentplaneFixture, c
     await expect(all_actions).to_be_checked()
     await expect(auto_allowed).to_be_visible()
     await _focus(page, page.get_by_text("All actions", exact=True))
-    await view.capture(f"{capture_name}-all-actions")
+    await view.capture("all-actions")
     await page.get_by_text("Not auto-allowed", exact=True).click()
     await expect(auto_allowed).to_have_count(0)
-
-
-@DESKTOP_AND_MOBILE
-@pytest.mark.parametrize("kind", ["text", "json", "email", "manifest"])
-async def test_long_action_text(view: VisualPage, app: AgentplaneFixture, capture_name: str, kind: str) -> None:
-    text = "\n".join(f"Long action content line {index + 1}" for index in range(48))
-    group, name = "example_docs", "long_text"
-    arguments: dict[str, object] = {"lines": text.splitlines()}
-    result: object = {"content": [{"type": "text", "text": text}]}
-    if kind == "json":
-        result = {"content": [], "structuredContent": {"lines": text.splitlines()}}
-    elif kind == "email":
-        group, name = "gmail", "drafts_create"
-        arguments = {"to": ["reader@example.com"], "subject": "Long email body", "body": text}
-        result = {"content": [], "structuredContent": {"id": "long-draft"}}
-    elif kind == "manifest":
-        group, name = "kubernetes_admin", "resources_create_or_update"
-        arguments = {
-            "resource": "apiVersion: v1\nkind: ConfigMap\ndata:\n"
-            + "\n".join(f"  line{index}: Long manifest content" for index in range(48))
-        }
-        result = {"content": []}
-    await app.show_action_receipt(group, name, arguments, result)
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.get_by_text("Long action text", exact=True)).to_be_visible()
-    if kind == "json":
-        await expect(page.get_by_text("Structured content", exact=True)).to_be_visible()
-    elif kind == "manifest":
-        await expect(page.get_by_text("Apply ConfigMap", exact=True)).to_be_visible()
-
-    if kind in {"text", "json"}:
-        block = page.get_by_test_id("action-execution-outcome").locator(".agentplane-clamped-block")
-        expand_label: str | re.Pattern[str] = "Show more"
-        collapse_label: str | re.Pattern[str] = "Payload"
-    elif kind == "email":
-        block = page.locator(".agentplane-clamped-block:has([data-operation-heading])").filter(has_text="Message body")
-        expand_label = "Show more"
-        collapse_label = "Message body"
-    else:
-        block = page.locator(".agentplane-clamped-block:has([data-operation-heading])").filter(has_text="Manifest")
-        expand_label = re.compile(r"Show all \d+ lines")
-        collapse_label = re.compile(r"^Manifest(?:$| ·)")
-    await expect(block).to_have_count(1)
-    await expect(block).to_be_visible()
-    await expect(block.locator('[data-clamped="true"]')).to_be_visible()
-    await _focus(page, block)
-    await view.capture()
-    await block.get_by_role("button", name=expand_label, exact=isinstance(expand_label, str)).click()
-    await expect(block).to_have_attribute("data-expanded", "true")
-    await expect(block.locator('[data-clamped="true"]')).to_have_count(0)
-    await view.capture(f"{capture_name}-expanded")
-    await block.get_by_role("button", name=collapse_label, exact=isinstance(collapse_label, str)).click()
-    await expect(block).to_have_attribute("data-expanded", "false")
-    if kind == "email":
-        await _open_raw_switches(page)
-        await expect(page.get_by_text("Exact arguments", exact=True)).to_be_visible()
-        await expect(page.locator('[data-clamped="true"]').first).to_be_visible()
-        await view.capture(f"{capture_name}-raw")
-
-
-@DESKTOP_AND_MOBILE
-async def test_kubernetes_applied_manifest_receipt(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.show_action_receipt(
-        "kubernetes_admin",
-        "resources_create_or_update",
-        {
-            "resource": "{apiVersion: v1, kind: ConfigMap, metadata: {name: settings, namespace: apps}, data: {mode: safe}}"
-        },
-        {
-            "content": [
-                {
-                    "type": "text",
-                    "text": "- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: settings\n    namespace: apps\n  data:\n    mode: safe\n- apiVersion: v1\n  kind: Secret\n  metadata:\n    name: token\n    namespace: apps\n",
-                }
-            ],
-            "isError": False,
-        },
-    )
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.get_by_text("Apply ConfigMap apps/settings", exact=True)).to_be_visible()
-    await expect(page.locator('[data-operation-heading="Manifest · ConfigMap apps/settings"]:visible')).to_be_visible()
-    await expect(
-        page.locator('[data-operation-heading="Resource 1 · ConfigMap apps/settings"]:visible')
-    ).to_be_visible()
-    await expect(page.locator('[data-operation-heading="Resource 2 · Secret apps/token"]:visible')).to_be_visible()
-    await expect(page.locator(".cm-editor").first).to_be_visible()
-    await view.check(context="Kubernetes apply summary with formatted manifest and returned resources")
-    await view.capture(target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_kubernetes_yaml_result_receipt(view: VisualPage, app: AgentplaneFixture) -> None:
-    resource = {
-        "apiVersion": "v1",
-        "kind": "ConfigMap",
-        "metadata": {"name": "settings", "namespace": "apps"},
-        "data": {"mode": "safe"},
-    }
-    await app.show_action_receipt(
-        "kubernetes_admin",
-        "resources_get",
-        {"apiVersion": "v1", "kind": "ConfigMap", "name": "settings", "namespace": "apps"},
-        {
-            "content": [
-                {
-                    "type": "text",
-                    "text": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n  namespace: apps\ndata:\n  mode: safe",
-                }
-            ],
-            "structuredContent": resource,
-            "isError": False,
-        },
-    )
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.locator('[data-operation-heading="Resource · ConfigMap apps/settings"]:visible')).to_be_visible()
-    await expect(page.get_by_text("Structured content", exact=True)).to_have_count(0)
-    await view.check(context="Kubernetes YAML and its equivalent structured result shown once")
-    await view.capture(target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_kubernetes_delete_success_receipt(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.show_action_receipt(
-        "kubernetes_admin",
-        "resources_delete",
-        {"apiVersion": "v1", "kind": "Pod", "name": "web-0", "namespace": "apps"},
-        {"content": [{"type": "text", "text": "Resource deleted successfully"}], "isError": False},
-    )
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.get_by_text("Delete Pod apps/web-0", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Deletion accepted", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Result", exact=True)).to_have_count(0)
-    await view.check(context="successful Kubernetes delete shown beside its target")
-    await view.capture(target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_kubernetes_pods_delete_success_receipt(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.show_action_receipt(
-        "kubernetes_admin",
-        "pods_delete",
-        {"name": "web-0", "namespace": "apps"},
-        {"content": [{"type": "text", "text": "Pod deleted successfully"}], "isError": False},
-    )
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.get_by_text("Delete Pod apps/web-0", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Deletion accepted", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Result", exact=True)).to_have_count(0)
-    await expect(page.get_by_text("Exact arguments", exact=True)).to_have_count(0)
-    await view.check(context="successful pod deletion shown as an accepted request")
-    await view.capture(target=page.locator("#app"), name=f"pods_delete_pretty_{viewport.width}")
-
-    await _open_raw_switches(page)
-    await expect(page.get_by_text("Exact arguments", exact=True)).to_be_visible()
-    await expect(page.get_by_text('"name": "web-0"', exact=False)).to_be_visible()
-    await expect(page.get_by_text('"Pod deleted successfully"', exact=False)).to_be_visible()
-    await view.capture(target=page.locator("#app"), name=f"pods_delete_raw_{viewport.width}")
-
-
-@DESKTOP_AND_MOBILE
-async def test_kubernetes_pods_delete_error_receipt(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.show_action_receipt(
-        "kubernetes_admin",
-        "pods_delete",
-        {"name": "web-0", "namespace": "apps"},
-        {"content": [{"type": "text", "text": "Pod deleted successfully"}], "isError": True},
-    )
-    await app.mount_app("/actions")
-    await _open_history_receipts(view.page)
-    page = view.page
-    await expect(page.get_by_text("Delete Pod apps/web-0", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Tool error", exact=True).first).to_be_visible()
-    await expect(page.get_by_text("Deletion accepted", exact=True)).to_have_count(0)
-    await expect(page.get_by_text("Result", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Pod deleted successfully", exact=True)).to_be_visible()
-    await view.check(context="error envelope is retained instead of a success receipt")
-    await view.capture(target=page.locator("#app"))
 
 
 if __name__ == "__main__":

@@ -9,11 +9,17 @@
 let
   cfg = config.ducktape.activitywatch;
   toTOML = (pkgs.formats.toml { }).generate;
+  serverUnit = "activitywatch-server.service";
+  systemctl = "${pkgs.systemd}/bin/systemctl --user";
+  probeBuckets = ''
+    ${pkgs.curl}/bin/curl -q --noproxy '*' --silent --max-time 2 --output /dev/null \
+      --write-out '%{http_code}' http://127.0.0.1:${toString cfg.sync.localPort}/api/0/buckets/
+  '';
   serverReadyScript = pkgs.writeShellScript "activitywatch-server-ready" ''
     set -eu
 
     for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
-      if ${pkgs.curl}/bin/curl -fsS http://127.0.0.1:${toString cfg.sync.localPort}/api/0/info >/dev/null; then
+      if status=$(${probeBuckets}) && [ "$status" = 200 ]; then
         exit 0
       fi
       ${pkgs.coreutils}/bin/sleep 1
@@ -21,6 +27,35 @@ let
 
     echo "ActivityWatch server did not become ready on 127.0.0.1:${toString cfg.sync.localPort}" >&2
     exit 1
+  '';
+  serverHealthScript = pkgs.writeShellScript "activitywatch-server-health" ''
+    set -eu
+
+    ${systemctl} is-active --quiet ${serverUnit} || exit 0
+    # aw-server-rust returns 503 on this route when the datastore lock is poisoned.
+    # Connection errors and timeouts can also happen while a healthy server is busy.
+    for attempt in 1 2; do
+      if ! status=$(${probeBuckets}) || [ "$status" != 503 ]; then
+        exit 0
+      fi
+      if [ "$attempt" = 1 ]; then
+        ${pkgs.coreutils}/bin/sleep 5
+      fi
+    done
+
+    # Use the filesystem where aw-server-rust stores SQLite and its journal.
+    dataDir="''${XDG_DATA_HOME:-$HOME/.local/share}/activitywatch/aw-server-rust"
+    space=$(${pkgs.coreutils}/bin/stat --file-system --format '%a %d %c' "$dataDir")
+    read -r blocks inodes total_inodes <<< "$space"
+    if [ "$blocks" = 0 ] || { [ "$total_inodes" != 0 ] && [ "$inodes" = 0 ]; }; then
+      echo "ActivityWatch bucket reads returned HTTP 503; waiting for free space in $dataDir" >&2
+      exit 0
+    fi
+
+    echo "ActivityWatch bucket reads repeatedly returned HTTP 503; recycling the server process" >&2
+    # Let systemd's automatic restart bring back the server without an explicit
+    # stop job.
+    exec ${systemctl} kill --kill-whom=main --signal=SIGTERM ${serverUnit}
   '';
 in
 {
@@ -48,30 +83,23 @@ in
 
       dest = {
         url = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          description = ''
-            Base URL of the central aw-server to import into. When set, a timer
-            runs the instance-to-instance importer (aw-importer), reading this
-            host's local aw-server and folding its buckets into
-            `<device>::<bucket>` on the central one. null disables the importer.
-          '';
+          type = lib.types.str;
+          default = "https://activitywatch-write.allegedly.works";
+          description = "Base URL of the central aw-server's bearer-gated write route that the importer (aw-importer) pushes into.";
         };
 
         device = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          description = "Provenance id this host's buckets are namespaced under on the central server.";
+          type = lib.types.str;
+          description = "Provenance id this host's buckets are namespaced under on the central server (`<device>::<bucket>`).";
         };
 
         tokenSopsFile = lib.mkOption {
-          type = lib.types.nullOr lib.types.path;
-          default = null;
+          type = lib.types.path;
+          default = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
           description = ''
             SOPS file holding the central write token under `stringData/token`.
-            Decrypted to AW_DEST_TOKEN for the importer. The shared dual-recipient
-            Secret (cluster + desktops) is
-            cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml.
+            Decrypted to AW_DEST_TOKEN for the importer. The default is the shared
+            dual-recipient Secret (cluster + desktops).
           '';
         };
       };
@@ -116,6 +144,8 @@ in
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
+            # The local server also pulls this unit in on start, even if no one is logged in graphically.
+            ExecCondition = "${pkgs.systemd}/bin/systemctl --user --quiet is-active graphical-session.target";
             ExecStart = "${pkgs.awatcher}/bin/awatcher";
             # awatcher exits 0 (not a failure) when the focused-window-d-bus extension
             # isn't loaded yet (e.g. shell started before the install).
@@ -125,7 +155,11 @@ in
             RestartSec = 5;
           };
           Install = {
-            WantedBy = [ "graphical-session.target" ];
+            # Requires stops the watcher when the server stops. Want it again when the server starts.
+            WantedBy = [
+              "graphical-session.target"
+              "activitywatch-server.service"
+            ];
           };
         };
 
@@ -143,7 +177,10 @@ in
             Restart = "on-failure";
             RestartSec = 5;
           };
-          Install.WantedBy = [ "default.target" ];
+          Install.WantedBy = [
+            "default.target"
+            "activitywatch-server.service"
+          ];
         };
 
         xdg.configFile."activitywatch/aw-client/aw-client.toml".source = toTOML "aw-client.toml" {
@@ -158,20 +195,41 @@ in
           Service = {
             ExecStart = "${pkgs.activitywatch}/bin/aw-server --host 127.0.0.1 --port ${toString cfg.sync.localPort}";
             ExecStartPost = serverReadyScript;
-            Restart = "on-failure";
+            Restart = "always";
+            # Keep watchers running while the server recovers.
+            RestartMode = "direct";
             RestartSec = 5;
+            RestartSteps = 5;
+            RestartMaxDelaySec = "5min";
             TimeoutStartSec = 45;
           };
           Install.WantedBy = [ "default.target" ];
+        };
+
+        systemd.user.services.activitywatch-server-health = {
+          Unit.Description = "Recover ActivityWatch after datastore failure";
+          Service = {
+            Type = "oneshot";
+            ExecStart = serverHealthScript;
+          };
+        };
+
+        systemd.user.timers.activitywatch-server-health = {
+          Unit.Description = "Check local ActivityWatch datastore health";
+          Timer = {
+            OnActiveSec = "1min";
+            OnUnitInactiveSec = "1min";
+            AccuracySec = "5s";
+          };
+          Install.WantedBy = [ "timers.target" ];
         };
 
       })
 
       # Importer transport: read this host's local aw-server and fold its buckets
       # into the central one over the bearer-gated write route. Replaces the retired
-      # aw-sync push; active only where a dest.url is set (so only those hosts pull in
-      # the aw-importer artifact).
-      (lib.mkIf (cfg.sync.enable && cfg.sync.dest.url != null) (
+      # aw-sync push.
+      (lib.mkIf cfg.sync.enable (
         let
           importScript = pkgs.writeShellScript "activitywatch-import" ''
             set -eu
@@ -184,13 +242,6 @@ in
           '';
         in
         {
-          assertions = [
-            {
-              assertion = cfg.sync.dest.device != null && cfg.sync.dest.tokenSopsFile != null;
-              message = "ducktape.activitywatch.sync.dest.url needs dest.device and dest.tokenSopsFile set too.";
-            }
-          ];
-
           sops.secrets.aw_dest_token = {
             sopsFile = cfg.sync.dest.tokenSopsFile;
             key = "stringData/token";

@@ -8,7 +8,7 @@ import pytest
 import pytest_bazel
 import respx
 
-from grocy_mcp.client import GrocyClient, Resolved, ResolvedQU
+from grocy_mcp.client import GrocyClient, ResolvedQU
 from grocy_mcp.grocy_types import EntityType
 
 BASE_URL = "http://grocy.test/api"
@@ -60,17 +60,21 @@ async def grocy_client(mock_router: respx.MockRouter) -> AsyncIterator[GrocyClie
         yield client
 
 
-# -- Product resolution ----------------------------------------------------
-
-
-async def test_resolve_product_by_id(grocy_client: GrocyClient) -> None:
-    result = await grocy_client.resolve_entity(EntityType.PRODUCT, 1)
-    assert result == Resolved(id=1, name="Rice")
-
-
-async def test_resolve_product_by_name_case_insensitive(grocy_client: GrocyClient) -> None:
-    result = await grocy_client.resolve_entity(EntityType.PRODUCT, "rice")
-    assert result == Resolved(id=1, name="Rice")
+@pytest.mark.parametrize(
+    ("entity_type", "ref", "expected"),
+    [
+        (EntityType.PRODUCT, 1, PRODUCTS[0]),
+        (EntityType.PRODUCT, "rice", PRODUCTS[0]),
+        (EntityType.LOCATION, "Fridge", LOCATIONS[1]),
+        (EntityType.QUANTITY_UNIT, "Kilogram", QUS[1]),
+        (EntityType.QUANTITY_UNIT, 5, QUS[2]),
+    ],
+    ids=["product-id", "product-name-case-insensitive", "location-name", "qu-name", "qu-id"],
+)
+async def test_resolve_entity(
+    grocy_client: GrocyClient, entity_type: EntityType, ref: int | str, expected: dict[str, object]
+) -> None:
+    assert await grocy_client.resolve_entity(entity_type, ref) == expected
 
 
 async def test_resolve_product_unknown_id(grocy_client: GrocyClient) -> None:
@@ -88,62 +92,40 @@ async def test_resolve_product_unknown_name_suggests_similar(grocy_client: Grocy
     assert "Milk" not in str(exc_info.value)
 
 
-# -- Location resolution ---------------------------------------------------
-
-
-async def test_resolve_location_by_name(grocy_client: GrocyClient) -> None:
-    result = await grocy_client.resolve_entity(EntityType.LOCATION, "Fridge")
-    assert result == Resolved(id=2, name="Fridge")
-
-
 async def test_resolve_location_unknown(grocy_client: GrocyClient) -> None:
     with pytest.raises(ValueError, match="Garage"):
         await grocy_client.resolve_entity(EntityType.LOCATION, "Garage")
 
 
-# -- QU resolution ---------------------------------------------------------
-
-
-async def test_resolve_qu_by_name(grocy_client: GrocyClient) -> None:
-    result = await grocy_client.resolve_entity(EntityType.QUANTITY_UNIT, "Kilogram")
-    assert result == Resolved(id=3, name="Kilogram")
-
-
-async def test_resolve_qu_by_id(grocy_client: GrocyClient) -> None:
-    result = await grocy_client.resolve_entity(EntityType.QUANTITY_UNIT, 5)
-    assert result == Resolved(id=5, name="Liter")
-
-
-# -- QU for product: global conversion -------------------------------------
-
-
 async def test_qu_for_product_global_conversion(grocy_client: GrocyClient) -> None:
     """Crate -> Kilogram has a global conversion (factor 24). Works for Rice."""
-    result = await grocy_client.resolve_qu_for_product("Crate", product_id=1)
-    assert result == ResolvedQU(id=7, name="Crate", stock_qu_id=3, stock_qu_name="Kilogram", conversion_factor=24.0)
-
-
-# -- QU for product: product-specific conversion ----------------------------
+    result = await grocy_client.resolve_qu_for_product("Crate", PRODUCTS[0])
+    assert result == ResolvedQU(name="Crate", stock_qu_name="Kilogram", conversion_factor=24.0)
 
 
 async def test_qu_for_product_specific_conversion(grocy_client: GrocyClient) -> None:
     """Liter -> Kilogram has a product-specific conversion for Rice (factor 0.8)."""
-    result = await grocy_client.resolve_qu_for_product("Liter", product_id=1)
-    assert result == ResolvedQU(id=5, name="Liter", stock_qu_id=3, stock_qu_name="Kilogram", conversion_factor=0.8)
-
-
-# -- QU for product: no conversion -----------------------------------------
+    result = await grocy_client.resolve_qu_for_product("Liter", PRODUCTS[0])
+    assert result == ResolvedQU(name="Liter", stock_qu_name="Kilogram", conversion_factor=0.8)
 
 
 async def test_qu_for_product_no_conversion(grocy_client: GrocyClient) -> None:
     """Milk's stock QU is Liter (id=5). Piece has no conversion to Liter."""
     with pytest.raises(ValueError, match="Piece") as exc_info:
-        await grocy_client.resolve_qu_for_product("Piece", product_id=2)
+        await grocy_client.resolve_qu_for_product("Piece", PRODUCTS[1])
     assert "Liter" in str(exc_info.value)
     assert "Milk" in str(exc_info.value)
 
 
-# -- QU for product: product-specific overrides global ----------------------
+async def test_qu_conversion_suggestions_use_the_same_unit_listing(
+    grocy_client: GrocyClient, mock_router: respx.Router
+) -> None:
+    units_route = mock_router.get("/objects/quantity_units").respond(json=QUS)
+
+    with pytest.raises(ValueError, match=r"one of: \['Crate', 'Liter'\]"):
+        await grocy_client.resolve_qu_for_product("Piece", PRODUCTS[0])
+
+    assert units_route.calls.call_count == 1
 
 
 async def test_product_specific_conversion_overrides_global(httpx2_mock: respx.Router) -> None:
@@ -155,33 +137,20 @@ async def test_product_specific_conversion_overrides_global(httpx2_mock: respx.R
     ]
 
     router = httpx2_mock
-    router.get("/objects/products").respond(json=PRODUCTS)
     router.get("/objects/quantity_units").respond(json=QUS)
     router.get("/objects/quantity_unit_conversions_resolved").respond(json=conversions_with_global)
 
     async with GrocyClient(base_url=BASE_URL) as client:
         # Should use product-specific factor (0.8), not global (1.0)
-        result = await client.resolve_qu_for_product("Liter", product_id=1)
+        result = await client.resolve_qu_for_product("Liter", PRODUCTS[0])
     assert result.conversion_factor == 0.8
 
 
-# -- Name lookups ----------------------------------------------------------
-
-
-async def test_product_name_lookup(grocy_client: GrocyClient) -> None:
-    assert await grocy_client.entity_name(EntityType.PRODUCT, 1) == "Rice"
-    assert await grocy_client.entity_name(EntityType.PRODUCT, 999) == "id=999"
-
-
-async def test_location_name_lookup(grocy_client: GrocyClient) -> None:
-    assert await grocy_client.entity_name(EntityType.LOCATION, 2) == "Fridge"
-
-
-async def test_qu_name_lookup(grocy_client: GrocyClient) -> None:
-    assert await grocy_client.entity_name(EntityType.QUANTITY_UNIT, 3) == "Kilogram"
-
-
-# -- Freshness -------------------------------------------------------------
+async def test_implicit_stock_unit_keeps_missing_unit_id(grocy_client: GrocyClient) -> None:
+    product = {**PRODUCTS[0], "qu_id_stock": 99}
+    assert await grocy_client.resolve_qu_for_product(None, product) == ResolvedQU(
+        name="id=99", stock_qu_name=None, conversion_factor=1.0
+    )
 
 
 async def test_entity_operations_fetch_fresh_per_call(httpx2_mock: respx.Router) -> None:

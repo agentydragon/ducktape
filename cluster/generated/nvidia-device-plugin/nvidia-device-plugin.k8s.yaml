@@ -30,7 +30,7 @@ spec:
         kind: HelmRepository
         name: nvidia
         namespace: nvidia-device-plugin
-      version: 0.20.0
+      version: 0.20.2
   install:
     remediation:
       retries: 3

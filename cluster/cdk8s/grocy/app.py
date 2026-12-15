@@ -14,6 +14,8 @@ from pathlib import Path
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 from volsync_replicationdestination_crds.backube.volsync import (
+    ReplicationDestination,
+    ReplicationDestinationSpec,
     ReplicationDestinationSpecRsyncTls,
     ReplicationDestinationSpecRsyncTlsCopyMethod,
     ReplicationDestinationSpecRsyncTlsMoverAffinity,
@@ -32,21 +34,21 @@ from volsync_replicationsource_crds.backube.volsync import (
     ReplicationSourceSpecTrigger,
 )
 
-from cluster.cdk8s import cilium, namespaces, node_scheduling
+from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.authentik import app as authentik  # `app` is the cdk8s App parameter here
-from cluster.cdk8s.flux import kustomize_kustomization
-from cluster.cdk8s.generation import write_charts, write_yaml
+from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.flux import write_kustomization
+from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.volsync.replication_destination import ReplicationDestination
 from cluster.cdk8s.providers.volsync.replication_source import ReplicationSource
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
+from cluster.cdk8s.volume_claim import volume_claim
 
 _NAME = "grocy"
-_LABELS = {"app.kubernetes.io/name": _NAME}
 _IMAGE = "lscr.io/linuxserver/grocy:v4.6.0-ls318"
 _CONFIG_CLAIM = "grocy-config-piraeus"
-_BACKUP = "grocy-config-ovh-backup"
+_BACKUP = "grocy-config-piraeus-backup"
 _HTTP = Port(name="http", number=80)
 # grocy/mcp.py and grocy/user_perms.py render one of theirs per household too.
 HOUSEHOLDS = ("sf", "vallejo")
@@ -61,7 +63,7 @@ def output_dir(household: str) -> str:
 
 
 def service(household: str) -> ServiceRef:
-    return ServiceRef(name=_NAME, port=_HTTP, pods=Pods(namespace=f"grocy-{household}", labels=tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=f"grocy-{household}", name=_NAME, port=_HTTP)
 
 
 def hostname(household: str) -> str:
@@ -82,18 +84,20 @@ def _from_namespace_pod(namespace: str, pod_labels: dict[str, str]) -> k8s.Netwo
     )
 
 
-def _server(chart: Chart, namespace: str) -> None:
+def _server(chart: Chart, endpoint: ServiceRef) -> None:
+    namespace = endpoint.pods.namespace
+    labels = endpoint.pods.selector
     login_probe = k8s.HttpGetAction(path="/login", port=k8s.IntOrString.from_number(_HTTP.number))
     k8s.KubeDeployment(
         chart,
         "deployment",
-        metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace, labels=_LABELS),
+        metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace, labels=labels),
         spec=k8s.DeploymentSpec(
             replicas=1,
-            selector=k8s.LabelSelector(match_labels=_LABELS),
+            selector=k8s.LabelSelector(match_labels=labels),
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=_LABELS),
+                metadata=k8s.ObjectMeta(labels=labels),
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
@@ -101,7 +105,7 @@ def _server(chart: Chart, namespace: str) -> None:
                         k8s.Container(
                             name=_NAME,
                             image=_IMAGE,
-                            ports=[_HTTP.k8s_container_port()],
+                            ports=[endpoint.k8s_container_port()],
                             env=[
                                 k8s.EnvVar(name="PUID", value="1000"),
                                 k8s.EnvVar(name="PGID", value="1000"),
@@ -129,15 +133,8 @@ def _server(chart: Chart, namespace: str) -> None:
                                     )
                                 )
                             ),
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("500m"),
-                                    "memory": k8s.Quantity.from_string("512Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="50m", memory="128Mi", cpu_limit="500m", memory_limit="512Mi"
                             ),
                             liveness_probe=k8s.Probe(http_get=login_probe, initial_delay_seconds=30, period_seconds=10),
                             readiness_probe=k8s.Probe(http_get=login_probe, initial_delay_seconds=10, period_seconds=5),
@@ -160,7 +157,7 @@ def _server(chart: Chart, namespace: str) -> None:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=_NAME, namespace=namespace),
-        spec=k8s.ServiceSpec(selector=_LABELS, ports=[_HTTP.k8s_service_port()], type="ClusterIP"),
+        spec=k8s.ServiceSpec(selector=labels, ports=[endpoint.k8s_service_port()], type="ClusterIP"),
     )
     ConfigMap(
         chart,
@@ -188,7 +185,7 @@ def _server(chart: Chart, namespace: str) -> None:
         "networkpolicy",
         metadata=k8s.ObjectMeta(name="grocy-ingress", namespace=namespace),
         spec=k8s.NetworkPolicySpec(
-            pod_selector=k8s.LabelSelector(match_labels=_LABELS),
+            pod_selector=k8s.LabelSelector(match_labels=labels),
             policy_types=["Ingress"],
             ingress=[
                 _from_namespace_pod(authentik.SERVER.pods.namespace, authentik.SERVER.pods.selector),
@@ -212,9 +209,7 @@ def _destination_mover_security_context() -> ReplicationDestinationSpecRsyncTlsM
 
 
 def _destination_mover_affinity() -> ReplicationDestinationSpecRsyncTlsMoverAffinity:
-    """Keeps the destination mover on an OVH node. The backup PVs predate the SeaweedFS
-    StorageClasses' allowedTopologies, so they carry no node affinity of their own and the
-    scheduler would otherwise place the mover on a home node without the SeaweedFS CSI driver."""
+    """The replicated Piraeus SSD class permits attachment only within OVH."""
     return ReplicationDestinationSpecRsyncTlsMoverAffinity(
         node_affinity=ReplicationDestinationSpecRsyncTlsMoverAffinityNodeAffinity(
             required_during_scheduling_ignored_during_execution=ReplicationDestinationSpecRsyncTlsMoverAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecution(
@@ -242,19 +237,18 @@ def _source_mover_security_context() -> ReplicationSourceSpecRsyncTlsMoverSecuri
 
 
 def household_chart(app: App, *, household: str) -> Chart:
-    namespace = service(household).pods.namespace
+    endpoint = service(household)
+    namespace = endpoint.pods.namespace
     chart = Chart(app, namespace, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=namespace, vpa=Vpa.AUTO)
-    _server(chart, namespace)
-    k8s.KubePersistentVolumeClaim(
+    _server(chart, endpoint)
+    volume_claim(
         chart,
         "config-claim",
-        metadata=k8s.ObjectMeta(name=_CONFIG_CLAIM, namespace=namespace),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="piraeus-hdd-local",
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("1Gi")}),
-        ),
+        name=_CONFIG_CLAIM,
+        namespace=namespace,
+        storage_class=piraeus_storage.HDD_LOCAL,
+        size="1Gi",
     )
     k8s.KubeJob(
         chart,
@@ -283,13 +277,7 @@ def household_chart(app: App, *, household: str) -> Chart:
                                 ' $db->query("PRAGMA integrity_check")->fetchColumn(), "\\n";\' | grep -Fx ok\n'
                             ],
                             # php-cli opening one small SQLite database.
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("256Mi")},
-                            ),
+                            resources=container_resources(cpu="10m", memory="64Mi", memory_limit="256Mi"),
                             volume_mounts=[k8s.VolumeMount(name="config", mount_path="/config")],
                         )
                     ],
@@ -303,62 +291,53 @@ def household_chart(app: App, *, household: str) -> Chart:
             ),
         ),
     )
-    # Periodic backup of the Piraeus-backed primary into a SeaweedFS-backed PVC.
-    #
-    # Direction: Piraeus HDD (primary, hot) → seaweedfs-ovh (cold, SeaweedFS replicates
-    # across kimsufi nodes).
-    #
-    # copyMethod: Direct (no VolumeSnapshotClass installed). Mover and live grocy pod both
-    # access the live primary; backups may catch torn SQLite writes occasionally — acceptable
-    # for crash-consistent restore.
-    k8s.KubePersistentVolumeClaim(
-        chart,
-        "backup-claim",
-        metadata=k8s.ObjectMeta(name=_BACKUP, namespace=namespace),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="seaweedfs-ovh",
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("2Gi")}),
-        ),
+    _backup(chart, namespace)
+    return chart
+
+
+def _backup(chart: Chart, namespace: str) -> None:
+    name = _BACKUP
+    # A direct copy of a live SQLite database can capture inconsistent writes.
+    volume_claim(
+        chart, f"{name}-claim", name=name, namespace=namespace, storage_class=piraeus_storage.SSD_REPLICATED, size="2Gi"
     )
     ReplicationDestination(
         chart,
-        "backup-destination",
-        metadata=ApiObjectMetadata(name=_BACKUP, namespace=namespace),
-        rsync_tls=ReplicationDestinationSpecRsyncTls(
-            destination_pvc=_BACKUP,
-            copy_method=ReplicationDestinationSpecRsyncTlsCopyMethod.DIRECT,
-            service_type="ClusterIP",
-            mover_security_context=_destination_mover_security_context(),
-            mover_affinity=_destination_mover_affinity(),
+        f"{name}-destination",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
+        spec=ReplicationDestinationSpec(
+            rsync_tls=ReplicationDestinationSpecRsyncTls(
+                destination_pvc=name,
+                copy_method=ReplicationDestinationSpecRsyncTlsCopyMethod.DIRECT,
+                service_type="ClusterIP",
+                mover_security_context=_destination_mover_security_context(),
+                mover_affinity=_destination_mover_affinity(),
+            )
         ),
     )
     ReplicationSource(
         chart,
-        "backup-source",
-        metadata=ApiObjectMetadata(name=_BACKUP, namespace=namespace),
+        f"{name}-source",
+        metadata=ApiObjectMetadata(name=name, namespace=namespace),
         source_pvc=_CONFIG_CLAIM,
         trigger=ReplicationSourceSpecTrigger(schedule=_BACKUP_SCHEDULE),
         mover=ReplicationSourceSpecRsyncTls(
             copy_method=ReplicationSourceSpecRsyncTlsCopyMethod.DIRECT,
-            key_secret=f"volsync-rsync-tls-{_BACKUP}",
-            address=f"volsync-rsync-tls-dst-{_BACKUP}.{namespace}.svc",
+            key_secret=f"volsync-rsync-tls-{name}",
+            address=f"volsync-rsync-tls-dst-{name}.{namespace}.svc",
             port=8000,
             mover_security_context=_source_mover_security_context(),
         ),
     )
-    return chart
 
 
 def write_manifests(root: Path, household: str, *, mcp_dir: str) -> None:
     """The household's chart, and a `kustomization.yaml` that also includes its MCP server's `mcp_dir`."""
     directory = output_dir(household)
-    write_yaml(
-        root / directory / "kustomization.yaml",
-        kustomize_kustomization(
-            resources=[
-                posixpath.relpath(mcp_dir, directory),
-                write_charts(root, directory, partial(household_chart, household=household)),
-            ]
-        ),
+    write_kustomization(
+        root / directory,
+        resources=[
+            posixpath.relpath(mcp_dir, directory),
+            write_charts(root, directory, partial(household_chart, household=household)),
+        ],
     )

@@ -1,13 +1,21 @@
-package main
+package cli
 
 import (
+	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// rulesWith is the proto-JSON of GET /v1/rules for one rule that carries a credential with these targets.
+// rulesWith is ProtoJSON for one rule that carries a credential with these targets.
 func rulesWith(targets string) string {
 	return fmt.Sprintf(`{"subject":{"namespace":"test-ns","name":"test-sandbox"},"policies":[{"name":"test-policy","rules":[
 		{"hosts":["api.example.test"],"methods":{"values":["GET"]},"credential":{"name":"test-credential","description":"d","placeholder":"agentplane-credential-test-credential","targets":%s}},
@@ -48,20 +56,119 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 			"Authorization: Bearer agentplane-credential-test-credential  or  X-Test-Key: agentplane-credential-test-credential",
 		},
 		{
-			"a method from a newer service is named", `[{"method":"METHOD_FUTURE"}]`,
-			"METHOD_FUTURE agentplane-credential-test-credential (see --json)",
+			"a method from a newer service is named", `[{"method":99}]`,
+			"99 agentplane-credential-test-credential (see --json)",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFake(t, func(w http.ResponseWriter, _ *http.Request, _ seen) {
-				reply(w, 200, rulesWith(tc.targets))
-			})
-			code, stdout, _ := invoke(egressEnv(f.URL), "egress", "rules")
-			want := "subject test-ns/test-sandbox\n" + rule + tc.want + "\n" + openRule
-			if code != 0 || strings.TrimSpace(stdout) != want {
-				t.Errorf("exit %d, stdout %q; want exit 0 and %q", code, stdout, want)
+			rules := &egressrulespb.GetRulesResponse{}
+			if err := protojson.Unmarshal([]byte(rulesWith(tc.targets)), rules); err != nil {
+				t.Fatal(err)
+			}
+			stdout, err := rulesText(rules)
+			want := "subject test-ns/test-sandbox\n" + rule + tc.want + "  d\n" + openRule
+			if err != nil || strings.TrimSpace(stdout) != want {
+				t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 			}
 		})
+	}
+}
+
+func TestRulesTextNamesAnIdentityCaller(t *testing.T) {
+	stdout, err := rulesText(&egressrulespb.GetRulesResponse{
+		Caller:   &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"}},
+		Policies: []*egressrulespb.Policy{{Name: "test-policy", Rules: []*egressrulespb.Rule{{Hosts: []string{"open.example.test"}}}}},
+	})
+	if want := "identity  test-agent  test-uid\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
+		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
+	}
+}
+
+func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testing.T) {
+	rules := &egressrulespb.GetRulesResponse{
+		Caller: &egressrulespb.GetRulesResponse_Subject{Subject: &identitypb.ServiceAccount{Namespace: "test-ns", Name: "db-reader"}},
+		Policies: []*egressrulespb.Policy{{Name: "database", Rules: []*egressrulespb.Rule{{
+			Postgres: &egressrulespb.PostgresRule{
+				Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
+				Username: "app-reader", ClusterInternal: true,
+			},
+			Credential: &egressrulespb.Credential{
+				Name: "db-reader", Placeholder: "agentplane-credential-db-reader", Description: "read-only database login",
+				Targets: []*egressrulespb.Target{{Method: egressrulespb.Target_METHOD_POSTGRES_PASSWORD}},
+			},
+		}}}},
+	}
+	stdout, err := rulesText(rules)
+	want := "subject test-ns/db-reader\ndatabase  postgres postgres.example.test:6432  databases \"application\",\"analytics\"  username \"app-reader\"  cluster-internal  credential db-reader: send PostgreSQL password agentplane-credential-db-reader  read-only database login"
+	if err != nil || strings.TrimSpace(stdout) != want {
+		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
+	}
+}
+
+// egressFake records the actual gRPC metadata received from the CLI.
+type egressFake struct {
+	egressrulespb.UnimplementedEgressRulesServer
+	response *egressrulespb.GetRulesResponse
+	unaryLog
+	err error
+}
+
+func (f *egressFake) GetRules(_ context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
+	return f.response, f.err
+}
+
+func newEgressFake(t *testing.T) (*egressFake, string) {
+	t.Helper()
+	for _, variable := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(variable, "")
+	}
+	fake := &egressFake{response: &egressrulespb.GetRulesResponse{}}
+	server := fake.newServer()
+	egressrulespb.RegisterEgressRulesServer(server, fake)
+	address := grpcserver.Serve(t, server)
+	return fake, "http://" + address
+}
+
+func TestEgressRulesUsesGRPCAndDisplaysTheResponse(t *testing.T) {
+	fake, endpoint := newEgressFake(t)
+	if err := protojson.Unmarshal([]byte(rulesWith(`[]`)), fake.response); err != nil {
+		t.Fatal(err)
+	}
+	code, output, stderr := invoke(egressEnv(endpoint), "egress", "rules", "--json")
+	if code != 0 || decodeObject(t, output)["subject"] == nil || strings.Join(fake.authorization(), ",") != "Bearer "+testCredential {
+		t.Fatalf("exit %d, output %q, stderr %q, authorization %v", code, output, stderr, fake.authorization())
+	}
+	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules")
+	if code != 0 || !strings.Contains(output, "api.example.test") {
+		t.Errorf("exit %d, output %q", code, output)
+	}
+	fake.response.Policies = nil
+	code, output, _ = invoke(egressEnv(endpoint), "egress", "rules", "--json")
+	if code != 0 || !strings.Contains(output, `"policies":[]`) {
+		t.Errorf("empty rules: exit %d, output %q", code, output)
+	}
+	fake.err = status.Error(codes.PermissionDenied, "refused")
+	code, _, _ = invoke(egressEnv(endpoint), "egress", "rules")
+	if code != invocation.ExitRefused {
+		t.Errorf("refusal exit %d", code)
+	}
+}
+
+func TestEgressGuidesAreAvailableWithoutServiceConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"guide", "/egress/credentials.md"}, "/egress/credentials.md"},
+	} {
+		code, stdout, stderr := invoke(guideEnv(t), tc.args...)
+		if code != 0 || !strings.Contains(stdout, tc.want) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", tc.args, code, stdout, stderr)
+		}
+	}
+	code, _, _ := invoke(guideEnv(t), "guide", "/egress/unknown.md")
+	if code != 2 {
+		t.Errorf("unknown guide: exit %d, want 2", code)
 	}
 }

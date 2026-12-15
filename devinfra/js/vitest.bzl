@@ -1,4 +1,4 @@
-"""Macros: vitest_config, vitest_test, check_vitest_specs — vitest specs as ordinary test targets.
+"""Define Vitest configs and tests from compiled TypeScript specs.
 
 `vitest_test(name = "sidebar_test", srcs = ["sidebar.test.tsx"], deps = [...])` is the test, as a
 `py_test` or `cc_test` is: `bbr test //pkg:sidebar_test` compiles the spec and runs it alone.
@@ -7,6 +7,7 @@ Specs reach vitest already compiled: the macro compiles `srcs` with a `testonly`
 (<ts_library.bzl>, named `<name>_lib`), whose tsc action type-checks them and emits the `.js`
 that vitest runs. Nothing is transformed at run time, so no package carries a `vitest.config.*`:
 a package's one `vitest_config` generates it, and each `vitest_test` names that config.
+Frontends can bind their shared config and tsconfig once with `vitest_test_for`.
 
 A spec file that no `vitest_test` compiles never runs, and nothing downstream notices.
 `check_vitest_specs()`, called at the end of a BUILD file, fails the load for a `*.test.ts[x]`
@@ -51,10 +52,22 @@ def vitest_config(name, environment, setup_files = [], data = []):
     test = {"environment": environment, "include": ["**/*.test.js"]}
     if setup_files:
         setup_paths = []
+        package = native.package_name()
+        depth = len(package.split("/")) if package else 0
         for setup_file in setup_files:
             label = native.package_relative_label(setup_file)
-            setup_paths.append("./" + paths.relativize(label.package + "/" + label.name, native.package_name()))
-        test["setupFiles"] = setup_paths
+            setup_paths.append("./" + "../" * depth + paths.join(label.package, label.name))
+
+        # Keep Vitest's setup entry beneath its config root. Shared setup modules can
+        # live outside it, but direct setupFiles paths there become unresolvable /@fs URLs.
+        write_file(
+            name = name + "_setup_file",
+            out = name + "_setup.mjs",
+            content = ["import %s;" % json.encode(path) for path in setup_paths],
+            testonly = True,
+            visibility = ["//visibility:private"],
+        )
+        test["setupFiles"] = ["./" + name + "_setup.mjs"]
     write_file(
         name = name + "_file",
         out = name + ".mjs",
@@ -68,7 +81,7 @@ def vitest_config(name, environment, setup_files = [], data = []):
     js_library(
         name = name,
         testonly = True,
-        srcs = [":" + name + "_file"] + setup_files,
+        srcs = [":" + name + "_file"] + setup_files + ([":" + name + "_setup_file"] if setup_files else []),
         deps = ["//:node_modules/vitest"] + _ENVIRONMENT_PACKAGES[environment] + data,
         visibility = ["//%s:__subpackages__" % native.package_name()],
     )
@@ -122,6 +135,20 @@ def vitest_test(name, srcs, config, tsconfig, deps = [], data = [], isolated_typ
         data = [config, ":" + name + "_lib"] + data,
         **kwargs
     )
+
+def vitest_test_for(config, tsconfig):
+    """Return a vitest_test macro bound to a frontend's config and tsconfig labels."""
+
+    def configured_test(name, srcs, **kwargs):
+        vitest_test(
+            name = name,
+            srcs = srcs,
+            config = config,
+            tsconfig = tsconfig,
+            **kwargs
+        )
+
+    return configured_test
 
 def check_vitest_specs():
     """Fails the package's load for a spec file that no `vitest_test` in it compiles."""

@@ -1,56 +1,226 @@
-import { toJson, type JsonObject } from "@bufbuild/protobuf";
+import { create, fromJson, toJsonString, type JsonObject } from "@bufbuild/protobuf";
+import { DurationSchema } from "@bufbuild/protobuf/wkt";
 
-import type { RunnerStatusView } from "../schema";
-import { api, ok } from "../client";
-import { SessionSpecSchema, type SessionSpec } from "../../../proto/runner_pb";
+import { fetchJson, HttpError } from "../transport/client";
+import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
+import { EnvironmentTargetSchema, type EnvironmentTarget, type Identity } from "../../../proto/identity_pb";
+import {
+  BatchGetEnvironmentResourceSummariesRequestSchema,
+  BatchGetEnvironmentResourceSummariesResponseSchema,
+  EnvironmentResourcesSchema,
+  type EnvironmentResources,
+  type EnvironmentResourceSummary,
+  CreateEnvironmentRequestSchema,
+  type CreateEnvironmentRequest,
+  EnvironmentMutationRequestSchema,
+  EnvironmentIdentityRecordSchema,
+  GetRuntimeDiagnosticsResponseSchema,
+  ListEnvironmentTemplatesResponseSchema,
+  ResumeEnvironmentRequestSchema,
+  ResumeEnvironmentResponseSchema,
+  ResumeOutcome,
+  SetEnvironmentIdleSuspendRequestSchema,
+  SetEnvironmentIdentityRequestSchema,
+  SetEnvironmentWakeOnSendRequestSchema,
+} from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
 
-export type SessionOpening = {
-  sessionId: string;
-  sandbox: string;
-  state: string;
-  reason?: string;
-};
+export async function getEnvironmentResources(
+  target: EnvironmentTarget,
+  signal: AbortSignal
+): Promise<EnvironmentResources> {
+  const result = fromJson(
+    EnvironmentResourcesSchema,
+    await environmentJSON(`${environmentPath(target)}:resources`, {
+      signal,
+    })
+  );
+  if (
+    result.target?.namespace !== target.namespace ||
+    result.target.name !== target.name ||
+    result.target.uid !== target.uid
+  ) {
+    throw new Error("EnvironmentService returned mismatched resource readings");
+  }
+  return result;
+}
+
+export async function getResourceSummaries(
+  targets: EnvironmentTarget[],
+  signal: AbortSignal
+): Promise<EnvironmentResourceSummary[]> {
+  const result = [];
+  for (let offset = 0; offset < targets.length; offset += 100) {
+    const batch = targets.slice(offset, offset + 100);
+    const request = create(BatchGetEnvironmentResourceSummariesRequestSchema, {
+      environmentUids: batch.map(({ uid }) => uid),
+    });
+    const { items } = fromJson(
+      BatchGetEnvironmentResourceSummariesResponseSchema,
+      await environmentJSON("/upstream/environments/v1/environments:batchGetResourceSummaries", {
+        ...environmentPost("POST", toJsonString(BatchGetEnvironmentResourceSummariesRequestSchema, request)),
+        signal,
+      })
+    );
+    result.push(...items);
+  }
+  return result;
+}
+
+export async function getRuntimeDiagnostics(target: EnvironmentTarget): Promise<EnvironmentRuntimeStatus> {
+  if (!target.namespace || !target.name || !target.uid) throw new Error("Complete Environment target is required");
+  const response = fromJson(
+    GetRuntimeDiagnosticsResponseSchema,
+    await environmentJSON(`${environmentPath(target)}:runtime-diagnostics`, { headers: { Accept: "application/json" } })
+  );
+  if (
+    response.target?.namespace !== target.namespace ||
+    response.target.name !== target.name ||
+    response.target.uid !== target.uid ||
+    !response.incarnationUid ||
+    !response.observedAt ||
+    !response.status?.environmentRuntimeBootId
+  )
+    throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
+  return response.status;
+}
+
+const environmentPath = (target: EnvironmentTarget): string =>
+  `/upstream/environments/v1/environment-uids/${encodeURIComponent(target.uid)}`;
+
+async function environmentJSON(path: string, init?: RequestInit): Promise<JsonObject> {
+  const body = await fetchJson(path, init);
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Error("Invalid EnvironmentService response");
+  return body;
+}
+
+function environmentPost(method: string, body: string): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body };
+}
+
+export async function listEnvironmentTemplates(): Promise<string[]> {
+  return fromJson(
+    ListEnvironmentTemplatesResponseSchema,
+    await environmentJSON("/upstream/environments/v1/environment-templates")
+  ).names;
+}
+
+export async function createEnvironment(request: CreateEnvironmentRequest): Promise<EnvironmentTarget> {
+  if (!request.actingIdentityUid) throw new Error("An exact Identity is required to create a Sandbox");
+  const body = toJsonString(CreateEnvironmentRequestSchema, request);
+  const target = fromJson(
+    EnvironmentTargetSchema,
+    await environmentJSON("/upstream/environments/v1/environments", environmentPost("POST", body))
+  );
+  if (!target.namespace || !target.uid || target.name !== request.name)
+    throw new Error("EnvironmentService returned an invalid created target");
+  return target;
+}
 
 /**
- * Create the Session `sessionId`, a fresh UUID, names. On an ambiguous response, look for its
- * Thread (`findThread`); never re-run bootstrap implicitly.
+ * Launches a Sandbox as three operations: the Identity it acts as, that Identity's PolicySets, then
+ * the Sandbox naming it. If a step is refused, the Identity is deleted, and with it its grant; a
+ * failure whose outcome is unknown leaves it for the Identities page.
  */
-export async function openSession(
-  sandbox: string,
-  sessionId: string,
-  spec: SessionSpec,
-  setupScript?: string
-): Promise<SessionOpening> {
-  const data = ok(
-    await api.POST("/sandboxes/{name}/sessions", {
-      params: { path: { name: sandbox } },
-      body: {
-        session_id: sessionId,
-        spec: toJson(SessionSpecSchema, spec) as JsonObject,
-        setup_script: setupScript,
-      },
-    })
+export async function launchEnvironment(
+  request: CreateEnvironmentRequest,
+  identityName: string,
+  policySets: string[]
+): Promise<EnvironmentTarget> {
+  const identity = await createIdentity(identityName, `Agent of Sandbox ${request.name}, launched from the app.`);
+  try {
+    if (policySets.length > 0) await grantIdentityPolicyBinding(identity, policySets);
+    return await createEnvironment({
+      ...request,
+      actingIdentityUid: identity.identity?.uid ?? "",
+    });
+  } catch (failure) {
+    if (
+      failure instanceof HttpError &&
+      failure.status >= 400 &&
+      failure.status < 500 &&
+      failure.status !== 408 &&
+      failure.status !== 429
+    ) {
+      await deleteIdentity(identity);
+    }
+    throw failure;
+  }
+}
+
+export async function suspendEnvironment(target: EnvironmentTarget): Promise<void> {
+  const request = create(EnvironmentMutationRequestSchema, {});
+  await environmentJSON(
+    `${environmentPath(target)}:suspend`,
+    environmentPost("POST", toJsonString(EnvironmentMutationRequestSchema, request))
   );
-  return data as SessionOpening;
 }
 
-export async function getSessionOpening(sandbox: string, sessionId: string): Promise<SessionOpening> {
-  return ok(
-    await api.GET("/sandboxes/{name}/sessions/{session_id}/opening", {
-      params: { path: { name: sandbox, session_id: sessionId } },
-    })
-  ) as SessionOpening;
+export async function resumeSandbox(target: EnvironmentTarget): Promise<void> {
+  const request = create(ResumeEnvironmentRequestSchema, {});
+  const response = fromJson(
+    ResumeEnvironmentResponseSchema,
+    await environmentJSON(
+      `${environmentPath(target)}:resume`,
+      environmentPost("POST", toJsonString(ResumeEnvironmentRequestSchema, request))
+    )
+  );
+  if (
+    response.target?.namespace !== target.namespace ||
+    response.target.name !== target.name ||
+    response.target.uid !== target.uid
+  )
+    throw new Error("EnvironmentService returned a different target");
+  if (response.outcome === ResumeOutcome.STATE_CHANGED)
+    throw new Error("Environment state changed; refresh and try again");
+  if (response.outcome !== ResumeOutcome.REQUESTED && response.outcome !== ResumeOutcome.ALREADY_RUNNING)
+    throw new Error("EnvironmentService returned no resume outcome");
 }
 
-export async function getRunnerStatus(sandbox: string): Promise<RunnerStatusView> {
-  return ok(
-    await api.GET("/sandboxes/{name}/runner-status", {
-      params: { path: { name: sandbox } },
-    })
+export async function deleteEnvironment(target: EnvironmentTarget): Promise<void> {
+  await environmentJSON(`${environmentPath(target)}`, {
+    method: "DELETE",
+  });
+}
+
+/** Only the current Sandbox-owned credential survives; older acting identities are not retained. */
+export async function getEnvironmentIdentityRecord(target: EnvironmentTarget): Promise<string | null> {
+  const record = fromJson(
+    EnvironmentIdentityRecordSchema,
+    await environmentJSON(`${environmentPath(target)}:identity-record`)
+  );
+  return record.identity?.name || null;
+}
+
+export async function setEnvironmentIdentity(
+  target: EnvironmentTarget,
+  identity: Pick<Identity, "name" | "uid"> | null
+): Promise<void> {
+  if (identity && !identity.uid) throw new Error("An exact Identity is required to bind a Sandbox");
+  const request = create(SetEnvironmentIdentityRequestSchema, {
+    actingIdentityUid: identity?.uid,
+  });
+  await environmentJSON(
+    `${environmentPath(target)}:identity`,
+    environmentPost("PATCH", toJsonString(SetEnvironmentIdentityRequestSchema, request))
   );
 }
 
-/** Asks for the Sandbox to run; the watch behind the live streams brings back the change. */
-export async function resumeSandbox(name: string): Promise<void> {
-  ok(await api.POST("/sandboxes/{name}/resume", { params: { path: { name } } }));
+export async function setEnvironmentWakeOnSend(target: EnvironmentTarget, wakeOnSend: boolean): Promise<void> {
+  const request = create(SetEnvironmentWakeOnSendRequestSchema, { wakeOnSend });
+  await environmentJSON(
+    `${environmentPath(target)}:wake-policy`,
+    environmentPost("PATCH", toJsonString(SetEnvironmentWakeOnSendRequestSchema, request))
+  );
+}
+
+export async function setEnvironmentIdleSuspend(target: EnvironmentTarget, seconds: number | null): Promise<void> {
+  const request = create(SetEnvironmentIdleSuspendRequestSchema, {
+    idleSuspendAfter: seconds === null ? undefined : create(DurationSchema, { seconds: BigInt(seconds) }),
+  });
+  await environmentJSON(
+    `${environmentPath(target)}:idle-suspend`,
+    environmentPost("PATCH", toJsonString(SetEnvironmentIdleSuspendRequestSchema, request))
+  );
 }

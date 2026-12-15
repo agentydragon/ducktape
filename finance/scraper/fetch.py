@@ -24,23 +24,20 @@ UserPass credential callback, so no credentials are embedded in the remote URL.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import logging
 import os
-import sys
 import tempfile
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
-from itertools import chain
 from pathlib import Path
 from typing import Protocol
 
 import pygit2
 from pydantic import BaseModel, Field
 
-from finance.evidence.markets import MarketEntry, load_roster, merged_roster
+from finance.evidence.markets import MarketEntry
 from finance.evidence.sources import EVIDENCE_SOURCES, EvidenceSource
-from finance.scraper.http_fetch import FETCH_ERRORS, HttpGet, http_get as _real_http_get
+from finance.scraper.http_fetch import HttpGet, http_get as _real_http_get, write_sources
 from finance.scraper.market_mirror import sync_markets
 
 logger = logging.getLogger(__name__)
@@ -110,32 +107,6 @@ def _due[ItemT: _Provenanced](
     return due
 
 
-async def write_sources(workdir: Path, sources: Iterable[EvidenceSource], *, http_get: HttpGet) -> set[EvidenceSource]:
-    """GET every source concurrently and write each into `workdir/<output_filename>`.
-
-    Fetches run concurrently (`asyncio.gather`) so the whole set completes in roughly
-    the slowest single source's time rather than the sum — the CronJob's 600s
-    `activeDeadlineSeconds` can't be blown by serializing a dozen large downloads.
-    Per-source upstream failures are logged, not raised (tenacity already rode out
-    transient blips, and a bounded per-source retry budget keeps any one stalled
-    upstream from eating the whole deadline), so one dead upstream doesn't block
-    committing the rest. Returns the set of sources that failed to fetch.
-    """
-    sources = list(sources)
-    bodies = await asyncio.gather(*(http_get(s.upstream_url, s.user_agent) for s in sources), return_exceptions=True)
-    failed: set[EvidenceSource] = set()
-    for source, body in zip(sources, bodies, strict=True):
-        if isinstance(body, BaseException):
-            if not isinstance(body, FETCH_ERRORS):
-                raise body  # an unexpected error is a bug, not a recoverable upstream outage
-            logger.warning("failed to fetch %s", source.provenance_label, exc_info=body)
-            failed.add(source)
-            continue
-        (workdir / source.output_filename).write_bytes(body)
-        logger.info("fetched %s -> %s (%d bytes)", source.provenance_label, source.output_filename, len(body))
-    return failed
-
-
 def commit_and_push(
     repo: pygit2.Repository, branch: str, *, now: datetime, callbacks: pygit2.RemoteCallbacks | None = None
 ) -> bool:
@@ -200,7 +171,7 @@ async def run_scrape(
         manifest = _load_manifest(repo_path)
 
         due_sources = _due(sources, manifest, now, max_age)
-        failed_sources = await write_sources(repo_path, due_sources, http_get=http_get)
+        failed_sources = await write_sources(repo_path, due_sources, get=http_get, allow_partial=True)
         due_markets = _due(markets, manifest, now, market_max_age)
         failed_markets = await sync_markets(repo_path, due_markets, http_get=http_get)
 
@@ -280,18 +251,3 @@ async def run_from_args(args: argparse.Namespace, *, markets: Iterable[MarketEnt
         market_max_age=_hours_or_none(args.market_max_age_hours),
         stale_after=_hours_or_none(args.stale_after_hours),
     )
-
-
-async def async_main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    markets = merged_roster(chain.from_iterable(load_roster(path) for path in args.roster))
-    return await run_from_args(args, markets=markets)
-
-
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    return asyncio.run(async_main(argv))
-
-
-if __name__ == "__main__":
-    sys.exit(main())

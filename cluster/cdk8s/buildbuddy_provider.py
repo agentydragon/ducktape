@@ -1,0 +1,61 @@
+"""Install the BuildBuddy Crossplane provider for the LiteLLM input Secret."""
+
+from cdk8s import ApiObjectMetadata, App, Chart
+from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
+    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv,
+    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes,
+    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap,
+)
+
+from cluster.cdk8s import crossplane, public_web_pki
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
+
+NAME = "crossplane-provider-buildbuddy"
+OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
+PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
+NAMESPACE = "litellm"
+SOURCE_SECRET = "litellm-key-buildbuddy-live-tests"
+CREDENTIAL_SECRET = "buildbuddy-crossplane-provider-credentials"
+_SERVICE_ACCOUNT = "provider-buildbuddy"
+
+
+def chart(app: App) -> Chart:
+    chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    runtime = DeploymentRuntimeConfig(
+        chart,
+        "runtime",
+        metadata=ApiObjectMetadata(name="buildbuddy"),
+        service_account_name=_SERVICE_ACCOUNT,
+        mounts={
+            public_web_pki.MOUNT_PATH: DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes(
+                name=public_web_pki.NAME,
+                config_map=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap(
+                    name=public_web_pki.NAME
+                ),
+            )
+        },
+        env=[
+            DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
+                name="SSL_CERT_FILE", value=public_web_pki.CA_FILE
+            ),
+            DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
+                name="WATCH_NAMESPACE", value=NAMESPACE
+            ),
+            DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
+                name="WATCH_SECRET", value=SOURCE_SECRET
+            ),
+            DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
+                name="CREDENTIAL_SECRET", value=CREDENTIAL_SECRET
+            ),
+        ],
+    )
+    crossplane.Provider(
+        chart,
+        "provider",
+        metadata=ApiObjectMetadata(name="provider-buildbuddy"),
+        package="git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy:latest",
+        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        runtime_config=runtime,
+    )
+    return chart

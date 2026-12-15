@@ -1,4 +1,4 @@
-//! Typed deserialisation surface for `js.ast_transform_spec` YAML files.
+//! Typed deserialisation surface for flat-spec YAML files ([`TransformSpec`]).
 //!
 //! Two declarative top-level maps describe what the spec wants applied:
 //!
@@ -8,8 +8,8 @@
 //!
 //! A third per-chunk map, `unassigned_mode`, decides what happens to
 //! top-level statements that no `logical_modules` entry explicitly
-//! claims (catch-all to entry, catch-all to a separate file, or one
-//! synthetic atomic-group module per atomic group). See [`UnassignedMode`].
+//! claims (entry, catchall file, one module per unclaimed atomic group, or
+//! coarser residual groups). See [`UnassignedMode`].
 //!
 //! Pipeline stages run in a fixed canonical order; each stage is either
 //! always-on or gated by the contents of those maps / by the presence of a
@@ -26,21 +26,58 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub mod annotations;
+pub mod input_contracts;
+pub mod member_selectors;
+mod module_yaml;
+pub mod vendor_marks;
+
+use annotations::AnonymousStatement;
+use annotations::BindingAnnotation;
+use annotations::SourceMatchClaim;
+use input_contracts::ArgumentInputContract;
+use input_contracts::CommutingStatementsContract;
+use input_contracts::ImportedPrimitiveArraySpreadInputContract;
+use input_contracts::InitializerCallEffectInputContract;
+use input_contracts::NativeCallIdentityInputContract;
+use input_contracts::NativeOperationInputContract;
+use input_contracts::NoAccessorInstallCallableContract;
+use input_contracts::ValueInputContract;
+use member_selectors::BindingSelector;
+use member_selectors::Member;
+use vendor_marks::VendorMark;
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransformSpec {
     pub inputs: LoadJsChunksArgs,
-    /// Loading contract used by the export-reentry proof. Native browser ESM
-    /// has no synchronous host API for obtaining an evaluating module namespace.
-    /// This is independent of whether a browser harness is emitted.
+    /// Declared behaviors of the embedding host (rust_pipeline/SPEC.md § Host behavior).
+    /// Omitted keys take their conservative value, so an absent block is the
+    /// generic host with no audited behavior.
     #[serde(default)]
-    pub execution_runtime: ExecutionRuntime,
+    pub host_behavior: HostBehavior,
+    /// Author premises about the analyzed program the engine cannot derive
+    /// (rust_pipeline/SPEC.md § Program premises). An absent block asserts nothing.
+    #[serde(default)]
+    pub program_premises: ProgramPremises,
 
-    // --- declarative data sections ---
     #[serde(default)]
     pub vendor: BTreeMap<String, VendorMark>,
     #[serde(default)]
     pub logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    /// Per-chunk priority over emitted non-entry owners. The shared gate checks
+    /// that each materialized chunk supplies every emitted owner exactly once.
+    /// An empty list is valid when the chunk emits no non-entry owners.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    /// Explicit static imports of each chunk entry, in source evaluation
+    /// order. An absent chunk derives its imports. An empty list is explicit.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_chunk_imports",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
     /// Per-chunk in-place renames for bindings staying in entry's
     /// body (i.e. *not* assigned to a logical module and not pulled
     /// into the explicit residual). The materializer collects these
@@ -83,12 +120,7 @@ pub struct TransformSpec {
     /// can produce a buggy debundle; soundness shifts to the spec author.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub chunk_export_purity: BTreeMap<String, ChunkExportPurity>,
-    /// Version-scoped author assertion about host callback timing. This does
-    /// not change module-loader policy, purity, throws, or return values.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_no_reentry: Option<HostNoReentry>,
 
-    // --- per-stage configuration ---
     /// Output configuration for vendor swap emission outputs (wrappers,
     /// facade bundles, the combined manifest); this field only adds
     /// output paths and a `write` toggle. All inner fields have
@@ -112,54 +144,351 @@ pub struct TransformSpec {
     pub emit_browser_harness: Option<EmitBrowserHarnessConfig>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+/// Source and authored ownership inputs needed by placement resolution.
+pub struct PlacementSpec {
+    pub inputs: LoadJsChunksArgs,
+    pub logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
+    pub unassigned_mode: BTreeMap<String, UnassignedMode>,
+    pub chunks: BTreeSet<String>,
+    pub file: Option<String>,
+}
+
+pub fn materialized_chunks(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    unassigned_mode: &BTreeMap<String, UnassignedMode>,
+    chunk_renames: &BTreeMap<String, ChunkRenames>,
+) -> BTreeSet<String> {
+    logical_modules
+        .keys()
+        .chain(unassigned_mode.keys())
+        .chain(chunk_renames.keys())
+        .cloned()
+        .collect()
+}
+
+impl From<TransformSpec> for PlacementSpec {
+    fn from(spec: TransformSpec) -> Self {
+        let chunks = spec.materialize_chunk_ids();
+        Self {
+            inputs: spec.inputs,
+            logical_modules: spec.logical_modules,
+            import_order: spec.import_order,
+            chunk_imports: spec.chunk_imports,
+            unassigned_mode: spec.unassigned_mode,
+            chunks,
+            file: spec.materialize_logical_modules.file,
+        }
+    }
+}
+
+/// Author-declared behaviors of the embedding host. Each key is one assertion
+/// with one engine reader; an omitted key takes its conservative value. The
+/// identity of the executable a behavior was audited against is provenance in
+/// `note` and the project's pinning doc, never an engine input.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct HostNoReentry {
-    pub runtime: HostNoReentryRuntime,
+pub struct HostBehavior {
     #[serde(default)]
-    pub operations: BTreeSet<HostNoReentryOperation>,
+    pub synchronous_module_loader: SynchronousModuleLoader,
+    /// Only with [`SynchronousModuleLoader::Present`]; validated in the pipeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader_result_for_evaluating_module: Option<LoaderResultForEvaluatingModule>,
+    /// Only with [`SynchronousModuleLoader::Present`]; validated in the pipeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synchronous_load_runs_app_callbacks: Option<SynchronousLoadRunsAppCallbacks>,
+    /// Only with [`SynchronousModuleLoader::Present`]; validated in the pipeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synchronous_load_drains_microtasks: Option<SynchronousLoadDrainsMicrotasks>,
+    /// Closed Node builtin IDs whose bare and `node:` static import spellings
+    /// the author audited for resolver identity and no synchronous application
+    /// reentry during module evaluation. Independent of `reentry_free_operations`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reentry_free_builtin_modules: BTreeSet<NodeBuiltinModule>,
+    /// Closed host-provided non-Node module IDs the author audited the same
+    /// way, including that a bare request always resolves to the host module
+    /// rather than an installed package.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reentry_free_bun_modules: BTreeSet<BunModule>,
+    /// Loaders the author audited as running no application code when the host
+    /// requires an embedded file it assigned that loader to.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reentry_free_embedded_loaders: BTreeSet<EmbeddedLoader>,
+    /// Exact zero-argument host operations the author audited as unable to run
+    /// application code synchronously. Grants timing only, never purity.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reentry_free_operations: BTreeSet<ReentryFreeOperation>,
+    /// Which properties the host defines on the global object, own or
+    /// inherited through its host prototypes, before the program runs.
+    #[serde(default, skip_serializing_if = "predefined_globals_is_unknown")]
+    pub predefined_globals: PredefinedGlobals,
+    /// Audit provenance (executable identity, revision, digest). YAML-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostNoReentryRuntime {
-    #[serde(rename = "bun_standalone_1_3_10")]
-    BunStandalone1_3_10,
+/// Author premises about the analyzed program itself, as opposed to its host.
+/// Each key is one assertion with one engine reader; an omitted key asserts
+/// nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramPremises {
+    #[serde(
+        default,
+        skip_serializing_if = "is_unknown_process_prototype_chain_accessors"
+    )]
+    pub process_prototype_chain_accessors: ProcessPrototypeChainAccessors,
+    #[serde(default, skip_serializing_if = "is_unknown_non_literal_loader_calls")]
+    pub non_literal_loader_calls: NonLiteralLoaderCalls,
+    /// The program writes no slot of these intrinsic families, beyond the
+    /// writes the native census sees on their exact objects (rust_pipeline/SPEC.md §
+    /// Intrinsics never written).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intrinsics_never_written: Option<IntrinsicsNeverWritten>,
+    /// Audit provenance. YAML-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
-/// Exact zero-argument operations audited for the versioned host above.
+/// `program_premises.intrinsics_never_written`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntrinsicsNeverWritten {
+    pub families: IntrinsicFamilies,
+    /// Audit provenance: the generated audit list and the runtime probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `all`, or a list of census families.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum IntrinsicFamilies {
+    All(AllIntrinsicFamilies),
+    Listed(BTreeSet<IntrinsicFamily>),
+}
+
+pub use spec_wire_proto::debundle::spec::AllIntrinsicFamilies;
+
+/// A native census family, named by its global binding.
+pub use spec_wire_proto::debundle::spec::IntrinsicFamily;
+
+pub const ALL_INTRINSIC_FAMILIES: [IntrinsicFamily; 13] = [
+    IntrinsicFamily::Error,
+    IntrinsicFamily::FinalizationRegistry,
+    IntrinsicFamily::Function,
+    IntrinsicFamily::Object,
+    IntrinsicFamily::Array,
+    IntrinsicFamily::Math,
+    IntrinsicFamily::RegExp,
+    IntrinsicFamily::Symbol,
+    IntrinsicFamily::Promise,
+    IntrinsicFamily::Map,
+    IntrinsicFamily::Set,
+    IntrinsicFamily::WeakMap,
+    IntrinsicFamily::WeakSet,
+];
+
+impl IntrinsicFamilies {
+    pub fn families(&self) -> BTreeSet<IntrinsicFamily> {
+        match self {
+            Self::All(_) => ALL_INTRINSIC_FAMILIES.into_iter().collect(),
+            Self::Listed(families) => families.clone(),
+        }
+    }
+}
+
+/// Whether the program defines accessors on `process` or its prototype chain.
+pub use spec_wire_proto::debundle::spec::ProcessPrototypeChainAccessors;
+
+fn is_unknown_process_prototype_chain_accessors(value: &ProcessPrototypeChainAccessors) -> bool {
+    *value == ProcessPrototypeChainAccessors::Unknown
+}
+
+/// What a loader call with a non-literal argument can load.
+pub use spec_wire_proto::debundle::spec::NonLiteralLoaderCalls;
+
+fn is_unknown_non_literal_loader_calls(value: &NonLiteralLoaderCalls) -> bool {
+    *value == NonLiteralLoaderCalls::Unknown
+}
+
+/// The global object's host-defined properties before the program runs.
+pub use spec_wire_proto::debundle::spec::PredefinedGlobals;
+
+fn predefined_globals_is_unknown(value: &PredefinedGlobals) -> bool {
+    *value == PredefinedGlobals::Unknown
+}
+
+/// Whether any host API can synchronously obtain a module namespace while that
+/// module is evaluating. `none` is what native browser ESM provides.
+pub use spec_wire_proto::debundle::spec::SynchronousModuleLoader;
+
+pub use spec_wire_proto::debundle::spec::LoaderResultForEvaluatingModule;
+
+pub use spec_wire_proto::debundle::spec::SynchronousLoadRunsAppCallbacks;
+
+pub use spec_wire_proto::debundle::spec::SynchronousLoadDrainsMicrotasks;
+
+/// Exact zero-argument host operations recognized by the synchronous-effect
+/// interpreter (rust_pipeline/SPEC.md § Host behavior).
+pub use spec_wire_proto::debundle::spec::ReentryFreeOperation;
+
+/// Exact Node builtin module identities admissible in
+/// `reentry_free_builtin_modules`. Unknown bare packages are absent; Bun's
+/// package replacements are [`BunModule`]s.
+pub use spec_wire_proto::debundle::spec::NodeBuiltinModule;
+
+pub trait NodeBuiltinModuleExt: Sized {
+    /// Recognize only explicitly supported static-import spellings. This is not a
+    /// bare-package or `node:` prefix fallback resolver.
+    fn from_static_specifier(specifier: &str) -> Option<Self>;
+    /// Building or loading this builtin's namespace can run accessors the
+    /// program defines on `process` or its prototype chain.
+    fn reads_process_accessors(self) -> bool;
+}
+
+impl NodeBuiltinModuleExt for NodeBuiltinModule {
+    fn from_static_specifier(specifier: &str) -> Option<Self> {
+        Some(match specifier {
+            "assert" | "node:assert" => Self::Assert,
+            "async_hooks" | "node:async_hooks" => Self::AsyncHooks,
+            "buffer" | "node:buffer" => Self::Buffer,
+            "child_process" | "node:child_process" => Self::ChildProcess,
+            "constants" | "node:constants" => Self::Constants,
+            "crypto" | "node:crypto" => Self::Crypto,
+            "dns" | "node:dns" => Self::Dns,
+            "dns/promises" | "node:dns/promises" => Self::DnsPromises,
+            "events" | "node:events" => Self::Events,
+            "fs" | "node:fs" => Self::Fs,
+            "fs/promises" | "node:fs/promises" => Self::FsPromises,
+            "http" | "node:http" => Self::Http,
+            "http2" | "node:http2" => Self::Http2,
+            "https" | "node:https" => Self::Https,
+            "net" | "node:net" => Self::Net,
+            "os" | "node:os" => Self::Os,
+            "path" | "node:path" => Self::Path,
+            "path/posix" | "node:path/posix" => Self::PathPosix,
+            "path/win32" | "node:path/win32" => Self::PathWin32,
+            "perf_hooks" | "node:perf_hooks" => Self::PerfHooks,
+            "process" | "node:process" => Self::Process,
+            "querystring" | "node:querystring" => Self::Querystring,
+            "readline" | "node:readline" => Self::Readline,
+            "stream" | "node:stream" => Self::Stream,
+            "stream/consumers" | "node:stream/consumers" => Self::StreamConsumers,
+            "stream/promises" | "node:stream/promises" => Self::StreamPromises,
+            "string_decoder" | "node:string_decoder" => Self::StringDecoder,
+            "timers/promises" | "node:timers/promises" => Self::TimersPromises,
+            "tls" | "node:tls" => Self::Tls,
+            "tty" | "node:tty" => Self::Tty,
+            "url" | "node:url" => Self::Url,
+            "util" | "node:util" => Self::Util,
+            "util/types" | "node:util/types" => Self::UtilTypes,
+            "vm" | "node:vm" => Self::Vm,
+            "worker_threads" | "node:worker_threads" => Self::WorkerThreads,
+            "module" | "node:module" => Self::Module,
+            "zlib" | "node:zlib" => Self::Zlib,
+            _ => return None,
+        })
+    }
+
+    fn reads_process_accessors(self) -> bool {
+        matches!(self, Self::Process | Self::WorkerThreads)
+    }
+}
+
+/// Exact host-provided modules outside Node's builtin namespace admissible in
+/// `reentry_free_bun_modules`: Bun's own `bun:` modules and the packages Bun
+/// replaces with built-in implementations.
+pub use spec_wire_proto::debundle::spec::BunModule;
+
+trait BunModuleExt: Sized {
+    /// Recognize only the exact request spellings.
+    fn from_static_specifier(specifier: &str) -> Option<Self>;
+}
+
+impl BunModuleExt for BunModule {
+    fn from_static_specifier(specifier: &str) -> Option<Self> {
+        Some(match specifier {
+            "bun:ffi" => Self::BunFfi,
+            "undici" => Self::Undici,
+            "ws" => Self::Ws,
+            _ => return None,
+        })
+    }
+}
+
+/// A module the host provides itself, named in one of the closed lists.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostNoReentryOperation {
-    AsyncLocalStorageConstruct,
-    PromiseResolve,
+#[serde(untagged)]
+pub enum HostModule {
+    Node(NodeBuiltinModule),
+    Bun(BunModule),
+}
+
+impl HostModule {
+    pub fn from_static_specifier(specifier: &str) -> Option<Self> {
+        NodeBuiltinModule::from_static_specifier(specifier)
+            .map(Self::Node)
+            .or_else(|| BunModule::from_static_specifier(specifier).map(Self::Bun))
+    }
+}
+
+impl HostBehavior {
+    /// Whether the author declared `module` reentry-free.
+    pub fn admits(&self, module: HostModule) -> bool {
+        match module {
+            HostModule::Node(builtin) => self.reentry_free_builtin_modules.contains(&builtin),
+            HostModule::Bun(bun) => self.reentry_free_bun_modules.contains(&bun),
+        }
+    }
+
+    /// The declared reentry-free host module `specifier` names.
+    pub fn reentry_free_module(&self, specifier: &str) -> Option<HostModule> {
+        HostModule::from_static_specifier(specifier).filter(|module| self.admits(*module))
+    }
 }
 
 impl TransformSpec {
+    /// Provider ASTs needed to resolve source-bound premises, independently of
+    /// which chunks are selected for materialization.
+    pub fn source_premise_chunk_ids(&self) -> BTreeSet<String> {
+        let mut chunks: BTreeSet<String> = self
+            .chunk_analysis_options
+            .iter()
+            .filter(|(_, options)| {
+                !options.value_inputs.is_empty()
+                    || !options.native_operation_inputs.is_empty()
+                    || !options.initializer_call_effect_inputs.is_empty()
+                    || !options.imported_primitive_array_spread_inputs.is_empty()
+                    || !options.native_call_identity_inputs.is_empty()
+                    || !options.argument_inputs.is_empty()
+                    || !options.no_accessor_install_callables.is_empty()
+            })
+            .map(|(chunk, _)| chunk.clone())
+            .collect();
+        chunks.extend(
+            self.chunk_analysis_options
+                .values()
+                .flat_map(|options| &options.imported_primitive_array_spread_inputs)
+                .flat_map(|input| &input.operands)
+                .map(|operand| operand.provider_chunk.clone()),
+        );
+        chunks
+    }
+
     /// Chunk ids selected by the `materialize_logical_modules` stage.
     ///
     /// Keep this selection shared by the pipeline and commands that need to
     /// validate stage completion; input chunks without stage metadata are not
     /// selected for materialization.
     pub fn materialize_chunk_ids(&self) -> BTreeSet<String> {
-        self.logical_modules
-            .keys()
-            .chain(self.unassigned_mode.keys())
-            .chain(self.chunk_renames.keys())
-            .cloned()
-            .collect()
+        materialized_chunks(
+            &self.logical_modules,
+            &self.unassigned_mode,
+            &self.chunk_renames,
+        )
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExecutionRuntime {
-    /// The embedding host may expose a synchronous module loader.
-    #[default]
-    Generic,
-    /// Modules execute through the browser's native ESM loader. Host code
-    /// cannot synchronously load the namespace of an evaluating module.
-    NativeBrowserEsm,
 }
 
 /// Author-asserted contracts for one defining chunk's exports. See
@@ -179,20 +508,6 @@ pub struct ChunkExportPurity {
     /// see into.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pure_exports: BTreeSet<String>,
-    /// Export names whose *construction* the author asserts has no observable
-    /// side effects beyond evaluating constructor arguments. Applies only to
-    /// `new Export(...)`, not ordinary calls of the exported value.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub pure_new_exports: BTreeSet<String>,
-    /// Member names on an exported namespace-like object whose *calls*
-    /// the author asserts have no observable side effects, keyed by the
-    /// export name. Covers CJS-interop namespace exports whose factories
-    /// are reached as member calls at the importer (`ns.forwardRef(...)`):
-    /// each importing chunk's local binding for the export receives the
-    /// member set, feeding the same member-call trust arm as a spec
-    /// member's `purity: pure` companion `declared_pure_members`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pure_members: BTreeMap<String, BTreeSet<String>>,
     /// Export names the author asserts are **deeply** pure fluent-API
     /// roots: member reads and calls on the export, *and on every value
     /// transitively derived from it* through static member reads and
@@ -200,7 +515,7 @@ pub struct ChunkExportPurity {
     /// classified normally). This is the only surface that reaches
     /// builder-style chains whose receivers are call results rather
     /// than bindings — `z.object({...}).optional().describe(...)` —
-    /// which `pure_exports`/`pure_members` (binding-keyed) cannot.
+    /// which `pure_exports` and binding-level `pure_members` cannot.
     ///
     /// The assertion covers the API's **entire** transitive fluent
     /// surface, including methods like a schema's `.parse(...)` that
@@ -208,7 +523,7 @@ pub struct ChunkExportPurity {
     /// derived-value methods are all side-effect-free when invoked at
     /// module top level, and whose values the program does not
     /// monkey-patch. Same author-trust contract as `pure_exports`
-    /// (docs/design.md A9).
+    /// (rust_pipeline/docs/design.md A9).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fluent_exports: BTreeSet<String>,
     /// Export names whose calls accept one inline callback without invoking
@@ -235,7 +550,7 @@ pub struct ChunkExportPurity {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub inline_callback_factory_exports: BTreeSet<String>,
     /// Audited callback factories reached through static members of an
-    /// exported namespace. Independent of `pure_members`; each member has
+    /// exported namespace. Independent of binding-level `pure_members`; each member has
     /// the same return-only callback contract as `callback_factory_exports`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub callback_factory_members: BTreeMap<String, BTreeSet<String>>,
@@ -243,6 +558,11 @@ pub struct ChunkExportPurity {
     /// multiple retained callback arguments. See `RetainedCallbackSignature`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retained_callback_factory_exports: BTreeMap<String, Vec<RetainedCallbackSignature>>,
+    /// Audited direct imports which copy one fresh literal's own descriptors
+    /// into a fresh returned wrapper, then install the listed data methods.
+    /// This is a return-only callback timing assertion, never purity.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub descriptor_copy_factory_exports: BTreeMap<String, Vec<DescriptorCopyFactorySignature>>,
     /// The same stronger contract on direct static namespace member calls.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retained_callback_factory_members:
@@ -280,6 +600,17 @@ pub struct ChunkExportPurity {
     pub namespace_independent_members: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// Exact provider operations that can otherwise observe an input accessor at
+/// registration or run a setter while installing returned methods.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DescriptorCopyFactorySignature {
+    pub argument_count: usize,
+    pub object_argument: usize,
+    pub eager_own_data_keys: BTreeSet<String>,
+    pub assigned_data_keys: BTreeSet<String>,
+}
+
 /// One exact callback-bearing call shape. Non-callback positions must be
 /// syntactically inert primitives. The policy containing this signature
 /// determines whether callbacks stay in a fresh returned graph or become
@@ -288,6 +619,22 @@ pub struct ChunkExportPurity {
 pub struct RetainedCallbackSignature {
     pub argument_count: usize,
     pub callback_arguments: BTreeSet<usize>,
+}
+
+impl RetainedCallbackSignature {
+    pub fn validate(&self) -> std::result::Result<(), &'static str> {
+        if self.callback_arguments.is_empty() {
+            return Err("retained callback signature must list at least one callback argument");
+        }
+        if self
+            .callback_arguments
+            .iter()
+            .any(|position| *position >= self.argument_count)
+        {
+            return Err("retained callback signature position must be less than argument_count");
+        }
+        Ok(())
+    }
 }
 
 impl<'de> Deserialize<'de> for RetainedCallbackSignature {
@@ -299,41 +646,71 @@ impl<'de> Deserialize<'de> for RetainedCallbackSignature {
             callback_arguments: BTreeSet<usize>,
         }
         let signature = Signature::deserialize(deserializer)?;
-        if signature.callback_arguments.is_empty() {
-            return Err(serde::de::Error::custom(
-                "retained callback signature must list at least one callback argument",
-            ));
-        }
-        if signature
-            .callback_arguments
-            .iter()
-            .any(|position| *position >= signature.argument_count)
-        {
-            return Err(serde::de::Error::custom(
-                "retained callback signature position must be less than argument_count",
-            ));
-        }
-        Ok(Self {
+        let signature = Self {
             argument_count: signature.argument_count,
             callback_arguments: signature.callback_arguments,
-        })
+        };
+        signature.validate().map_err(serde::de::Error::custom)?;
+        Ok(signature)
     }
 }
 
-/// Per-chunk dependency-graph build options. Each field defaults to the
+/// Per-chunk analysis and dependency-graph options. Each field defaults to the
 /// strictly-conservative behavior; opt-ins enable conditionally-correct
 /// inferences that hold only when the input satisfies a checkable
 /// precondition (see `devinfra/js/debundle/AGENTS.md` →
 /// "Conditionally-correct optimizations").
 ///
-/// Serves two roles with one type: it's the YAML surface for
-/// `TransformSpec::chunk_analysis_options` (each per-chunk entry
-/// deserializes into this), and it's the input to
-/// `analysis::build_dependency_graph_with`. The materializer threads it
-/// straight through — no per-chunk copy.
+/// The YAML authoring surface for per-chunk source-analysis and graph inputs.
+/// The stage boundary maps every field into the source-analysis inputs, graph
+/// options, commuting contracts, or normalized native-operation premises.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DependencyGraphOptions {
+    /// Author-conditioned value facts for exact top-level provider bindings.
+    /// These are resolved by the whole-program source analysis before graph
+    /// construction and never select emission roots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_inputs: Vec<ValueInputContract>,
+    /// Author-certified native behavior for one exact initializer.
+    /// The author audits the ordinary initial global binding and every
+    /// synchronous initialization schedule admitted by emission. This is
+    /// neither a source inference nor a whole-lifetime integrity claim. See
+    /// rust_pipeline/docs/purity_soundness.md.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_operation_inputs: Vec<NativeOperationInputContract>,
+    /// Exact direct imported-call initializers whose provider invocation has
+    /// author-audited allocation-only nonlexical effects. This is independent
+    /// of call timing, result shape, purity, and callback retention contracts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub initializer_call_effect_inputs: Vec<InitializerCallEffectInputContract>,
+    /// Exact-site author premise for spreading directly imported arrays whose
+    /// exported identity and contents otherwise remain mutable. The selected
+    /// provider declarations and import edges are resolved from source; this
+    /// input only supplies the explicit lifetime audit for the exact spread.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imported_primitive_array_spread_inputs: Vec<ImportedPrimitiveArraySpreadInputContract>,
+    /// Author-certified pairs of this chunk's source units whose synchronous
+    /// initialization effects are order-independent. Each endpoint selects
+    /// exactly one source unit; the pair is resolved and validated when the
+    /// chunk's dependency graph is built. See rust_pipeline/SPEC.md § Commuting statements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commuting_statements: Vec<CommutingStatementsContract>,
+    /// Author-certified original native callee at one selected direct call in
+    /// a top-level function body. This supplies identity only; the modeled
+    /// operation must still pass its ordinary argument and effect guards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_call_identity_inputs: Vec<NativeCallIdentityInputContract>,
+    /// Audited no-mutation/no-retention contract for one parameter of an
+    /// exact local helper. Calls and callbacks retain their ordinary effects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub argument_inputs: Vec<ArgumentInputContract>,
+    /// Author-certified callables whose computed-key method calls never
+    /// install an accessor through `__defineGetter__` or `__defineSetter__`.
+    /// Each entry selects exactly one outermost function. See SPEC.md § Bundle-owned
+    /// globals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_accessor_install_callables: Vec<NoAccessorInstallCallableContract>,
     /// Author-certified browser-global data slots whose writes publish a
     /// callback only for use after synchronous chunk initialization. The
     /// slot must be an ordinary inert own data property, or an absent slot
@@ -383,7 +760,7 @@ pub struct DependencyGraphOptions {
     /// conservative barriers regardless of this flag.
     #[serde(default)]
     pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks (docs/design.md A1/A3/A5) the
+    /// Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5) the
     /// spec author has audited and explicitly disabled for this
     /// chunk. YAML surface is a list of check names
     /// (`admission_overrides: [a1_eval, a5_import_meta]`). Every configured
@@ -423,22 +800,35 @@ pub struct DependencyGraphOptions {
     pub local_property_effects: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-pub enum BuiltinGlobalRoot {
-    #[serde(rename = "globalThis")]
-    GlobalThis,
-    #[serde(rename = "window")]
-    Window,
-}
+/// A previously resolved logical member in this provider chunk.
+pub use spec_wire_proto::debundle::spec::ResolvedMemberSelector;
+
+/// Typed native callee models eligible for exact-site identity premises.
+pub use spec_wire_proto::debundle::spec::NativeCallIdentityKind;
+
+/// Native operations admitted by `native_operation_inputs`.
+pub use spec_wire_proto::debundle::spec::NativeOperationKind;
+
+pub use spec_wire_proto::debundle::spec::CapturedValueKind;
+
+pub use spec_wire_proto::debundle::spec::BuiltinGlobalRoot;
 
 /// One named input-chunk admission check, identified by the
-/// docs/design.md assumption it enforces. Used both as the
+/// rust_pipeline/docs/design.md assumption it enforces. Used both as the
 /// spec-override list-element type and as the violation tag in
 /// admission diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+///
+/// `Display` is the spec-facing snake_case name (the `admission_overrides`
+/// list element spelling), for diagnostics.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, strum::Display,
+)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum AdmissionCheck {
-    /// A1: no `eval(...)` / `(0, eval)(...)` at module top level.
+    /// A1: no `eval(...)` / `(0, eval)(...)` at module top level, and no
+    /// direct `eval(...)` in a chunk the assignment splits, reorders or
+    /// renames.
     A1Eval,
     /// A3: no dynamic `import()` of a debundled internal module
     /// (same-chunk literal target, or non-literal specifier at
@@ -447,24 +837,6 @@ pub enum AdmissionCheck {
     /// A5 (partial): no `import.meta` reflection beyond
     /// `import.meta.url` at module top level.
     A5ImportMeta,
-}
-
-impl AdmissionCheck {
-    /// The spec-facing snake_case name (the `admission_overrides`
-    /// list element spelling), for diagnostics.
-    pub fn spec_name(self) -> &'static str {
-        match self {
-            Self::A1Eval => "a1_eval",
-            Self::A3DynamicImport => "a3_dynamic_import",
-            Self::A5ImportMeta => "a5_import_meta",
-        }
-    }
-}
-
-impl fmt::Display for AdmissionCheck {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.spec_name())
-    }
 }
 
 /// Per-chunk escape hatch for the input-chunk admission scan: the set
@@ -528,7 +900,47 @@ impl From<AdmissionOverrides> for Vec<AdmissionCheck> {
 pub struct LoadJsChunksArgs {
     pub input_root: PathBuf,
     pub js_list_path: PathBuf,
+    /// JSON object mapping each embedded file's input path to the loader the
+    /// host applies when it is required (the extractor's `--embedded-loaders`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedded_loaders_path: Option<PathBuf>,
 }
+
+/// A Bun `options.Loader`, as an embedded-loader manifest names it.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BunLoader {
+    Jsx,
+    Js,
+    Ts,
+    Tsx,
+    Css,
+    File,
+    Json,
+    Jsonc,
+    Toml,
+    Wasm,
+    Napi,
+    Base64,
+    Dataurl,
+    Text,
+}
+
+impl BunLoader {
+    /// The closed-list entry for a loader the host applies by the recorded
+    /// byte and that evaluates no JavaScript. A `file` entry is absent: the
+    /// host loads it by extension, so a `.js` or `.mjs` file runs as code.
+    pub fn reentry_free(self) -> Option<EmbeddedLoader> {
+        Some(match self {
+            Self::Text => EmbeddedLoader::Text,
+            Self::Napi => EmbeddedLoader::Napi,
+            _ => return None,
+        })
+    }
+}
+
+/// Embedded-file loaders admissible in `reentry_free_embedded_loaders`.
+pub use spec_wire_proto::debundle::spec::EmbeddedLoader;
 
 /// Omitted fields take their value from the `Default` impl, so `{}` and an
 /// omitted `swap_vendor_chunks` agree by construction.
@@ -648,45 +1060,14 @@ fn is_default_member_effect(effect: &MemberEffect) -> bool {
     matches!(effect, MemberEffect::Default)
 }
 
-fn is_default_vendor_role(role: &VendorRole) -> bool {
-    matches!(role, VendorRole::Module)
-}
-
-// --- Vendor ---------------------------------------------------------------
-
-/// One vendor annotation, keyed in the spec by chunk path
-/// (e.g. `"static/lib.js"`). The `level` discriminator selects between
-/// `suppress` / `boundary-rename` / `swap`; only `swap` requires the
-/// `package`/`version`/`subpath` triple, encoded as the
-/// [`VendorLevel::Swap`] variant carrying those fields.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct VendorMark {
-    pub identity: String,
-    #[serde(skip_serializing_if = "is_default_vendor_role")]
-    #[serde(default)]
-    pub role: VendorRole,
-    #[serde(flatten)]
-    pub level: VendorLevel,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(tag = "level", rename_all = "snake_case")]
-pub enum VendorLevel {
-    Suppress,
-    BoundaryRename,
-    Swap(SwapMark),
-    PartialSwap(PartialSwapMark),
-    BundledPartialSwap(BundledPartialSwapMark),
-}
-
-/// What [`TransformSpec::unassigned_mode`] means for a chunk's
-/// top-level statements that the YAML doesn't explicitly claim for
-/// any logical module. The atomic-group primitive in
-/// `analysis::atomic_groups` partitions the chunk's source_units into
-/// minimal co-location groups; this enum decides what destination
-/// each *unclaimed* atomic group lands in.
+/// What [`TransformSpec::unassigned_mode`] means for a chunk's top-level
+/// statements that the YAML doesn't explicitly claim for any logical module.
+/// The atomic-group primitive in `graph::atomic_groups` partitions the
+/// chunk's source units into minimal co-location groups; this enum decides how
+/// unclaimed source units are routed, with an explicit named-owner completion
+/// opt-in available under [`CoarseAtomicGroups`](Self::CoarseAtomicGroups).
 ///
-/// The three variants are mutually exclusive — every chunk picks
+/// The variants are mutually exclusive — every chunk picks
 /// exactly one destination policy.
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
@@ -713,8 +1094,21 @@ pub enum UnassignedMode {
     /// One synthetic atomic-group module per unclaimed atomic factor group.
     /// The residual catch-all collapses to whatever truly cannot
     /// be peeled (typically empty for clean chunks). See
-    /// `docs/design.md` §"Layered mental model" + §"Two classes of atom".
+    /// `rust_pipeline/docs/design.md` §"Layered mental model" + §"Two classes of atom".
     PerAtomicGroup,
+    /// Merge wholly-unclaimed atomic groups with equal reachable fixed-owner
+    /// sets in the strict constraining module projection. Output paths use
+    /// `__auto/residual_groups/NNNN`. The final assignment still goes through
+    /// the ordinary realizability gate. Each listed authored module may also
+    /// adopt unclaimed source units from an atomic group when it is that group's
+    /// sole authored owner.
+    CoarseAtomicGroups {
+        /// Explicitly opted-in authored module paths allowed to adopt the
+        /// unclaimed remainder of atomic groups they already own. Every path
+        /// must name a module in this chunk's authored `logical_modules` map.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        complete_partial_atomic_groups_for: Vec<String>,
+    },
 }
 
 impl UnassignedMode {
@@ -729,217 +1123,152 @@ impl UnassignedMode {
             _ => None,
         }
     }
+
+    /// Authored module paths explicitly allowed to complete a partial atomic
+    /// group under [`CoarseAtomicGroups`](Self::CoarseAtomicGroups).
+    pub fn partial_atomic_group_completion_owners(&self) -> &[String] {
+        match self {
+            UnassignedMode::CoarseAtomicGroups {
+                complete_partial_atomic_groups_for,
+            } => complete_partial_atomic_groups_for,
+            _ => &[],
+        }
+    }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct SwapMark {
-    pub package: String,
-    pub version: String,
-    pub subpath: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(default)]
-    pub wrapper_shape: Option<WrapperShape>,
-    /// Upstream named exports the author asserts are aliases of the
-    /// swapped package's default export. The `named_from_module_default`
-    /// soundness check normally verifies, from the upstream chunk alone,
-    /// that each named export shares a local binding with the chunk's own
-    /// `default` export. A chunk that re-exports the package default under
-    /// a single minified name without also exporting it as `default`
-    /// (`export { Ft as c }`) gives the static check nothing to anchor on,
-    /// so it cannot prove the alias even when it holds. Listing the export
-    /// name here records the author's verified assertion (e.g. confirmed by
-    /// the binding's runtime identity/version) and admits it as a default
-    /// alias. Only consulted for `wrapper_shape: named_from_module_default`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub default_export_aliases: Vec<String>,
-}
+pub use spec_wire_proto::debundle::spec::PartialSwapKind;
 
-/// Per-symbol vendor swap on a mixed chunk. The chunk stays on disk
-/// (residual exports keep working). Each listed export is rewritten
-/// according to its [`PartialSwapKind`] — see the variants for the
-/// three supported shapes (`member` for per-symbol member-access
-/// rewrites à la zod; `namespace` and `default` for libraries the
-/// chunk re-exports as a whole namespace or as a default value).
-/// Multiple upstream packages can share one chunk.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PartialSwapMark {
-    /// package_name → upstream coordinates.
-    pub packages: BTreeMap<String, PartialSwapPackage>,
-    /// chunk_export_name → which package + how to rewrite it.
-    pub symbols: BTreeMap<String, PartialSwapSymbol>,
-}
+pub use spec_wire_proto::debundle::spec::WrapperShape;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PartialSwapPackage {
-    pub version: String,
-    pub subpath: String,
-    /// Local identifier used in the emitted
-    /// `import * as <namespace> from "<package>"` for symbols with
-    /// `kind: member`. Ignored for `kind: namespace` and
-    /// `kind: default`, which use the caller-side local binding name
-    /// for the import alias instead.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PartialSwapSymbol {
-    /// Key into the enclosing [`PartialSwapMark::packages`] map.
-    pub package: String,
-    /// How to rewrite references to the caller's local binding. See
-    /// [`PartialSwapKind`].
-    #[serde(default, skip_serializing_if = "is_default_partial_swap_kind")]
-    pub kind: PartialSwapKind,
-    /// `kind: member` and `kind: named` only: upstream package's
-    /// export name. For `member` it becomes the member accessed off
-    /// the namespace import; for `named` it becomes the imported name
-    /// in `import { <upstream_export> as <local_binding> } from "<pkg>"`.
-    /// Forbidden for `kind: namespace` / `kind: default`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream_export: Option<String>,
-    /// Optional chunk-local binding that implements this swapped symbol.
-    ///
-    /// Normally the debundler discovers the implementation binding from
-    /// the chunk's `export { local as <symbol-key> }` specifier. Some
-    /// bundled vendors also have reachable internal helpers that are not
-    /// exported by the chunk but still need to be replaced when residual
-    /// in-chunk code calls them. In that case, set `local` to the
-    /// top-level binding name to rewrite/strip.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local: Option<String>,
-}
-
-/// Per-symbol vendor swap backed by a caller-supplied ESM bundle.
-/// The input package may be CJS or otherwise browser-hostile; the
-/// debundler does not run a bundler itself. Instead, `bundle.path`
-/// names a prebuilt ESM blob whose named exports are projected into
-/// per-package facades under `vendors/generated`, and consumer imports
-/// are rewritten to those facades.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct BundledPartialSwapMark {
-    pub bundle: BundledPartialSwapBundle,
-    /// package_name -> upstream metadata and bundle projection.
-    pub packages: BTreeMap<String, BundledPartialSwapPackage>,
-    /// chunk_export_name -> which package + how to rewrite it.
-    pub symbols: BTreeMap<String, PartialSwapSymbol>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct BundledPartialSwapBundle {
-    pub path: PathBuf,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct BundledPartialSwapPackage {
-    pub version: String,
-    pub subpath: String,
-    /// Named export in [`BundledPartialSwapMark::bundle`] that is the
-    /// package object/default value for this package coordinate.
-    pub bundle_export: String,
-    /// Local identifier used for member/named rewrites that need a
-    /// stable imported object. Ignored for `kind: namespace` and
-    /// `kind: default`, which use the caller-side local binding.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum PartialSwapKind {
-    /// Per-symbol member-access rewrite (zod-style). Emits one
-    /// `import * as <namespace> from "<package>"` per file that uses
-    /// the package and rewrites each `<local_binding>(...)` reference
-    /// to `<namespace>.<upstream_export>(...)`. Dots in `upstream_export`
-    /// separate nested properties; each segment is emitted as a safe
-    /// property access. In contrast, `kind: named` uses a literal export name.
-    #[default]
-    Member,
-    /// Whole-namespace import. The chunk's export is itself the
-    /// package's namespace object (e.g. `import { a as React } from
-    /// "../chunk"` where `a` is React's default-namespace export and
-    /// callers use `React.useState(...)` etc.). Rewrites the import
-    /// to `import * as <local_binding> from "<package>"`; leaves
-    /// every `<local_binding>.xxx` reference alone.
-    Namespace,
-    /// Default import. The chunk's export is the package's default
-    /// (e.g. `import { aQ as z } from "../chunk"` where `z` is
-    /// clsx's default function). Rewrites the import to
-    /// `import <local_binding> from "<package>"`; leaves every
-    /// `<local_binding>(...)` reference alone.
-    Default,
-    /// Named import. The chunk's export is a single named export of
-    /// the package (e.g. `import { o as mobxObserver } from
-    /// "../chunk"` where `o` is `mobx-react-lite`'s `observer`).
-    /// Rewrites the import to
-    /// `import { <upstream_export> as <local_binding> } from "<package>"`
-    /// (or `import { <name> } from "<package>"` when the local
-    /// binding name matches the upstream export); leaves every
-    /// `<local_binding>(...)` reference alone.
-    Named,
-}
-
-fn is_default_partial_swap_kind(kind: &PartialSwapKind) -> bool {
-    matches!(kind, PartialSwapKind::Member)
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum VendorRole {
-    #[default]
-    Module,
-    Worker,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum WrapperShape {
-    NamedFromDefault,
-    NamedFromJsonDefault,
-    NamedFromModuleDefault,
-}
-
-// --- Logical modules -----------------------------------------------------
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+/// Authored as [`module_yaml::LogicalModuleYaml`].
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(
+    try_from = "module_yaml::LogicalModuleYaml",
+    into = "module_yaml::LogicalModuleYaml"
+)]
 pub struct LogicalModule {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<Member>,
     /// Compact source-backed ownership claims. Each entry describes one source
     /// shape and names the selector-local bindings this module owns from that
     /// shape. Semantic metadata for the claimed readable names lives in
     /// [`LogicalModule::annotations`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_matches: Vec<SourceMatchClaim>,
     /// Module-level semantic annotations keyed by the final readable binding
     /// name. This keeps shared metadata out of repeated selector entries and
     /// lets source-match binding claims stay focused on ownership.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub annotations: BTreeMap<String, BindingAnnotation>,
     /// Anonymous (empty-`declared_bindings`) top-level statements
-    /// the materializer must co-move into this module's body.
-    /// Required when a peel proposal's closure includes side-effect
-    /// statements that have no name to address as `members`
-    /// (decorator applications, IIFE preludes, runtime init calls).
-    /// Each entry is matched by AST shape against the chunk's
-    /// top-level statements; the resolver requires exactly one
-    /// match per entry.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// the materializer must co-move into this module's body: decorator
+    /// applications, IIFE preludes, runtime init calls. Authored as
+    /// `source_matches[]` entries with `claim_statement: true`, in that
+    /// order; the resolver requires exactly one match per entry.
     pub anonymous_statements: Vec<AnonymousStatement>,
     /// Optional human-readable comment emitted at the top of the
     /// generated module file, before any imports. Per-line literal
     /// `// ` prefix; empty input lines emit as `//`. See
-    /// `CLI.md` § "per-member and module-level `comment:` fields".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// `docs/spec_editing.md` § Comments and notes.
     pub comment: Option<String>,
     /// Optional YAML-only note: module-level provenance / honest-debt
     /// rationale (e.g. `merged from: …` provenance written by
     /// `modules merge`) that survives spec edits without appearing in
     /// generated JS. Ignored by the lowering pass — unlike `comment:`,
     /// which emits a `//` block. Same non-emitting contract and STYLE.md local
-    /// exemption (see AGENTS.md "Spec `note:` field").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// exemption (see AGENTS.md § Spec).
     pub note: Option<String>,
+    /// The module's static imports, in order, declared for the operations CLI
+    /// (`lean/operations/README.md` § Import order). `None`: the
+    /// consumer derives them. Each entry is imported in this order; one the
+    /// module reads nothing from is a bare import. Structurally validated by
+    /// [`validate_module_imports`]; whether it covers the module's dependencies
+    /// is the consumer's check.
+    pub imports: Option<Vec<ModuleImport>>,
+}
+
+/// One entry of a logical module or chunk entry's static import list.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ModuleImport {
+    /// A logical module of the same chunk.
+    Module { module: ModulePath },
+    /// A chunk's own module, by chunk ID: an original provider, or the
+    /// module's own chunk.
+    Chunk { chunk: String },
+    /// A logical module in the explicitly named chunk.
+    Qualified { chunk: String, module: ModulePath },
+}
+
+pub fn deserialize_chunk_imports<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, Vec<ModuleImport>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let lists = BTreeMap::<String, Vec<ModuleImport>>::deserialize(deserializer)?;
+    for (chunk, entries) in &lists {
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            if !seen.insert(entry) {
+                return Err(serde::de::Error::custom(format_args!(
+                    "chunk_imports.{chunk}: {entry:?} is listed more than once"
+                )));
+            }
+        }
+    }
+    Ok(lists)
+}
+
+/// Every logical owner named in a module's imports exists and differs from
+/// the importing module.
+pub fn validate_module_imports(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+) -> std::result::Result<(), String> {
+    let modules = logical_modules
+        .iter()
+        .map(|(chunk, modules)| {
+            let modules = modules
+                .iter()
+                .map(|(raw, module)| {
+                    Ok((
+                        ModulePath::parse(raw, "").map_err(|e| e.to_string())?,
+                        module,
+                    ))
+                })
+                .collect::<std::result::Result<Vec<_>, String>>()?;
+            Ok((chunk, modules))
+        })
+        .collect::<std::result::Result<BTreeMap<_, _>, String>>()?;
+    let paths: BTreeMap<_, BTreeSet<_>> = modules
+        .iter()
+        .map(|(&chunk, modules)| (chunk, modules.iter().map(|(path, _)| path).collect()))
+        .collect();
+    for (chunk, modules) in &modules {
+        for (path, module) in modules {
+            for entry in module.imports.iter().flatten() {
+                let (target_chunk, target) = match entry {
+                    ModuleImport::Module { module } => (*chunk, module),
+                    ModuleImport::Qualified { chunk, module } => (chunk, module),
+                    ModuleImport::Chunk { .. } => continue,
+                };
+                if target_chunk == *chunk && target == path {
+                    return Err(format!("{chunk}::{path}: imports: lists the module itself"));
+                }
+                if !paths
+                    .get(target_chunk)
+                    .is_some_and(|paths| paths.contains(target))
+                {
+                    let why = if target_chunk == *chunk {
+                        format!(
+                            "unknown module `{target}` (not a logical module of chunk `{chunk}`)"
+                        )
+                    } else {
+                        format!("unknown qualified module `{target_chunk}::{target}`")
+                    };
+                    return Err(format!("{chunk}::{path}: imports: {why}"));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl LogicalModule {
@@ -959,251 +1288,44 @@ impl LogicalModule {
     }
 }
 
-/// Co-mover spec for a top-level anonymous side-effect statement.
-/// See [`LogicalModule::anonymous_statements`].
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AnonymousStatement {
-    /// JS source of the target top-level statement, verbatim.
-    /// Parsed as a single `Stmt` and compared structurally
-    /// (modulo spans) against the chunk's top-level statements.
-    /// Must match exactly one — zero matches and ambiguous matches
-    /// are spec errors.
-    #[serde(rename = "match", default, skip_serializing_if = "Option::is_none")]
-    pub match_source: Option<String>,
-    /// Readable structural selector for the target top-level statement.
-    /// `source_match` treats binding/value identifiers in `match` as
-    /// alpha-renamable placeholders while keeping literals, operators, member
-    /// property names, and overall AST structure significant.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_match: Option<SourceMatch>,
-    /// Optional YAML-only note. Use this for provenance,
-    /// uncertainty, and other scratch reverse-engineering notes that
-    /// should survive spec edits without appearing in generated JS.
-    /// Ignored by the materializer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-    /// Optional human-readable comment. Preserved on round-trip and
-    /// emitted immediately above the matched anonymous statement in
-    /// generated JS. Accepted for symmetry with the top-level
-    /// [`LogicalModule::comment`] field and binding `annotations:` comments.
-    /// Prefer `note:` for scratch text that should stay YAML-only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comment: Option<String>,
-}
+pub(crate) fn deserialize_unique_annotations<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, BindingAnnotation>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct UniqueAnnotations;
 
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct BindingAnnotation {
-    /// Spec-level purity annotation for the annotated binding.
-    #[serde(default, skip_serializing_if = "is_default_member_purity")]
-    pub purity: MemberPurity,
-    /// Trust assertion for evaluation of one selected simple top-level
-    /// variable initializer; it says nothing about later calls or construction.
-    #[serde(default, skip_serializing_if = "is_default_initializer_purity")]
-    pub initializer_purity: InitializerPurity,
-    /// Spec-level local-effect annotation for the annotated binding.
-    #[serde(default, skip_serializing_if = "is_default_member_effect")]
-    pub effect: MemberEffect,
-    /// Property names whose member calls are author-asserted pure.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pure_members: Vec<String>,
-    /// Property names whose calls do not synchronously invoke callback
-    /// arguments.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub no_sync_callback_members: Vec<String>,
-    /// Optional human-readable comment emitted above the matched binding's
-    /// source_unit statement in generated JS.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comment: Option<String>,
-    /// Optional YAML-only note. Preserved by spec edits but never emitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
+    impl<'de> serde::de::Visitor<'de> for UniqueAnnotations {
+        type Value = BTreeMap<String, BindingAnnotation>;
 
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SourceMatchClaim {
-    /// Identifier matching mode for this source-backed claim. Omitted means
-    /// alpha-equivalent identifier matching, matching [`SourceMatch`].
-    #[serde(skip)]
-    pub identifiers: SourceMatchIdentifierMode,
-    /// JS source pattern to match against one top-level source statement.
-    #[serde(rename = "match")]
-    pub match_source: String,
-    /// Bindings to claim from the matched source pattern: names the pattern
-    /// declares, or free identifiers it uses, which claim the top-level
-    /// declaration they bind to. String shorthand means
-    /// `{ local: <name>, name: <name> }`; object entries can override the final
-    /// readable binding name with `name:`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bindings: Vec<SourceMatchBinding>,
-    /// Optional YAML-only note about the selector shape as a whole. Per-binding
-    /// semantic notes live in [`LogicalModule::annotations`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
-
-impl SourceMatchClaim {
-    pub fn source_match(&self) -> SourceMatch {
-        SourceMatch {
-            identifiers: self.identifiers,
-            target_binding: None,
-            match_source: self.match_source.clone(),
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a map with unique binding annotation names")
         }
-    }
-}
 
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(untagged)]
-pub enum SourceMatchBinding {
-    Local(String),
-    Detailed(SourceMatchBindingDetail),
-}
-
-impl SourceMatchBinding {
-    pub fn local(&self) -> &str {
-        match self {
-            Self::Local(local) => local,
-            Self::Detailed(detail) => &detail.local,
-        }
-    }
-
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Local(local) => local,
-            Self::Detailed(detail) => detail.name.as_deref().unwrap_or(&detail.local),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SourceMatchBindingDetail {
-    pub local: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
-
-impl AnonymousStatement {
-    pub fn selector(
-        &self,
-    ) -> std::result::Result<AnonymousStatementSelector, AnonymousStatementSelectorError> {
-        match (&self.match_source, &self.source_match) {
-            (Some(match_source), None) => Ok(AnonymousStatementSelector::exact(match_source)),
-            (None, Some(source_match)) if source_match.target_binding.is_some() => {
-                Err(AnonymousStatementSelectorError {
-                    message: "anonymous_statements source_match cannot include `target_binding`",
-                })
+        fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+        where
+            M: serde::de::MapAccess<'de>,
+        {
+            let mut annotations = BTreeMap::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if annotations.contains_key(&name) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate annotation key {name:?}"
+                    )));
+                }
+                annotations.insert(name, map.next_value()?);
             }
-            (None, Some(source_match)) => Ok(source_match.selector()),
-            (Some(_), Some(_)) => Err(AnonymousStatementSelectorError {
-                message: "anonymous_statements entry must use either `match` or `source_match`, not both",
-            }),
-            (None, None) => Err(AnonymousStatementSelectorError {
-                message: "anonymous_statements entry must include either `match` or `source_match.match`",
-            }),
+            Ok(annotations)
         }
     }
+
+    deserializer.deserialize_map(UniqueAnnotations)
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct AnonymousStatementSelectorError {
-    message: &'static str,
-}
+pub use spec_wire_proto::debundle::spec::SourceMatchBindingDetail;
 
-impl fmt::Display for AnonymousStatementSelectorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message)
-    }
-}
-
-impl std::error::Error for AnonymousStatementSelectorError {}
-
-#[derive(Debug, Clone, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-pub struct SourceMatch {
-    #[serde(default, skip_serializing)]
-    pub identifiers: SourceMatchIdentifierMode,
-    /// Internal selector-local binding name to project after parsing a
-    /// canonical `source_matches[].bindings` claim. Public YAML selector bodies
-    /// do not accept this field; claim projection lives outside the selector.
-    #[serde(default, skip_serializing)]
-    pub target_binding: Option<String>,
-    #[serde(rename = "match")]
-    pub match_source: String,
-}
-
-#[derive(Deserialize)]
-struct SourceMatchWire {
-    #[serde(rename = "match")]
-    match_source: String,
-    #[serde(flatten)]
-    unsupported_fields: BTreeMap<String, serde::de::IgnoredAny>,
-}
-
-impl<'de> Deserialize<'de> for SourceMatch {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let wire = SourceMatchWire::deserialize(deserializer)?;
-        if !wire.unsupported_fields.is_empty() {
-            let fields = wire
-                .unsupported_fields
-                .keys()
-                .map(|field| format!("`{field}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(serde::de::Error::custom(format!(
-                "unsupported selector capability: source_match field(s) {fields} are not \
-                 supported by this debundler; upgrade the debundler or remove the field(s)"
-            )));
-        }
-        Ok(Self {
-            identifiers: SourceMatchIdentifierMode::AlphaAll,
-            target_binding: None,
-            match_source: wire.match_source,
-        })
-    }
-}
-
-impl SourceMatch {
-    pub fn selector(&self) -> AnonymousStatementSelector {
-        AnonymousStatementSelector {
-            match_source: self.match_source.clone(),
-            identifiers: self.identifiers,
-            target_binding: self.target_binding.clone(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct AnonymousStatementSelector {
-    pub match_source: String,
-    pub identifiers: SourceMatchIdentifierMode,
-    pub target_binding: Option<String>,
-}
-
-impl AnonymousStatementSelector {
-    pub fn exact(match_source: impl Into<String>) -> Self {
-        Self {
-            match_source: match_source.into(),
-            identifiers: SourceMatchIdentifierMode::Exact,
-            target_binding: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(rename_all = "snake_case")]
-pub enum SourceMatchIdentifierMode {
-    /// Internal exact identifier constraints for native lowering / solver tests.
-    /// Public `SourceMatch` deserialization rejects this spelling.
-    Exact,
-    /// The public `source_match` identifier policy.
-    #[default]
-    AlphaAll,
-}
+pub use spec_wire_proto::debundle::spec::SourceMatchIdentifierMode;
 
 /// Default value the [`UnassignedMode::CatchallFile`] target path
 /// falls back to when the spec author omits it. SSOT consumed by
@@ -1274,10 +1396,21 @@ impl ModulePath {
         if trimmed.is_empty() {
             return Err(err());
         }
+        // Not `relative-path`: its components skip the empty segments rejected here.
         if trimmed.split('/').any(|s| matches!(s, "" | "." | "..")) {
             return Err(err());
         }
         Ok(Self(trimmed))
+    }
+
+    /// A module path the pipeline carries onward - a logical request target,
+    /// an emission plan's module, a lowering report's module - was
+    /// canonicalized when the spec tree was loaded, so parsing it cannot
+    /// fail here. A panic means a target reached lowering without passing
+    /// through that canonicalization.
+    pub fn from_pipeline_target(raw: &str) -> Self {
+        Self::parse(raw, "")
+            .unwrap_or_else(|error| panic!("canonical pipeline module path expected: {error}"))
     }
 
     pub fn as_str(&self) -> &str {
@@ -1294,16 +1427,9 @@ impl std::fmt::Display for ModulePath {
 /// Carries the offending raw input; module paths only fail validation
 /// in one way from the caller's view (the value isn't a valid relative
 /// path), so no caller branches on a reason.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("not a valid relative module path: {0:?}")]
 pub struct ModulePathError(String);
-
-impl std::fmt::Display for ModulePathError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "not a valid relative module path: {:?}", self.0)
-    }
-}
-
-impl std::error::Error for ModulePathError {}
 
 #[cfg(test)]
 mod module_path_tests {
@@ -1349,561 +1475,148 @@ mod module_path_tests {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Member {
-    /// Public export name. Defaults to the bound `selector.binding.name`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(default)]
-    pub name: Option<String>,
-    pub selector: MemberSelector,
-}
+pub use spec_wire_proto::debundle::spec::BindingSourceKind;
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemberSelector {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub binding: Option<BindingSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cross_ref: Option<CrossRefSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reads_member: Option<ReadsMemberSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub member_of_module: Option<MemberOfModuleSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub passed_to_call: Option<PassedToCallSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub makes_decorate_call: Option<MakesDecorateCallSelector>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub intrinsic_alias: Option<IntrinsicAliasSelector>,
-}
-
-/// Pin a member by a **cross-reference** to another spec member instead of by
-/// this member's own (re-minify-fragile) minified name. The anchor names another
-/// member by its readable name; the target is resolved through the dependency graph as
-/// the entity standing in the named relation to the anchor's resolved binding —
-/// e.g. a shapeless delegator `function T(x){ return Anchor(x) }` pinned as "the
-/// function that references @Anchor". Exactly one of `references` / `aliases`.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct CrossRefSelector {
-    /// The target references the anchor member (a delegator / consumer body).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub references: Option<String>,
-    /// The target aliases the anchor member (`const T = Anchor`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aliases: Option<String>,
-    /// Optional statement-kind constraint disambiguating when several source_units
-    /// stand in the relation to the anchor (e.g. `function_declaration`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
-/// The validated cross-reference target (`MemberSelector::selected` resolves the
-/// `references`/`aliases` one-of into this).
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct CrossRefTarget {
-    pub relation: CrossRefRelation,
-    pub anchor: String,
-    pub kind: Option<BindingSourceKind>,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
-pub enum CrossRefRelation {
-    References,
-    Aliases,
-}
-
-impl CrossRefSelector {
-    fn target(&self) -> std::result::Result<CrossRefTarget, MemberSelectorError> {
-        let (relation, anchor) = match (&self.references, &self.aliases) {
-            (Some(anchor), None) => (CrossRefRelation::References, anchor.clone()),
-            (None, Some(anchor)) => (CrossRefRelation::Aliases, anchor.clone()),
-            (None, None) => {
-                return Err(MemberSelectorError {
-                    message: "members[].selector.cross_ref must include `references` or `aliases`",
-                });
-            }
-            (Some(_), Some(_)) => {
-                return Err(MemberSelectorError {
-                    message: "members[].selector.cross_ref must use either `references` or \
-                              `aliases`, not both",
-                });
-            }
-        };
-        Ok(CrossRefTarget {
-            relation,
-            anchor,
-            kind: self.kind,
-        })
-    }
-}
-
-/// Pin a member by the **member it reads** off an object, instead of by this
-/// member's own (re-minify-fragile) minified name. The canonical shape is a TS
-/// codegen helper `function ls(c){ return c.uniqueId }` whose stable identity is
-/// "the function that reads `.uniqueId` off the codegen context" — pinned by the
-/// invariant property name `.uniqueId` (and optionally the object it reads off),
-/// never by the minified `ls`. Resolved through the dependency graph's `reads_member`
-/// EDB: the unique declaring source_unit whose body reads the named member.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct ReadsMemberSelector {
-    /// The property name `X` the target reads (`obj.X`). Required — the relation
-    /// is "reads member `.member`".
-    pub member: String,
-    /// Optional object constraint: the readable `name:` of another member the
-    /// property is read off (`@object.member`). Narrows "the source_unit that reads
-    /// `.X`" to "the source_unit that reads `.X` **off `@object`**" — the codegen
-    /// context being the canonical object. Resolved like a `cross_ref` anchor:
-    /// the object's already-resolved minified binding rides the relational edge.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object: Option<String>,
-    /// Optional statement-kind constraint disambiguating when several source_units read
-    /// the member (e.g. `function_declaration`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
-/// The validated `reads_member` target (`MemberSelector::selected` resolves the
-/// selector into this). `member` is always present; `object`/`kind` narrow it.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ReadsMemberTarget {
-    pub member: String,
-    pub object: Option<String>,
-    pub kind: Option<BindingSourceKind>,
-}
-
-impl ReadsMemberSelector {
-    fn target(&self) -> ReadsMemberTarget {
-        ReadsMemberTarget {
-            member: self.member.clone(),
-            object: self.object.clone(),
-            kind: self.kind,
-        }
-    }
-}
-
-/// Pin a member by **how it is consumed at a use site** — the export consumed as
-/// `mod.member`, where `mod` is a binding imported from `module` — instead of by
-/// this member's own (re-minify-fragile) minified name. This is the first
-/// *use-site* selector: it rides the import/use graph rather than the target's
-/// own body. The canonical shapes are the empty-class/superclass cluster
-/// (`class Uee extends Ye {}`, several byte-identical empty subclasses
-/// distinguished only by *how each is consumed*) and shapeless delegators with no
-/// internal anchor. Both `module` (an import specifier) and `member` (an export
-/// name) are re-minify-invariant, so the whole edge survives a bundle rebuild.
-/// Resolved through the dependency graph's `member_of_module` EDB: the unique declaring
-/// source_unit whose body consumes `<module>.<member>`.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct MemberOfModuleSelector {
-    /// The import **source specifier** the consumed binding is imported from
-    /// (`"./codegen"`, `"react"`). Required — half of the invariant "consumed as
-    /// `module.member`" identity.
-    pub module: String,
-    /// The export **name** consumed off the imported binding (`mod.member`).
-    /// Required — the other half of the identity.
-    pub member: String,
-    /// Optional statement-kind constraint disambiguating when several source_units
-    /// consume the module member (e.g. `class_declaration` for the empty-subclass
-    /// cluster).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
-/// The validated `member_of_module` target (`MemberSelector::selected` resolves
-/// the selector into this). `module`/`member` are always present; `kind` narrows.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct MemberOfModuleTarget {
-    pub module: String,
-    pub member: String,
-    pub kind: Option<BindingSourceKind>,
-}
-
-impl MemberOfModuleSelector {
-    fn target(&self) -> MemberOfModuleTarget {
-        MemberOfModuleTarget {
-            module: self.module.clone(),
-            member: self.member.clone(),
-            kind: self.kind,
-        }
-    }
-}
-
-/// Pin a member by it being **passed as an argument** to a call of a known callee
-/// — the `resolves_to`-of-argument primitive — instead of by this member's own
-/// (re-minify-fragile) minified name. The canonical shape is a registry-style
-/// target: a top-level `class FooAccessor {}` (often empty or otherwise shapeless)
-/// whose only stable identity is an external `registry.register(FooAccessor)`
-/// statement. The target *is the argument*; the call that names it lives elsewhere.
-/// This is the inverse direction of [`MemberOfModuleSelector`], which pins the
-/// source_unit whose *own* subtree consumes `mod.X` and explicitly cannot reach a target
-/// distinguished only by such an external registration. `callee_member` (the call's
-/// method name) and the registry's own stable identity are re-minify-invariant, so
-/// the edge survives a bundle rebuild. Resolved through the dependency graph's
-/// `passed_to_call` EDB: the unique declaring source_unit whose binding is the call
-/// argument.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct PassedToCallSelector {
-    /// The callee **member name** `.method` of the call the target is passed to
-    /// (`registry.register(Target)` ⟹ `callee_member: register`). Required — the
-    /// relation is "passed to a call of `.callee_member`".
-    pub callee_member: String,
-    /// Optional callee **object** constraint: the readable `name:` of another
-    /// member that is the call's receiver (`@registry.register(...)`). Narrows "the
-    /// target passed to `.register`" to "the target passed to `@registry.register`"
-    /// — the registry singleton being the canonical object. Resolved like a
-    /// `cross_ref` / `reads_member` anchor: the object's already-resolved minified
-    /// binding rides the relational edge.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub object: Option<String>,
-    /// Optional **argument position** constraint (0-based): which argument of the
-    /// call the target occupies (`h.define("widget", Target)` ⟹ `arg_index: 1`).
-    /// Absent ⟹ any position. Narrows when one callee takes the target at a fixed
-    /// slot alongside other arguments.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arg_index: Option<usize>,
-    /// Optional statement-kind constraint disambiguating when several source_units are
-    /// passed to the callee member (e.g. `class_declaration` for the registry
-    /// empty-subclass cluster).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
-/// The validated `passed_to_call` target (`MemberSelector::selected` resolves the
-/// selector into this). `callee_member` is always present; `object`/`arg_index`/
-/// `kind` narrow it.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct PassedToCallTarget {
-    pub callee_member: String,
-    pub object: Option<String>,
-    pub arg_index: Option<usize>,
-    pub kind: Option<BindingSourceKind>,
-}
-
-impl PassedToCallSelector {
-    fn target(&self) -> PassedToCallTarget {
-        PassedToCallTarget {
-            callee_member: self.callee_member.clone(),
-            object: self.object.clone(),
-            arg_index: self.arg_index,
-            kind: self.kind,
-        }
-    }
-}
-
-/// `makes_decorate_call` EDB: the unique declaring source_unit whose binding is the
-/// **callee** of an esbuild/TypeScript `__decorate`-style decorator application.
-/// The inverse direction of `passed_to_call` (the target *makes* the call rather
-/// than being *passed to* it). The byte-identical-across-modules helper copies have
-/// no anchor in their own body; this selector pins each by the **class it
-/// decorates** — a separately-pinned entity reached through `resolves_to` — so the
-/// edge survives a rebuild while the helper's minified name does not.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct MakesDecorateCallSelector {
-    /// The decorated class: the readable `name:` of another member that is the base
-    /// of the decorator application's 2nd argument (`C.prototype` or bare `C`).
-    /// Required — it is the re-minify-invariant anchor the selector rides ("the
-    /// helper that decorates `@ClassAnchor`"). Resolved like a `passed_to_call`
-    /// object anchor: the class's already-resolved minified binding rides the edge.
-    pub class: String,
-    /// Optional decorated **member name** (the 3rd-argument string literal,
-    /// `"isVisible"`). Narrows "the helper that decorates `@C`" to "the helper that
-    /// decorates `@C`'s `isVisible`" when needed. Absent ⟹ any decorated member of
-    /// the class (the common case — one helper decorates many members of one class).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub member: Option<String>,
-    /// Optional statement-kind constraint. The esbuild decorate helper is always a
-    /// `variable_declarator`; the constraint narrows past any non-var source_unit that
-    /// spuriously shares the class anchor on a full bundle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<BindingSourceKind>,
-}
-
-/// The validated `makes_decorate_call` target (`MemberSelector::selected` resolves
-/// the selector into this). `class` is always present; `member`/`kind` narrow it.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct MakesDecorateCallTarget {
-    pub class: String,
-    pub member: Option<String>,
-    pub kind: Option<BindingSourceKind>,
-}
-
-impl MakesDecorateCallSelector {
-    fn target(&self) -> MakesDecorateCallTarget {
-        MakesDecorateCallTarget {
-            class: self.class.clone(),
-            member: self.member.clone(),
-            kind: self.kind,
-        }
-    }
-}
-
-/// Pin a member that is an **intrinsic-method alias off the unshadowed global
-/// `Object`** (`var X = Object.defineProperty` / `var X =
-/// Object.getOwnPropertyDescriptor`) by the helper that **references** it, instead
-/// of by this member's own (re-minify-fragile) minified name. These are the esbuild
-/// decorate-trio's two companions: byte-identical across modules, with no anchor in
-/// their own body — no `source_match` can pin them (N identical copies, the anchor
-/// is the global `Object`, not a spec member). The one re-minify-invariant edge each
-/// carries is that it is read **only inside** its trio's `__decorate` helper body, so
-/// the selector pairs the structural recognition of `var X = Object.<property>` with
-/// an inverse-`references` edge to the helper. `referenced_by` names that helper —
-/// now a stable `@Name` because `makes_decorate_call` pins it; the intrinsic
-/// `property` is a spec-level method name the bundler does not rewrite. Resolved
-/// through the dependency graph's `intrinsic_alias` EDB: the unique declaring source_unit whose
-/// binding is the `Object.<property>` alias referenced by the helper.
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct IntrinsicAliasSelector {
-    /// The intrinsic method name aliased off the global `Object` (`defineProperty`,
-    /// `getOwnPropertyDescriptor`). Required — the re-minify-invariant label half of
-    /// the relation ("the `Object.<property>` alias").
-    pub property: String,
-    /// The helper that references this alias: the readable `name:` of another member
-    /// (the trio's `__decorate` helper, itself pinned by `makes_decorate_call`).
-    /// Required — the disambiguating anchor that picks the unique copy among the N
-    /// byte-identical aliases. Resolved like a `makes_decorate_call` class anchor:
-    /// the helper's already-resolved minified binding rides the `references` edge.
-    pub referenced_by: String,
-}
-
-/// The validated `intrinsic_alias` target (`MemberSelector::selected` resolves the
-/// selector into this). Both fields are always present.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct IntrinsicAliasTarget {
-    pub property: String,
-    pub referenced_by: String,
-}
-
-impl IntrinsicAliasSelector {
-    fn target(&self) -> IntrinsicAliasTarget {
-        IntrinsicAliasTarget {
-            property: self.property.clone(),
-            referenced_by: self.referenced_by.clone(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-pub struct BindingSelector {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(default)]
-    pub kind: Option<BindingSourceKind>,
-}
-
-impl MemberSelector {
-    pub fn selected(&self) -> std::result::Result<MemberSelectorSpec, MemberSelectorError> {
-        match (
-            &self.binding,
-            &self.cross_ref,
-            &self.reads_member,
-            &self.member_of_module,
-            &self.passed_to_call,
-            &self.makes_decorate_call,
-            &self.intrinsic_alias,
-        ) {
-            (Some(binding), None, None, None, None, None, None) => {
-                Ok(MemberSelectorSpec::Binding(binding.clone()))
-            }
-            (None, Some(cross_ref), None, None, None, None, None) => {
-                cross_ref.target().map(MemberSelectorSpec::CrossRef)
-            }
-            (None, None, Some(reads_member), None, None, None, None) => {
-                Ok(MemberSelectorSpec::ReadsMember(reads_member.target()))
-            }
-            (None, None, None, Some(member_of_module), None, None, None) => Ok(
-                MemberSelectorSpec::MemberOfModule(member_of_module.target()),
-            ),
-            (None, None, None, None, Some(passed_to_call), None, None) => {
-                Ok(MemberSelectorSpec::PassedToCall(passed_to_call.target()))
-            }
-            (None, None, None, None, None, Some(makes_decorate_call), None) => Ok(
-                MemberSelectorSpec::MakesDecorateCall(makes_decorate_call.target()),
-            ),
-            (None, None, None, None, None, None, Some(intrinsic_alias)) => {
-                Ok(MemberSelectorSpec::IntrinsicAlias(intrinsic_alias.target()))
-            }
-            (None, None, None, None, None, None, None) => Err(MemberSelectorError {
-                message: "members[].selector must include one of `binding`, `cross_ref`, \
-                          `reads_member`, `member_of_module`, `passed_to_call`, \
-                          `makes_decorate_call`, or `intrinsic_alias`",
-            }),
-            _ => Err(MemberSelectorError {
-                message: "members[].selector must use exactly one of `binding`, `cross_ref`, \
-                          `reads_member`, `member_of_module`, `passed_to_call`, \
-                          `makes_decorate_call`, or `intrinsic_alias`",
-            }),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub enum MemberSelectorSpec {
-    Binding(BindingSelector),
-    CrossRef(CrossRefTarget),
-    ReadsMember(ReadsMemberTarget),
-    MemberOfModule(MemberOfModuleTarget),
-    PassedToCall(PassedToCallTarget),
-    MakesDecorateCall(MakesDecorateCallTarget),
-    IntrinsicAlias(IntrinsicAliasTarget),
-}
-
-impl MemberSelectorSpec {
-    /// The `members[].selector.<field>` key this selector deserializes from,
-    /// used to label the claim origin and the `name:`-required diagnostic.
-    pub fn selector_kind_label(&self) -> &'static str {
-        match self {
-            Self::Binding(_) => "binding",
-            Self::CrossRef(_) => "cross_ref",
-            Self::ReadsMember(_) => "reads_member",
-            Self::MemberOfModule(_) => "member_of_module",
-            Self::PassedToCall(_) => "passed_to_call",
-            Self::MakesDecorateCall(_) => "makes_decorate_call",
-            Self::IntrinsicAlias(_) => "intrinsic_alias",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct MemberSelectorError {
-    message: &'static str,
-}
-
-impl fmt::Display for MemberSelectorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message)
-    }
-}
-
-impl std::error::Error for MemberSelectorError {}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Eq, PartialEq, Ord, PartialOrd)]
-#[serde(rename_all = "snake_case")]
-pub enum BindingSourceKind {
-    /// The bound name comes from an `import` specifier in the source
-    /// chunk, not a top-level decl. The materializer rewrites the import
-    /// statement to a re-import in the destination module.
-    ImportSpecifier,
-    /// Top-level `var` / `let` / `const` declaration in the source chunk.
-    /// Carried for documentation; no special materializer path.
-    VariableDeclarator,
-    /// Top-level `function` declaration in the source chunk.
-    FunctionDeclaration,
-    /// Top-level `class` declaration in the source chunk.
-    ClassDeclaration,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum MemberPurity {
-    #[default]
-    Default,
-    /// Author asserts that calls to the bound function have no observable
-    /// side effects. Validator drops `S` edges for `<binding>(...)` call
-    /// sites. See <docs/purity_soundness.md> "Declared purity" + docs/design.md A9.
-    Pure,
-    /// Author asserts that `new <binding>(...)` has no observable side
-    /// effects beyond evaluating its constructor arguments. The analyzer
-    /// still requires every argument expression to classify pure; this
-    /// annotation does not affect ordinary `<binding>(...)` calls.
-    PureNew,
-}
+pub use spec_wire_proto::debundle::spec::MemberPurity;
 
 /// Trust contract scoped to evaluation of one selected variable initializer.
 /// Unlike [`MemberPurity`], this says nothing about later uses of its value.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum InitializerPurity {
-    #[default]
-    Default,
-    Pure,
-}
+pub use spec_wire_proto::debundle::spec::InitializerPurity;
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum MemberEffect {
-    #[default]
-    Default,
-    /// Author asserts that recognized calls to the bound helper have a
-    /// TypeScript `__decorate`-style target-local mutation effect.
-    /// The analyzer shape-checks the call and models it as a local
-    /// effect on the target class/prototype instead of as a global
-    /// side-effect-order edge. See docs/design.md A10.
-    TypescriptDecorateHelper,
-    /// Stronger, application-wide author contract: every recognized member
-    /// decoration only records metadata on the target. The helper and every
-    /// supplied decorator neither invoke target behavior nor publish callbacks
-    /// or synchronously reenter other caller/host/export callbacks. See SPEC.md.
-    TypescriptMetadataDecorateHelper,
-    /// Like `typescript_metadata_decorate_helper`, additionally admits an
-    /// audited one-hop static member of an imported decorator provider.
-    TypescriptMetadataDecorateHelperWithMemberDecorators,
-    /// The same metadata-only contract for standalone three-argument property
-    /// applications. The helper determines its descriptor without a kind argument.
-    TypescriptMetadataDecorateHelperThreeArgs,
-}
+/// Lexical effects allowed while evaluating one selected top-level variable
+/// initializer.
+pub use spec_wire_proto::debundle::spec::InitializerBindingEffects;
+
+/// External effects of one selected simple top-level variable initializer.
+pub use spec_wire_proto::debundle::spec::InitializerExternalEffects;
+
+pub use spec_wire_proto::debundle::spec::MemberEffect;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn source_match_unknown_field_is_rejected_naming_the_field() {
-        let error: serde_json::Error = serde_json::from_str::<SourceMatch>(
-            r#"{
-              "match": "const readable = 1;",
-              "object_props": true
-            }"#,
-        )
-        .unwrap_err();
-        let message = error.to_string();
-        assert!(
-            message.contains("object_props"),
-            "unexpected error: {message}"
-        );
-    }
-
-    #[test]
-    fn source_match_serializes_only_public_match_field() {
-        let source_match = SourceMatch {
-            identifiers: SourceMatchIdentifierMode::Exact,
-            target_binding: Some("readable".to_string()),
-            match_source: "const readable = runtime;".to_string(),
-        };
-        let serialized = serde_json::to_value(source_match).unwrap();
+    fn generated_selector_leaves_keep_yaml_requiredness_and_json_shape() {
+        let resolved: ResolvedMemberSelector =
+            serde_yaml::from_str("module: ''\nname: ''\n").unwrap();
+        assert_eq!(resolved.module, "");
+        assert_eq!(resolved.name, "");
         assert_eq!(
-            serialized,
-            serde_json::json!({ "match": "const readable = runtime;" })
+            serde_json::to_value(&resolved).unwrap(),
+            serde_json::json!({"module": "", "name": ""})
         );
-    }
-
-    #[test]
-    fn cross_ref_requires_exactly_one_relation() {
-        let both: MemberSelector =
-            serde_json::from_str(r#"{ "cross_ref": { "references": "A", "aliases": "B" } }"#)
-                .unwrap();
-        assert!(both.selected().is_err(), "both relations must be rejected");
-
-        let neither: MemberSelector =
-            serde_json::from_str(r#"{ "cross_ref": { "kind": "class_declaration" } }"#).unwrap();
-        assert!(neither.selected().is_err(), "no relation must be rejected");
-    }
-
-    #[test]
-    fn cross_ref_conflicts_with_other_selector_kinds() {
-        let selector: MemberSelector = serde_json::from_str(
-            r#"{ "binding": { "name": "x" }, "cross_ref": { "references": "A" } }"#,
-        )
-        .unwrap();
+        assert!(serde_yaml::from_str::<ResolvedMemberSelector>("module: provider\n").is_err());
         assert!(
-            selector.selected().is_err(),
-            "a member must use exactly one selector kind",
+            serde_yaml::from_str::<ResolvedMemberSelector>(
+                "module: provider\nname: factory\nextra: rejected\n"
+            )
+            .is_err()
         );
+
+        let detail: SourceMatchBindingDetail = serde_yaml::from_str("local: ''\n").unwrap();
+        assert_eq!(detail.local, "");
+        assert_eq!(detail.name, None);
+        assert_eq!(
+            serde_json::to_value(&detail).unwrap(),
+            serde_json::json!({"local": ""})
+        );
+        let named_empty: SourceMatchBindingDetail =
+            serde_yaml::from_str("local: alias\nname: ''\n").unwrap();
+        assert_eq!(named_empty.name.as_deref(), Some(""));
+        assert_eq!(
+            serde_json::to_value(&named_empty).unwrap(),
+            serde_json::json!({"local": "alias", "name": ""})
+        );
+        assert!(serde_yaml::from_str::<SourceMatchBindingDetail>("name: alias\n").is_err());
+        assert!(
+            serde_yaml::from_str::<SourceMatchBindingDetail>(
+                "local: alias\nname: alias\nextra: rejected\n"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn generated_enums_keep_authored_spellings_and_defaults() {
+        fn check<T>(value: T, spelling: &str)
+        where
+            T: std::fmt::Debug + PartialEq + Serialize + serde::de::DeserializeOwned,
+        {
+            assert_eq!(serde_yaml::from_str::<T>(spelling).unwrap(), value);
+            assert_eq!(
+                serde_json::to_string(&value).unwrap(),
+                format!("\"{spelling}\"")
+            );
+        }
+
+        check(
+            WrapperShape::NamedFromJsonDefault,
+            "named_from_json_default",
+        );
+        check(BindingSourceKind::ImportSpecifier, "import_specifier");
+        check(MemberPurity::PureNew, "pure_new");
+        check(InitializerPurity::Pure, "pure");
+        check(InitializerBindingEffects::SourceOnly, "source_only");
+        check(
+            MemberEffect::TypescriptMetadataDecorateHelperThreeArgs,
+            "typescript_metadata_decorate_helper_three_args",
+        );
+        check(BuiltinGlobalRoot::GlobalThis, "global_this");
+        check(NodeBuiltinModule::FsPromises, "fs_promises");
+        check(BunModule::BunFfi, "bun_ffi");
+        check(AllIntrinsicFamilies::All, "all");
+        check(CapturedValueKind::OrdinaryObject, "ordinary_object");
+        check(EmbeddedLoader::Napi, "napi");
+        check(
+            LoaderResultForEvaluatingModule::ReturnsPartialNamespace,
+            "returns_partial_namespace",
+        );
+        check(NativeCallIdentityKind::ObjectFreeze, "object_freeze");
+        check(PartialSwapKind::Namespace, "namespace");
+        check(SourceMatchIdentifierMode::AlphaAll, "alpha_all");
+        check(SynchronousLoadDrainsMicrotasks::Never, "never");
+        check(SynchronousLoadRunsAppCallbacks::Unknown, "unknown");
+        check(SynchronousModuleLoader::Present, "present");
+        check(ProcessPrototypeChainAccessors::None, "none");
+        check(
+            NonLiteralLoaderCalls::NativeAddonsOnly,
+            "native_addons_only",
+        );
+        check(
+            IntrinsicFamily::FinalizationRegistry,
+            "finalization_registry",
+        );
+        check(PredefinedGlobals::Standard, "standard");
+        check(
+            ReentryFreeOperation::AsyncLocalStorageConstruct,
+            "async_local_storage_construct",
+        );
+        check(
+            InitializerExternalEffects::PrivateMetadata,
+            "private_metadata",
+        );
+
+        assert_eq!(MemberPurity::default(), MemberPurity::Default);
+        assert_eq!(InitializerPurity::default(), InitializerPurity::Default);
+        assert_eq!(MemberEffect::default(), MemberEffect::Default);
+        assert_eq!(PartialSwapKind::default(), PartialSwapKind::Member);
+        assert_eq!(
+            SourceMatchIdentifierMode::default(),
+            SourceMatchIdentifierMode::AlphaAll
+        );
+        assert_eq!(
+            SynchronousModuleLoader::default(),
+            SynchronousModuleLoader::Present
+        );
+        assert_eq!(
+            ProcessPrototypeChainAccessors::default(),
+            ProcessPrototypeChainAccessors::Unknown
+        );
+        assert_eq!(
+            NonLiteralLoaderCalls::default(),
+            NonLiteralLoaderCalls::Unknown
+        );
+        assert_eq!(PredefinedGlobals::default(), PredefinedGlobals::Unknown);
     }
 }

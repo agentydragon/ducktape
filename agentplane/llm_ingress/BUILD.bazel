@@ -1,7 +1,6 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -26,10 +25,10 @@ py_library(
     deps = [
         ":models",
         "//agentplane:log_levels",
+        "//agentplane/identity/auth:listener",
+        "//agentplane/net/peertls:config",
         "//util:urls",
-        "//util:yaml_file_settings",
         "@pypi//pydantic",
-        "@pypi//pydantic_settings",
     ],
 )
 
@@ -44,57 +43,44 @@ oci_image(
     name = "image",
     base = "@distroless_static_debian13_linux_amd64",
     entrypoint = ["/usr/local/bin/server"],
-    env = {"SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
     tars = [
         ":binary_layer",
-        "//third_party/debian_slim:cacerts",
+        "//agentplane/grpc/healthprobe:binary_layer",
     ],
     user = "1000:1000",
     workdir = "/",
 )
 
-go_library(
-    name = "server_lib",
-    srcs = [
-        "codex_catalog.go",
-        "config.go",
-        "main.go",
-        "server.go",
-    ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/llm_ingress",
-    deps = [
-        "//agentplane/observability",
-        "//agentplane/workload_auth/go/auth",
-        "@com_github_spf13_viper//:viper",
-        "@io_k8s_client_go//kubernetes/typed/authentication/v1:authentication",
-        "@io_k8s_client_go//rest",
-        "@io_k8s_client_go//tools/clientcmd",
-        "@io_opentelemetry_go_otel//baggage",
-    ],
-)
-
-go_binary(
+alias(
     name = "server",
-    embed = [":server_lib"],
-    pure = "on",
+    actual = "//agentplane/llm_ingress/cmd:server",
 )
 
-go_test(
+test_suite(
     name = "ingress_test",
-    srcs = [
-        "codex_catalog_test.go",
-        "config_test.go",
-        "ingress_test.go",
-    ],
-    data = [":server"],
-    embed = [":server_lib"],
+    tests = ["//agentplane/llm_ingress/internal/server:ingress_test"],
+)
+
+py_test(
+    name = "test_models",
+    srcs = ["test_models.py"],
     deps = [
-        "//agentplane/testing/kubeapiserver",
-        "//agentplane/workload_auth/go/auth",
-        "@io_bazel_rules_go//go/runfiles",
-        "@io_k8s_api//core/v1:core",
-        "@io_k8s_client_go//rest",
-        "@io_opentelemetry_go_otel//baggage",
+        ":models",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_settings",
+    srcs = ["test_settings.py"],
+    deps = [
+        ":settings",
+        "//:conftest",
+        "//agentplane/net/peertls:config",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

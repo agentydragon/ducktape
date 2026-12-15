@@ -1,0 +1,30 @@
+# Original home: packages/excalidraw/element/sizeHelpers.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isElementCompletelyInViewport = EXPR,
+        getPerfectElementSize = (elementType, width, height) => { STMT_LIST; return{width:width,height:height}; },
+        DECLARATORS_AFTER = null;
+    bindings: [isElementCompletelyInViewport]
+
+  - match: |
+      var getPerfectElementSize = (elementType, width, height) => { STMT_LIST; return{width:width,height:height}; };
+    bindings: [getPerfectElementSize]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isInvisiblySmallElement = element => isLinearElement(element) || isFreeDrawElement(element)
+          ? element.points.length < 2 : element.width === 0 && element.height === 0,
+        isElementInViewport = (element, width, height, viewTransformations, elementsMap) => { STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [isInvisiblySmallElement, isElementInViewport]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getLockedLinearCursorAlignSize = (x, y, cursorX, cursorY) => {
+          let width = cursorX - x, height = cursorY - y, angle = Math.round(Math.atan(height / width) / snap) * snap;
+          STMT_LIST;
+        },
+        getNormalizedDimensions = element => { let dimensions = {width: element.width, height: element.height, x: element.x, y: element.y}; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getLockedLinearCursorAlignSize, getNormalizedDimensions]

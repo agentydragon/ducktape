@@ -13,19 +13,18 @@ if TYPE_CHECKING:
 DOMAIN = "indoor_aqi"
 
 
-async def _init_config_flow(hass: HomeAssistant, source: str | None = None, data: dict | None = None):
-    """Initialize a configuration flow with the given source and data."""
+async def _init_config_flow(hass: HomeAssistant, data: dict | None = None):
+    """Initialize the YAML import configuration flow with the given data."""
     # Import inside function to avoid loading HA modules before
-    # pytest_homeassistant_custom_component can patch them
+    # pytest_homeassistant can patch them
     from homeassistant import config_entries  # noqa: PLC0415
 
-    if source is None:
-        source = config_entries.SOURCE_IMPORT
-    return await hass.config_entries.flow.async_init(DOMAIN, context={"source": source}, data=data)
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data=data
+    )
 
 
 async def test_import_flow(hass: HomeAssistant):
-    """Test the import flow."""
     # Define some test data
     test_data = {"monitors": [{"name": "Test AQI", "sensors": {"co2": "sensor.test_co2", "pm25": "sensor.test_pm25"}}]}
 
@@ -43,8 +42,8 @@ async def test_import_flow(hass: HomeAssistant):
 async def test_import_flow_already_exists(hass: HomeAssistant):
     """Test the import flow when an entry already exists."""
     # Import inside function to avoid loading HA modules before
-    # pytest_homeassistant_custom_component can patch them
-    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: PLC0415
+    # pytest_homeassistant can patch them
+    from pytest_homeassistant.common import MockConfigEntry  # noqa: PLC0415
 
     # Create an existing entry with the same unique ID
     MockConfigEntry(domain=DOMAIN, unique_id="indoor_aqi_yaml_import", data={}).add_to_hass(hass)
@@ -58,7 +57,6 @@ async def test_import_flow_already_exists(hass: HomeAssistant):
 
 
 async def test_import_flow_empty_data(hass: HomeAssistant):
-    """Test the import flow with empty data."""
     # Try to import with empty data
     result = await _init_config_flow(hass, data=None)
 

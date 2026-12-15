@@ -1,13 +1,6 @@
 from __future__ import annotations
 
-from tana.domain.constants import (
-    AND_OPERATOR_ID,
-    MIN_TUPLE_CHILDREN,
-    NOT_OPERATOR_ID,
-    OR_OPERATOR_ID,
-    SEARCH_EXPRESSION_KEY_ID,
-)
-from tana.domain.nodes import BaseNode, TupleNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
 from tana.domain.search import (
     BooleanOperator,
     BooleanSearch,
@@ -17,6 +10,7 @@ from tana.domain.search import (
     TextSearch,
     TypeSearch,
 )
+from tana.domain.system_nodes import AND_OPERATOR_ID, NOT_OPERATOR_ID, OR_OPERATOR_ID, SEARCH_EXPRESSION_KEY_ID
 from tana.domain.types import NodeId
 from tana.graph.graph import TanaGraph
 
@@ -25,13 +19,7 @@ class SearchParseError(Exception):
     """Raised when a search expression cannot be parsed."""
 
 
-def parse_search_expression(store: TanaGraph, search_node: BaseNode) -> SearchExpression | None:
-    """
-    Parse the search expression from a search node.
-
-    Raises:
-        SearchParseError: If the expression cannot be parsed
-    """
+def parse_search_expression(store: TanaGraph, search_node: Node) -> SearchExpression | None:
     if search_node.props.doc_type != "search":
         raise SearchParseError(f"Node {search_node.id} is not a search node")
 
@@ -42,46 +30,33 @@ def parse_search_expression(store: TanaGraph, search_node: BaseNode) -> SearchEx
     if not metadata:
         raise SearchParseError(f"Metadata node {search_node.props.meta_node_id} not found")
 
-    # Find search expression tuple in metadata children
-    for child in store.child_nodes(metadata):
+    metadata_children = store.child_nodes(metadata)
+    if expression_tuple := _find_expression_tuple(metadata_children):
+        return _parse_expression_components(store, expression_tuple.children[1:])
+
+    # Search definitions can also be embedded in a view tuple.
+    for child in metadata_children:
+        if child.is_tuple:
+            for view in store.child_nodes(child):
+                if view.props.doc_type == "viewDef" and (
+                    expression_tuple := _find_expression_tuple(store.child_nodes(view))
+                ):
+                    return _parse_expression_components(store, expression_tuple.children[1:])
+    return None
+
+
+def _find_expression_tuple(children: list[Node]) -> Node | None:
+    for child in children:
         if (
-            isinstance(child, TupleNode)
+            child.is_tuple
             and len(child.children) >= MIN_TUPLE_CHILDREN
             and child.children[0] == SEARCH_EXPRESSION_KEY_ID
         ):
-            return _parse_expression_components(store, child.children[1:])
-
-    # Check if search expression is in view definition
-    for child in store.child_nodes(metadata):
-        if not isinstance(child, TupleNode):
-            continue
-        # Look for view definition tuples
-        for grandchild_id in child.children:
-            grandchild = store.get(grandchild_id)
-            if grandchild and grandchild.props.doc_type == "viewDef":
-                # Check view definition's children for search expression
-                for ggchild in store.child_nodes(grandchild):
-                    if (
-                        isinstance(ggchild, TupleNode)
-                        and len(ggchild.children) >= MIN_TUPLE_CHILDREN
-                        and ggchild.children[0] == SEARCH_EXPRESSION_KEY_ID
-                    ):
-                        return _parse_expression_components(store, ggchild.children[1:])
-
+            return child
     return None
 
 
 def _parse_expression_components(store: TanaGraph, component_ids: list[NodeId]) -> SearchExpression | None:
-    """
-    Parse expression components into a SearchExpression.
-
-    Args:
-        store: The graph
-        component_ids: List of node IDs representing the expression
-
-    Returns:
-        The parsed expression or None if empty
-    """
     if not component_ids:
         return None
 
@@ -94,7 +69,7 @@ def _parse_expression_components(store: TanaGraph, component_ids: list[NodeId]) 
     return BooleanSearch(operator=BooleanOperator.AND, operands=expressions)
 
 
-def _parse_tuple_operator(store: TanaGraph, node: TupleNode) -> SearchExpression | None:
+def _parse_tuple_operator(store: TanaGraph, node: Node) -> SearchExpression | None:
     """Parse a tuple node that might be a boolean operator or field search."""
     if len(node.children) < MIN_TUPLE_CHILDREN:
         return None
@@ -107,14 +82,11 @@ def _parse_tuple_operator(store: TanaGraph, node: TupleNode) -> SearchExpression
 
     operator_id = node.children[0]
 
-    # Check if it's a boolean operator
     if operator_id in operator_map:
         return _parse_boolean_expression(store, operator_map[operator_id], node.children[1:])
 
-    # Check if it's a field search
     operator_node = store.get(operator_id)
     if operator_node and operator_node.name:
-        # Collect field values
         values = [
             value_node.name for value_id in node.children[1:] if (value_node := store.get(value_id)) and value_node.name
         ]
@@ -123,58 +95,31 @@ def _parse_tuple_operator(store: TanaGraph, node: TupleNode) -> SearchExpression
             return FieldSearch(field_name=operator_node.name, values=values)
         return TextSearch(text=f"<{operator_node.name}>")
 
-    # Unknown operator
     raise SearchParseError(f"Unknown operator in search expression tuple: {operator_id}")
 
 
 def _parse_single_component(store: TanaGraph, node_id: NodeId) -> SearchExpression | None:
-    """
-    Parse a single component node into a SearchExpression.
-
-    Args:
-        store: The graph
-        node_id: The ID of the component node
-
-    Returns:
-        The parsed expression or None
-    """
     node = store.get(node_id)
     if not node:
         return None
 
-    # Check if it's a tuple (operator or field search)
-    if isinstance(node, TupleNode):
+    if node.is_tuple:
         return _parse_tuple_operator(store, node)
 
-    # Check if it's a system type
     if node.id.startswith("SYS_T"):
         return TypeSearch(type_id=node.id)
 
-    # Check if it has a name - could be text search or tag
     if node.name:
         # If the node has supertags, it's likely a tag definition
         if store.get_supertags(node.id):
             return TagSearch(tag_id=node.id)
-        # Otherwise treat as text search
         return TextSearch(text=node.name)
 
-    # Default to tag search by ID
     return TagSearch(tag_id=node.id)
 
 
 def _parse_boolean_expression(
     store: TanaGraph, operator: BooleanOperator, operand_ids: list[NodeId]
 ) -> BooleanSearch | None:
-    """
-    Parse a boolean expression with the given operator and operands.
-
-    Args:
-        store: The graph
-        operator: The boolean operator
-        operand_ids: List of operand node IDs
-
-    Returns:
-        The parsed boolean expression or None
-    """
     operands = [expr for op_id in operand_ids if (expr := _parse_single_component(store, op_id))]
     return BooleanSearch(operator=operator, operands=operands) if operands else None

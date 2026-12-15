@@ -2,8 +2,25 @@
   description = "agentydragon's NixOS, home-manager, and development configurations";
 
   inputs = {
-    # NixOS 26.05 stable release
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # NixOS 26.11 stable release
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+    # The newer Checkov pulls in python-ecdsa (CVE-2024-23342).
+    # Keep the existing scanner until its dependency can be removed upstream.
+    checkov-nixpkgs = {
+      url = "github:NixOS/nixpkgs/9aa1957a97793db1ac0df0b9f6a9d1da286a24f9";
+      flake = false;
+    };
+
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    nix-fast-build = {
+      url = "github:Mic92/nix-fast-build/2.1.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     # OpenClaw's Nix packaging. The image output below consumes its pinned
     # gateway derivation and adds the small public-coder runtime toolset.
@@ -20,9 +37,9 @@
     # nixpkgs master.
     nixpkgs-master.url = "github:NixOS/nixpkgs/master";
 
-    # Home Manager tracking 26.05 release
+    # Home Manager tracking 26.11 release
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -71,10 +88,12 @@
       nixpkgs,
       nixpkgs-unstable,
       nixpkgs-master,
+      fenix,
       home-manager,
       nix-colors,
       nixGL,
       nix-openclaw,
+      nix-fast-build,
       claude-plugins-official,
       siderolabs-docs,
       ...
@@ -88,7 +107,7 @@
       # Keep the experimental BuildBuddy Remote Runner NixOS configuration and
       # output definitions with the experiment; the root flake only registers them.
       buildbuddyRemoteRunnerNixosOutputs =
-        import ./devinfra/buildbuddy_remote_runner/x/nixos/flake-outputs.nix
+        import ./devinfra/buildbuddy/images/runner/x/nixos/flake-outputs.nix
           {
             inherit nixpkgs self system;
           };
@@ -109,10 +128,10 @@
       # Python and Bazel toolchains while nixpkgs catches up.
       ruffLatest = pkgs.stdenvNoCC.mkDerivation {
         pname = "ruff";
-        version = "0.16.7";
+        version = "0.17.6";
         src = pkgs.fetchurl {
-          url = "https://github.com/astral-sh/ruff/releases/download/0.16.7/ruff-x86_64-unknown-linux-gnu.tar.gz";
-          hash = "sha256-c4lMe3yaU/1m7XFes6HsZQd/MWMo43cFepi9t/y6AyY=";
+          url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz";
+          hash = "sha256-lLM3kfSM1UqzWtZzpEOlwAHT5th+/+q6mJkHC3ANRfM=";
         };
         nativeBuildInputs = [ pkgs.autoPatchelfHook ];
         buildInputs = [ pkgs.stdenv.cc.cc.lib ];
@@ -171,6 +190,7 @@
           + pkgs.lib.concatMapStringsSep "\n" (s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out") skills
         );
 
+      # Gotcha: overriding Codex in either set makes CI compile it (nix-wheel-check.yml).
       pkgsUnstable = import nixpkgs-unstable {
         inherit system;
         config.allowUnfree = true;
@@ -372,6 +392,8 @@
           ducktapePkgs
           ruffLatest
           ;
+        inherit (import inputs.checkov-nixpkgs { inherit system; }) checkov;
+        rustToolchain = fenix.packages.${system}.stable;
       };
       inherit (devTools)
         localOnlyPackages
@@ -400,20 +422,34 @@
         atticTargets;
 
       # Development shell — enter via `nix develop` or direnv (`use flake`).
-      devShells.${system}.default = pkgs.mkShell {
-        # Keep each Python CLI's dependencies in its own wrapper, not the shared shell.
-        dontAddPythonPath = "1";
-        packages = devToolPackages ++ localOnlyPackages ++ systemLibs.packages;
-        inherit (systemLibs) buildInputs;
-        LD_LIBRARY_PATH = systemLibs.libraryPath;
+      devShells.${system} = {
+        default = pkgs.mkShell {
+          # Keep each Python CLI's dependencies in its own wrapper, not the shared shell.
+          dontAddPythonPath = "1";
+          packages = devToolPackages ++ localOnlyPackages ++ systemLibs.packages;
+          inherit (systemLibs) buildInputs;
+          LD_LIBRARY_PATH = systemLibs.libraryPath;
+        };
+        ai-usage = import ./x/ai_sub_value/shell.nix {
+          inherit pkgs;
+          baseShell = self.devShells.${system}.default;
+        };
       };
 
       # One binding, because `system` is dynamic: Nix merges repeated *static* attribute paths but
       # rejects a repeated dynamic one, so a second `checks.${system}.…` is an eval error.
       checks.${system} = {
-        runner-ducktape-tools = import ./agentplane/runner/ducktape_tools_check.nix {
+        agentplane-vm-shell-path = import ./agentplane/env/images/vm_shell_path_check.nix {
           inherit pkgs;
-          tools = self.packages.${system}.runner-ducktape-tools;
+          guests = [
+            self.nixosConfigurations.agentplane-environment-vm.config
+            self.nixosConfigurations.agentplane-environment-firecracker.config
+          ];
+        };
+
+        environment-tools = import ./agentplane/env/images/ducktape_tools_check.nix {
+          inherit pkgs;
+          tools = self.packages.${system}.environment-tools;
         };
 
         claude-code-permissions = import ./nix/home/tests/claude-code-permissions.nix {
@@ -422,7 +458,7 @@
 
         codex-execpolicy-evaluation = import ./nix/home/tests/codex-execpolicy-evaluation.nix {
           inherit pkgs;
-          inherit (pkgsMaster) codex;
+          codex = pkgs.callPackage ./nix/packages/codex-cli.nix { };
         };
 
         gemini-cli-integration = import ./nix/home/tests/gemini-cli-integration.nix {
@@ -435,6 +471,7 @@
       };
       packages.${system} =
         (import ./nix/flake/packages.nix {
+          nixFastBuild = nix-fast-build;
           inherit
             self
             system
@@ -581,12 +618,35 @@
         };
 
         # NixOS guest used by the KubeVirt Agentplane execution environment.
-        agentplane-runner-vm = mkNixos {
-          hostname = "agentplane-runner-vm";
+        agentplane-environment-vm = mkNixos {
+          hostname = "agentplane-environment-vm";
           username = "runner";
-          hostModule = ./agentplane/runner/vm.nix;
+          hostModule = ./agentplane/env/images/vm.nix;
           # Keep the guest's repository tooling identical to the Pod runner's.
-          extraSpecialArgs = { inherit preCommitPackages; };
+          extraSpecialArgs = {
+            inherit preCommitPackages;
+            firecrackerGuest = false;
+          };
+          enableHomeManager = false;
+        };
+
+        # Firecracker guest shares the environment runtime and tools with KubeVirt, using ordered
+        # virtio-mmio drives and a host thaw handshake for time and per-environment credentials.
+        agentplane-environment-firecracker = mkNixos {
+          hostname = "agentplane-environment-firecracker";
+          username = "runner";
+          hostModule = ./agentplane/env/images/firecracker.nix;
+          extraSpecialArgs = {
+            inherit preCommitPackages;
+            firecrackerGuest = true;
+          };
+          enableHomeManager = false;
+        };
+
+        # Isolated prebuilt-image spike; the deployed Ubuntu KVM pool is unchanged.
+        buildbuddy-kvm-worker-spike = mkNixos {
+          hostname = "buildbuddy-kvm-worker-spike";
+          hostModule = ./devinfra/buildbuddy/kvm/x/nixos_worker/nixos.nix;
           enableHomeManager = false;
         };
 

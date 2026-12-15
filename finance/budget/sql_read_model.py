@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import CTE
 
+from finance.budget.classified_transaction import ClassifiedTransaction
 from finance.budget.schema import (
     AccountCondition,
     AllOfCondition,
@@ -23,14 +24,10 @@ from finance.budget.schema import (
     MatchRule,
     MerchantRegexCondition,
     MerchantSubstringCondition,
-    MerchantSubstringRule,
     NameRegexCondition,
     NameSubstringCondition,
-    NameSubstringRule,
     NotCondition,
     PfcCondition,
-    PfcRule,
-    Rule,
     TransferDirection,
 )
 from finance.budget.wire import (
@@ -41,45 +38,11 @@ from finance.budget.wire import (
     LumpyView,
     TransactionView,
 )
+from finance.calendar_months import month_starts
 from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 # Mean Gregorian month in days; converts a window's per-day average into `window_monthly_avg`.
 DAYS_PER_MONTH = Decimal("365.2425") / 12
-
-
-def _month_start(d: date) -> date:
-    return date(d.year, d.month, 1)
-
-
-def _add_months(month: date, delta: int) -> date:
-    total = month.year * 12 + (month.month - 1) + delta
-    return date(total // 12, total % 12 + 1, 1)
-
-
-def _enumerate_months(start: date, end: date) -> tuple[date, ...]:
-    months: list[date] = []
-    cursor = _month_start(start)
-    last = _month_start(end)
-    while cursor <= last:
-        months.append(cursor)
-        cursor = _add_months(cursor, 1)
-    return tuple(months)
-
-
-# --- Rule -> SQLAlchemy expressions -------------------------------------------------
-
-
-def _rule_condition(rule: Rule) -> Condition:
-    """The flat rule kinds are shorthands for single-leaf conditions; MatchRule carries its own."""
-    if isinstance(rule, MerchantSubstringRule):
-        return MerchantSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, NameSubstringRule):
-        return NameSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, PfcRule):
-        return PfcCondition(primary=rule.primary, detailed=rule.detailed)
-    if isinstance(rule, MatchRule):
-        return rule.condition
-    raise TypeError(f"unknown rule type: {type(rule).__name__}")
 
 
 def _condition_expression(cond: Condition, base_tx: CTE) -> ColumnElement[bool]:
@@ -134,32 +97,27 @@ def _rules_case(config: BudgetConfig, base_tx: CTE) -> ColumnElement[str]:
     buckets_by_id = {bucket.id: bucket for bucket in config.buckets}
     arms = [
         (
-            and_(_condition_expression(_rule_condition(rule), base_tx), _direction_gate(base_tx, bucket.direction)),
+            and_(
+                _condition_expression(rule.condition if isinstance(rule, MatchRule) else rule, base_tx),
+                _direction_gate(base_tx, buckets_by_id[rule.bucket_id].direction),
+            ),
             rule.bucket_id,
         )
         for rule in config.rules
-        if (bucket := buckets_by_id.get(rule.bucket_id)) is not None
     ]
     return case(*arms) if arms else literal(None, type_=String())
 
 
 def _match_overrides_case(config: BudgetConfig, base_tx: CTE) -> ColumnElement[str]:
-    bucket_ids = {bucket.id for bucket in config.buckets}
     arms = [
         (_condition_expression(match_override.condition, base_tx), match_override.bucket_id)
         for match_override in config.match_overrides
-        if match_override.bucket_id in bucket_ids
     ]
     return case(*arms) if arms else literal(None, type_=String())
 
 
 def _transaction_overrides_case(config: BudgetConfig, base_tx: CTE) -> ColumnElement[str]:
-    bucket_ids = {bucket.id for bucket in config.buckets}
-    arms = [
-        (base_tx.c.transaction_id == override.transaction_id, override.bucket_id)
-        for override in config.overrides
-        if override.bucket_id in bucket_ids
-    ]
+    arms = [(base_tx.c.transaction_id == override.transaction_id, override.bucket_id) for override in config.overrides]
     return case(*arms) if arms else literal(None, type_=String())
 
 
@@ -283,7 +241,7 @@ async def read_budget_snapshot(
             for row in lumpy_rows
         )
 
-    months = _enumerate_months(window_start, window_end)
+    months = tuple(month_starts(window_start, window_end))
     amounts_by_bucket_month = {(row.bucket_id, row.month): row.amount for row in monthly}
     counts_by_bucket: dict[str, int] = {}
     for row in monthly:
@@ -375,24 +333,9 @@ async def read_budget_bucket_transactions(
     return BudgetTransactionsResponse(bucket_id=bucket_id, transactions=transactions)
 
 
-@dataclass(frozen=True)
-class ClassifiedRow:
-    """One live classified transaction, as the Beancount exporter consumes it."""
-
-    transaction_id: str
-    date: date
-    amount: Decimal
-    name: str
-    merchant_name: str | None
-    pfc_primary: str | None
-    pfc_detailed: str | None
-    account_id: str
-    bucket_id: str
-
-
 async def read_all_classified(
     *, session_factory: async_sessionmaker[AsyncSession], config: BudgetConfig, window_start: date, window_end: date
-) -> tuple[ClassifiedRow, ...]:
+) -> tuple[ClassifiedTransaction, ...]:
     """Return every live transaction in [window_start, window_end] with its bucket.
 
     Unlike the snapshot/drilldown readers this returns all buckets at once and applies
@@ -414,18 +357,5 @@ async def read_all_classified(
         classified_tx.c.bucket_id,
     ).order_by(classified_tx.c.date, classified_tx.c.transaction_id)
     async with session_factory() as session:
-        rows = (await session.execute(stmt)).mappings()
-        return tuple(
-            ClassifiedRow(
-                transaction_id=row["transaction_id"],
-                date=row["date"],
-                amount=row["amount"],
-                name=row["name"],
-                merchant_name=row["merchant_name"],
-                pfc_primary=row["pfc_primary"],
-                pfc_detailed=row["pfc_detailed"],
-                account_id=row["account_id"],
-                bucket_id=row["bucket_id"],
-            )
-            for row in rows
-        )
+        rows = await session.execute(stmt)
+        return tuple(ClassifiedTransaction(**row._asdict()) for row in rows)

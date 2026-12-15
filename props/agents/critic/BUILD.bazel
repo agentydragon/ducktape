@@ -18,15 +18,13 @@ load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load", "oci_push")
 load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env", "py_python3_symlink", "shared_py_image_layers")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 load("//props:py_test.bzl", "py_test")
+load("//props/testing:exec_properties.bzl", "CONTAINER_E2E_EXEC_PROPERTIES")
+load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
 exports_files(
     ["prompt.md.mako"],
     visibility = ["//props:__subpackages__"],
 )
-
-# =============================================================================
-# In-container agent main entry point
-# =============================================================================
 
 py_library(
     name = "main",
@@ -94,30 +92,23 @@ py_python3_symlink(
     binary_name = "critic_bin",
 )
 
-# =============================================================================
-# Library targets
-# =============================================================================
-
-# =============================================================================
-# Tests
-# =============================================================================
-
 py_test(
     name = "test_critic_sql_integration",
     size = "medium",
     srcs = ["test_critic_sql_integration.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         "//:conftest",
         "//props:conftest",
-        "//props/agents:conftest",
         "//props/core:ids",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/db:snapshots",
+        "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
+        "//testing:postgres_fixtures",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -128,18 +119,18 @@ py_test(
     name = "test_reported_issues_constraints",
     size = "medium",
     srcs = ["test_reported_issues_constraints.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         "//:conftest",
         "//props:conftest",
-        "//props/agents:conftest",
-        "//props/core:ids",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/db:snapshots",
+        "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
+        "//testing:postgres_fixtures",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
@@ -152,32 +143,26 @@ py_test(
     name = "test_e2e",
     size = "medium",
     srcs = ["test_e2e.py"],
-    data = [
-        ":image",
-        "//props/agents/grader:image",
-    ],
+    data = [":image"],
+    exec_properties = CONTAINER_E2E_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
-        ":main",
         "//:conftest",
-        "//agent_core/testing:responses",
         "//mcp_infra/testing:matchers",
+        "//openai_utils/testing:responses",
         "//props:conftest",
-        "//props/agents:conftest",
         "//props/agents/critic/testing:mocks",
-        "//props/db:database",
+        "//props/agents/testing:e2e_pytest_plugins",
         "//props/db:models",
-        "//props/testing:constants",
+        "//props/testing:models",
         "@pypi//pyhamcrest",
+        "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
     ],
 )
-
-# =============================================================================
-# Container image
-# =============================================================================
 
 oci_image(
     name = "image",

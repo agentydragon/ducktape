@@ -4,18 +4,16 @@ tf_providers_versions(
     name = "providers",
     providers = {
         "forgejo": "svalabs/forgejo:~>1.5",
-        "http": "hashicorp/http:~>3.4",
         "kubernetes": "hashicorp/kubernetes:~>3.0",
         "random": "hashicorp/random:~>3.9.0",
     },
-    tf_version = "1.12.6",
+    tf_version = "1.13.11",
 )
 
 tf_module(
     name = "haku-state",
     providers = [
         "forgejo",
-        "http",
         "kubernetes",
         "random",
     ],

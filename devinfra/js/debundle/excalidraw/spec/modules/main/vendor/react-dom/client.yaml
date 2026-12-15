@@ -1,0 +1,18 @@
+# Source: react-dom@19.3.0_react@19.3.0 / react-dom/client.js.
+source_matches:
+  - match: |
+      var requireReactDomClientProduction = __commonJSMin((exports) => {
+        "use strict";
+        var Scheduler = requireScheduler(),
+          React = requireReact(),
+          ReactDOM = requireReactDom();
+        STMT_LIST;
+      });
+      var requireReactDomClient = __commonJSMin((exports, module) => {
+        "use strict";
+        function checkDCE() {
+          STMT_LIST;
+        }
+        (checkDCE(), (module.exports = requireReactDomClientProduction()));
+      });
+    bindings: [requireReactDomClient]

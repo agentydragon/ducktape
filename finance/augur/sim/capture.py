@@ -1,12 +1,12 @@
 """A world's month-scoped outcomes copied as the caller steps it, and their columnar event frames."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import polars as pl
 
 from finance.augur.sim import private_equity
-from finance.augur.sim.accounting import MortgagePaymentOutcome, TransferOutcome
+from finance.augur.sim.accounting import Accounting, MortgagePaymentOutcome, TransferOutcome
 from finance.augur.sim.books import (
     BondCashflowOutcome,
     Book,
@@ -19,7 +19,6 @@ from finance.augur.sim.books import (
 from finance.augur.sim.events import EVENT_FRAMES, EventLog
 from finance.augur.sim.fixed_point import MONEY_FACTOR_SCALE
 from finance.augur.sim.holdings import Disposition
-from finance.augur.sim.ids import AgentId
 from finance.augur.sim.managed import FinancialEffect
 from finance.augur.sim.payments import ObligationOutcome
 from finance.augur.sim.property import CapitalImprovement, Origination, Purchase, RentedFraction, Residence, Sale
@@ -27,34 +26,21 @@ from finance.augur.sim.world import World
 
 
 @dataclass(frozen=True)
-class Failure:
-    month: int
-    cause_id: str
-    agent_id: AgentId
-    deficit: int
-    obligation_id: str
-    obligation_type: str
-    amount_due: int
-    amount_paid: int
-    shortfall: int
-
-
-@dataclass(frozen=True)
 class PropertyOutcomes:
     """The housing domain's outcomes, present exactly when the world declares housing."""
 
-    purchases: list[Purchase]
-    primary_residence_events: list[Residence]
-    rented_fraction_events: list[RentedFraction]
-    capital_improvements: list[CapitalImprovement]
-    sales: list[Sale]
-    mortgage_originations: list[Origination]
+    purchases: list[Purchase] = field(default_factory=list)
+    primary_residence_events: list[Residence] = field(default_factory=list)
+    rented_fraction_events: list[RentedFraction] = field(default_factory=list)
+    capital_improvements: list[CapitalImprovement] = field(default_factory=list)
+    sales: list[Sale] = field(default_factory=list)
+    mortgage_originations: list[Origination] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PrivateEquityOutcomes:
-    events: list[private_equity.ProtocolEvent]
-    opportunities: list[private_equity.Opportunity]
+    events: list[private_equity.ProtocolEvent] = field(default_factory=list)
+    opportunities: list[private_equity.Opportunity] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -83,22 +69,22 @@ class FinancialOutput:
     properties: PropertyOutcomes | None = None
 
     @property
-    def rollout_failures(self) -> list[Failure]:
-        return [
-            Failure(
-                row.month,
-                f"{row.cause_id}_failure",
-                row.from_account.agent_id,
-                row.shortfall,
-                row.obligation_id,
-                row.obligation_type,
-                row.amount_due,
-                row.amount_paid,
-                row.shortfall,
-            )
-            for row in self.obligations
-            if row.failure_active
-        ]
+    def rollout_failures(self) -> list[ObligationOutcome]:
+        return [row for row in self.obligations if row.failure_active]
+
+
+@dataclass
+class TaxHistory:
+    """Tax outcomes needed even when a session retains only the summary."""
+
+    accruals: list[TaxAccrual] = field(default_factory=list)
+    payments: list[TaxPaymentOutcome] = field(default_factory=list)
+    settlements: list[TaxSettlementOutcome] = field(default_factory=list)
+
+    def record(self, accounting: Accounting) -> None:
+        self.accruals.extend(accounting.tax_accruals)
+        self.payments.extend(accounting.tax_payments)
+        self.settlements.extend(accounting.tax_settlements)
 
 
 class FinancialCapture:
@@ -116,21 +102,13 @@ class FinancialCapture:
         self.transfers: list[TransferOutcome] = []
         self.dispositions: list[Disposition] = []
         self.obligations: list[ObligationOutcome] = []
-        self.tax_accruals: list[TaxAccrual] = []
-        self.tax_payments: list[TaxPaymentOutcome] = []
-        self.tax_settlements: list[TaxSettlementOutcome] = []
+        self.taxes = TaxHistory()
         self.mortgage_payments: list[MortgagePaymentOutcome] = []
         self.tlh_financial_effects: list[FinancialEffect] = []
-        self.private_equity_events: list[private_equity.ProtocolEvent] = []
-        self.private_equity_opportunities: list[private_equity.Opportunity] = []
+        self.private_equity = PrivateEquityOutcomes()
         self.bond_cashflows: list[BondCashflowOutcome] = []
         self.distributions: list[DistributionOutcome] = []
-        self.property_purchases: list[Purchase] = []
-        self.primary_residence_events: list[Residence] = []
-        self.property_rented_fraction_events: list[RentedFraction] = []
-        self.capital_improvements: list[CapitalImprovement] = []
-        self.property_sales: list[Sale] = []
-        self.mortgage_originations: list[Origination] = []
+        self.properties = PropertyOutcomes()
 
     def record(self) -> None:
         """Call after the world closes a month and before the next one opens."""
@@ -142,15 +120,13 @@ class FinancialCapture:
         self.transfers.extend(accounting.transfers)
         self.dispositions.extend(world.holdings.dispositions)
         self.obligations.extend(world.obligations)
-        self.tax_accruals.extend(accounting.tax_accruals)
-        self.tax_payments.extend(accounting.tax_payments)
-        self.tax_settlements.extend(accounting.tax_settlements)
+        self.taxes.record(accounting)
         self.mortgage_payments.extend(accounting.mortgage_payments)
         if world.managed is not None:
             self.tlh_financial_effects.extend(world.managed.effects)
         if world.private_equity is not None:
-            self.private_equity_events.extend(world.private_equity.events)
-            self.private_equity_opportunities.extend(world.private_equity.opportunities)
+            self.private_equity.events.extend(world.private_equity.events)
+            self.private_equity.opportunities.extend(world.private_equity.opportunities)
         if world.bonds is not None:
             self.bond_cashflows.extend(world.bonds.cashflows)
         if world.distributions is not None:
@@ -159,12 +135,12 @@ class FinancialCapture:
             self.distributions.extend(world.managed.distributions)
         properties = world.properties
         if properties is not None:
-            self.property_purchases.extend(properties.purchases)
-            self.primary_residence_events.extend(properties.residences)
-            self.property_rented_fraction_events.extend(properties.rented_fractions)
-            self.capital_improvements.extend(properties.improvements)
-            self.property_sales.extend(properties.sales)
-            self.mortgage_originations.extend(properties.originations)
+            self.properties.purchases.extend(properties.purchases)
+            self.properties.primary_residence_events.extend(properties.residences)
+            self.properties.rented_fraction_events.extend(properties.rented_fractions)
+            self.properties.capital_improvements.extend(properties.improvements)
+            self.properties.sales.extend(properties.sales)
+            self.properties.mortgage_originations.extend(properties.originations)
 
     def financial(self) -> FinancialOutput:
         world = self.world
@@ -175,35 +151,25 @@ class FinancialCapture:
             transfers=self.transfers,
             dispositions=self.dispositions,
             obligations=self.obligations,
-            tax_accruals=self.tax_accruals,
-            tax_payments=self.tax_payments,
-            tax_settlements=self.tax_settlements,
+            tax_accruals=self.taxes.accruals,
+            tax_payments=self.taxes.payments,
+            tax_settlements=self.taxes.settlements,
             mortgage_payments=self.mortgage_payments,
             failed_month=world.failed_month,
             tlh_financial_effects=None if world.managed is None else self.tlh_financial_effects,
-            private_equity=None
-            if world.private_equity is None
-            else PrivateEquityOutcomes(self.private_equity_events, self.private_equity_opportunities),
+            private_equity=None if world.private_equity is None else self.private_equity,
             bond_cashflows=None if world.bonds is None else self.bond_cashflows,
             distributions=None if world.distributions is None and world.managed is None else self.distributions,
-            properties=None
-            if world.properties is None
-            else PropertyOutcomes(
-                purchases=self.property_purchases,
-                primary_residence_events=self.primary_residence_events,
-                rented_fraction_events=self.property_rented_fraction_events,
-                capital_improvements=self.capital_improvements,
-                sales=self.property_sales,
-                mortgage_originations=self.mortgage_originations,
-            ),
+            properties=None if world.properties is None else self.properties,
         )
 
 
 def event_log(output: FinancialOutput) -> EventLog:
-    frames = {}
-    frames["transfers"] = EVENT_FRAMES.transfers.schema.to_frame()
-    if output.transfers:
-        frames["transfers"] = pl.DataFrame(
+    properties = output.properties or PropertyOutcomes()
+    equity = output.private_equity or PrivateEquityOutcomes()
+    frame_rows = (
+        (
+            EVENT_FRAMES.transfers,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -218,11 +184,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.transfers
             ],
-            schema=EVENT_FRAMES.transfers.schema,
-        )
-    frames["lot_dispositions"] = EVENT_FRAMES.lot_dispositions.schema.to_frame()
-    if output.dispositions:
-        frames["lot_dispositions"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.lot_dispositions,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -241,11 +205,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.dispositions
             ],
-            schema=EVENT_FRAMES.lot_dispositions.schema,
-        )
-    frames["tlh_financial_effects"] = EVENT_FRAMES.tlh_financial_effects.schema.to_frame()
-    if output.tlh_financial_effects:
-        frames["tlh_financial_effects"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.tlh_financial_effects,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -262,14 +224,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "basis_change_quanta": row.basis_change,
                     "income_quanta": row.income,
                 }
-                for row in output.tlh_financial_effects
+                for row in output.tlh_financial_effects or []
             ],
-            schema=EVENT_FRAMES.tlh_financial_effects.schema,
-        )
-    frames["private_equity_events"] = EVENT_FRAMES.private_equity_events.schema.to_frame()
-    private_equity_events = [] if output.private_equity is None else output.private_equity.events
-    if private_equity_events:
-        frames["private_equity_events"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.private_equity_events,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -285,14 +244,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "liquidity_blocked": row.liquidity_blocked,
                     "forced_recovery_cashout_quanta": row.forced_recovery_cashout,
                 }
-                for row in private_equity_events
+                for row in equity.events
             ],
-            schema=EVENT_FRAMES.private_equity_events.schema,
-        )
-    frames["private_equity_opportunities"] = EVENT_FRAMES.private_equity_opportunities.schema.to_frame()
-    private_equity_opportunities = [] if output.private_equity is None else output.private_equity.opportunities
-    if private_equity_opportunities:
-        frames["private_equity_opportunities"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.private_equity_opportunities,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -315,13 +271,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "target_units": row.target_units / row.quantity_scale,
                     "proceeds_quanta": row.proceeds,
                 }
-                for row in private_equity_opportunities
+                for row in equity.opportunities
             ],
-            schema=EVENT_FRAMES.private_equity_opportunities.schema,
-        )
-    frames["obligation_accruals"] = EVENT_FRAMES.obligation_accruals.schema.to_frame()
-    if output.obligations:
-        frames["obligation_accruals"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.obligation_accruals,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -337,11 +291,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.obligations
             ],
-            schema=EVENT_FRAMES.obligation_accruals.schema,
-        )
-    frames["obligation_settlements"] = EVENT_FRAMES.obligation_settlements.schema.to_frame()
-    if output.obligations:
-        frames["obligation_settlements"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.obligation_settlements,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -357,18 +309,15 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.obligations
             ],
-            schema=EVENT_FRAMES.obligation_settlements.schema,
-        )
-    frames["rollout_failures"] = EVENT_FRAMES.rollout_failures.schema.to_frame()
-    if output.rollout_failures:
-        frames["rollout_failures"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.rollout_failures,
             [
                 {
                     "rollout_id": output.rollout_id,
                     "month_index": row.month,
-                    "cause_id": row.cause_id,
-                    "agent_id": row.agent_id,
-                    "deficit_quanta": row.deficit,
+                    "cause_id": f"{row.cause_id}_failure",
+                    "agent_id": row.from_account.agent_id,
                     "obligation_id": row.obligation_id,
                     "obligation_type": row.obligation_type,
                     "amount_due_quanta": row.amount_due,
@@ -377,12 +326,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.rollout_failures
             ],
-            schema=EVENT_FRAMES.rollout_failures.schema,
-        )
-    frames["property_purchases"] = EVENT_FRAMES.property_purchases.schema.to_frame()
-    property_purchases = [] if output.properties is None else output.properties.purchases
-    if property_purchases:
-        frames["property_purchases"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.property_purchases,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -398,14 +344,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "stake_contribution_quanta": row.stake_contribution,
                     "equity_ledger_quanta": row.equity_ledger,
                 }
-                for row in property_purchases
+                for row in properties.purchases
             ],
-            schema=EVENT_FRAMES.property_purchases.schema,
-        )
-    frames["mortgage_originations"] = EVENT_FRAMES.mortgage_originations.schema.to_frame()
-    mortgage_originations = [] if output.properties is None else output.properties.mortgage_originations
-    if mortgage_originations:
-        frames["mortgage_originations"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.mortgage_originations,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -422,13 +365,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "term_months": row.term_months,
                     "monthly_payment_quanta": row.monthly_payment,
                 }
-                for row in mortgage_originations
+                for row in properties.mortgage_originations
             ],
-            schema=EVENT_FRAMES.mortgage_originations.schema,
-        )
-    frames["mortgage_payments"] = EVENT_FRAMES.mortgage_payments.schema.to_frame()
-    if output.mortgage_payments:
-        frames["mortgage_payments"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.mortgage_payments,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -446,12 +387,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.mortgage_payments
             ],
-            schema=EVENT_FRAMES.mortgage_payments.schema,
-        )
-    frames["set_primary_residence_events"] = EVENT_FRAMES.set_primary_residence_events.schema.to_frame()
-    primary_residence_events = [] if output.properties is None else output.properties.primary_residence_events
-    if primary_residence_events:
-        frames["set_primary_residence_events"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.set_primary_residence_events,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -460,14 +398,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "property_id": row.property_id,
                     "is_primary_residence": row.is_primary_residence,
                 }
-                for row in primary_residence_events
+                for row in properties.primary_residence_events
             ],
-            schema=EVENT_FRAMES.set_primary_residence_events.schema,
-        )
-    frames["set_rented_fraction_events"] = EVENT_FRAMES.set_rented_fraction_events.schema.to_frame()
-    property_rented_fraction_events = [] if output.properties is None else output.properties.rented_fraction_events
-    if property_rented_fraction_events:
-        frames["set_rented_fraction_events"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.set_rented_fraction_events,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -475,14 +410,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "property_id": row.property_id,
                     "rented_fraction": row.rented_fraction_ppb / MONEY_FACTOR_SCALE,
                 }
-                for row in property_rented_fraction_events
+                for row in properties.rented_fraction_events
             ],
-            schema=EVENT_FRAMES.set_rented_fraction_events.schema,
-        )
-    frames["capital_improvement_events"] = EVENT_FRAMES.capital_improvement_events.schema.to_frame()
-    capital_improvements = [] if output.properties is None else output.properties.capital_improvements
-    if capital_improvements:
-        frames["capital_improvement_events"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.capital_improvement_events,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -491,14 +423,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "amount_quanta": row.amount,
                     "description": row.description,
                 }
-                for row in capital_improvements
+                for row in properties.capital_improvements
             ],
-            schema=EVENT_FRAMES.capital_improvement_events.schema,
-        )
-    frames["property_sale_events"] = EVENT_FRAMES.property_sale_events.schema.to_frame()
-    property_sales = [] if output.properties is None else output.properties.sales
-    if property_sales:
-        frames["property_sale_events"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.property_sale_events,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -515,13 +444,11 @@ def event_log(output: FinancialOutput) -> EventLog:
                     "section_121_exclusion_quanta": row.section_121_exclusion,
                     "long_term_capital_gain_quanta": row.long_term_capital_gain,
                 }
-                for row in property_sales
+                for row in properties.sales
             ],
-            schema=EVENT_FRAMES.property_sale_events.schema,
-        )
-    frames["tax_accruals"] = EVENT_FRAMES.tax_accruals.schema.to_frame()
-    if output.tax_accruals:
-        frames["tax_accruals"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.tax_accruals,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -534,11 +461,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.tax_accruals
             ],
-            schema=EVENT_FRAMES.tax_accruals.schema,
-        )
-    frames["tax_breakdowns"] = EVENT_FRAMES.tax_breakdowns.schema.to_frame()
-    if output.tax_accruals:
-        frames["tax_breakdowns"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.tax_breakdowns,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -564,11 +489,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.tax_accruals
             ],
-            schema=EVENT_FRAMES.tax_breakdowns.schema,
-        )
-    frames["tax_settlements"] = EVENT_FRAMES.tax_settlements.schema.to_frame()
-    if output.tax_settlements:
-        frames["tax_settlements"] = pl.DataFrame(
+        ),
+        (
+            EVENT_FRAMES.tax_settlements,
             [
                 {
                     "rollout_id": output.rollout_id,
@@ -580,6 +503,9 @@ def event_log(output: FinancialOutput) -> EventLog:
                 }
                 for row in output.tax_settlements
             ],
-            schema=EVENT_FRAMES.tax_settlements.schema,
-        )
-    return EventLog.from_frames(frames, rollout_ids=[output.rollout_id])
+        ),
+    )
+    return EventLog.from_frames(
+        {spec.name: pl.DataFrame(rows, schema=spec.schema) for spec, rows in frame_rows},
+        rollout_ids=[output.rollout_id],
+    )

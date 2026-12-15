@@ -2,15 +2,8 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 exports_files(
     [
-        "back_left.png",
         "build.py",
         "build_techdraw.py",
-        "debug_edges.png",
-        "debug_faces.png",
-        "drawing.dxf",
-        "drawing.pdf",
-        "drawing.svg",
-        "front_right.png",
     ],
     visibility = ["//skills/freecad:__subpackages__"],
 )
@@ -48,6 +41,7 @@ py_test(
     ],
     deps = [
         "//:conftest",
+        "//devinfra/testing:undeclared_outputs",
         "//skills/freecad:conftest",
         "//skills/freecad/examples:export_page",
         "//skills/freecad/examples:render_multi_angle",
@@ -55,10 +49,9 @@ py_test(
         "//skills/freecad/examples/bearing_block:build",
         "//skills/freecad/examples/bearing_block:build_techdraw",
         "//skills/freecad/testing:compare",
-        "//util/bazel:runfiles",
-        "//util/testing:undeclared_outputs",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -79,10 +72,9 @@ py_test(
         "//skills/freecad/examples/bearing_block:build",
         "//skills/freecad/examples/bearing_block:build_techdraw",
         "//skills/freecad/testing:compare",
-        "//util/bazel:runfiles",
-        "//util/testing:undeclared_outputs",
         "@pypi//pillow",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )

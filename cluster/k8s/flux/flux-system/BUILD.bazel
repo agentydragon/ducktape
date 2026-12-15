@@ -1,7 +1,11 @@
-filegroup(
-    name = "source_watcher_crd_bundle",
-    srcs = ["gotk-components.yaml"],
+exports_files(
+    ["gotk-components.yaml"],
     visibility = ["//cluster/cdk8s/providers/source_watcher:__pkg__"],
+)
+
+exports_files(
+    ["gotk-sync.yaml"],
+    visibility = ["//cluster/validation:__pkg__"],
 )
 
 filegroup(
@@ -20,5 +24,8 @@ filegroup(
 filegroup(
     name = "flux_system_files",
     srcs = glob(["**"]),
-    visibility = ["//cluster/validation:__pkg__"],
+    visibility = [
+        "//cluster/k8s:__pkg__",
+        "//cluster/validation:__pkg__",
+    ],
 )

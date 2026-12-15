@@ -28,9 +28,26 @@ image, which `distroless/cc-debian12` does not provide.
 
 All Python OCI images use:
 
-- **Base image:** `@debian_slim_linux_amd64` (`docker.io/library/debian` bookworm-slim)
+- **Base image:** `@debian_trixie_slim_linux_amd64` (`mirror.gcr.io/library/debian` trixie-slim; bookworm-slim when this was accepted)
 - **Layering:** `py_image_layer` from `@aspect_rules_py`
 - **Entrypoint/env:** `py_image_entrypoint()` and `py_image_env()` helpers from `//devinfra/oci:py_image.bzl`
+
+## Building an image
+
+Use [`py_oci_image`](../devinfra/oci/py_image.bzl) for a local Python module
+on Debian slim. `module = "app"` creates an Aspect `py_binary` that depends
+on `:app` and runs `app.py` as `__main__`. Put extra runfiles such as a UI
+bundle in `data`. The launcher defaults to `app_bin`. Set `binary_name` to
+preserve an existing target and executable path. The entrypoint and venv
+path follow that name. `uid` sets the layer owner, group and runtime user.
+See [the GitHub rate exporter](../cluster/exporters/github_graphql_rate_limit/BUILD.bazel).
+
+Set `local_repo = "example"` to load `example:latest` locally with `bb run`.
+The target is `:load` for `:image`, or `:server_load` for `:server_image`.
+[CI publication](../cluster/docs/container-images.md) uses the image target directly.
+
+Keep the lower-level helpers for images that need extra layers, a different
+runtime user or custom environment settings.
 
 ## Size impact
 

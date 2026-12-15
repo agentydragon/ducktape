@@ -1,21 +1,32 @@
-"""Agentplane app settings and deployment-authored configuration contract."""
+"""Agentplane app's deployment-authored settings file contract."""
 
 from __future__ import annotations
 
-from collections.abc import Set
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
-from pydantic_settings import SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentplane.app.action_federation_settings import ActionFederationSettings
-from agentplane.app.model_catalog import ModelCatalog
+from agentplane.app.oidc import OIDCSettings
 from agentplane.app.presets import SandboxPreset, ThreadPreset
 from agentplane.app.sandbox_models import NewSandboxDefaults
 from agentplane.log_levels import LogLevels
-from util.urls import HttpEndpointUrl, HttpsEndpointUrl
-from util.yaml_file_settings import YamlFileSettings
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    APP_URI,
+    CENTRAL_SAMPLER_URI,
+    EGRESS_PROXY_URI,
+    HISTORY_SERVICE_URI,
+    MCP_EDGE_URI,
+    NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
+    ClientTLS,
+)
+from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
+from util.urls import HttpEndpointUrl
 
 
 class TraceSearchSettings(BaseModel):
@@ -23,7 +34,7 @@ class TraceSearchSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    grafana_base_url: HttpsEndpointUrl = Field(description="Grafana base URL, without query or fragment.")
+    grafana_base_url: HttpEndpointUrl = Field(description="Grafana base URL, without query or fragment.")
     tempo_datasource_uid: str = Field(min_length=1, description="UID of the Grafana Tempo datasource.")
     deployment_environment: str = Field(
         min_length=1, description="Value of the spans' deployment environment resource."
@@ -31,22 +42,34 @@ class TraceSearchSettings(BaseModel):
 
 
 class LangfuseSearchSettings(BaseModel):
-    """Langfuse project and metadata keys used to find one Sandbox's LLM traces."""
+    """Langfuse project and metadata keys used to find a Sandbox Identity's LLM traces."""
 
     model_config = ConfigDict(extra="forbid")
 
-    base_url: HttpsEndpointUrl = Field(description="Langfuse base URL, without query or fragment.")
+    base_url: HttpEndpointUrl = Field(description="Langfuse base URL, without query or fragment.")
     project_id: str = Field(min_length=1, description="Langfuse project ID containing the traces.")
+    session_metadata_key: str = Field(
+        default="attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
+        min_length=1,
+        description="Metadata key stamped for explicitly trusted central sampler Sessions.",
+    )
+    # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
     sandbox_namespace_metadata_key: str = Field(
-        min_length=1, description="Langfuse trace metadata key holding the Sandbox namespace."
+        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
     )
     sandbox_service_account_metadata_key: str = Field(
-        min_length=1, description="Langfuse trace metadata key holding the Sandbox ServiceAccount name."
+        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
+    )
+    sandbox_identity_metadata_key: str = Field(
+        min_length=1, description="Langfuse trace metadata key holding the Sandbox's bound Identity name."
+    )
+    sandbox_identity_uid_metadata_key: str = Field(
+        min_length=1, description="Langfuse trace metadata key holding the bound Identity UID."
     )
 
 
 class FrontendConfig(BaseModel):
-    """Browser-safe settings exposed by `GET /frontend-config`."""
+    """Browser-safe settings exposed by the generated AppService frontend-config route."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -55,34 +78,61 @@ class FrontendConfig(BaseModel):
     )
     langfuse_search: LangfuseSearchSettings | None = Field(
         default=None,
-        description="Optional Langfuse links filtered by configured Sandbox namespace and ServiceAccount metadata.",
+        description="Optional Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.",
     )
 
 
-class AppSettingsConfig(YamlFileSettings):
-    """Deployment-authored app settings, before runtime-only inputs arrive.
+class EnvironmentServicePeer(BaseModel):
+    """The Sandbox Controller's EnvironmentService endpoint."""
 
-    The runtime `Settings` model extends this, so cdk8s can construct this typed fragment
-    without fabricating the app's namespace or database URL.
+    model_config = ConfigDict(extra="forbid")
+
+    target: str = Field(min_length=1, description="Sandbox Controller gRPC host:port for EnvironmentService.")
+    request_timeout_s: float = Field(gt=0, allow_inf_nan=False)
+    tls: ClientTLS = Field(description="Verify the Sandbox Controller SVID and present the App service SVID.")
+
+    @model_validator(mode="after")
+    def validate_caller(self) -> EnvironmentServicePeer:
+        if self.tls.server_uri != SANDBOX_CONTROLLER_URI:
+            raise ValueError(f"environment_service.tls.server_uri must identify {SANDBOX_CONTROLLER_URI}")
+        try:
+            self.tls.validate_caller(None, APP_URI)
+        except ValueError as exc:
+            raise ValueError(f"environment_service caller authentication: {exc}") from exc
+        return self
+
+
+class SamplerStatsPeer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target: str = Field(min_length=1)
+    tls: ClientTLS
+
+    @model_validator(mode="after")
+    def validate_caller(self) -> SamplerStatsPeer:
+        if self.tls.server_uri != CENTRAL_SAMPLER_URI:
+            raise ValueError("sampler_stats must identify the Central Sampler")
+        self.tls.validate_caller(None, APP_URI)
+        return self
+
+
+class Settings(BaseModel):
+    """Complete non-secret runtime settings, authored in the mounted YAML file.
+
+    Runtime database and OIDC credentials are supplied separately from Secrets. The service reads
+    only `AGENTPLANE_CONFIG_FILE` plus those explicitly named credential inputs.
     """
 
     config_file_env: ClassVar[str] = "AGENTPLANE_CONFIG_FILE"
-    model_config = SettingsConfigDict(env_prefix="AGENTPLANE_", cli_parse_args=True, cli_kebab_case=True)
+    model_config = ConfigDict(extra="forbid")
 
     models: ModelCatalog = Field(
-        description="Every model agentplane can open a session with and which harnesses accept it, as JSON: "
-        '{"models": [{"model": "...", "display_name": "...", "reasoning_efforts": [...]}], '
-        '"harnesses": {"HARNESS_CLAUDE": ["..."], "HARNESS_CODEX": ["..."]}}.'
+        description="Deployment-authored model catalog: model choices and the harnesses that accept each model."
     )
     thread_presets: dict[str, ThreadPreset] = Field(
         default_factory=dict, description="App-owned ThreadPreset definitions keyed by stable name."
     )
     sandbox_presets: dict[str, SandboxPreset] = Field(
         default_factory=dict, description="App-owned Sandbox launch-form presets keyed by displayable name."
-    )
-    default_policy_sets: Set[str] = Field(
-        description="PolicySets every new Sandbox is bound to. The app creates, suspends, resumes and deletes "
-        "Sandboxes through Kubernetes itself."
     )
     new_sandbox_defaults: NewSandboxDefaults = Field(
         default_factory=NewSandboxDefaults,
@@ -94,97 +144,123 @@ class AppSettingsConfig(YamlFileSettings):
     connection_service_url: HttpEndpointUrl = Field(
         description="The Connection Service's generated HTTP/JSON facade; its host and port also serve gRPC health."
     )
+    connection_service_tls: ClientTLS | None = Field(
+        default=None, description="Optional verified TLS for MCP edge ConnectionService gRPC calls."
+    )
     action_federation: ActionFederationSettings
     frontend_config: FrontendConfig = Field(
-        default_factory=FrontendConfig, description="Browser-safe settings exposed by `GET /frontend-config`."
+        default_factory=FrontendConfig,
+        description="Browser-safe settings exposed by `GET /upstream/app-config/v1/frontend-config`.",
     )
 
-    @field_serializer("default_policy_sets")
-    def serialize_default_policy_sets(self, value: Set[str]) -> list[str]:
-        """Keep the generated ConfigMap's list stable while Settings still parses it as a set."""
-        return sorted(value)
-
-
-class Settings(AppSettingsConfig):
-    """The app's complete runtime configuration.
-
-    Each field is a `--flag`, an `AGENTPLANE_*` environment variable, and a key of the YAML file
-    `AGENTPLANE_CONFIG_FILE` names, in that order of precedence; the staging Deployment keeps the model
-    catalog in that file.
-    """
+    egress_admin_tls: ClientTLS | None = None
+    session_dispatcher_tls: ClientTLS | None = None
+    sampler_stats: SamplerStatsPeer | None = Field(default=None, exclude_if=lambda value: value is None)
+    history_service_tls: ClientTLS | None = None
+    notifications_tls: ClientTLS | None = None
+    actions_tls: ClientTLS | None = None
+    policy_service_tls: ClientTLS = Field(
+        description="Verify the Policy Controller server SVID for PolicyService gRPC calls."
+    )
 
     sandbox_namespace: str = Field(
-        description="Namespace whose Sandbox inventory the app observes. Separate from the app's own "
-        "so a sandbox shares a namespace with neither the app, its database, nor the rules that govern it."
-    )
-    runner_gateway_target: str = Field(
-        min_length=1, description="The Runner Gateway's gRPC host:port, used by the health-status probe."
+        min_length=1,
+        description="Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.",
     )
     session_dispatcher_target: str = Field(
-        min_length=1, description="Required Session Dispatcher gRPC host:port for Thread commands."
+        min_length=1, description="Session Dispatcher gRPC host:port for commands and app-brokered resume requests."
     )
-    runner_gateway_control_target: str = Field(
-        min_length=1,
-        description="Each Sandbox's control Service, a template of `{sandbox}` and `{namespace}` such as "
-        "`{sandbox}-control.{namespace}.svc:8080`. Lifecycle calls go there, to the replica holding the "
-        "runner connection.",
+    environment_service: EnvironmentServicePeer = Field(
+        description="Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics."
+    )
+    policy_service_target: str = Field(min_length=1)
+    policy_service_token_file: Path | None = Field(
+        default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
     history_service_target: str = Field(min_length=1)
     notifications_url: HttpEndpointUrl = Field(
         description="The Notification Service's endpoint; its host and port serve the operator gRPC API."
     )
-    notifications_token_file: Path
-    notifications_request_timeout_s: float = Field(default=5, gt=0, allow_inf_nan=False)
-    runner_gateway_token_file: Path = Field(
-        description="The rotating projected ServiceAccount token for the Runner Gateway audience."
+    notifications_token_file: Path | None = Field(
+        default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
-    session_dispatcher_token_file: Path = Field(
-        default=Path("/var/run/secrets/agentplane-session-dispatcher/token"),
-        description="The rotating projected ServiceAccount token for the Session Dispatcher audience.",
+    notifications_request_timeout_s: float = Field(default=5, gt=0, allow_inf_nan=False)
+    session_dispatcher_token_file: Path | None = Field(
+        default=None,
+        description="Bearer token file for the Session Dispatcher audience; omission selects the service SVID.",
     )
     session_dispatcher_request_timeout_s: float = Field(default=20, gt=0, allow_inf_nan=False)
-    # CLEANUP(added 2026-10-27): Remove after the Python gRPC app image is deployed and
-    #   `cluster/cdk8s/agentplane/app.py` stops supplying this compatibility argument.
-    session_dispatcher_http_url: HttpEndpointUrl | None = Field(
-        default=None,
-        description="Unused compatibility setting accepted while the deployed app manifest still supplies it. "
-        "Remove from the manifest after this app image is deployed, then remove this field.",
+    history_service_token_file: Path | None = Field(
+        default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
     )
-    history_service_token_file: Path = Path("/var/run/secrets/agentplane-history-service/token")
     history_service_request_timeout_s: float = Field(default=20, gt=0, allow_inf_nan=False)
-    runner_gateway_request_timeout_s: float = Field(default=20, gt=0, allow_inf_nan=False)
-    runner_gateway_lifecycle_timeout_s: float = Field(default=310, gt=0, allow_inf_nan=False)
 
-    log_levels: LogLevels
-    host: str = Field(default="127.0.0.1", description="Bind address.")
-    port: int = Field(default=8080, description="Bind port.")
+    system_status_timeout_s: int | None = Field(default=None, ge=1, le=60, exclude_if=lambda value: value is None)
+    http_read_header_timeout_s: int | None = Field(default=None, ge=1, le=60, exclude_if=lambda value: value is None)
+
+    log_levels: LogLevels = Field(default_factory=dict)
+    listen_address: str = Field(
+        default="127.0.0.1:8080", min_length=1, description="HTTP TCP bind address or inherited listening socket fd:N."
+    )
     kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
-    database_url: str = Field(description="PostgreSQL connection URI of the thread store.")
     electric_url: HttpEndpointUrl | None = Field(
         default=None,
         description="Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.",
     )
-    egress_admin_token_file: Path = Path("/var/run/secrets/agentplane-egress-admin/token")
+    egress_admin_token_file: Path | None = Field(
+        default=None, description="Explicit bearer token file; omit when the caller presents its service SVID."
+    )
     egress_admin_timeout: float = Field(
-        default=5, gt=0, description="Seconds to wait for the proxy's initial decision snapshot."
+        default=5, gt=0, allow_inf_nan=False, description="Seconds to wait for the proxy's initial decision snapshot."
     )
     shutdown_timeout: int = Field(
         default=5,
-        description="Seconds Uvicorn waits after SIGTERM for open requests and streams before cancelling "
-        "them; the rest of the Deployment's grace period is stopping Session openings and closing the database.",
+        ge=0,
+        description="Seconds the HTTP server waits after SIGTERM for open requests and streams before cancelling "
+        "them; the rest of the Deployment's grace period stops Session creation and closes the database.",
     )
-    resync_seconds: int = Field(
-        default=300,
-        description="Watch lifetime; every kind the live stream pushes is relisted this often, and a "
-        "kind that misses several cycles is what the stream reports as stale.",
+    oidc: OIDCSettings | None = Field(
+        default=None, description="Static OIDC relying-party settings; credentials arrive through Secret inputs."
     )
-    token_audience: str = Field(
-        default="agentplane",
-        description="Audience a Kubernetes token must carry to authenticate here, so none is replayable.",
-    )
-    token_subjects: frozenset[str] = Field(
-        default=frozenset(),
-        description="The Kubernetes usernames a token caller may present, as JSON: "
-        '["system:serviceaccount:ns:sa"]. A token for any other subject is refused however it was '
-        "minted, and the default accepts none at all, leaving an OIDC session the only way in.",
-    )
+
+    @model_validator(mode="after")
+    def validate_service_callers(self) -> Settings:
+        """Keep service-token callers paired with their receiver and caller identities."""
+        for name, tls, token_file, server_uris in (
+            (
+                "session_dispatcher",
+                self.session_dispatcher_tls,
+                self.session_dispatcher_token_file,
+                (SESSION_DISPATCHER_URI,),
+            ),
+            ("history_service", self.history_service_tls, self.history_service_token_file, (HISTORY_SERVICE_URI,)),
+            ("policy_service", self.policy_service_tls, self.policy_service_token_file, (POLICY_CONTROLLER_URI,)),
+            ("egress_admin", self.egress_admin_tls, self.egress_admin_token_file, (EGRESS_PROXY_URI,)),
+            ("notifications", self.notifications_tls, self.notifications_token_file, (NOTIFICATIONS_URI,)),
+        ):
+            if tls is not None and tls.server_uri not in server_uris:
+                raise ValueError(f"{name}_tls.server_uri must identify one of {server_uris}")
+            try:
+                if tls is not None:
+                    tls.validate_caller(token_file, APP_URI)
+                elif token_file is None:
+                    raise ValueError("a token file is required when caller TLS is not configured")
+            except ValueError as exc:
+                raise ValueError(f"{name} caller authentication: {exc}") from exc
+
+        # These facades carry a request-bound operator OAuth token. An App SVID may
+        # identify the transport peer, but it does not replace that operator authority.
+        for name, tls, server_uri in (
+            ("actions", self.actions_tls, ACTIONS_URI),
+            ("connection_service", self.connection_service_tls, MCP_EDGE_URI),
+        ):
+            if tls is None:
+                continue
+            if tls.server_uri != server_uri:
+                raise ValueError(f"{name}_tls.server_uri must identify {server_uri}")
+            if tls.uses_svid:
+                try:
+                    tls.validate_caller(None, APP_URI)
+                except ValueError as exc:
+                    raise ValueError(f"{name} caller authentication: {exc}") from exc
+        return self

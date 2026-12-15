@@ -1,0 +1,9 @@
+# Upstream owner: packages/excalidraw/renderer/roundRect.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var roundRect = (context, x, y, width, height, radius, strokeColor) => {
+        context.beginPath(), context.moveTo(x + radius, y),
+          SEQ_EXPRS, context.closePath(), context.fill(), EXPR, context.stroke();
+      };
+    bindings:
+      - roundRect

@@ -41,7 +41,7 @@ def describe_reconciliation(report: ReconciliationReport) -> list[str]:
 
 
 def allowance_view(calculation: AllowanceCalculation) -> AllowanceView:
-    """Preserve the existing strict terminal-client wire shape."""
+    """Attach reconciliation guidance to the calculated allowance."""
     messages = describe_reconciliation(calculation.reconciliation)
     return calculation.view.model_copy(update={"note": "Provisional: " + " ".join(messages) if messages else None})
 

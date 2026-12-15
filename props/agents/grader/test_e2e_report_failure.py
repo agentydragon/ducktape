@@ -10,20 +10,18 @@ Verifies that when the LLM calls report_failure:
 from __future__ import annotations
 
 import asyncio
-import logging
-from uuid import uuid4
 
 import pytest_bazel
 
-from agent_core.testing.responses import PlayGen
+from openai_utils.testing.responses import PlayGen
 from props.agents.grader.testing.mocks import GraderMock
 from props.db.database import Database
-from props.db.models import AgentRun, AgentRunStatus, ReportedIssue, ReportedIssueOccurrence
-from props.db.snapshots import LocationAnchor
-from props.testing.constants import DEFAULT_TEST_MODEL
-from props.testing.fixtures.runs import make_fake_critic_run
+from props.db.models import AgentRun, AgentRunStatus
+from props.testing.fixtures.runs import make_critic_report
+from props.testing.models import DEFAULT_TEST_MODEL
 
-logger = logging.getLogger(__name__)
+# gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
+pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
 
 async def test_grader_report_failure_exits_with_failure(
@@ -40,37 +38,21 @@ async def test_grader_report_failure_exits_with_failure(
 
     # report_failure terminates the agent before a second API call, so the
     # generator never advances past its last yield.
-    @GraderMock.mock()
+    @GraderMock
     def mock(m: GraderMock) -> PlayGen:
         yield None  # First request (system prompt)
         report_failure_called.set()
         yield m.report_failure("Cannot grade: injected test failure")
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
-        critic_run_id = uuid4()
         with db.session() as session:
-            critic_run = make_fake_critic_run(
+            make_critic_report(
                 session=session,
                 example=all_files_scope,
                 model=stack.model,
-                status=AgentRunStatus.EXITED,
-                agent_run_id=critic_run_id,
+                issue_id="fail-issue-1",
+                location_file="subtract.py",
             )
-            session.add(critic_run)
-            session.flush()
-            session.add(
-                ReportedIssue(
-                    agent_run_id=critic_run_id, issue_id="fail-issue-1", rationale="Issue to trigger grader then fail"
-                )
-            )
-            session.add(
-                ReportedIssueOccurrence(
-                    agent_run_id=critic_run_id,
-                    reported_issue_id="fail-issue-1",
-                    locations=[LocationAnchor(file="subtract.py", start_line=1, end_line=1)],
-                )
-            )
-            session.commit()
 
         grader_handle = await stack.registry.start_snapshot_grader(
             image=stack.resolved_images["grader"], snapshot_slug=test_snapshot, model=stack.model

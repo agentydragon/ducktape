@@ -10,20 +10,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from types import TracebackType
 from typing import Self
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from kubernetes_asyncio import client as k8s_client
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from agentplane import sandbox_resource
-from agentplane.history_service import history_service_pb2
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
-from agentplane.history_service.fold.views import EntityKind
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.postgres.wakeups import notify
-from agentplane.proto import event_log_pb2, runner_pb2
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
@@ -40,7 +39,8 @@ class History:
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         # The runner's latest snapshot per Session, announced again with every push: an announcement replaces the
         # stored feed state, and the service stores it only once the committed entries cover its cursor.
-        self._attached: dict[UUID, runner_pb2.Attached] = {}
+        self._attached: dict[UUID, session_pb2.Attached] = {}
+        self._writers: dict[UUID, ServiceAccountRef] = {}
 
     async def open(
         self, session_id: UUID, *, sandbox_name: str | None = None, sandbox_namespace: str | None = None
@@ -51,39 +51,17 @@ class History:
         writer = WRITER if sandbox_name is None else ServiceAccountRef(namespace=WRITER.namespace, name=sandbox_name)
         if sandbox_name is not None and sandbox_namespace is not None:
             writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
+        self._writers[session_id] = writer
         await self.service.push(session_id, [], writer=writer)
 
     async def _associate_writer_with_sandbox(
         self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
     ) -> ServiceAccountRef:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        custom = k8s_client.CustomObjectsApi(self.service.api.api)
-        try:
-            sandbox = await custom.get_namespaced_custom_object(
-                sandbox_resource.GROUP,
-                sandbox_resource.VERSION,
-                sandbox_namespace,
-                sandbox_resource.SANDBOXES_PLURAL,
-                sandbox_name,
-            )
-        except k8s_client.ApiException as error:
-            if error.status != 404:
-                raise
+        if await self.service.policy_controllers.sandbox_records.get(sandbox_namespace, sandbox_name) is None:
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
-        await self.service.writer_token(writer, pod_name=f"history-writer-{uuid4().hex[:12]}")
-        core = k8s_client.CoreV1Api(self.service.api.api)
-        account = await core.read_namespaced_service_account(writer.name, writer.namespace)
-        account.metadata.owner_references = [
-            k8s_client.V1OwnerReference(
-                api_version=sandbox_resource.SANDBOX_API_VERSION,
-                kind=sandbox_resource.SANDBOX_KIND,
-                name=sandbox_name,
-                uid=sandbox["metadata"]["uid"],
-                controller=True,
-            )
-        ]
-        await core.replace_namespaced_service_account(writer.name, writer.namespace, account)
+        await self.service.writer_channel_credentials(writer)
         return writer
 
     async def record(
@@ -91,7 +69,7 @@ class History:
         session_id: UUID,
         entries: Sequence[event_log_pb2.EventEntry],
         *,
-        attached: runner_pb2.Attached | None = None,
+        attached: session_pb2.Attached | None = None,
     ) -> None:
         """Push `entries` as the Session's writer and return once the fold has caught up with them.
 
@@ -113,7 +91,7 @@ class History:
         )
         await self.service.until(lambda: self._operational_status_is_failed(session_id))
 
-    async def set_attached(self, session_id: UUID, attached: runner_pb2.Attached) -> None:
+    async def set_attached(self, session_id: UUID, attached: session_pb2.Attached) -> None:
         """Announce the runner's snapshot. A snapshot ahead of the Session's entries is stored once they cover it."""
         snapshot = self._snapshot(session_id, attached)
         self._attached[session_id] = snapshot
@@ -123,21 +101,11 @@ class History:
         await self._folded(session_id, committed, snapshot)
 
     @staticmethod
-    def _snapshot(session_id: UUID, attached: runner_pb2.Attached) -> runner_pb2.Attached:
-        snapshot = runner_pb2.Attached()
+    def _snapshot(session_id: UUID, attached: session_pb2.Attached) -> session_pb2.Attached:
+        snapshot = session_pb2.Attached()
         snapshot.CopyFrom(attached)
         snapshot.session_id = str(session_id)
         return snapshot
-
-    async def clear_sandbox_identity(self, session_id: UUID) -> None:
-        """Inject a committed History row without Sandbox identity for reader error tests."""
-        async with self.engine.begin() as connection:
-            result = await connection.execute(
-                text("UPDATE session_history SET sandbox_namespace = NULL, sandbox_name = NULL WHERE id = :id"),
-                {"id": session_id},
-            )
-        if result.rowcount != 1:
-            raise ValueError("open the Session first")
 
     async def fail_feed(self, session_id: UUID, *, error: str, error_cursor: int | None = None) -> None:
         """A folded failure state for UI tests, not a fake archive failure."""
@@ -145,20 +113,18 @@ class History:
             checkpoint = await session.get(ThreadCheckpoint, session_id)
             if checkpoint is None:
                 raise ValueError("record the Session's first entries before failing its feed")
-            view = await session.get(
-                ThreadEntity, (session_id, checkpoint.projection_epoch, EntityKind.VIEW_STATE, "current")
-            )
-            if view is None:
+            row = await session.get(ThreadEntity, (session_id, checkpoint.projection_epoch, "view_state", "current"))
+            if row is None:
                 raise ValueError("thread checkpoint has no current controls")
-            view.state = {
-                **view.state,
-                "operational": {
-                    "status": "failed",
-                    "last_verified_cursor": str(checkpoint.through_cursor),
-                    "feed_error": {"cursor": None if error_cursor is None else str(error_cursor), "message": error},
-                },
-            }
-            await notify(session, Channel.SUMMARIES)
+            view = thread_entity_from_record(row)
+            operational = view.view_state.operational
+            operational.status = history_service_pb2.THREAD_FEED_STATUS_FAILED
+            operational.last_verified_cursor = checkpoint.through_cursor
+            if error_cursor is not None:
+                operational.feed_error.cursor = error_cursor
+            operational.feed_error.message = error
+            row.state = thread_entity_state_json(view)
+            await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 
     @staticmethod
     async def fence_fold(session: AsyncSession, session_id: UUID) -> None:
@@ -172,10 +138,16 @@ class History:
             text("SELECT 1 FROM session_projection_lease WHERE session_id = :id FOR UPDATE"), {"id": session_id}
         )
 
-    async def announce_fold_commit(self) -> None:
-        """Commit the notice a fold commit sends, without folding anything."""
-        async with self.sessions.begin() as session:
-            await notify(session, Channel.SUMMARIES)
+    @asynccontextmanager
+    async def fence_ingress(self, session_id: UUID) -> AsyncIterator[None]:
+        """Hold the History row the runner ingress updates, until the caller leaves the context."""
+        async with self.engine.begin() as connection:
+            row = await connection.execute(
+                text("SELECT 1 FROM session_history WHERE id = :id FOR UPDATE"), {"id": session_id}
+            )
+            if row.first() is None:
+                raise ValueError(f"create Session {session_id} before fencing its ingress")
+            yield
 
     async def _writer(self, session_id: UUID) -> ServiceAccountRef | None:
         async with self.engine.connect() as connection:
@@ -184,28 +156,38 @@ class History:
                     text("SELECT writer_namespace, writer_name FROM session_history WHERE id = :id"), {"id": session_id}
                 )
             ).first()
-        return None if row is None else ServiceAccountRef(namespace=row.writer_namespace, name=row.writer_name)
+        if row is None:
+            return None
+        if row.writer_namespace is None or row.writer_name is None:
+            return self._writers.get(session_id)
+        return ServiceAccountRef(namespace=row.writer_namespace, name=row.writer_name)
 
     async def _bound_writer(self, session_id: UUID) -> ServiceAccountRef:
-        writer = await self._writer(session_id)
+        writer = self._writers.get(session_id) or await self._writer(session_id)
         if writer is None:
-            raise ValueError("open the Session first")
+            raise ValueError("record the Session first")
         return writer
 
     async def _operational_status_is_failed(self, session_id: UUID) -> bool:
-        async with self.sessions() as session:
-            checkpoint = await session.get(ThreadCheckpoint, session_id)
-            if checkpoint is None:
-                return False
-            view = await session.get(
-                ThreadEntity, (session_id, checkpoint.projection_epoch, EntityKind.VIEW_STATE, "current")
+        response = await self.service.reader.read_thread_entities(
+            history_service_pb2.ReadThreadEntitiesRequest(
+                session_id=str(session_id),
+                keys=history_service_pb2.EntityKeys(
+                    keys=[
+                        history_service_pb2.EntityKey(
+                            entity_kind=history_service_pb2.THREAD_ENTITY_KIND_VIEW_STATE, entity_id="current"
+                        )
+                    ]
+                ),
             )
-        if view is None:
-            return False
-        operational = view.state["operational"]
-        return isinstance(operational, dict) and operational["status"] == "failed"
+        )
+        return any(
+            entity.HasField("view_state")
+            and entity.view_state.operational.status == history_service_pb2.THREAD_FEED_STATUS_FAILED
+            for entity in response.entities
+        )
 
-    async def _folded(self, session_id: UUID, committed: int, attached: runner_pb2.Attached | None) -> None:
+    async def _folded(self, session_id: UUID, committed: int, attached: session_pb2.Attached | None) -> None:
         """Wait for the summary to show the entries through `committed` and, once they cover it, `attached`."""
 
         def shows(summary: history_service_pb2.SessionSummary) -> bool:
@@ -233,7 +215,20 @@ class History:
 
 
 @asynccontextmanager
-async def scripted_history(database_url: str, *, api: KubernetesApiServer, directory: Path) -> AsyncIterator[History]:
+async def scripted_history(
+    database_url: str, *, api: KubernetesApiServer, policy_controllers: PolicyControllers, directory: Path
+) -> AsyncIterator[History]:
     """The Go History Service on `database_url`, which the Go migrator has built, and a `History` scripting it."""
-    async with go_history_service(database_url, api=api, directory=directory) as service, History(service) as history:
+    async with (
+        go_history_service(
+            database_url,
+            api=api,
+            policy_controller=await policy_controllers.serving(
+                WRITER.namespace, workload_readers=frozenset({HISTORY_SERVICE_URI})
+            ),
+            policy_controllers=policy_controllers,
+            directory=directory,
+        ) as service,
+        History(service) as history,
+    ):
         yield history

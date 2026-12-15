@@ -20,13 +20,15 @@ can remove the whole batch. The SDK declaration's version is not tied to the CLI
 bundle behavior has not been captured or scripted-tested. The Agentplane native driver does not
 expose this control.
 
-## Capability advertisement (capture of 2.1.220)
+## Capability advertisement
 
-An older live capture observed the CLI advertising capabilities on `system/init`; its
-`initialize` request did not accept client capability declarations. The observed list included
-`msg_lifecycle_v1`. This was not checked against the currently pinned 2.1.252 build. The published
-SDK type declarations mention additional capability names but are not version-linked to the CLI
-pin.
+On 2.1.252, `system/init.capabilities` advertised `interrupt_receipt_v1`,
+`interrupt_cancel_queued_v1` and `msg_lifecycle_v1`. See the [baseline turn](../claude/test_turns.py)
+stdout trace. With replay off, the CLI sent queued, started and completed receipts for the
+input UUID. Omitting the UUID on the same prompt suppressed all three.
+
+An older 2.1.220 capture also saw `msg_lifecycle_v1`. That build did not accept client
+capability declarations at `initialize`. The SDK declarations are versioned separately.
 
 ## Transcript writer (static inspection of 2.1.252)
 
@@ -38,7 +40,7 @@ unchanged, retains valid concurrently appended rows, and validates the resulting
 before publishing it.
 
 The runner contract relies only on the distinction between append acceptance and a persistence
-fence ([runner specification](../../runner/SPEC.md#what-the-harnesses-do-not-promise)). The
+fence ([Runtime session protocol](../../env/runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise)). The
 recovery and compaction internals above are static findings, not tested guarantees.
 
 ## Auto-compaction frames (live capture of 2.1.233)

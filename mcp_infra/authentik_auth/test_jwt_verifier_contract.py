@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Any
 
 import httpx2
 import pytest
@@ -147,37 +149,39 @@ async def test_accepts_configured_issuer_variants_audience_lists_and_jwks_kids(
     )
 
     assert access_token is not None
-    assert access_token.client_id == "agent-123"
+    # FastMCP 4.1 scopes MultiAuth identities to the verifier and issuer.
+    # The underlying JWT subject remains present without becoming the whole key.
+    assert json.loads(access_token.client_id)[1:] == ["agent-123", issuer, "agent-123"]
     assert access_token.scopes == scopes
 
 
-async def test_rejects_wrong_issuer(jwt_contract_harness: _JWTContractHarness) -> None:
-    access_token = await jwt_contract_harness.auth.verify_token(
-        jwt_contract_harness.create_token(issuer="https://attacker.example.test/application/o/machine-a/")
+async def test_same_subject_from_different_issuers_has_distinct_client_identity(
+    jwt_contract_harness: _JWTContractHarness,
+) -> None:
+    machine_a = await jwt_contract_harness.auth.verify_token(jwt_contract_harness.create_token())
+    machine_b = await jwt_contract_harness.auth.verify_token(
+        jwt_contract_harness.create_token(issuer=MACHINE_B_ISSUER, audience="machine-b")
     )
-
-    assert access_token is None
-
-
-async def test_rejects_cross_audience_token(jwt_contract_harness: _JWTContractHarness) -> None:
-    access_token = await jwt_contract_harness.auth.verify_token(
-        jwt_contract_harness.create_token(issuer=MACHINE_A_ISSUER, audience="machine-b")
-    )
-
-    assert access_token is None
+    assert machine_a is not None
+    assert machine_b is not None
+    assert machine_a.client_id != machine_b.client_id
+    assert json.loads(machine_a.client_id)[2] == MACHINE_A_ISSUER
+    assert json.loads(machine_b.client_id)[2] == MACHINE_B_ISSUER
 
 
-async def test_rejects_missing_required_scope(jwt_contract_harness: _JWTContractHarness) -> None:
-    access_token = await jwt_contract_harness.auth.verify_token(jwt_contract_harness.create_token(scopes=["openid"]))
-
-    assert access_token is None
-
-
-async def test_rejects_token_whose_kid_selects_the_wrong_key(jwt_contract_harness: _JWTContractHarness) -> None:
-    access_token = await jwt_contract_harness.auth.verify_token(
-        jwt_contract_harness.create_token(signing_kid="primary", header_kid="rotated")
-    )
-
+@pytest.mark.parametrize(
+    "token_kwargs",
+    [
+        pytest.param({"issuer": "https://attacker.example.test/application/o/machine-a/"}, id="wrong-issuer"),
+        pytest.param({"issuer": MACHINE_A_ISSUER, "audience": "machine-b"}, id="cross-audience"),
+        pytest.param({"scopes": ["openid"]}, id="missing-required-scope"),
+        pytest.param({"signing_kid": "primary", "header_kid": "rotated"}, id="kid-selects-wrong-key"),
+    ],
+)
+async def test_rejects_untrusted_direct_tokens(
+    jwt_contract_harness: _JWTContractHarness, token_kwargs: dict[str, Any]
+) -> None:
+    access_token = await jwt_contract_harness.auth.verify_token(jwt_contract_harness.create_token(**token_kwargs))
     assert access_token is None
 
 

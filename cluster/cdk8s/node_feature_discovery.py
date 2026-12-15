@@ -4,13 +4,12 @@
 from __future__ import annotations
 
 from cdk8s import App, Chart
-from flux_helm.io.fluxcd.toolkit.helm import HelmReleaseSpecUpgrade
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.namespaces import Vpa
+from cluster.cdk8s.namespaces import Vpa, VpaProfile
+from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 
 NAME = "node-feature-discovery"
 NAMESPACE = "node-feature-discovery"
@@ -23,7 +22,20 @@ def chart(app: App) -> Chart:
         chart,
         "namespace",
         name=NAMESPACE,
-        vpa=Vpa.RECOMMEND,
+        vpa=VpaProfile(
+            Vpa.INITIAL,
+            (
+                *(
+                    ContainerPolicy(
+                        container_name=name,
+                        controlled_values=ControlledValues.REQUESTS_ONLY,
+                        controlled_resources=("cpu", "memory"),
+                    )
+                    for name in ("gc", "master", "worker")
+                ),
+                ContainerPolicy(controlled_values=ControlledValues.REQUESTS_ONLY, mode="Off"),
+            ),
+        ),
         labels={"pod-security.kubernetes.io/enforce": "privileged"},
     )
     helm_release(
@@ -34,24 +46,14 @@ def chart(app: App) -> Chart:
             chart, "nfd", NAMESPACE, url="https://kubernetes-sigs.github.io/node-feature-discovery/charts"
         ),
         chart=NAME,
-        version="0.19.0",
+        version="0.20.1",
         interval="15m",
         install=RETRY_FAILED_INSTALL,
-        # The worker DaemonSet runs on the roaming laptops, which are often offline: waiting
-        # for every pod times the upgrade out, as for promtail (cluster/cdk8s/monitoring/loki.py).
-        upgrade=HelmReleaseSpecUpgrade(disable_wait=True),
         values={
             "worker": {
                 "tolerations": [{"effect": "NoSchedule", "operator": "Exists"}],
-                # Must exceed the roaming-node count, as for promtail (cluster/cdk8s/monitoring/loki.py);
-                # enforced by //cluster/cdk8s/monitoring:test_roaming_daemonset_capacity.
-                "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 3}},
                 "config": {"sources": {"pci": {"deviceClassWhitelist": ["02", "03"], "deviceLabelFields": ["vendor"]}}},
             }
         },
     )
     return chart
-
-
-def node_feature_discovery(chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(chart, NAME, directory, timeout="5m")

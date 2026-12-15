@@ -1,0 +1,89 @@
+module
+
+import Selector.Globals
+import Selector.Resolution
+
+public section
+
+open Selector.Resolution
+
+private def row (unit : Selector.Source.SourceUnitOrdinal) (binding : String) (free : List (String × String) := []) : Row :=
+  { places := #[{ unit, binding := some binding }], free }
+
+private def check (condition : Bool) (message : String) : IO Unit := do
+  unless condition do throw (IO.userError message)
+
+def main : IO Unit := do
+  let exported : Array Export := #[
+    { name := "X", module := "a", referent := .fixed "a" },
+    { name := "X", module := "b", referent := .fixed "b" }]
+  check (classify "X" "a" exported #[] #[] == .reference exported[0]!) "local export did not win"
+  check (classify "X" "c" exported #[] #[] == .ambiguous #["a", "b"]) "ambiguous export accepted"
+  check (classify "console" "c" exported Selector.Globals.names #[] == .global) "global not recognized"
+  check (classify "console" "c" exported Selector.Globals.names #["console"] == .wildcard) "shadowing ignored"
+  let exportIndex := ExportIndex.of exported
+  let globals := Std.HashSet.ofList Selector.Globals.names.toList
+  let shadowed := ({} : Std.HashSet String).insert "console"
+  for name in #["X", "console", "missing"] do
+    for module in #["a", "b", "c"] do
+      let old := classify name module exported Selector.Globals.names #["console"]
+      let indexed := classifyIndexed name module exportIndex globals shadowed
+      check (indexed == old) s!"indexed classification changed {module}::{name}"
+  let base : Entity := { exports := #["Anchor"], rows := #[row 0 "a"] }
+  let dependent : Entity := {
+    exports := #["Reader"]
+    rows := #[row 1 "b" [("Anchor", "a")], row 2 "c" [("Anchor", "z")]]
+    references := #[{ name := "Anchor", referent := .projected 0 0 }]
+  }
+  let transitive : Entity := {
+    exports := #["Last"]
+    rows := #[row 3 "d" [("Reader", "b")], row 4 "e" [("Reader", "c")]]
+    references := #[{ name := "Reader", referent := .projected 1 0 }]
+  }
+  let entities := #[base, dependent, transitive]
+  let settled := settle entities
+  check (decisions dependent settled[1]! == #[.resolved { unit := 1, binding := some "b" } true])
+    "reference did not narrow dependent"
+  check (decisions transitive settled[2]! == #[.resolved { unit := 3, binding := some "d" } true])
+    "reference fixpoint did not narrow transitive dependent"
+  let openAnchor := { base with rows := #[row 0 "a", row 5 "z"] }
+  let openResults := settle #[openAnchor, dependent]
+  check (decisions dependent openResults[1]! == #[.ambiguous #[{ unit := 1, binding := some "b" },
+    { unit := 2, binding := some "c" }]]) "unsettled anchor narrowed a reference"
+  let conflict := { dependent with rows := #[row 1 "b" [("Anchor", "z")]] }
+  match (settle #[base, conflict])[1]! with
+  | .error (.conflict names) => check (names == #["Anchor"]) "wrong conflict witness"
+  | _ => throw (IO.userError "inconsistent reference did not conflict")
+  let pin := { base with distinct := false }
+  let other := { base with exports := #["Other"] }
+  let same := #[base, other, pin]
+  let outcomes := (settle same).mapIdx fun i result => decisions same[i]! result
+  check (collisions same outcomes == #[0, 1]) "collision included name pin or missed an entity"
+  let global := { base with globals := #["console"], rows := #[row 0 "a" [("console", "other")]] }
+  match narrow global with
+  | .error .noMatch => pure ()
+  | _ => throw (IO.userError "global spelling was not enforced")
+  let broad := { base with rows := (List.range 101).toArray.map (fun n => row ⟨n⟩ s!"v{n}") }
+  match narrow broad with
+  | .error (.tooBroad 101) => pure ()
+  | _ => throw (IO.userError "candidate cap was not enforced")
+  let group : Entity := {
+    exports := #["First", "Second"]
+    rows := #[
+      { places := #[{ unit := 0, binding := some "a" }, { unit := 1, binding := some "b" }] },
+      { places := #[{ unit := 0, binding := some "a" }, { unit := 2, binding := some "c" }] }]
+    references := #[{ name := "Unprojected", referent := .unprojected }]
+  }
+  let grouped := decisions group (narrow group)
+  check (grouped[0]? == some (.resolved { unit := 0, binding := some "a" } false))
+    "partly ambiguous group incorrectly credited references"
+  let duplicates := { base with rows := (List.range 101).toArray.map (fun _ => row 0 "a") }
+  match narrow duplicates with
+  | .ok _ => pure ()
+  | _ => throw (IO.userError "identical places counted as too broad")
+  let invalid := { dependent with references := #[{ name := "Anchor", referent := .projected 9 0 }] }
+  match (settle #[invalid])[0]! with
+  | .error (.invalid _) => pure ()
+  | _ => throw (IO.userError "out-of-range reference was not rejected")
+
+end

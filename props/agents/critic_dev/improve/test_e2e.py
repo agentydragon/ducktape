@@ -12,7 +12,6 @@ The test stack is:
 Tests verify:
 - Creating improved package directory via subprocess exec
 - Database access works from container
-- CLI helpers work in container context
 
 Note: These tests terminate via the report_failure tool since actual termination
 condition checks would require real grading infrastructure.
@@ -23,12 +22,16 @@ from __future__ import annotations
 import pytest_bazel
 from hamcrest import assert_that
 
-from agent_core.testing.responses import PlayGen
 from mcp_infra.testing.matchers import exited_successfully
+from openai_utils.testing.responses import PlayGen
 from props.agents.critic_dev.testing.mocks import CriticDevMock
+from props.core.agent_types import CriticDevImproveTypeConfig
 from props.db.database import Database
 from props.db.models import AgentRun
-from props.testing.constants import DEFAULT_TEST_MODEL
+from props.testing.models import DEFAULT_TEST_MODEL
+
+# gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
+pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
 # Test timeout (seconds) - applies to container execution
 TEST_TIMEOUT_SECONDS = 120
@@ -61,9 +64,17 @@ print("Ready to begin.")
 def make_improvement_mock() -> CriticDevMock:
     """Create mock for improvement agent that creates files and terminates."""
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
+        # The image entrypoint initialized the aspect_rules_py venv. A bare
+        # child `python3` must inherit that venv's first_party.pth so imports
+        # work without PYTHONPATH knowing Bazel's runfiles repository name.
+        result = yield from m.exec_roundtrip(
+            ["python3", "-c", "from props.db.database import Database"], timeout_ms=15000
+        )
+        assert_that(result, exited_successfully())
+
         # Create package directory and write files
         result = yield from m.exec_roundtrip(
             [
@@ -97,16 +108,18 @@ async def test_prompt_improve_e2e_creates_package(
         result = await stack.registry.run_critic_dev_improve(
             image=stack.resolved_images["critic_dev_improve"],
             examples=[subtract_file_example],
-            baseline_image_digests=[stack.image_digests["critic"]],
+            baseline_image_digests=[stack.resolved_images["critic"].digest],
             budget_usd=50.0,
             improvement_model=stack.model,
             critic_model=stack.model,
+            wait_for_exit=True,
             timeout_seconds=TEST_TIMEOUT_SECONDS,
         )
 
     with db.session() as session:
         agent_run = session.query(AgentRun).filter_by(agent_run_id=result).one()
-        assert agent_run.critic_dev_improve_config().allowed_examples == [subtract_file_example]
+        assert isinstance(agent_run.type_config, CriticDevImproveTypeConfig)
+        assert agent_run.type_config.allowed_examples == [subtract_file_example]
 
 
 if __name__ == "__main__":

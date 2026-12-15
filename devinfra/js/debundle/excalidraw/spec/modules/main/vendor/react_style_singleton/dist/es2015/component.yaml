@@ -1,0 +1,13 @@
+# Published module: react-style-singleton/dist/es2015/component.js.
+source_matches:
+  - match: |
+      var styleSingleton = function () {
+        var useStyle = styleHookSingleton(),
+          Sheet = function (_a) {
+            var styles = _a.styles,
+              dynamic = _a.dynamic;
+            return (useStyle(styles, dynamic), null);
+          };
+        return Sheet;
+      };
+    bindings: [styleSingleton]

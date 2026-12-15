@@ -1,8 +1,14 @@
 # gazelle:exclude migrations
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+js_library(
+    name = "game_rules",
+    srcs = ["game_rules.json"],
+    visibility = ["//study_casino/frontend:__pkg__"],
+)
 
 py_library(
     name = "config",
@@ -93,9 +99,9 @@ py_library(
 py_library(
     name = "games",
     srcs = ["games.py"],
+    data = ["game_rules.json"],
     visibility = ["//visibility:public"],
     deps = [
-        ":actions",
         ":events",
         ":models",
         ":rng",
@@ -135,7 +141,8 @@ py_library(
         ":rng",
         ":state",
         ":stats",
-        "@pypi//alembic",
+        ":stats_aggregation",
+        "//util:alembic_upgrade",
         "@pypi//pydantic",
         "@pypi//sqlalchemy",
     ],
@@ -146,9 +153,9 @@ py_library(
     srcs = ["auth.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "@pypi//authlib",
+        ":config",
+        "//util:oidc_login",
         "@pypi//fastapi",
-        "@pypi//httpx2",
         "@pypi//pydantic",
     ],
 )
@@ -164,6 +171,7 @@ py_library(
     # `:server_bin` instead, the targets that actually run the FastAPI app.
     visibility = ["//visibility:public"],
     deps = [
+        ":action_mutations",
         ":actions",
         ":auth",
         ":changelog",
@@ -177,6 +185,8 @@ py_library(
         ":state",
         ":stats",
         ":store",
+        ":web_support",
+        "//util:oidc_login",
         "@pypi//fastapi",
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
@@ -227,10 +237,12 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":store",
-        "//util/testing:postgres",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres",
+        "//testing:postgres_fixtures",
+        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//sqlalchemy",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -298,6 +310,7 @@ py_test(
 
 py_test(
     name = "test_store",
+    size = "medium",
     srcs = ["test_store.py"],
     requires_docker = True,
     deps = [
@@ -307,7 +320,7 @@ py_test(
         ":state",
         ":store",
         "//:conftest",
-        "@pypi//alembic",
+        "//util:alembic_upgrade",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -324,17 +337,14 @@ py_test(
     requires_docker = True,
     deps = [
         ":app",
+        ":app_fixtures",
         ":config",
         ":conftest",
-        ":games",
-        ":models",
-        ":rng",
         "//:conftest",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 
@@ -351,10 +361,10 @@ py_test(
         ":changelog",
         ":config",
         ":conftest",
+        ":events",
         "//:conftest",
+        "//testing:asgi",
         "//util:playwright",
-        "//util/bazel:runfiles",
-        "//util/testing:asgi",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -377,14 +387,13 @@ py_test(
         ":config",
         ":conftest",
         "//:conftest",
+        "//devinfra/testing:output_writer",
+        "//testing:asgi",
+        "//testing:postgres",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
         "//util:playwright",
-        "//util/bazel:runfiles",
-        "//util/testing:asgi",
-        "//util/testing:frontend_visual",
-        "//util/testing:postgres",
-        "//util/testing:undeclared_outputs",
-        "//util/testing:visual_capture",
-        "//util/testing:visual_fixtures",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -393,39 +402,121 @@ py_test(
 
 # ── OCI image ─────────────────────────────────────────────────────────────────
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//study_casino/frontend:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(
-        binary_name = "server_bin",
-        extra_env = {"SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
-    ),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [
-        ":server_layers",
-        "//third_party/debian_slim:cacerts",
-    ],
-    user = "1000:1000",
+    binary_name = "server_bin",
+    data = ["//study_casino/frontend:bundle"],
+    layer_name = "server_layers",
+    local_repo = "study-casino",
+    module = "app",
     visibility = ["//visibility:public"],
 )
 
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["study-casino:latest"],
+py_test(
+    name = "test_auth",
+    size = "medium",
+    srcs = ["test_auth.py"],
+    requires_docker = True,
+    deps = [
+        ":app",
+        ":config",
+        ":conftest",
+        ":store",
+        "//:conftest",
+        "//testing:asgi",
+        "//testing:mock_oidc",
+        "//testing:oidc_session",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "stats_aggregation",
+    srcs = ["stats_aggregation.py"],
+    deps = [
+        ":events",
+        ":games",
+        ":models",
+        ":stats",
+    ],
+)
+
+py_library(
+    name = "action_mutations",
+    srcs = ["action_mutations.py"],
+    deps = [
+        ":actions",
+        ":credit_award",
+        ":events",
+        ":games",
+        ":models",
+        ":rng",
+        ":store",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "web_support",
+    srcs = ["web_support.py"],
+    deps = ["@pypi//fastapi"],
+)
+
+py_library(
+    name = "app_fixtures",
+    testonly = True,
+    srcs = ["app_fixtures.py"],
+    deps = [
+        ":app",
+        ":config",
+        ":models",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_admin",
+    size = "medium",
+    srcs = ["test_app_admin.py"],
+    requires_docker = True,
+    deps = [
+        ":app_fixtures",
+        ":conftest",
+        ":models",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_games",
+    size = "medium",
+    srcs = ["test_app_games.py"],
+    requires_docker = True,
+    deps = [
+        ":app",
+        ":app_fixtures",
+        ":conftest",
+        ":events",
+        ":games",
+        ":models",
+        ":rng",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
 )

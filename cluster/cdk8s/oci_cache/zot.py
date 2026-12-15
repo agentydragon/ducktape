@@ -1,6 +1,5 @@
-"""The Zot OCI pull-through cache: its Namespace, the `registry-cache` SeaweedFS `PrivateBucket`
-holding its content, the Deployment (Zot plus the nginx basic-auth sidecar for the public
-endpoint), Service, HTTPRoute, ServiceMonitor and dedupe-cache `RedisReplication`.
+"""The Zot OCI pull-through cache: its Namespace, persistent volume, Deployment
+(Zot plus the nginx basic-auth sidecar), Service, HTTPRoute and ServiceMonitor.
 
 Hand-written beside the generated output (cluster/k8s/oci-cache): `kustomization.yaml`
 (its configMapGenerator renders `config.json` and `public-auth-proxy.conf`) and
@@ -11,29 +10,28 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import Cpu, k8s
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s_plus_34 import k8s
+from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from cluster.cdk8s import namespaces
+from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
-from cluster.cdk8s.seaweedfs import s3
+from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
-from cluster.cdk8s.valkey import valkey_instance
+from cluster.cdk8s.volume_claim import volume_claim
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/oci-cache"
 _NAMESPACE = "oci-cache"
 _NAME = "zot"
-_PODS = Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
+_PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # Zot's plain-HTTP registry on the `oci-cache` Service, where in-cluster Docker mirrors point.
 HTTP = ServiceRef(name=_NAMESPACE, port=Port(name="http", number=80), pods=_PODS, target_port=5000)
 # The nginx sidecar's authenticated port on the same Service.
 _PUBLIC_AUTH = ServiceRef(name=_NAMESPACE, port=Port(name="public-auth", number=8080), pods=_PODS)
-_VALKEY = "oci-cache-valkey"
 
 
 def _tcp_probe(port: str, *, initial_delay_seconds: int, period_seconds: int) -> k8s.Probe:
@@ -44,20 +42,17 @@ def _tcp_probe(port: str, *, initial_delay_seconds: int, period_seconds: int) ->
     )
 
 
-def _storage(chart: Chart) -> s3.PrivateBucket:
-    return s3.PrivateBucket(
+def _deployment(chart: Chart) -> None:
+    # One writer: BoltDB and its corresponding blob files live on the same volume.
+    volume_claim(
         chart,
-        "storage",
-        name="registry-cache",
-        tenant=_NAMESPACE,
-        # The existing cache bucket was handed to the tenant-local CR.
-        adopt_existing=True,
-        description="Zot's OCI pull-through cache: manifests and blobs.",
-        key_fields=None,
+        "cache-pvc",
+        name="zot-cache",
+        namespace=_NAMESPACE,
+        storage_class=piraeus_storage.HDD_REPLICATED,
+        size="100Gi",
+        annotations={"kustomize.toolkit.fluxcd.io/prune": "disabled"},
     )
-
-
-def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
     k8s.KubeDeployment(
         chart,
         "deployment",
@@ -69,9 +64,8 @@ def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
                 "description": (
                     "Zot OCI pull-through cache. On-demand mirror for docker.io, ghcr.io, quay.io,"
                     " registry.k8s.io and gcr.io addressed by path prefix (/docker-hub, /ghcr, /quay, /k8s,"
-                    " /gcr). Durable content in the SeaweedFS registry-cache bucket (S3); dedupe index in the"
-                    " oci-cache-valkey RedisReplication. No PVC — the only local state is ephemeral upload"
-                    " staging on emptyDir, so the pod reschedules freely. The in-cluster Service is"
+                    " /gcr). Content and local BoltDB indexes share a replicated Piraeus filesystem. The"
+                    " in-cluster Service is"
                     " intentionally unauthenticated for Docker registry-mirror compatibility; the public"
                     " endpoint is authenticated by the nginx sidecar."
                 )
@@ -85,37 +79,24 @@ def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
                 metadata=k8s.ObjectMeta(labels=_PODS.selector),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
+                    # The replicated HDD class permits remote access only within hil-ovh.
+                    node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     security_context=k8s.PodSecurityContext(
                         fs_group=65532, seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")
                     ),
                     containers=[
                         k8s.Container(
                             name=_NAME,
-                            image="ghcr.io/project-zot/zot-linux-amd64:v2.1.21",
+                            image="ghcr.io/project-zot/zot-linux-amd64:v2.1.23",
                             image_pull_policy="IfNotPresent",
                             args=["serve", "/etc/zot/config.json"],
-                            ports=[
-                                k8s.ContainerPort(name=HTTP.port.name, container_port=HTTP.pod_port, protocol="TCP")
-                            ],
-                            # docker/distribution S3 driver reads the AWS default credential
-                            # chain when accesskey/secretkey are omitted from config.json.
-                            env=[
-                                storage.access_key.env_var("AWS_ACCESS_KEY_ID"),
-                                storage.secret_key.env_var("AWS_SECRET_ACCESS_KEY"),
-                            ],
+                            ports=[HTTP.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/etc/zot", read_only=True),
                                 k8s.VolumeMount(name="cache", mount_path="/var/lib/zot"),
                             ],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                },
-                                limits={
-                                    "memory": k8s.Quantity.from_string("512Mi"),
-                                    "cpu": k8s.Quantity.from_string("1"),
-                                },
+                            resources=container_resources(
+                                cpu="50m", memory="128Mi", cpu_limit="1", memory_limit="512Mi"
                             ),
                             # TCP probe only confirms Zot is listening. Pull-through behavior is
                             # covered by the README smoke tests.
@@ -136,20 +117,14 @@ def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
                         k8s.Container(
                             name="public-auth-proxy",
                             image="nginxinc/nginx-unprivileged:1.31-alpine",
-                            ports=[_PUBLIC_AUTH.port.k8s_container_port()],
+                            ports=[_PUBLIC_AUTH.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(
                                     name="public-auth-config", mount_path="/etc/nginx/conf.d", read_only=True
                                 ),
                                 k8s.VolumeMount(name="public-auth", mount_path="/etc/nginx/auth", read_only=True),
                             ],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("64Mi")},
-                            ),
+                            resources=container_resources(cpu="10m", memory="32Mi", memory_limit="64Mi"),
                             readiness_probe=_tcp_probe(
                                 _PUBLIC_AUTH.port.name, initial_delay_seconds=5, period_seconds=10
                             ),
@@ -178,7 +153,8 @@ def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
                             ),
                         ),
                         k8s.Volume(
-                            name="cache", empty_dir=k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string("5Gi"))
+                            name="cache",
+                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name="zot-cache"),
                         ),
                     ],
                 ),
@@ -190,7 +166,7 @@ def _deployment(chart: Chart, *, storage: s3.PrivateBucket) -> None:
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAMESPACE, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=_NAMESPACE, vpa=Vpa.AUTO)
-    _deployment(chart, storage=_storage(chart))
+    _deployment(chart)
     k8s.KubeService(
         chart,
         "service",
@@ -201,19 +177,14 @@ def chart(app: App) -> Chart:
                 # Exposed on 80 (→ container 5000) for conventional registry addressing by
                 # unrestricted consumers. NOTE: this does NOT let a port-restricted egress
                 # policy reach the mirror on :80 — Cilium's socket-LB enforces egress on the
-                # backend targetPort (5000), not this Service port. So haku-ci's force-proxy
-                # egress allows 5000 explicitly (see haku_ci/runner.py).
+                # backend targetPort (5000), not this Service port. So haku-gitlab-ci's
+                # force-proxy egress allows 5000 explicitly (see haku_gitlab_ci/runner.py).
                 # Plain HTTP.
-                k8s.ServicePort(
-                    name=HTTP.port.name,
-                    port=HTTP.port.number,
-                    target_port=k8s.IntOrString.from_number(HTTP.pod_port),
-                    protocol="TCP",
-                ),
+                HTTP.k8s_service_port(),
                 # Authenticated public entrypoint. The HTTPRoute for oci-cache.allegedly.works
                 # targets this port; in-cluster Docker mirrors must use the unauthenticated
                 # `http` port above.
-                _PUBLIC_AUTH.port.k8s_service_port(),
+                _PUBLIC_AUTH.k8s_service_port(),
             ],
         ),
     )
@@ -244,26 +215,7 @@ def chart(app: App) -> Chart:
             namespace=_NAMESPACE,
             annotations={"description": "Zot OCI-cache application metrics scraped into Mimir by Alloy."},
         ),
-        selector=ServiceMonitorSpecSelector(match_labels=HTTP.labels),
-        endpoints=[Endpoint.plain(port=HTTP.port.name, scrape_timeout="10s")],
-    )
-    valkey_instance(
-        chart,
-        name=_VALKEY,
-        namespace=_NAMESPACE,
-        description=(
-            "Shared dedupe/metadata cache for the Zot OCI pull-through cache. Zot's cacheDriver points here"
-            " (remoteCache); the durable content lives in S3, so this holds only rebuildable metadata/dedupe"
-            " state. Losing it is acceptable but may cause brief cache misses or require a Zot restart/Valkey"
-            " flush for stale metadb entries. Uses OVH HDD node-local storage so the operator can rebuild a"
-            " fresh Valkey replica without depending on the SeaweedFS CSI path."
-        ),
-        memory_request=Size.mebibytes(64),
-        cpu_limit=Cpu.millis(200),
-        memory_limit=Size.mebibytes(256),
-        max_memory_percent_of_limit=80,
-        storage_class="piraeus-hdd-local",
-        storage_size=Size.gibibytes(2),
+        spec=HTTP.service_monitor_spec(Endpoint.plain(port=HTTP.port.name, scrape_timeout="10s")),
     )
     return chart
 

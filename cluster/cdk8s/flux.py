@@ -18,12 +18,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated, cast
+from pathlib import Path, PurePosixPath
+from typing import Annotated
 
 import jsii
-from cdk8s import ApiObject, ApiObjectMetadata, App, Chart
+from cdk8s import ApiObjectMetadata, App, Chart, Yaml
 from constructs import IValidation
+from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepository
 from flux_kustomize.io.fluxcd.toolkit.kustomize import (
+    Kustomization,
+    KustomizationSpec,
     KustomizationSpecDecryption,
     KustomizationSpecDecryptionProvider,
     KustomizationSpecDecryptionSecretRef,
@@ -31,6 +35,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import (
     KustomizationSpecDependsOn,
     KustomizationSpecHealthCheckExprs,
     KustomizationSpecHealthChecks,
+    KustomizationSpecIgnore,
     KustomizationSpecImages,
     KustomizationSpecPatches,
     KustomizationSpecPostBuild,
@@ -41,9 +46,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 from pydantic.alias_generators import to_camel
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s.providers.flux.flux_kustomization import Kustomization
+from cluster.cdk8s.api_objects import api_objects_in
+from cluster.cdk8s.manifest_roots import PARKED_ROOT
 
 NAMESPACE = "ducktape-flux"  # shared Flux namespace every generated Kustomization CR lives in
+DUCKTAPE_SOURCE = KustomizationSpecSourceRef(
+    kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, name="ducktape", namespace=NAMESPACE
+)
 SOPS_DECRYPTION = KustomizationSpecDecryption(
     provider=KustomizationSpecDecryptionProvider.SOPS,
     secret_ref=KustomizationSpecDecryptionSecretRef(name="sops-age-cluster-secrets"),
@@ -60,27 +69,44 @@ class RenderedDirectory:
     decryption: KustomizationSpecDecryption | None
 
 
+def literal_artifact_path(path: str) -> bool:
+    """A repository-relative path naming one file or directory in a Flux artifact copy."""
+    return not any(part in {"", ".", ".."} for part in path.split("/")) and not any(char in path for char in "*?[]{}")
+
+
 def artifact_directories(artifact: ArtifactGeneratorSpecArtifacts) -> list[str]:
     """The repo-relative directories `artifact` copies, in copy order. The first is its consumer's
     Kustomization directory; later ones are shared bases and Components that Kustomization
     references.
 
-    Raises on any shape `artifact_generators.artifact` does not build -- no copies, or a copy
-    that is not one whole directory copied to the same path -- since the Kustomization's `path`
-    would otherwise silently point at the wrong directory.
+    Raises on any shape `artifact_generators.artifact` does not build -- no copies, a directory
+    not copied to the same path, or a file copy outside the first directory -- since the
+    Kustomization's `path` would otherwise silently point at the wrong directory.
     """
-    directories = []
+    directories: list[str] = []
     for copy in artifact.copy:
-        directory = copy.to.removeprefix("@artifact/").removesuffix("/")
+        source = copy.from_.removeprefix("@repo/")
+        destination = copy.to.removeprefix("@artifact/")
         if (
-            not directory
-            or copy.to != f"@artifact/{directory}/"
-            or copy.from_ != f"@repo/{directory}/**"
-            or copy.exclude is not None
-            or copy.strategy is not None
+            copy.from_.startswith("@repo/")
+            and copy.to.startswith("@artifact/")
+            and copy.exclude is None
+            and copy.strategy is None
         ):
-            raise ValueError(f"{artifact.name=}: not a whole-directory copy: {copy.from_=} {copy.to=}")
-        directories.append(directory)
+            directory = destination.removesuffix("/")
+            if destination.endswith("/") and literal_artifact_path(directory) and source == f"{directory}/**":
+                directories.append(directory)
+                continue
+            if (
+                directories
+                and literal_artifact_path(source)
+                and literal_artifact_path(destination)
+                and destination.startswith(f"{directories[0]}/")
+            ):
+                continue
+        raise ValueError(
+            f"{artifact.name=}: expected a whole directory or a file inside the first directory: {copy.from_=} {copy.to=}"
+        )
     if not directories:
         raise ValueError(f"{artifact.name=} copies nothing")
     return directories
@@ -101,9 +127,7 @@ class _WaitExcludesHealthChecks:
         self._chart = chart
 
     def validate(self) -> list[str]:
-        rendered = (
-            cast(ApiObject, node).to_json() for node in self._chart.node.find_all() if ApiObject.is_api_object(node)
-        )
+        rendered = (obj.to_json() for obj in api_objects_in(self._chart))
         return [
             f"Kustomization/{obj['metadata']['name']}: wait: true ignores healthChecks; drop the list or set wait off"
             for obj in rendered
@@ -125,20 +149,19 @@ def kustomizations_chart(app: App) -> Chart:
 def health_checks(chart: Chart, kinds: Sequence[str]) -> list[KustomizationSpecHealthChecks]:
     """One `healthChecks` entry per object of the listed kinds in `chart`, ordered by `kinds`:
     each entry is the object's own apiVersion/kind/name/namespace, never retyped."""
-    # `Chart.api_objects` is direct children only; objects usually sit inside a Construct.
-    api_objects = [cast(ApiObject, node) for node in chart.node.find_all() if ApiObject.is_api_object(node)]
+    selected = (obj for obj in api_objects_in(chart) if obj.kind in kinds)
     return [
         KustomizationSpecHealthChecks(
             api_version=obj.api_version, kind=obj.kind, name=obj.name, namespace=obj.metadata.namespace
         )
-        for obj in sorted((obj for obj in api_objects if obj.kind in kinds), key=lambda obj: kinds.index(obj.kind))
+        for obj in sorted(selected, key=lambda obj: kinds.index(obj.kind))
     ]
 
 
 def flux_kustomization(
     chart: Chart,
     name: str,
-    source: RenderedDirectory | ArtifactGeneratorSpecArtifacts | KustomizationSpecSourceRef,
+    source: RenderedDirectory | ArtifactGeneratorSpecArtifacts | GitRepository | KustomizationSpecSourceRef,
     *,
     path: str | None = None,
     interval: str = "10m",
@@ -157,17 +180,18 @@ def flux_kustomization(
     service_account_name: str | None = None,
     images: Sequence[KustomizationSpecImages] | None = None,
     patches: Sequence[KustomizationSpecPatches] | None = None,
+    ignore: Sequence[KustomizationSpecIgnore] | None = None,
     description: str | None = None,
     namespace: str = NAMESPACE,
     annotations: dict[str, str] | None = None,
 ) -> Kustomization:
     """Add and return a Flux `Kustomization` custom resource in `chart`.
 
-    `source` is the node's `RenderedDirectory`, from which `sourceRef`, `path` and
-    `decryption` derive; or its `ArtifactGenerator` artifact, from which `sourceRef` and
-    `path` (its first directory) derive; or a direct `sourceRef` -- a `GitRepository` --
-    which takes an explicit `path`. The spec keywords are `KustomizationSpec` fields under
-    the same names and types. Our policy, which a node overrides only where it differs:
+    A `RenderedDirectory` supplies `sourceRef`, `path` and `decryption`. An artifact
+    supplies `sourceRef` and its first directory as `path`. A `GitRepository` supplies
+    its name and namespace. Both a repository and a direct `sourceRef` need an explicit `path`.
+
+    The spec keywords match `KustomizationSpec` fields in name and type. Our defaults are
     `interval="10m"`, `retry_interval="1m"`, `prune=True`, `wait=True`. `None` leaves a
     field unset, so Flux's own default applies (which for `retry_interval` is `interval`
     and for `wait` is false). `health_checks` needs `wait` off: with `wait=True` Flux ignores
@@ -182,6 +206,11 @@ def flux_kustomization(
             raise ValueError(f"{name=}: a rendered directory derives its decryption; got {decryption=}")
         decryption = source.decryption
         source = source.artifact
+    if isinstance(source, GitRepository):
+        source = KustomizationSpecSourceRef(
+            kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, name=source.name, namespace=source.metadata.namespace
+        )
+    metadata_annotations = dict(annotations or {})
     match source:
         case ArtifactGeneratorSpecArtifacts():
             if path is not None:
@@ -189,13 +218,15 @@ def flux_kustomization(
             source_ref = KustomizationSpecSourceRef(
                 kind=KustomizationSpecSourceRefKind.EXTERNAL_ARTIFACT, name=source.name, namespace=NAMESPACE
             )
-            path = f"./{artifact_directory(source)}"
+            directory = artifact_directory(source)
+            path = f"./{directory}"
+            if PurePosixPath(directory).is_relative_to(PARKED_ROOT):
+                metadata_annotations["ducktape.org/parked"] = "true"
         case KustomizationSpecSourceRef():
             if path is None:
                 raise ValueError(f"{name=}: a direct sourceRef needs an explicit path")
             source_ref = source
 
-    metadata_annotations = dict(annotations or {})
     if description is not None:
         metadata_annotations["description"] = description
 
@@ -203,24 +234,27 @@ def flux_kustomization(
         chart,
         name,
         metadata=ApiObjectMetadata(name=name, namespace=namespace, annotations=metadata_annotations or None),
-        source_ref=source_ref,
-        path=path,
-        interval=interval,
-        retry_interval=retry_interval,
-        timeout=timeout,
-        prune=prune,
-        wait=wait,
-        suspend=suspend,
-        deletion_policy=deletion_policy,
-        decryption=decryption,
-        depends_on=depends_on,
-        health_checks=health_checks,
-        health_check_exprs=health_check_exprs,
-        post_build=post_build,
-        target_namespace=target_namespace,
-        service_account_name=service_account_name,
-        images=images,
-        patches=patches,
+        spec=KustomizationSpec(
+            source_ref=source_ref,
+            path=path,
+            interval=interval,
+            retry_interval=retry_interval,
+            timeout=timeout,
+            prune=prune,
+            wait=wait,
+            suspend=suspend,
+            deletion_policy=deletion_policy,
+            decryption=decryption,
+            depends_on=list(depends_on) if depends_on is not None else None,
+            health_checks=list(health_checks) if health_checks is not None else None,
+            health_check_exprs=list(health_check_exprs) if health_check_exprs is not None else None,
+            post_build=post_build,
+            target_namespace=target_namespace,
+            service_account_name=service_account_name,
+            images=list(images) if images is not None else None,
+            patches=list(patches) if patches is not None else None,
+            ignore=list(ignore) if ignore is not None else None,
+        ),
     )
 
 
@@ -290,6 +324,19 @@ class ConfigMapArgs(BaseModel):
         return literals
 
 
+class SecretGeneratorArgs(BaseModel):
+    """One `secretGenerator`; each file path is relative to the Kustomization directory."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    name: str
+    namespace: str | None = Field(
+        description="None only where the Kustomization's own `namespace` covers the generated Secret."
+    )
+    files: list[str]
+    options: GeneratorOptions | None = None
+
+
 class PatchFile(BaseModel):
     """A `patches` entry naming a strategic-merge patch file beside the `kustomization.yaml`;
     each object in it names the object it patches."""
@@ -326,46 +373,56 @@ class _KustomizeKustomization(BaseModel):
     )
     generator_options: GeneratorOptions | None = None
     config_map_generator: list[ConfigMapArgs] | None = None
+    secret_generator: list[SecretGeneratorArgs] | None = None
     configurations: list[str] | None = Field(
         default=None, description="Transformer configuration files, relative to the directory."
     )
     patches: list[PatchFile | Json6902Patch] | None = None
 
 
-def kustomize_kustomization(
+def write_kustomization(
+    directory: Path,
     *,
     resources: list[str],
     namespace: str | None = None,
     components: Sequence[str] = (),
     generator_options: GeneratorOptions | None = None,
     config_map_generator: Sequence[ConfigMapArgs] = (),
+    secret_generator: Sequence[SecretGeneratorArgs] = (),
     configurations: Sequence[str] = (),
     patches: Sequence[PatchFile | Json6902Patch] = (),
     namespaced_by_overlay: bool = False,
-) -> dict[str, object]:
-    """Return the plain `kustomize.config.k8s.io` `Kustomization` listing `resources`.
+) -> None:
+    """Write the plain `kustomize.config.k8s.io` `Kustomization` to `directory/kustomization.yaml`.
 
     `components` names ordinary Kustomize `Component` directories. Today's callers pass
     a hand-written one carrying a Flux image-automation marker (see
     cluster/docs/cdk8s.md) -- that's specific to that use, not a property of this
     field; a generated Component directory would work the same way.
 
-    A generated ConfigMap has no namespace unless its entry or `namespace` gives it one, and
-    the API server rejects it ("namespace not specified"), which fails the whole Flux apply of
-    the directory while every hand-authored object in it looks correct. So an entry without
-    one raises, unless `namespaced_by_overlay` says this is a base only overlays that set the
-    namespace include.
+    Each generated ConfigMap or Secret needs a namespace from its entry, the Kustomization,
+    or a consuming overlay. An unplaced resource can fail the whole Flux apply.
     """
-    unplaced = [entry.name for entry in config_map_generator if not entry.namespace]
-    if unplaced and not namespace and not namespaced_by_overlay:
-        raise ValueError(f"configMapGenerator entries {unplaced=} have no namespace, nor does the Kustomization")
+    if not namespace and not namespaced_by_overlay:
+        unplaced = [
+            f"{kind}/{entry.name}"
+            for kind, entries in (("ConfigMap", config_map_generator), ("Secret", secret_generator))
+            for entry in entries
+            if not entry.namespace
+        ]
+        if unplaced:
+            raise ValueError(f"Generated resources have no namespace: {', '.join(unplaced)}")
     manifest = _KustomizeKustomization(
         namespace=namespace,
         resources=resources,
         components=list(components) if components else None,
         generator_options=generator_options,
         config_map_generator=list(config_map_generator) if config_map_generator else None,
+        secret_generator=list(secret_generator) if secret_generator else None,
         configurations=list(configurations) if configurations else None,
         patches=list(patches) if patches else None,
     )
-    return manifest.model_dump(by_alias=True, exclude_none=True)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "kustomization.yaml").write_text(
+        Yaml.format_objects([manifest.model_dump(by_alias=True, exclude_none=True)])
+    )

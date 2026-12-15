@@ -120,6 +120,9 @@ in
     ) cfg.policies;
 
     # Deploy skills to ~/.gemini/skills/ (local + external, shared with Claude Code)
-    home.file = mkSkills { prefix = ".gemini"; };
+    home.file = mkSkills {
+      agent = "gemini";
+      prefix = ".gemini";
+    };
   };
 }

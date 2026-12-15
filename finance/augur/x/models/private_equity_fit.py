@@ -14,6 +14,7 @@ import numpy as np
 import yaml
 from pydantic import Field, model_validator
 
+from finance.augur.config_paths import config_relative_path
 from finance.augur.dates import months_between
 from finance.augur.model.schemas import StrictModel
 from finance.augur.model.series import IssuerId
@@ -217,7 +218,7 @@ def fit_private_equity_model(
         tender_observations, prior=config.priors.tender_interval_months_median_prior
     )
     last_tender = max((observation.observed_at for observation in tender_observations), default=None)
-    scale_prior, scale_diagnostics = _estimate_scale_prior(
+    scale_prior = _estimate_scale_prior(
         price_observations, valuation_observations, current_mark=current_mark, priors=config.priors
     )
 
@@ -234,27 +235,14 @@ def fit_private_equity_model(
         tender_price_log_discount_sigma=config.priors.tender_price_log_discount_sigma,
         last_tender_observed_at=last_tender,
         scale_prior=scale_prior,
-        provenance={
-            "observation_count": len(issuer_observations),
-            "price_observation_count": len(price_observations),
-            "valuation_observation_count": len(valuation_observations),
-            "tender_price_observation_count": len(tender_observations),
-            "ppu_mark_observation_count": len(mark_observations),
-            "source_ids": sorted({observation.source_id for observation in issuer_observations}),
-            "empirical_monthly_log_return_mu": empirical_monthly_mu,
-            "empirical_monthly_log_return_sigma": empirical_monthly_sigma,
-            "stock_like_monthly_log_return_mu": config.priors.stock_like_monthly_log_return_mu,
-            "stock_like_monthly_log_return_sigma": config.priors.stock_like_monthly_log_return_sigma,
-            "scale_diagnostics": scale_diagnostics,
-        },
     )
 
 
 def train_from_config(config_path: Path) -> TrainedPrivateEquityModelArtifact:
     config = load_training_config(config_path)
     base_dir = config_path.parent
-    observations_path = _resolve_path(config.observations_path, base_dir)
-    out_model_path = _resolve_path(config.out_model_path, base_dir)
+    observations_path = config_relative_path(config.observations_path, base_dir)
+    out_model_path = config_relative_path(config.out_model_path, base_dir)
     artifact = fit_private_equity_model(load_price_observations_jsonl(observations_path), config)
     out_model_path.parent.mkdir(parents=True, exist_ok=True)
     out_model_path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
@@ -273,13 +261,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"trained private-equity model issuer={artifact.issuer_id} as_of={artifact.as_of_date.isoformat()}")
     print(f"current mark: ${artifact.current_mark_usd:,.2f}")
     return 0
-
-
-def _resolve_path(path: str | Path, base_dir: Path) -> Path:
-    value = Path(path)
-    if value.is_absolute():
-        return value
-    return (base_dir / value).resolve()
 
 
 def _weighted_slope(times_months: np.ndarray, log_prices: np.ndarray, obs_sigmas: np.ndarray) -> float:
@@ -331,7 +312,7 @@ def _estimate_scale_prior(
     *,
     current_mark: PriceObservation,
     priors: PrivateEquityTrainingPriors,
-) -> tuple[TrainedPrivateEquityScalePrior, dict[str, float | int]]:
+) -> TrainedPrivateEquityScalePrior:
     if not valuation_observations:
         raise ValueError("private-equity training needs at least one valuation_observation for macro-scale prior")
 
@@ -357,18 +338,10 @@ def _estimate_scale_prior(
     log_share_count = float(np.average(np.asarray(log_share_count_estimates), weights=np.asarray(weights)))
     current_market_cap_usd = current_mark.price_usd_per_share * math.exp(log_share_count)
     soft_cap_market_cap_usd = priors.macro_capacity_reference_usd * priors.macro_capacity_soft_fraction
-    return (
-        TrainedPrivateEquityScalePrior(
-            current_market_cap_usd=current_market_cap_usd,
-            soft_cap_market_cap_usd=soft_cap_market_cap_usd,
-            monthly_log_drift_penalty=priors.macro_capacity_monthly_log_drift_penalty,
-        ),
-        {
-            "valuation_pair_count": len(log_share_count_estimates),
-            "current_market_cap_usd": current_market_cap_usd,
-            "soft_cap_market_cap_usd": soft_cap_market_cap_usd,
-            "macro_capacity_reference_usd": priors.macro_capacity_reference_usd,
-        },
+    return TrainedPrivateEquityScalePrior(
+        current_market_cap_usd=current_market_cap_usd,
+        soft_cap_market_cap_usd=soft_cap_market_cap_usd,
+        monthly_log_drift_penalty=priors.macro_capacity_monthly_log_drift_penalty,
     )
 
 

@@ -13,8 +13,9 @@ from cdk8s_plus_34 import k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
 from cluster.cdk8s import namespaces
+from cluster.cdk8s.container_resources import quantities, sandbox_limits
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
-from cluster.cdk8s.kyverno.janitor import janitor
+from cluster.cdk8s.kyverno.janitor import ApiResource, janitor
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
@@ -26,10 +27,6 @@ _RBAC_GROUP = "rbac.authorization.k8s.io"
 _ADMIN_ROLE = "admin"
 _READ = ["get", "list", "watch"]
 _SANDBOX_USERS = "oidc-ksbx-groups:kubectl-sandbox-users"
-
-
-def _quantities(values: dict[str, str]) -> dict[str, k8s.Quantity]:
-    return {key: k8s.Quantity.from_string(value) for key, value in values.items()}
 
 
 def _read(api_group: str, *resources: str) -> k8s.PolicyRule:
@@ -59,7 +56,7 @@ def _add_sandbox(chart: Chart) -> None:
         "quota",
         metadata=k8s.ObjectMeta(name="quota", namespace=NAMESPACE),
         spec=k8s.ResourceQuotaSpec(
-            hard=_quantities(
+            hard=quantities(
                 {
                     "requests.cpu": "8",
                     "requests.memory": "16Gi",
@@ -86,19 +83,7 @@ def _add_sandbox(chart: Chart) -> None:
         chart,
         "limits",
         metadata=k8s.ObjectMeta(name="limits", namespace=NAMESPACE),
-        spec=k8s.LimitRangeSpec(
-            limits=[
-                # Default limits for containers without specified limits
-                k8s.LimitRangeItem(
-                    type="Container",
-                    max=_quantities({"cpu": "4", "memory": "8Gi"}),
-                    min=_quantities({"cpu": "10m", "memory": "16Mi"}),
-                    default=_quantities({"cpu": "500m", "memory": "512Mi"}),
-                    default_request=_quantities({"cpu": "100m", "memory": "128Mi"}),
-                ),
-                k8s.LimitRangeItem(type="Pod", max=_quantities({"cpu": "8", "memory": "16Gi"})),
-            ]
-        ),
+        spec=sandbox_limits(max_pod_cpu="8", max_pod_memory="16Gi"),
     )
     k8s.KubeRole(
         chart,
@@ -158,7 +143,14 @@ def _add_sandbox(chart: Chart) -> None:
         name="sandbox-janitor",
         namespace=NAMESPACE,
         schedule="20 * * * *",
-        kinds=["Pod", "Deployment", "StatefulSet", "Job", "CronJob", "Service"],
+        resources=[
+            ApiResource(group="", version="v1", resource="pods"),
+            ApiResource(group="apps", version="v1", resource="deployments"),
+            ApiResource(group="apps", version="v1", resource="statefulsets"),
+            ApiResource(group="batch", version="v1", resource="jobs"),
+            ApiResource(group="batch", version="v1", resource="cronjobs"),
+            ApiResource(group="", version="v1", resource="services"),
+        ],
     )
 
 
@@ -177,6 +169,53 @@ def _add_cluster_roles(chart: Chart) -> None:
         "events",
     )
     monitoring_resources = ("prometheuses", "alertmanagers", "servicemonitors", "podmonitors", "prometheusrules")
+    # LINSTOR mirrors its controller database into cluster-scoped CRDs under a single internal
+    # API group. Without them a reader sees a Bound volume and a kubelet that cannot stat
+    # /dev/drbdN on the target node, but not what LINSTOR itself believes about the volume. The
+    # mirror answers placement: which node holds the resource, which storage pool backs it, the
+    # layer stack in use, the expected minor number, and the per-node satellite capacity and fail
+    # flag. That settles "registered on a different node" against "pool not registered here".
+    #
+    # It is the controller database, not the satellite answer. Measured on the live cluster,
+    # ``layerdrbdresources`` carries only ``al_stripes``, ``al_stripe_size``, ``flags``,
+    # ``layer_resource_id``, ``node_id`` and ``peer_slots``, and ``layerdrbdvolumes`` only
+    # ``layer_resource_id`` and ``vlm_nr``; no kind in the group exposes a device path,
+    # connection state or disk state. A volume the database lists but the host cannot stat is
+    # therefore only half diagnosed here, and the other half is in the satellite and CSI node
+    # logs, which the log classification in ``namespace_access`` opens.
+    #
+    # ``layer_resource_id`` is the only cross-reference between the layer kinds and the
+    # registrations. The table that owns it, ``layerresourceids``, also names the layer kind, the
+    # parent layer, the layer suffix, the node and the suspended flag, so without it the layer
+    # records cannot be tied back to a PVC.
+    #
+    # Excluded on purpose: ``layerdrbdresourcedefinitions`` carries the DRBD shared secret as an
+    # inline plaintext value on every resource definition instead of as a Secret reference, so
+    # reading it is a credential read. Nothing needed is lost: the layer stack comes from
+    # ``resourcedefinitions.layer_stack`` and the minor number from
+    # ``layerdrbdvolumedefinitions``. authtokens, s3remotes, ebsremotes and linstorremotes mirror
+    # credentials; keyvaluestore and propscontainers hold arbitrary controller properties;
+    # layerluksvolumes carries a Secret reference. Resource names that repeat core names (nodes,
+    # resources, volumes) match per API group, so no core object becomes readable here.
+    linstor_diagnostics_resources = (
+        "layerdrbdresources",
+        "layerdrbdvolumedefinitions",
+        "layerdrbdvolumes",
+        "layerresourceids",
+        "layerstoragevolumes",
+        "nodeconnections",
+        "nodestorpool",
+        "nodes",
+        "resourceconnections",
+        "resourcedefinitions",
+        "resources",
+        "satellitescapacity",
+        "storpooldefinitions",
+        "volumeconnections",
+        "volumedefinitions",
+        "volumes",
+        "volumegroups",
+    )
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
@@ -199,6 +238,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("helm.toolkit.fluxcd.io", ("helmreleases",)),
         ("image.toolkit.fluxcd.io", ("imagepolicies", "imagerepositories", "imageupdateautomations")),
         ("infra.contrib.fluxcd.io", ("terraforms",)),
+        ("internal.linstor.linbit.com", linstor_diagnostics_resources),
         # TODO: Consider restoring a narrowly scoped way for agents to request Flux
         # reconciliation, without granting arbitrary Kustomization patches.
         ("kustomize.toolkit.fluxcd.io", ("kustomizations",)),
@@ -294,7 +334,13 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def claude_rbac(flux_chart: Chart, directory: RenderedDirectory, kyverno_policies: Kustomization) -> Kustomization:
+def claude_rbac(
+    flux_chart: Chart,
+    directory: RenderedDirectory,
+    kyverno_policies: Kustomization,
+    *,
+    health_checks: list[KustomizationSpecHealthChecks],
+) -> Kustomization:
     # TODO: migrate this live Flux object name to agent-rbac-base in a staged
     # change. Renaming it directly would delete the old Kustomization and may prune
     # its inventory before the replacement owns the same RBAC resources.
@@ -307,7 +353,7 @@ def claude_rbac(flux_chart: Chart, directory: RenderedDirectory, kyverno_policie
         wait=None,
         timeout="2m",
         depends_on=[flux_kustomization_depends_on(kyverno_policies)],
-        health_checks=[KustomizationSpecHealthChecks(api_version="v1", kind="Namespace", name=NAMESPACE)],
+        health_checks=health_checks,
         description=(
             "Lightweight base for agent RBAC. Claude sandbox namespace + shared "
             "ClusterRoles. Must not depend on service or database kustomizations."

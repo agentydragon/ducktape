@@ -9,18 +9,14 @@ from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import agent_access_profiles as access
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
+from cluster.cdk8s.container_resources import quantities, sandbox_limits
+from cluster.cdk8s.haku import ui_egress
 from cluster.cdk8s.haku.namespace import NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
 NAME = "haku-rbac"
 OUTPUT_DIR = f"{GENERATED_ROOT}/haku/rbac"
 SERVICE_ACCOUNT = "haku"
-ADMIN_ROLE = "haku-sandbox-admin"
-
-
-def _quantities(values: dict[str, str]) -> dict[str, k8s.Quantity]:
-    return {key: k8s.Quantity.from_string(value) for key, value in values.items()}
 
 
 def chart(app: App) -> Chart:
@@ -41,14 +37,37 @@ def chart(app: App) -> Chart:
             },
         ),
     )
+    # The account Haku's standing workloads run as (ui_egress.py). Haku-authored workloads run in this
+    # namespace, so the account is ours: Haku can create Pods as it but cannot create or bind
+    # ServiceAccounts here (the haku-state-workload-deployer Role has none). It is no policy subject
+    # and holds no Kubernetes permissions: each workload's egress sidecar presents a standing SVID
+    # acting as the haku-ui Identity, not a ServiceAccount token.
+    k8s.KubeServiceAccount(
+        chart,
+        "haku-ui-service-account",
+        metadata=k8s.ObjectMeta(
+            name=ui_egress.SERVICE_ACCOUNT,
+            namespace=NAMESPACE,
+            annotations={
+                "description": (
+                    "The account haku-ui, haku-anki and haku-jupyter run as. Their SVIDs act as the haku-ui Identity "
+                    "in agentplane-staging: Home Assistant and Grocy reads through the egress proxy, <tool-call> Action "
+                    "requests that wait for the operator, and AnkiWeb sync (agentplane/actions_staging_policies.py). "
+                    "Its grants stay within claude-ai's (haku/ui_egress.py) except AnkiWeb."
+                )
+            },
+        ),
+        automount_service_account_token=False,
+    )
     # Haku's only write-capable RBAC. Deliberately an explicit resource allowlist with NO
     # httproutes/gateways/networkpolicies -- Haku must never open a public door or loosen its own
     # fences. Invariants + full enforcement inventory: haku/docs/security.md.
+    admin = access.role_ref("haku-sandbox-write")
     k8s.KubeRole(
         chart,
         "admin-role",
         metadata=k8s.ObjectMeta(
-            name=ADMIN_ROLE,
+            name=admin.name,
             namespace=NAMESPACE,
             annotations={
                 "description": (
@@ -94,7 +113,7 @@ def chart(app: App) -> Chart:
         chart,
         "haku-binding",
         metadata=k8s.ObjectMeta(name="haku", namespace=NAMESPACE),
-        role_ref=access.role_ref("haku-sandbox-write"),
+        role_ref=admin,
         subjects=[access.HAKU_SERVICE_ACCOUNT.k8s(), access.HAKU_CONSOLE.k8s()],
     )
     k8s.KubeRoleBinding(
@@ -111,12 +130,12 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        role_ref=access.role_ref("haku-sandbox-write"),
+        role_ref=admin,
         subjects=[access.HAKU_OIDC.k8s()],
     )
     # Shared by everything in haku-sandbox: the managed-agent worker, haku-ui, AND the sandbox warm
     # pool (haku/workspaces.py) -- a claimed box runs a LOCAL Bazel build of haku-state (no RBE;
-    # --spawn_strategy=local), so it's sized like the haku-ci runner (req 1 / limit 3 CPU, 2/6Gi)
+    # --spawn_strategy=local), so it's sized for a Bazel build (req 1 / limit 3 CPU, 2/6Gi)
     # rather than a thin exec target. The pool folding in is why this is bigger than a plain agent
     # namespace; bump further only if warm replicas or concurrent claims grow. The LimitRange (max
     # pod 4 CPU / 8Gi) still caps any single pod.
@@ -125,7 +144,7 @@ def chart(app: App) -> Chart:
         "quota",
         metadata=k8s.ObjectMeta(name="quota", namespace=NAMESPACE),
         spec=k8s.ResourceQuotaSpec(
-            hard=_quantities(
+            hard=quantities(
                 {
                     "requests.cpu": "8",
                     "requests.memory": "16Gi",
@@ -144,29 +163,6 @@ def chart(app: App) -> Chart:
         chart,
         "limits",
         metadata=k8s.ObjectMeta(name="limits", namespace=NAMESPACE),
-        spec=k8s.LimitRangeSpec(
-            limits=[
-                k8s.LimitRangeItem(
-                    type="Container",
-                    max=_quantities({"cpu": "4", "memory": "8Gi"}),
-                    min=_quantities({"cpu": "10m", "memory": "16Mi"}),
-                    default=_quantities({"cpu": "500m", "memory": "512Mi"}),
-                    default_request=_quantities({"cpu": "100m", "memory": "128Mi"}),
-                ),
-                k8s.LimitRangeItem(type="Pod", max=_quantities({"cpu": "4", "memory": "8Gi"})),
-            ]
-        ),
+        spec=sandbox_limits(max_pod_cpu="4", max_pod_memory="8Gi"),
     )
     return chart
-
-
-def haku_rbac(flux_chart: Chart, directory: RenderedDirectory, haku_namespace: Kustomization) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        NAME,
-        directory,
-        retry_interval=None,
-        wait=None,
-        timeout="2m",
-        depends_on=[flux_kustomization_depends_on(haku_namespace)],
-    )

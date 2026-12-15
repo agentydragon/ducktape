@@ -1,0 +1,323 @@
+"""Idempotent Restic snapshot ingestion for local Claude and Codex JSONL."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid5
+
+from sqlalchemy import delete, exists, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session as DbSession
+
+from ai_session_archive import file_capture, file_publication
+from ai_session_archive.claude_title_refresh import refresh_claude_titles
+from ai_session_archive.codex_metadata_projection import CodexMetadataProjector
+from ai_session_archive.database import (
+    FileVersionImportRow,
+    FileVersionRow,
+    MachineRow,
+    ResticSnapshotRow,
+    SessionRootRow,
+    SessionRow,
+    SnapshotFileRow,
+)
+from ai_session_archive.file_staging import FileStaging
+from ai_session_archive.models import Harness, SessionKind, SnapshotImportState
+from ai_session_archive.record_payloads import PARSER_VERSION
+from ai_session_archive.restic import ResticRepository, ResticSnapshot
+from ai_session_archive.session_identity import SourceSessionIdentity
+from ai_session_archive.session_kind_projection import project_missing_session_kinds
+from ai_session_archive.snapshot_inventory import (
+    KNOWN_DIFF_MODIFIERS,
+    PendingFile,
+    SnapshotInventory,
+    error_text,
+    lock_pending_file,
+)
+from ai_session_archive.source_paths import HarnessRoot, SourceLocation, classify_source_path
+from ai_session_archive.statuses import (
+    FINISHED_METADATA,
+    RETRYABLE_FILES,
+    CodexMetadataStatus,
+    SnapshotFileStatus,
+    SnapshotInventoryStatus,
+    SnapshotProcessingStatus,
+)
+from ai_session_archive.version_lineage import CHECKPOINT_INTERVAL, version_lineage_ranks
+
+
+@dataclass(frozen=True)
+class ArchiveSource:
+    machine_id: str
+    display_name: str
+    restic: ResticRepository
+    roots: tuple[HarnessRoot, ...]
+
+    def __post_init__(self) -> None:
+        if not self.machine_id or len(self.machine_id) > 100:
+            raise ValueError("machine_id must contain 1 to 100 characters")
+        if not self.display_name or len(self.display_name) > 200:
+            raise ValueError("display_name must contain 1 to 200 characters")
+        if not self.roots:
+            raise ValueError("at least one configured Claude or Codex root is required")
+
+
+@dataclass(frozen=True)
+class IngestReport:
+    snapshots_seen: int
+    snapshots_complete: int
+    snapshots_incomplete: int
+    files_complete: int
+    files_partial: int
+    files_failed: int
+    files_unclassified: int
+    codex_metadata_partial: int
+
+
+class SnapshotIngestor:
+    """Imports all retained snapshots for one Restic repository into Postgres."""
+
+    def __init__(self, session_factory: Callable[[], DbSession], source: ArchiveSource):
+        self._session_factory = session_factory
+        self._staging = FileStaging(session_factory)
+        self._source = source
+        self._identity = SourceSessionIdentity(source.machine_id, source.roots)
+        self._inventory = SnapshotInventory(
+            session_factory=session_factory,
+            machine_id=source.machine_id,
+            restic=source.restic,
+            roots=source.roots,
+            ensure_session=self._identity.ensure,
+        )
+        self._codex_metadata = CodexMetadataProjector(
+            session_factory=session_factory,
+            machine_id=source.machine_id,
+            restic=source.restic,
+            codex_roots=tuple(root.path for root in self._inventory.roots if root.harness == Harness.CODEX),
+        )
+
+    def ingest(self) -> IngestReport:
+        snapshots = sorted(self._source.restic.list_snapshots(), key=lambda row: (row.captured_at, row.id))
+        self._ensure_source()
+        self._inventory.discover(snapshots)
+        project_missing_session_kinds(self._session_factory, self._source.machine_id)
+        available_snapshot_ids = {snapshot.id for snapshot in snapshots}
+        if snapshots:
+            # Make the latest names visible before a potentially long historical transcript import.
+            self._codex_metadata.process_snapshot(snapshots[-1], refresh_completed=True)
+            self._codex_metadata.project_titles(allow_index_only=False)
+
+        snapshot_states = self._inventory.states(available_snapshot_ids)
+        for snapshot in snapshots:
+            inventory_status, processing_status, metadata_status = snapshot_states[snapshot.id]
+            if inventory_status != SnapshotInventoryStatus.COMPLETE:
+                self._inventory.prepare(snapshot, available_snapshot_ids)
+            if metadata_status not in FINISHED_METADATA:
+                self._codex_metadata.process_snapshot(snapshot)
+            if (
+                inventory_status != SnapshotInventoryStatus.COMPLETE
+                or processing_status != SnapshotProcessingStatus.COMPLETE
+            ):
+                self._process_snapshot(snapshot)
+        all_inventoried = self._inventory.all_inventoried_and_processed(available_snapshot_ids)
+        self._codex_metadata.project_titles(allow_index_only=all_inventoried)
+        refresh_claude_titles(self._session_factory, self._source.machine_id)
+        return self._report(available_snapshot_ids)
+
+    def _ensure_source(self) -> None:
+        with self._session_factory() as db, db.begin():
+            db.execute(
+                pg_insert(MachineRow)
+                .values(id=self._source.machine_id, display_name=self._source.display_name)
+                .on_conflict_do_update(index_elements=[MachineRow.id], set_={"display_name": self._source.display_name})
+            )
+            configured = {
+                (row.harness, row.root_path)
+                for row in db.scalars(
+                    select(SessionRootRow).where(SessionRootRow.machine_id == self._source.machine_id)
+                )
+            }
+            for root in self._inventory.roots:
+                key = (root.harness.value, str(root.path))
+                if key not in configured:
+                    db.add(SessionRootRow(machine_id=self._source.machine_id, harness=key[0], root_path=key[1]))
+            # A legacy importer can publish content while a newer importer has staged it.
+            db.execute(
+                delete(FileVersionImportRow).where(
+                    FileVersionImportRow.session_id.in_(
+                        select(SessionRow.id).where(SessionRow.machine_id == self._source.machine_id)
+                    ),
+                    exists().where(
+                        FileVersionRow.session_id == FileVersionImportRow.session_id,
+                        FileVersionRow.sha256 == FileVersionImportRow.sha256,
+                    ),
+                )
+            )
+
+    def _process_snapshot(self, snapshot: ResticSnapshot) -> None:
+        machine_id = self._source.machine_id
+        pending = select(SnapshotFileRow.path).where(
+            SnapshotFileRow.machine_id == machine_id,
+            SnapshotFileRow.snapshot_id == snapshot.id,
+            SnapshotFileRow.status.in_(RETRYABLE_FILES),
+        )
+        with self._session_factory() as db:
+            paths = db.scalars(pending.order_by(SnapshotFileRow.path)).all()
+        for path in paths:
+            self._process_file(snapshot, path)
+        with self._session_factory() as db, db.begin():
+            snapshot_row = db.get(ResticSnapshotRow, (machine_id, snapshot.id), with_for_update=True)
+            if snapshot_row is None:
+                return
+            if snapshot_row.inventory_status != SnapshotInventoryStatus.COMPLETE or db.scalar(select(pending.exists())):
+                snapshot_row.processing_status = SnapshotProcessingStatus.FAILED
+            else:
+                snapshot_row.processing_status = SnapshotProcessingStatus.COMPLETE
+
+    def _process_file(self, snapshot: ResticSnapshot, path: str) -> None:
+        try:
+            with self._session_factory() as db, db.begin():
+                locked = lock_pending_file(db, self._source.machine_id, snapshot, path)
+                if locked is None:
+                    return
+                pending, row = locked
+                location = classify_source_path(path, self._inventory.roots)
+                if location is None:
+                    row.status = SnapshotFileStatus.UNCLASSIFIED
+                    return
+                if row.change_kind == "-":
+                    row.status = SnapshotFileStatus.DELETED
+                    return
+                if any(part not in KNOWN_DIFF_MODIFIERS and part != "inventory" for part in row.change_kind.split(",")):
+                    raise ValueError(f"unrecognized Restic diff modifier: {row.change_kind}")
+
+            with file_capture.capture_file(self._source.restic, snapshot.id, path) as captured:
+                with self._session_factory() as db, db.begin():
+                    current = pending.recheck(db, after="reading")
+                    if current is None:
+                        return
+                    session_row = (
+                        db.get(SessionRow, current.session_id)
+                        if current.session_id
+                        else self._identity.ensure(db, location)
+                    )
+                    if session_row is None:
+                        raise RuntimeError(f"missing session row for {path}")
+                    session_id = session_row.id
+                self._store_version(pending=pending, location=location, session_id=session_id, captured=captured)
+        except Exception as exc:
+            self._mark_file_failed(snapshot.id, path, exc)
+
+    def _store_version(
+        self, *, pending: PendingFile, location: SourceLocation, session_id: UUID, captured: file_capture.CapturedFile
+    ) -> None:
+        version_id = uuid5(session_id, f"{PARSER_VERSION}:{captured.sha256}")
+        parent = None
+        parent_ranks: dict[UUID, int] = {}
+        with self._session_factory() as db, db.begin():
+            existing = db.scalar(
+                select(FileVersionRow).where(
+                    FileVersionRow.session_id == session_id, FileVersionRow.sha256 == captured.sha256
+                )
+            )
+            if existing is not None and (
+                existing.byte_size != captured.byte_size or existing.parser_version != PARSER_VERSION
+            ):
+                raise RuntimeError("file content hash collides with an incompatible stored version")
+            if existing is None:
+                snapshot_file = db.get(SnapshotFileRow, (pending.machine_id, pending.snapshot.id, pending.path))
+                assert snapshot_file is not None
+                previous = file_publication.previous_version(db, snapshot_file)
+                db.execute(
+                    pg_insert(FileVersionImportRow)
+                    .values(
+                        id=version_id,
+                        session_id=session_id,
+                        sha256=captured.sha256,
+                        parser_version=PARSER_VERSION,
+                        byte_size=captured.byte_size,
+                        record_count=captured.record_count,
+                        imported_record_count=0,
+                        parse_issue_count=0,
+                        parent_version_id=previous.id if previous is not None else None,
+                        shared_prefix_record_count=0,
+                    )
+                    .on_conflict_do_nothing()
+                )
+                stage = db.get(FileVersionImportRow, version_id)
+                assert stage is not None
+                if (
+                    stage.byte_size != captured.byte_size
+                    or stage.record_count != captured.record_count
+                    or stage.parser_version != PARSER_VERSION
+                ):
+                    raise RuntimeError("file content hash collides with an incompatible staged version")
+                if stage.parent_version_id is not None:
+                    parent = db.get(FileVersionRow, stage.parent_version_id)
+                    assert parent is not None
+                    if parent.delta_depth + 1 >= CHECKPOINT_INTERVAL:
+                        parent = None
+                    else:
+                        # Published lineage is immutable; avoid traversing it again for every batch.
+                        parent_ranks = version_lineage_ranks(db, parent)
+        metadata: dict[str, Any] = {}
+        ordinal = 0
+        if existing is None:
+            # Parsing, usage projection and metadata extraction run without a database transaction.
+            while batch := file_capture.read_record_batch(
+                captured.contents, metadata, limit=500, harness=location.harness
+            ):
+                self._staging.store_record_batch(version_id, ordinal, batch, parent=parent, parent_ranks=parent_ranks)
+                ordinal += len(batch)
+            if ordinal != captured.record_count:
+                raise RuntimeError(
+                    f"file changed while parsing: expected {captured.record_count} JSONL records, read {ordinal}"
+                )
+            metadata.setdefault("session_kind", SessionKind.UNKNOWN.value)
+        file_publication.publish_file_version(
+            session_factory=self._session_factory,
+            pending=pending,
+            location=location,
+            version_id=version_id,
+            session_id=session_id,
+            sha256=captured.sha256,
+            byte_size=captured.byte_size,
+            record_count=captured.record_count,
+            metadata=metadata,
+        )
+
+    def _mark_file_failed(self, snapshot_id: str, path: str, exc: Exception) -> None:
+        with self._session_factory() as db, db.begin():
+            row = db.get(SnapshotFileRow, (self._source.machine_id, snapshot_id, path), with_for_update=True)
+            if row is not None and row.status in RETRYABLE_FILES:
+                row.status = SnapshotFileStatus.FAILED
+                row.error = error_text(exc)
+
+    def _report(self, available_snapshot_ids: set[str]) -> IngestReport:
+        states = self._inventory.states(available_snapshot_ids).values()
+        complete = sum(SnapshotImportState.from_ledger(*state) is SnapshotImportState.COMPLETE for state in states)
+        with self._session_factory() as db:
+            counts = dict(
+                db.execute(
+                    select(SnapshotFileRow.status, func.count())
+                    .where(
+                        SnapshotFileRow.machine_id == self._source.machine_id,
+                        SnapshotFileRow.snapshot_id.in_(available_snapshot_ids),
+                    )
+                    .group_by(SnapshotFileRow.status)
+                )
+                .tuples()
+                .all()
+            )
+        return IngestReport(
+            snapshots_seen=len(available_snapshot_ids),
+            snapshots_complete=complete,
+            snapshots_incomplete=len(states) - complete,
+            files_complete=counts.get(SnapshotFileStatus.COMPLETE, 0),
+            files_partial=counts.get(SnapshotFileStatus.PARTIAL, 0),
+            files_failed=counts.get(SnapshotFileStatus.FAILED, 0),
+            files_unclassified=counts.get(SnapshotFileStatus.UNCLASSIFIED, 0),
+            codex_metadata_partial=sum(metadata == CodexMetadataStatus.PARTIAL for _, _, metadata in states),
+        )

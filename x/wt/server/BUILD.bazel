@@ -24,6 +24,12 @@ py_library(
 )
 
 py_library(
+    name = "git_directory_watcher",
+    srcs = ["git_directory_watcher.py"],
+    deps = ["@pypi//watchdog"],
+)
+
+py_library(
     name = "git_manager",
     srcs = ["git_manager.py"],
     deps = [
@@ -38,13 +44,13 @@ py_library(
     name = "git_refs_watcher",
     srcs = ["git_refs_watcher.py"],
     deps = [
+        ":git_directory_watcher",
         ":git_manager",
         ":stores",
         "//x/wt/shared:configuration",
         "//x/wt/shared:protocol",
         "@pypi//pygit2",
         "@pypi//reaktiv",
-        "@pypi//watchdog",
     ],
 )
 
@@ -74,12 +80,6 @@ py_library(
 )
 
 py_library(
-    name = "gitstatus_refresh",
-    srcs = ["gitstatus_refresh.py"],
-    deps = ["@pypi//watchdog"],
-)
-
-py_library(
     name = "gitstatusd_listener",
     srcs = ["gitstatusd_listener.py"],
     deps = [
@@ -95,7 +95,9 @@ py_library(
         ":git_manager",
         ":git_refs_watcher",
         ":github_watcher",
+        ":gitstatusd_listener",
         ":services",
+        ":worktree_index",
         ":worktree_service",
         "//x/wt/shared:configuration",
         "//x/wt/shared:protocol",
@@ -107,11 +109,8 @@ py_library(
     name = "services",
     srcs = ["services.py"],
     deps = [
-        ":gitstatus_refresh",
-        ":gitstatusd_listener",
         ":types",
         ":worktree_ids",
-        ":worktree_index",
     ],
 )
 
@@ -131,21 +130,9 @@ py_library(
 )
 
 py_library(
-    name = "watcher",
-    srcs = ["watcher.py"],
-    deps = [
-        ":stores",
-        "@pypi//watchdog",
-    ],
-)
-
-py_library(
     name = "worktree_ids",
     srcs = ["worktree_ids.py"],
-    deps = [
-        "//x/wt/shared:configuration",
-        "//x/wt/shared:protocol",
-    ],
+    deps = ["//x/wt/shared:protocol"],
 )
 
 py_library(
@@ -159,12 +146,6 @@ py_library(
 )
 
 py_library(
-    name = "worktree_registry",
-    srcs = ["worktree_registry.py"],
-    deps = [":types"],
-)
-
-py_library(
     name = "worktree_service",
     srcs = ["worktree_service.py"],
     deps = [
@@ -173,6 +154,7 @@ py_library(
         ":github_client",
         "//x/wt/shared:configuration",
         "//x/wt/shared:error_handling",
+        "//x/wt/shared:protocol",
         "@pypi//pygit2",
     ],
 )
@@ -187,19 +169,17 @@ py_library(
         "//x/wt/testing:__pkg__",
     ],
     deps = [
+        ":git_directory_watcher",
         ":git_manager",
         ":git_refs_watcher",
         ":github_client",
         ":github_watcher",
-        ":gitstatus_refresh",
         ":gitstatusd_listener",
         ":rpc",
         ":services",
         ":stores",
         ":types",
-        ":watcher",
         ":worktree_index",
-        ":worktree_registry",
         ":worktree_service",
         "//x/wt/server/handlers:path_handler",
         "//x/wt/server/handlers:pr_handler",
@@ -222,11 +202,14 @@ py_test(
     data = ["//x/wt/testing:post_create_shell"],
     deps = [
         ":conftest",
+        ":git_manager",
+        ":github_client",
         ":worktree_service",
         "//:conftest",
-        "//util/bazel:runfiles",
+        "//x/wt/shared:protocol",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -243,6 +226,7 @@ py_test(
         "@pypi//psutil",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//reaktiv",
     ],
 )
 

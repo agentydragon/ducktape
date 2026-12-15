@@ -30,7 +30,7 @@ spec:
         kind: HelmRepository
         name: ot-helm
         namespace: flux-system
-      version: 0.26.1
+      version: 0.27.0
   install:
     crds: CreateReplace
     remediation:
@@ -42,5 +42,5 @@ spec:
     featureGates:
       GenerateConfigInInitContainer: true
     redisOperator:
-      imageTag: v0.25.0
-      initContainerImageTag: v0.25.0
+      imageTag: v0.27.0
+      initContainerImageTag: v0.27.0

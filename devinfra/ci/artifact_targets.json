@@ -5,6 +5,11 @@
       "filename": "workspace_gc-0.1.0-py3-none-any.whl",
       "release": "workspace-gc"
     },
+    "workspace-gc-native": {
+      "target": "//devinfra/gc/native:release_binary",
+      "filename": "workspace-gc-native",
+      "release": "workspace-gc-native"
+    },
     "difftree": {
       "target": "//difftree:difftree_wheel",
       "filename": "difftree-0.1.0-py3-none-any.whl",
@@ -26,7 +31,7 @@
       "release": "ws"
     },
     "bbr": {
-      "target": "//:bbr_wheel",
+      "target": "//devinfra/buildbuddy:bbr_wheel",
       "filename": "bbr-0.1.0-py3-none-any.whl",
       "release": "bbr"
     },
@@ -81,7 +86,7 @@
       "release": "plaid-spend-desktop"
     },
     "bbapi": {
-      "target": "//devinfra/buildbuddy_cli:bbapi",
+      "target": "//devinfra/buildbuddy/bbapi:bbapi",
       "filename": "bbapi",
       "release": "bbapi"
     },
@@ -91,8 +96,13 @@
       "release": "claude-hook"
     },
     "debundle": {
-      "target": "//devinfra/js/debundle:debundle",
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle",
       "filename": "debundle",
+      "release": "debundle"
+    },
+    "debundle-run": {
+      "target": "//devinfra/js/debundle/rust_pipeline:debundle-run",
+      "filename": "debundle-run",
       "release": "debundle"
     },
     "aw-importer": {
@@ -106,7 +116,7 @@
       "release": "gazelle"
     },
     "agentplane-cli": {
-      "target": "//agentplane/cli:cli_release",
+      "target": "//agentplane/cli/cmd:cli_release",
       "filename": "agentplane-cli",
       "release": "agentplane-cli"
     },
@@ -126,6 +136,10 @@
       "tests": "//devinfra/gc/...",
       "nixPackage": true
     },
+    "workspace-gc-native": {
+      "tests": "//devinfra/gc/native:native_test",
+      "nixPackage": true
+    },
     "difftree": {
       "tests": "//difftree/...",
       "nixPackage": true
@@ -142,7 +156,7 @@
       "nixPackage": true
     },
     "bbr": {
-      "tests": "//devinfra:test_bbr",
+      "tests": "//devinfra/buildbuddy:test_bbr",
       "nixPackage": true
     },
     "claude-statusline": {
@@ -158,7 +172,7 @@
       "nixPackage": true
     },
     "ducktape-util": {
-      "tests": "//util/...",
+      "tests": "//devinfra/bazel/... //util/...",
       "nixPackage": true
     },
     "ducktape-network-monitor": {
@@ -178,7 +192,7 @@
       "nixPackage": true
     },
     "bbapi": {
-      "tests": "//devinfra/buildbuddy_cli/...",
+      "tests": "//devinfra/buildbuddy/bbapi/...",
       "nixPackage": false
     },
     "claude-hook": {
@@ -193,7 +207,7 @@
       "nixPackage": false
     },
     "aw-importer": {
-      "tests": "@ducktape_activitywatch//importer:aw_importer_test",
+      "tests": "@ducktape_activitywatch//importer/...",
       "nixPackage": false
     },
     "gazelle": {

@@ -1,74 +1,46 @@
 """Account-specific model facts and canonical routes shared by configuration consumers.
 
-Select Route objects and serialize their attributes at the consumer boundary.
-Deployment endpoints and credentials belong to the consuming deployment, not this catalogue.
+Select Route objects and serialize their attributes at the consumer boundary. Deployment
+endpoints and credentials belong to each deployment, not this catalogue.
 
-Naming scheme (#4823): an exposed `model_name` is `{provider}/{shape}/{model}` — the
-upstream account/provider, the wire LiteLLM speaks to that provider, then the upstream
-model:
+Naming (#4823): `model_name` is `{provider}/{shape}/{model}`.
+Provider identifies whose credentials serve the model (not its manufacturer); shape is
+the outbound wire. Keep both distinct:
 
-- `chatgpt-sub/ant-messages/*` / `chatgpt-sub/oai-responses/*` — ChatGPT/Codex subscription via
-  CLIProxyAPI, which serves it on both the Anthropic Messages and the OpenAI Responses
-  wire; the two entries pick between them
-- `anthropic-max20/ant-messages/*` — Claude Code subscription via CLIProxyAPI's Claude
-  OAuth session, on the Anthropic Messages wire (a different upstream session on the same
-  pod as `chatgpt-sub/*`, distinct from the direct-API `anthropic-api/ant-messages/*` entries)
-- `anthropic-api/ant-messages/*` — direct Anthropic API on the Anthropic Messages wire
-- `tana/oai-chat/*` — Tana account via the in-process Chat Completions custom
-  provider, which maps requests to Tana core messages
-- `google/goog-generate/*` / `google/goog-embed/*` — Google AI key (Gemini), on Google's
-  own `:generateContent` / `:embedContent` wire
-- `mistral/oai-chat/*` — Mistral API key
-- `groq/oai-chat/*` — Groq API key, OpenAI-compatible at api.groq.com/openai/v1
-- `ollama/oai-chat/*` / `ollama/olm-chat/*` / `ollama/olm-embed/*` — self-hosted Ollama,
-  which serves the same models on an OpenAI-compatible `/v1` and on its own native
-  endpoints; the chat model segment carries the `num_ctx` variant (`gpt-oss-20b-512k`)
-  that distinguishes chat entries
+- `chatgpt-sub/{ant-messages,oai-responses}/*` selects CLIProxyAPI's Anthropic Messages
+  or OpenAI Responses wire. `anthropic-max20/ant-messages/*` is a separate Claude OAuth
+  session from `chatgpt-sub/*` on the same pod; `anthropic-api/ant-messages/*` is the
+  direct API account.
+- `google/{goog-generate,goog-embed}/*` uses the Gemini API key;
+  `antigravity/ant-messages/*` uses the separate Antigravity OAuth account through
+  CLIProxyAPI's Anthropic translator.
+- `tana/oai-chat/*` uses Chat Completions; its in-process adapter calls Tana's private
+  core-message HTTP endpoint.
+- `ollama/oai-chat/*` and `ollama/olm-chat/*` expose OpenAI-compatible and native chat;
+  chat IDs encode the `num_ctx` variant (for example, `gpt-oss-20b-512k`).
 
-The shape is the OUTBOUND provider interface, never the request a client makes
-to LiteLLM. For the in-process Tana provider this is the Chat Completions model
-interface; the adapter itself calls Tana's private core-message HTTP endpoint.
-Nothing about the inbound side is pinned: LiteLLM routes
-on `model_name` alone, takes the incoming shape from whichever endpoint the client called,
-and translates rather than rejecting a mismatch, so every entry is reachable from
-`/v1/messages`, `/v1/chat/completions` and `/v1/responses` alike — the laptop
-`gemini-claude` wrapper runs Claude Code's `/v1/messages` traffic against
-`google/goog-generate/*`. What the shape does decide is which translator does the work,
-load-bearing wherever one account is served over two wires:
-`chatgpt-sub/{ant-messages,oai-responses}/*` exists so CLIProxyAPI translates Claude Code's
-tool calls instead of LiteLLM's own Messages bridge (<nix/home/claude_code/codex-claude.nix>).
+Outbound shape does not constrain the inbound client endpoint. LiteLLM routes on
+`model_name`, accepts the shape from the called endpoint, and translates mismatches:
+chat entries can be reached through `/v1/messages`, `/v1/chat/completions`, and
+`/v1/responses`. For example, `gemini-claude` sends Claude Code Messages traffic to
+`google/goog-generate/*`. The ChatGPT pair lets CLIProxyAPI translate Claude Code tool
+calls instead of LiteLLM's Messages bridge (<nix/home/claude_code/codex-claude.nix>).
 
-A shape slug is `<definer>-<protocol>` (ant-messages, oai-responses, oai-chat,
-goog-generate, goog-embed, olm-chat): the shape segment names a wire protocol, and wire protocols are
-identified by their definer — the bare nouns are unique only in today's snapshot
-("chat" and "embeddings" are already generic: Cohere chat and Google embedContent are
-distinct wire shapes answering to the same nouns). The definer prefix is NOT the
-provider segment: provider says whose ACCOUNT serves the entry, the definer says whose
-PROTOCOL that wire is, and they vary independently — `chatgpt-sub/ant-messages/*` is the
-ChatGPT account serving Anthropic's wire shape. Definer slugs stay short and fixed
-(ant, oai, goog, olm; future coh, ...) so a provider slug can never stutter against a
-definer name (openai/openai-chat, ollama/ollama-chat).
+Shape slugs are `<definer>-<protocol>`: the definer names the wire protocol, independently
+of the provider/account (`chatgpt-sub/ant-messages/*` is the ChatGPT account on Anthropic's
+wire). The prefix disambiguates generic protocol names such as Cohere chat and Google
+embedContent, and avoids redundant names such as `openai/openai-chat`. `/` separates fields
+at boundaries because upstream model slugs contain dashes. It matches LiteLLM's model-group
+form (`openai/gpt-4o`, wildcard `openai/*`). Model names
+travel in request bodies, not URL paths or Kubernetes resource names. Provider-first names
+make Crossplane key lanes share a prefix that LiteLLM can match as a wildcard.
 
-Segments are separated by `/`, not `-`: provider model slugs are dash-heavy
-(gpt-6-sol, claude-sonnet-4-6, gemini-embedding-001), so a dash cannot mark segment
-boundaries unambiguously. `/` is LiteLLM's own model-group idiom (its docs' recommended
-`model_name: openai/gpt-4o`, wildcard `openai/*`) and is already served in-cluster by
-tana-litellm (`claude-sonnet-4-6/medium`, `gpt-5.1/medium`); clients carry the model in
-the request body (Claude Code, Codex, OpenClaw), and on this stack a model name never
-rides in a URL path or a Kubernetes resource name.
-
-The provider segment rides in front, not behind, because a key allowlist is a provider
-lane: each Crossplane `Key`'s `forProvider.models` list in
-cluster/cdk8s/litellm/crossplane_keys.py enumerates one provider's names explicitly, so
-the lane is the common prefix (and a LiteLLM prefix wildcard would carve the same lane). Deliberately not
-renamed: the raw upstream model slugs inside the exposed names, and the two groq whisper
-entries, whose historical bare IDs are retained even though their outbound shape is known. The bare
-`gemini-embedding-2` alias (GEMINI_EMBEDDING_COMPAT_ALIAS) is exempt too: it predates the
-scheme and public-coder-agent's durable memory index stores that model identity, so it
-stays until the index is deliberately rebuilt.
+Preserve raw upstream model slugs and the two historical bare Groq Whisper IDs, despite
+their known outbound shape. The bare `gemini-embedding-2` compatibility alias stays until
+public-coder-agent's durable memory index is deliberately rebuilt under the prefixed name.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 
 from model_catalog import ollama
@@ -80,6 +52,7 @@ class Provider(StrEnum):
     # Avoid LiteLLM's built-in `chatgpt` provider: alias preprocessing can start
     # interactive login and block the event loop before configured route resolution.
     CHATGPT = "chatgpt-sub"
+    OPENAI = "openai"
     ANTHROPIC_API = "anthropic-api"
     ANTHROPIC_MAX20 = "anthropic-max20"
     ANTIGRAVITY = "antigravity"
@@ -87,6 +60,7 @@ class Provider(StrEnum):
     GOOGLE = "google"
     MISTRAL = "mistral"
     OLLAMA = "ollama"
+    TABBYAPI = "tabbyapi"
     RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
@@ -246,6 +220,7 @@ class RouteAlias:
 
 
 _ANTHROPIC_EFFORTS = ("low", "medium", "high", "max")
+_ANTHROPIC_5_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # CLIProxyAPI's Codex model-registry snapshot declares these five API reasoning
 # levels for GPT-6 Astra, Luna, Sol, and 6.1 Sol:
 # https://raw.githubusercontent.com/router-for-me/models/63c1ae7e1d6dfb0224b0f8fb9e3e072f458589ce/models.json
@@ -253,6 +228,7 @@ _ANTHROPIC_EFFORTS = ("low", "medium", "high", "max")
 # 5 efforts returned HTTP 200, completed, the requested model, and "OK" to a tiny
 # prompt. A bogus effort sent first returned HTTP 400 with invalid_value.
 _CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_OPENAI_API_EFFORTS = ("none", *_CODEX_EFFORTS)
 _ANTIGRAVITY_GEMINI_EFFORTS = ("minimal", "low", "medium", "high")
 
 # ChatGPT/Codex-subscription models behind CLIProxyAPI, exposed on both wire surfaces
@@ -280,26 +256,39 @@ _ANTIGRAVITY_GEMINI_EFFORTS = ("minimal", "low", "medium", "high")
 # GPT-5.6 input probing on 2026-07-29 accepted 370,629 tokens and rejected 372,194;
 # it established neither an exact input maximum nor the 128K output ceiling. GPT-6
 # Sol/Luna inherited this declaration, not independent serving-path measurements.
-# Astra's 872K came from Codex 0.153.4's configurable client window, not an input
-# capacity measurement. The 2026-10-10 source audit found no justified replacement
-# pair; preserve these provisional proxy values without using them as client budgets.
 # Luna subsequently accepted 900,419 input tokens in one approved probe; its legacy
-# 372K publication is not a serving ceiling. See model_catalog/client_budgets.md for
-# the failed larger probe and evidence limits; no client-budget change follows.
+# 372K publication is not a serving ceiling. See model_catalog/client_budgets.md.
 _CHATGPT_LIMITS = TokenLimits(max_input_tokens=372_000, max_output_tokens=128_000)
-_ASTRA_LIMITS = TokenLimits(max_input_tokens=872_000, max_output_tokens=128_000)
-
-
-GPT_6_ASTRA = Model(id="gpt-6-astra", display_name="GPT-6 Astra", limits=_ASTRA_LIMITS, reasoning=True)
 GPT_6_LUNA = Model(id="gpt-6-luna", display_name="GPT-6 Luna", limits=_CHATGPT_LIMITS, reasoning=True)
-GPT_6_SOL = Model(id="gpt-6-sol", display_name="GPT-6 Sol", limits=_CHATGPT_LIMITS, reasoning=True)
 
-# CLIProxyAPI model-registry snapshot (2026-10-25):
-# https://raw.githubusercontent.com/router-for-me/models/63c1ae7e1d6dfb0224b0f8fb9e3e072f458589ce/models.json
-# declares context_length=272000 and max_completion_tokens=128000. These are
-# gateway declarations, not measured serving capacity or a Codex client context budget.
-_GPT_6_1_SOL_LIMITS = TokenLimits(max_input_tokens=272_000, max_output_tokens=128_000)
-GPT_6_1_SOL = Model(id="gpt-6.1-sol", display_name="GPT-6.1 Sol", limits=_GPT_6_1_SOL_LIMITS, reasoning=True)
+# CLIProxyAPI Codex registry, checked 2026-11-21:
+# https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
+# Gateway declarations, not measured serving capacity or Codex client budgets.
+# CLIProxyAPI entry proposed in https://github.com/router-for-me/models/pull/113.
+GPT_6_3_ASTRA = Model(
+    id="gpt-6.3-astra",
+    display_name="GPT-6.3 Astra",
+    limits=TokenLimits(max_input_tokens=272_000, max_output_tokens=128_000),
+    reasoning=True,
+)
+GPT_6_2_ASTRA = Model(
+    id="gpt-6.2-astra",
+    display_name="GPT-6.2 Astra",
+    limits=TokenLimits(max_input_tokens=272_000, max_output_tokens=128_000),
+    reasoning=True,
+)
+GPT_6_2_SOL = Model(
+    id="gpt-6.2-sol",
+    display_name="GPT-6.2 Sol",
+    limits=TokenLimits(max_input_tokens=500_000, max_output_tokens=128_000),
+    reasoning=True,
+)
+GPT_6_1_TERRA = Model(
+    id="gpt-6.1-terra",
+    display_name="GPT-6.1 Terra",
+    limits=TokenLimits(max_input_tokens=500_000, max_output_tokens=128_000),
+    reasoning=True,
+)
 
 # Tana-UI models served by the main LiteLLM proxy's in-process Tana provider. Tana
 # encodes reasoning effort in the
@@ -314,20 +303,13 @@ TANA_SONNET = Route(
 TANA_OPUS = Route(Model("claude-opus-4-6", "Claude Opus 4.6"), TANA_CHAT, upstream_model="tana/claude-opus-4-6/high")
 TANA_HAIKU = Route(Model("claude-haiku-4-5", "Haiku 4.5"), TANA_CHAT, upstream_model="tana/claude-haiku-4-5-20251001")
 
-# Direct-API identities retain their separately sourced declarations below. Do not
-# upgrade them or copy subscription gateway limits merely because vendor names match.
-_OPUS = Model("claude-opus-5", "Opus 5")
-_SONNET = Model("claude-sonnet-5", "Sonnet 5")
-_FABLE = Model("claude-fable-5", "Fable 5")
-_HAIKU = Model("claude-haiku-4-5-20251001", "Haiku 4.5")
-
-# Latest Claude-subscription family entries in the gateway catalogue (2026-10-09):
-# https://github.com/router-for-me/models/blob/e63af9856bda19828dfe93a6fa0559a5ab32965c/models.json
+# Latest Claude-subscription entries in the gateway catalogue (2026-11-21):
+# https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
 # CLIProxyAPI publishes context_length as max_input_tokens and max_completion_tokens
 # as max_tokens. These are gateway declarations, not Max20 account measurements.
-# Registration/configuration/pricing presence verified 2026-10-09; see litellm_metadata.md.
-# TODO(#9574): account request success, beta-dependent input boundaries and joint
-# input/output capacity remain untested. No request caps or client budgets are inferred.
+# All four slugs completed small requests through the deployed proxy on 2026-11-21.
+# TODO(#9574): beta-dependent input boundaries and joint input/output capacity remain
+# untested. No request caps or client budgets are inferred.
 _SUBSCRIPTION_OPUS = Model(
     "claude-opus-5-5", "Opus 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
@@ -335,7 +317,7 @@ _SUBSCRIPTION_SONNET = Model(
     "claude-sonnet-5-5", "Sonnet 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_FABLE = Model(
-    "claude-fable-5-1", "Fable 5.1", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+    "claude-fable-5-2", "Fable 5.2", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_HAIKU = Model(
     "claude-haiku-5-5", "Haiku 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
@@ -557,24 +539,35 @@ def _ollama_routes(variant: ollama.ChatVariant, *, openai_reasoning_efforts: tup
     )
 
 
-# The efforts a client can ask Ollama for that Qwen3.8's chat template
-# (cluster/cdk8s/ollama/qwen38-chat-template.jinja) accepts. The template takes xhigh (its
-# default), medium and low, and treats `high` as xhigh. Ollama rewrites a requested `xhigh`
-# to `max` unless the model has thinking metadata, which a GGUF registered through
-# /api/create lacks, and the template rejects `max`: `high` is how a client asks for
-# Qwen's xhigh. Declared on the OpenAI-compatible wire only: on the native wire LiteLLM's
-# mapper fails on the reasoning object Codex sends.
+# TabbyAPI accepts these efforts; its template maps high to Qwen's xhigh.
 _QWEN_EFFORTS = ("low", "medium", "high")
 
-OLLAMA_QWEN_IQ4XS_128K = _ollama_routes(ollama.QWEN_IQ4XS_128K, openai_reasoning_efforts=_QWEN_EFFORTS)
-OLLAMA_QWEN_IQ4XS_256K = _ollama_routes(ollama.QWEN_IQ4XS_256K, openai_reasoning_efforts=_QWEN_EFFORTS)
+TABBYAPI_CHAT = Upstream(Provider.TABBYAPI, "openai", "chat", supports_function_calling=True)
+TABBYAPI_QWEN_STOCK = Route(
+    Model("qwen3.8-flash-next-exl3-256k", display_name="Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)", reasoning=True),
+    TABBYAPI_CHAT,
+    upstream_model="qwen38-exl3-268",
+    reasoning_efforts=_QWEN_EFFORTS,
+)
+TABBYAPI_QWEN_318 = Route(
+    Model("qwen3.8-flash-next-exl3-3.18bpw", display_name="Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)", reasoning=True),
+    TABBYAPI_CHAT,
+    upstream_model="qwen38-exl3-318",
+    reasoning_efforts=_QWEN_EFFORTS,
+)
+TABBYAPI_QWEN_ABLITERATED = Route(
+    Model(
+        "qwen3.8-flash-next-abliterated", display_name="Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)", reasoning=True
+    ),
+    TABBYAPI_CHAT,
+    upstream_model="qwen38-exl3-250-abliterated",
+    reasoning_efforts=_QWEN_EFFORTS,
+)
 _GPT_OSS_20B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, 128 * 1024))
 OLLAMA_GPT_OSS_20B_128K = _GPT_OSS_20B_128K.openai
 _GPT_OSS_120B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_120B, 128 * 1024))
 _GEMMA4_128K = _ollama_routes(ollama.ChatVariant(ollama.GEMMA4, 128 * 1024))
 _OLLAMA_ROUTE_GROUPS = (
-    (OLLAMA_QWEN_IQ4XS_128K.openai, OLLAMA_QWEN_IQ4XS_128K.native),
-    (OLLAMA_QWEN_IQ4XS_256K.openai, OLLAMA_QWEN_IQ4XS_256K.native),
     (
         _GPT_OSS_20B_128K.openai,
         _GPT_OSS_20B_128K.native,
@@ -589,7 +582,6 @@ _OLLAMA_ROUTE_GROUPS = (
     (_GEMMA4_128K.openai, _GEMMA4_128K.native),
 )
 OLLAMA_CHAT_ROUTES = tuple(route for group in _OLLAMA_ROUTE_GROUPS for route in group)
-OLLAMA_OPENAI_ROUTES = tuple(route for route in OLLAMA_CHAT_ROUTES if route.upstream == OLLAMA_OPENAI)
 # The proxy historically groups wires within each source; keys interleave wires per
 # context. Preserve both output orders while referencing exactly the same objects.
 _OLLAMA_PROXY_ROUTES = tuple(
@@ -617,17 +609,62 @@ OLLAMA_EMBEDDING_ROUTE = Route(
 TANA_ROUTES = (TANA_SONNET, TANA_OPUS, TANA_HAIKU)
 CHATGPT_MESSAGES = Upstream(Provider.CHATGPT, "anthropic", "messages", supports_function_calling=True)
 CHATGPT_RESPONSES = Upstream(Provider.CHATGPT, "openai", "responses", supports_function_calling=True)
-GPT6_ASTRA_MESSAGES = Route(GPT_6_ASTRA, CHATGPT_MESSAGES, publish_limits=True)
+GPT6_2_ASTRA_MESSAGES = Route(GPT_6_2_ASTRA, CHATGPT_MESSAGES, publish_limits=True)
 GPT6_LUNA_MESSAGES = Route(GPT_6_LUNA, CHATGPT_MESSAGES, publish_limits=True)
-GPT6_SOL_MESSAGES = Route(GPT_6_SOL, CHATGPT_MESSAGES, publish_limits=True)
-GPT6_MESSAGES_ROUTES = (GPT6_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, GPT6_SOL_MESSAGES)
-CHATGPT_MESSAGES_ROUTES = (GPT6_ASTRA_MESSAGES, GPT6_SOL_MESSAGES, GPT6_LUNA_MESSAGES)
-GPT6_ASTRA_RESPONSES = Route(GPT_6_ASTRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
+GPT6_2_SOL_MESSAGES = Route(GPT_6_2_SOL, CHATGPT_MESSAGES, publish_limits=True)
+GPT6_1_TERRA_MESSAGES = Route(GPT_6_1_TERRA, CHATGPT_MESSAGES, publish_limits=True)
+GPT6_MESSAGES_ROUTES = (GPT6_2_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, GPT6_2_SOL_MESSAGES, GPT6_1_TERRA_MESSAGES)
+CHATGPT_MESSAGES_ROUTES = (GPT6_2_ASTRA_MESSAGES, GPT6_2_SOL_MESSAGES, GPT6_LUNA_MESSAGES, GPT6_1_TERRA_MESSAGES)
+GPT6_3_ASTRA_RESPONSES = Route(GPT_6_3_ASTRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
+GPT6_2_ASTRA_RESPONSES = Route(GPT_6_2_ASTRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
 GPT6_LUNA_RESPONSES = Route(GPT_6_LUNA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
-GPT6_SOL_RESPONSES = Route(GPT_6_SOL, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
-GPT6_1_SOL_RESPONSES = Route(GPT_6_1_SOL, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
-GPT6_RESPONSES_ROUTES = (GPT6_ASTRA_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_SOL_RESPONSES, GPT6_1_SOL_RESPONSES)
-CHATGPT_RESPONSES_ROUTES = (GPT6_ASTRA_RESPONSES, GPT6_SOL_RESPONSES, GPT6_LUNA_RESPONSES, GPT6_1_SOL_RESPONSES)
+GPT6_2_SOL_RESPONSES = Route(GPT_6_2_SOL, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
+GPT6_1_TERRA_RESPONSES = Route(GPT_6_1_TERRA, CHATGPT_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS)
+GPT6_RESPONSES_ROUTES = (
+    GPT6_2_ASTRA_RESPONSES,
+    GPT6_LUNA_RESPONSES,
+    GPT6_2_SOL_RESPONSES,
+    GPT6_1_TERRA_RESPONSES,
+    GPT6_3_ASTRA_RESPONSES,
+)
+CHATGPT_RESPONSES_ROUTES = (
+    GPT6_2_ASTRA_RESPONSES,
+    GPT6_2_SOL_RESPONSES,
+    GPT6_LUNA_RESPONSES,
+    GPT6_1_TERRA_RESPONSES,
+    GPT6_3_ASTRA_RESPONSES,
+)
+OPENAI_RESPONSES = Upstream(Provider.OPENAI, "openai", "responses", supports_function_calling=True)
+
+# Direct OpenAI API routes are separate served identities from the matching
+# ChatGPT-subscription routes above. The API model pages publish 922K max input and
+# 128K max output for GPT-6.2 Astra and Sol. They list only the 1.05M overall context
+# window and 128K output ceiling for Terra and Luna, so their input limits remain
+# unset rather than inheriting the subscription gateway's different declarations.
+# Sources checked 2026-12-08:
+# https://developers.openai.com/api/docs/models/gpt-6.2-astra
+# https://developers.openai.com/api/docs/models/gpt-6.2-sol
+# https://developers.openai.com/api/docs/models/gpt-6.1-terra
+# https://developers.openai.com/api/docs/models/gpt-6-luna
+_OPENAI_GPT62_LIMITS = TokenLimits(max_input_tokens=922_000, max_output_tokens=128_000)
+_OPENAI_GPT62_ASTRA = Model("gpt-6.2-astra", "GPT-6.2 Astra", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
+_OPENAI_GPT62_SOL = Model("gpt-6.2-sol", "GPT-6.2 Sol", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
+_OPENAI_GPT61_TERRA = Model("gpt-6.1-terra", "GPT-6.1 Terra", reasoning=True)
+_OPENAI_GPT6_LUNA = Model("gpt-6-luna", "GPT-6 Luna", reasoning=True)
+GPT6_2_ASTRA_OPENAI_RESPONSES = Route(
+    _OPENAI_GPT62_ASTRA, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
+)
+GPT6_2_SOL_OPENAI_RESPONSES = Route(
+    _OPENAI_GPT62_SOL, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
+)
+GPT6_1_TERRA_OPENAI_RESPONSES = Route(_OPENAI_GPT61_TERRA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
+GPT6_LUNA_OPENAI_RESPONSES = Route(_OPENAI_GPT6_LUNA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
+OPENAI_API_ROUTES = (
+    GPT6_2_ASTRA_OPENAI_RESPONSES,
+    GPT6_2_SOL_OPENAI_RESPONSES,
+    GPT6_1_TERRA_OPENAI_RESPONSES,
+    GPT6_LUNA_OPENAI_RESPONSES,
+)
 ANTHROPIC_SUBSCRIPTION = Upstream(Provider.ANTHROPIC_MAX20, "anthropic", "messages", supports_function_calling=True)
 OPUS_SUBSCRIPTION = Route(
     _SUBSCRIPTION_OPUS, ANTHROPIC_SUBSCRIPTION, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
@@ -642,32 +679,40 @@ HAIKU_SUBSCRIPTION = Route(
     _SUBSCRIPTION_HAIKU, ANTHROPIC_SUBSCRIPTION, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
 )
 ANTHROPIC_SUBSCRIPTION_ROUTES = (OPUS_SUBSCRIPTION, SONNET_SUBSCRIPTION, FABLE_SUBSCRIPTION, HAIKU_SUBSCRIPTION)
-# Direct-API limits copied from the exact unprefixed Claude model IDs in:
-# https://github.com/BerriAI/litellm/blob/02f61c9c420b9aa9de10ff673098ad7132b78f5b/model_prices_and_context_window.json
-# Copy the input/output fields, not a combined window. These model values are
-# separate from the newer, independently sourced subscription models above.
 ANTHROPIC_API = Upstream(Provider.ANTHROPIC_API, "anthropic", "messages", supports_function_calling=True)
-OPUS_API = Route(
-    replace(_OPUS, limits=TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)),
+# Current public Anthropic API models, checked against Anthropic's model overview and
+# per-model API documentation on 2026-10-30. These use fixed unversioned API IDs, adaptive
+# thinking, all five effort levels, and explicit model-level function calling. Context and
+# output limits are Anthropic's published limits, not measured account capacity.
+# Sources: https://platform.claude.com/docs/en/models/overview and the model-specific pages.
+_ANTHROPIC_API_LIMITS = TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+OPUS_5_5_API = Route(
+    Model("claude-opus-5-5", "Opus 5.5", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
-    publish_limits=True,
+    reasoning_efforts=_ANTHROPIC_5_EFFORTS,
+    supports_function_calling=True,
 )
-SONNET_API = Route(
-    replace(_SONNET, limits=TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)),
+SONNET_5_5_API = Route(
+    Model("claude-sonnet-5-5", "Sonnet 5.5", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
-    publish_limits=True,
+    reasoning_efforts=_ANTHROPIC_5_EFFORTS,
+    supports_function_calling=True,
 )
-FABLE_API = Route(
-    replace(_FABLE, limits=TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)),
+HAIKU_5_5_API = Route(
+    Model("claude-haiku-5-5", "Haiku 5.5", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
-    publish_limits=True,
+    reasoning_efforts=_ANTHROPIC_5_EFFORTS,
+    supports_function_calling=True,
 )
-HAIKU_API = Route(
-    replace(_HAIKU, limits=TokenLimits(max_input_tokens=200_000, max_output_tokens=64_000)),
+# Fable 5.2 direct-API metadata, checked 2026-11-21:
+# https://github.com/BerriAI/litellm/blob/1aec17a7a05b6cd36538801b03eae5d8edb33f9c/model_prices_and_context_window.json
+FABLE_5_2_API = Route(
+    Model("claude-fable-5-2", "Fable 5.2", _ANTHROPIC_API_LIMITS),
     ANTHROPIC_API,
-    publish_limits=True,
+    reasoning_efforts=_ANTHROPIC_5_EFFORTS,
+    supports_function_calling=True,
 )
-ANTHROPIC_API_ROUTES = (OPUS_API, SONNET_API, FABLE_API, HAIKU_API)
+ANTHROPIC_API_ROUTES = (OPUS_5_5_API, SONNET_5_5_API, HAIKU_5_5_API, FABLE_5_2_API)
 ANTIGRAVITY_MESSAGES = Upstream(Provider.ANTIGRAVITY, "anthropic", "messages", supports_function_calling=True)
 ANTIGRAVITY_OPUS = Route(
     _ANTIGRAVITY_OPUS, ANTIGRAVITY_MESSAGES, publish_limits=True, reasoning_efforts=_ANTHROPIC_EFFORTS
@@ -768,6 +813,9 @@ MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model
 # Rugged's local routes are served through LiteLLM alongside the other providers.
 SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     *_OLLAMA_PROXY_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    TABBYAPI_QWEN_318,
+    TABBYAPI_QWEN_ABLITERATED,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,
@@ -776,6 +824,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     # *TANA_ROUTES,
     *CHATGPT_MESSAGES_ROUTES,
     *CHATGPT_RESPONSES_ROUTES,
+    *OPENAI_API_ROUTES,
     *ANTHROPIC_SUBSCRIPTION_ROUTES,
     *ANTHROPIC_API_ROUTES,
     *ANTIGRAVITY_ROUTES,
@@ -787,4 +836,4 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     GEMINI_EMBEDDING_001,
     *MISTRAL_ROUTES,
 )
-HIDDEN_ALIASES = (RouteAlias(GPT6_ASTRA_RESPONSES.model.id, GPT6_ASTRA_RESPONSES),)
+HIDDEN_ALIASES = (RouteAlias(GPT6_2_ASTRA_RESPONSES.model.id, GPT6_2_ASTRA_RESPONSES),)

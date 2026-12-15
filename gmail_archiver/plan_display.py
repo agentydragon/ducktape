@@ -25,22 +25,11 @@ class Displayable(Protocol):
         """Return list of (key, header_label) for table columns."""
         ...
 
-    def format_column(self, key: str) -> str:
-        """Format the value for a given column key."""
-        ...
+    def format_column(self, key: str) -> str: ...
 
     @classmethod
     def hide_subject(cls) -> bool:
-        """Return True to hide Subject column.
-
-        Only return True when display_columns() fully captures all information
-        from the email subject. The Subject column should be hidden ONLY when
-        the custom columns provide complete structured representation of what
-        the subject contained - hiding it must not lose information.
-
-        Example: AliExpress subject "Order 12345: delivered" is fully captured
-        by Order ID + Status columns, so hide_subject() returns True.
-        """
+        """Request hiding Subject only when custom columns preserve all its information."""
         return False
 
 
@@ -51,10 +40,7 @@ def gmail_link(message_id: str) -> str:
 
 
 def _collect_display_columns(actions: Iterable[PlannedAction]) -> tuple[list[tuple[str, str]], bool]:
-    """Collect display columns and determine if Subject should be hidden.
-
-    Returns (columns, hide_subject). Subject is hidden only if ALL Displayable items request it.
-    """
+    """Collect custom columns; hide Subject only when every Displayable opts in."""
     seen_keys: set[str] = set()
     columns: list[tuple[str, str]] = []
     hide_subject_votes: list[bool] = []
@@ -117,7 +103,6 @@ def display_plan(plan: Plan, inbox: GmailInbox, console: Console, dry_run: bool,
         console.print("[yellow]No actions planned[/yellow]")
         return
 
-    # Batch fetch metadata for all messages not already cached
     inbox.ensure_metadata_cached(plan.actions.keys())
 
     # When grouping by category on a merged plan, render one table per planner so
@@ -163,11 +148,9 @@ def _add_table_row(
     *,
     show_subject: bool = True,
 ):
-    # Look up message metadata from inbox cache (fetches on demand if not cached)
     metadata = inbox.get_metadata(message_id)
     action = planned_action.action
 
-    # Compute action icon
     has_ops = action.labels_to_add or action.labels_to_remove
     removes_inbox = SystemLabel.INBOX in action.labels_to_remove
 
@@ -178,13 +161,10 @@ def _add_table_row(
     else:
         action_icon = "🏷️  label"
 
-    # Format Gmail link (keep short label but clickable)
     link = gmail_link(message_id)
 
-    # Format date from metadata
     date_str = _format_date(metadata)
 
-    # Format custom data values using protocol
     custom_values = []
     data = action.custom_data
     for key, _label in custom_columns:
@@ -203,7 +183,6 @@ def _add_table_row(
 def summarize_plan(plan: Plan) -> str:
     total = len(plan.actions)
 
-    # Count actual operations
     remove_inbox = sum(1 for p in plan.actions.values() if SystemLabel.INBOX in p.action.labels_to_remove)
     add_labels = sum(len(p.action.labels_to_add) for p in plan.actions.values())
     remove_labels = sum(len(p.action.labels_to_remove) for p in plan.actions.values())

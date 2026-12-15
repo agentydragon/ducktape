@@ -21,6 +21,9 @@
 #   local high-water mark and no longer reads the destination (see
 #   cluster/docs/activitywatch/revival-plan.md).
 
+# Authenticate here and strip Authorization in each proxy location so aw-server
+# cannot log the bearer tokens when it logs request headers.
+#
 # The map key "Bearer <64-hex token>" is 71 bytes, past nginx's default 64-byte
 # bucket -- without this bump nginx dies at startup with "could not build map_hash".
 map_hash_bucket_size 128;
@@ -55,6 +58,7 @@ server {
         }
         proxy_pass http://127.0.0.1:5600;
         proxy_set_header Host $host;
+        proxy_set_header Authorization "";
         # aw-server-rust CORS allow-lists localhost; drop Origin like the read proxy.
         proxy_set_header Origin "";
     }
@@ -78,6 +82,7 @@ server {
         }
         proxy_pass http://127.0.0.1:5600;
         proxy_set_header Host $host;
+        proxy_set_header Authorization "";
         proxy_set_header Origin "";
     }
 
@@ -108,6 +113,7 @@ server {
         rewrite ^ /api/0/query/ break;
         proxy_pass http://127.0.0.1:5600;
         proxy_set_header Host $host;
+        proxy_set_header Authorization "";
         proxy_set_header Origin "";
     }
 }

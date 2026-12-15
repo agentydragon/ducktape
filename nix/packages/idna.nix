@@ -3,19 +3,14 @@
 # wheel-declared version floors and fails the build otherwise.
 {
   lib,
-  python3Packages,
-  fetchurl,
+  buildPy3Wheel,
 }:
-python3Packages.buildPythonPackage rec {
+buildPy3Wheel {
   pname = "idna";
-  version = "3.19";
-  format = "wheel";
+  version = "3.20";
+  hash = "sha256-q3rnEil0VTNw8L25GeGpYLLNG8HvAnZBbYltuBwUWCw=";
 
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/57/b0/0e52c878c53f245edd3a11020f20979b3f490f245af532c7cae3027754b5/idna-3.19-py3-none-any.whl";
-    hash = "sha256-gV5756eAbVSrtYbclDrdx56LLuFpFQWWWMvv9LG0O/Q=";
-  };
-
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "idna" ];

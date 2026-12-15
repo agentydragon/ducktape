@@ -1,6 +1,5 @@
-// Package kubeapiserver runs a real Kubernetes API server and etcd for Go component tests, with
-// Agentplane's CRDs installed and no scheduler, controllers or kubelet, and mints the Pod-bound
-// ServiceAccount tokens workloads present. Its Python counterpart is
+// Package kubeapiserver runs a real Kubernetes API server and etcd for Go component tests, with no
+// scheduler, controllers or kubelet, and mints the Pod-bound ServiceAccount tokens workloads present. Its Python counterpart is
 // agentplane/testing/kubernetes_apiserver.py.
 package kubeapiserver
 
@@ -14,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/go/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -30,12 +29,15 @@ import (
 // User is who UserToken authenticates: a user that is no ServiceAccount.
 const User = "test-user"
 
+// The BUILD target supplies the runfiles path of the envtest assets it packages.
+var envtestRlocation string
+
 // Server is a running control plane.
 type Server struct {
 	// Config reaches the API server as a cluster administrator.
 	Config    *rest.Config
 	Clientset kubernetes.Interface
-	// UserToken authenticates User, for the audiences WithUserAudiences names.
+	// UserToken authenticates User.
 	UserToken string
 
 	environment *envtest.Environment
@@ -52,21 +54,18 @@ func WithAPIServerFlag(name string, values ...string) Option {
 	}
 }
 
-// WithUserAudiences lets UserToken authenticate for audiences. The API server reviews a token that
-// names no audience of its own, as a static token does not, only for the audiences it serves.
-func WithUserAudiences(audiences ...string) Option {
-	return WithAPIServerFlag("api-audiences", audiences...)
+// WithCRDs installs the CRDs at paths, files or directories, such as cert-manager's.
+func WithCRDs(paths ...string) Option {
+	return func(environment *envtest.Environment) {
+		environment.CRDDirectoryPaths = append(environment.CRDDirectoryPaths, paths...)
+	}
 }
 
 // Start runs a control plane until Stop.
 func Start(options ...Option) (*Server, error) {
-	apiServer, err := runfiles.Rlocation("envtest_kubernetes_linux_amd64/kube-apiserver")
+	assets, err := runfiles.Rlocation(envtestRlocation)
 	if err != nil {
-		return nil, fmt.Errorf("locate kube-apiserver: %w", err)
-	}
-	crd, err := runfiles.Rlocation("ducktape/agentplane/crds/manifests/crd-sandboxes.yaml")
-	if err != nil {
-		return nil, fmt.Errorf("locate Agentplane's CRDs: %w", err)
+		return nil, fmt.Errorf("locate envtest assets: %w", err)
 	}
 	directory, err := os.MkdirTemp("", "kubeapiserver-")
 	if err != nil {
@@ -78,8 +77,7 @@ func Start(options ...Option) (*Server, error) {
 		return nil, errors.Join(fmt.Errorf("write the static token file: %w", err), os.RemoveAll(directory))
 	}
 	environment := &envtest.Environment{
-		BinaryAssetsDirectory: filepath.Dir(apiServer),
-		CRDDirectoryPaths:     []string{filepath.Dir(crd)},
+		BinaryAssetsDirectory: assets,
 		ErrorIfCRDPathMissing: true,
 		UseExistingCluster:    new(false),
 	}
@@ -148,34 +146,6 @@ func (s *Server) ServiceAccount(ctx context.Context, account auth.Account) (*cor
 		return nil, fmt.Errorf("create ServiceAccount %s/%s: %w", account.Namespace, account.Name, err)
 	}
 	return created, nil
-}
-
-// RecreateServiceAccount deletes account's ServiceAccount and creates it again under the same name
-// with a new UID, so tokens of the old one stop authenticating. It returns once the API server
-// authenticates the new one's tokens: it checks a token's ServiceAccount against a cache that can
-// still hold the deleted one for a moment.
-func (s *Server) RecreateServiceAccount(ctx context.Context, account auth.Account) error {
-	err := s.Clientset.CoreV1().ServiceAccounts(account.Namespace).Delete(ctx, account.Name, metav1.DeleteOptions{})
-	if err != nil {
-		return fmt.Errorf("delete ServiceAccount %s/%s: %w", account.Namespace, account.Name, err)
-	}
-	probe, err := s.UnboundToken(ctx, account)
-	if err != nil {
-		return err
-	}
-	err = wait.PollUntilContextTimeout(ctx, 100*time.Millisecond, time.Minute, true, func(ctx context.Context) (bool, error) {
-		review, err := s.TokenReviews().Create(ctx, &authenticationv1.TokenReview{
-			Spec: authenticationv1.TokenReviewSpec{Token: probe},
-		}, metav1.CreateOptions{})
-		if err != nil {
-			return false, err
-		}
-		return review.Status.Authenticated, nil
-	})
-	if err != nil {
-		return fmt.Errorf("wait for the API server to authenticate recreated ServiceAccount %s/%s: %w", account.Namespace, account.Name, err)
-	}
-	return nil
 }
 
 // Pod is a new Pod running as account, whose ServiceAccount and namespace are created when absent.

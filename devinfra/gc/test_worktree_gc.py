@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 import time
 from enum import StrEnum
 from pathlib import Path
@@ -10,7 +11,8 @@ import pytest_bazel
 from devinfra.gc import git_repo, worktree_gc as wg
 from devinfra.gc.conftest import GitRepo
 from devinfra.gc.git_repo import Worktree
-from devinfra.gc.pull_request import PrInfo, PrState
+from devinfra.gc.pull_request import PrInfo, PrLookupUnavailable, PrState
+from devinfra.gc.removal import Failed, Removed
 
 
 def _classify(repo: GitRepo, path: Path, proc: Path, **kwargs: object) -> wg.Classification:
@@ -67,17 +69,16 @@ def test_dirty_tracked_deletion_is_kept(repo: GitRepo, proc: Path) -> None:
 
 
 def _record_status_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Patch `pygit2.Repository.status` to record each call's `untracked_files` mode while
-    still delegating to the real implementation."""
+    """Patch `worktree_gc.git` to record each `git status` call's `--untracked-files` mode
+    while still delegating to the real implementation."""
     calls: list[str] = []
-    real_status = wg.pygit2.Repository.status
+    real_git = wg.git
 
-    def recording_status(self: object, untracked_files: str = "all", **kwargs: object) -> dict[str, int]:
-        calls.append(untracked_files)
-        result: dict[str, int] = real_status(self, untracked_files=untracked_files, **kwargs)
-        return result
+    def recording_git(repo: Path, *args: str, **kwargs: bool) -> subprocess.CompletedProcess[str]:
+        calls.extend(arg.removeprefix("--untracked-files=") for arg in args if arg.startswith("--untracked-files="))
+        return real_git(repo, *args, **kwargs)
 
-    monkeypatch.setattr(wg.pygit2.Repository, "status", recording_status)
+    monkeypatch.setattr(wg, "git", recording_git)
     return calls
 
 
@@ -106,7 +107,7 @@ def test_clean_on_tracked_files_falls_back_to_the_full_status(
 
     result = _classify(repo, wt.path, proc)
 
-    assert calls == ["no", "all"]
+    assert calls == ["no", "normal"]
     assert result.reason is wg.RetainedWorktreeReason.UNCOMMITTED_CHANGES
 
 
@@ -146,6 +147,38 @@ def test_missing_worktree_directory_is_prunable(repo: GitRepo, proc: Path) -> No
     assert result.last_activity is None
 
 
+def test_existing_worktree_with_broken_gitdir_is_review(repo: GitRepo, proc: Path) -> None:
+    wt = repo.worktree("wt", "feature")
+    (wt.path / ".git").write_text("gitdir: /nonexistent/worktree-admin\n")
+
+    result = _classify(repo, wt.path, proc)
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.INSPECTION_FAILED
+    assert "cannot inspect" in wg.describe_reason(result)
+    assert wt.path.is_dir()
+
+
+@pytest.mark.parametrize("stage", ["_status", "_last_activity", "content_in_main", "patches_landed_in_main"])
+@pytest.mark.parametrize("error_type", [KeyError, ValueError, PermissionError])
+def test_worktree_inspection_failure_is_review(
+    repo: GitRepo, proc: Path, monkeypatch: pytest.MonkeyPatch, stage: str, error_type: type[Exception]
+) -> None:
+    wt = repo.worktree("wt", "feature")
+    wt.commit("novel", "unique\n", "unmerged work")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error_type("unreadable Git state")
+
+    monkeypatch.setattr(wg, stage, fail)
+
+    result = _classify(repo, wt.path, proc)
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.INSPECTION_FAILED
+    assert "unreadable Git state" in wg.describe_reason(result)
+
+
 def test_detached_head_with_commit_is_review(repo: GitRepo, proc: Path) -> None:
     path = repo.path.parent / "wt"
     repo.run("worktree", "add", "-q", "--detach", str(path), "main")
@@ -153,33 +186,83 @@ def test_detached_head_with_commit_is_review(repo: GitRepo, proc: Path) -> None:
     assert _classify(repo, path, proc).reason is wg.ReviewWorktreeReason.DETACHED_HEAD
 
 
-def test_merged_pr_overrides_unmerged_git(repo: GitRepo, proc: Path) -> None:
+@pytest.mark.parametrize(
+    ("pr", "expected_type", "expected_reason"),
+    [
+        pytest.param(PrInfo(11, PrState.CLOSED), wg.ReviewWorktree, wg.ReviewWorktreeReason.UNMERGED, id="closed"),
+        pytest.param(PrInfo(7, PrState.OPEN), wg.RetainedWorktree, wg.RetainedWorktreeReason.OPEN_PR, id="open"),
+    ],
+)
+def test_pr_state_classifies_unmerged_worktree(
+    repo: GitRepo,
+    proc: Path,
+    pr: PrInfo,
+    expected_type: type[wg.ReviewWorktree] | type[wg.RetainedWorktree],
+    expected_reason: wg.ReviewWorktreeReason | wg.RetainedWorktreeReason,
+) -> None:
     wt = repo.worktree("wt", "feature")
-    wt.commit("novel", "unique\n", "landed via squash PR")
-    pr = PrInfo(42, PrState.MERGED)
+    wt.commit("novel", "unique\n", "unmerged work")
     result = _classify(repo, wt.path, proc, pr_states={"feature": pr})
+    assert isinstance(result, expected_type)
+    assert result.reason is expected_reason
+    if isinstance(result, wg.RetainedWorktree):
+        assert result.pr == pr
+
+
+def test_merged_pr_proves_worktree_tip_only_when_base_and_head_match(repo: GitRepo, proc: Path) -> None:
+    wt = repo.worktree("wt", "feature")
+    wt.commit("novel", "unique\n", "work merged into default branch")
+    pr = PrInfo(42, PrState.MERGED, head_sha=repo.rev("feature"), base_ref="main")
+
+    result = _classify(repo, wt.path, proc, pr_states={"feature": pr})
+
     assert isinstance(result, wg.PrunableWorktree)
     assert (result.reason, result.pr) == (wg.PrunableWorktreeReason.PR_LANDED, pr)
 
 
-def test_closed_pr_overrides_unmerged_git(repo: GitRepo, proc: Path) -> None:
-    # A PR was closed unmerged; the worktree is clean. Nothing is lost by removing the
-    # worktree either way — its branch (whatever it holds) stays reachable through the ref.
+def test_merged_pr_does_not_cover_worktree_tip_advanced_after_merge(repo: GitRepo, proc: Path) -> None:
     wt = repo.worktree("wt", "feature")
-    wt.commit("novel", "unique\n", "abandoned attempt")
-    pr = PrInfo(11, PrState.CLOSED)
+    wt.commit("merged", "part\n", "work merged into default branch")
+    merged_head = repo.rev("feature")
+    wt.commit("extra", "unique\n", "work after merge")
+    pr = PrInfo(42, PrState.MERGED, head_sha=merged_head, base_ref="main")
+
     result = _classify(repo, wt.path, proc, pr_states={"feature": pr})
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.UNMERGED
+
+
+def test_merged_pr_to_other_base_does_not_prove_worktree_landed(repo: GitRepo, proc: Path) -> None:
+    wt = repo.worktree("wt", "feature")
+    wt.commit("novel", "unique\n", "work merged into another branch")
+    pr = PrInfo(42, PrState.MERGED, head_sha=repo.rev("feature"), base_ref="release")
+
+    result = _classify(repo, wt.path, proc, pr_states={"feature": pr})
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.UNMERGED
+
+
+def test_closed_pr_can_prune_worktree_when_git_proves_content_landed(repo: GitRepo, proc: Path) -> None:
+    wt = repo.worktree("wt", "feature")
+    wt.commit("shared", "same\n", "branch change")
+    repo.commit("shared", "same\n", "independent landing on default branch")
+
+    result = _classify(repo, wt.path, proc, pr_states={"feature": PrInfo(11, PrState.CLOSED)})
+
     assert isinstance(result, wg.PrunableWorktree)
-    assert (result.reason, result.pr) == (wg.PrunableWorktreeReason.PR_LANDED, pr)
+    assert result.reason is wg.PrunableWorktreeReason.CONTENT_IN_MAIN
 
 
-def test_open_pr_is_kept(repo: GitRepo, proc: Path) -> None:
+def test_unknown_github_pr_status_requires_worktree_review(repo: GitRepo, proc: Path) -> None:
     wt = repo.worktree("wt", "feature")
-    wt.commit("novel", "unique\n", "work in review")
-    pr = PrInfo(7, PrState.OPEN)
-    result = _classify(repo, wt.path, proc, pr_states={"feature": pr})
-    assert isinstance(result, wg.RetainedWorktree)
-    assert (result.reason, result.pr) == (wg.RetainedWorktreeReason.OPEN_PR, pr)
+
+    result = _classify(repo, wt.path, proc, pr_states={"feature": PrLookupUnavailable("GitHub API request failed")})
+
+    assert isinstance(result, wg.ReviewWorktree)
+    assert result.reason is wg.ReviewWorktreeReason.PR_STATUS_UNAVAILABLE
+    assert "GitHub API request failed" in wg.describe_reason(result)
 
 
 def test_live_process_is_kept(repo: GitRepo, proc: Path) -> None:
@@ -206,7 +289,7 @@ def test_remove_worktree_deletes_and_leaves_branch(repo: GitRepo) -> None:
 
     result = wg.remove_worktree(repo.path, wt.path)
 
-    assert result == wg.RemovedWorktree(wt.path)
+    assert result == Removed(wt.path)
     assert not wt.path.exists()
     assert repo.has_branch("feature")  # the work stays reachable through the branch
 
@@ -218,7 +301,7 @@ def test_remove_worktree_fails_on_dirty_tree(repo: GitRepo) -> None:
     result = wg.remove_worktree(repo.path, wt.path)
 
     # `git worktree remove` without --force refuses a dirty tree, so nothing is lost.
-    assert isinstance(result, wg.FailedWorktree)
+    assert isinstance(result, Failed)
     assert wt.path.exists()
 
 
@@ -235,7 +318,7 @@ def _populated(reason: StrEnum) -> wg.Classification:
         case wg.RetainedWorktreeReason():
             return wg.RetainedWorktree(worktree, reason, None, _PR, 4242)
         case wg.ReviewWorktreeReason():
-            return wg.ReviewWorktree(worktree, reason, None, _MAIN)
+            return wg.ReviewWorktree(worktree, reason, None, _MAIN, detail="test error")
     raise TypeError(reason)
 
 

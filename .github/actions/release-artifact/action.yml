@@ -9,7 +9,7 @@ inputs:
     description: "Space-separated Bazel targets that produce the release assets"
     required: true
   release_metadata:
-    description: "Upload <pkg>.release.json for a single-asset release"
+    description: "Upload <binary>.release.json for each binary"
     required: false
     default: "false"
   metadata_platform:
@@ -43,7 +43,7 @@ runs:
       run: |
         set -euo pipefail
         for phase in unstamped stamped; do
-          invocation_id="$(python3 devinfra/ci/invocation_ids.py \
+          invocation_id="$(python3 devinfra/buildbuddy/ci/invocation_ids.py \
             --run-id "$GITHUB_RUN_ID" \
             --attempt "$GITHUB_RUN_ATTEMPT" \
             --role "release-$phase" \
@@ -60,6 +60,7 @@ runs:
         linkage_roles: release-unstamped
         bazel_invocation_ids: ${{ steps.invocation.outputs.unstamped }}
         rbe_container_image: ${{ inputs.rbe_container_image }}
+        run_from_commit: ${{ github.sha }}
 
     - name: Check content hash
       id: check
@@ -70,14 +71,6 @@ runs:
         INVOCATIONS: ${{ steps.build.outputs.bazel_invocation_ids }}
       run: |
         set -euo pipefail
-
-        # Skip [skip ci] commits
-        subject=$(git log -1 --format=%s)
-        if [[ "$subject" == *"[skip ci]"* ]]; then
-          echo "$PKG: commit has [skip ci], skipping"
-          echo "should_release=false" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
 
         # Where the build put each asset: the SSOT names targets and released
         # filenames; the build's own event stream says where the files landed
@@ -95,22 +88,17 @@ runs:
         echo "artifacts=${artifacts[*]}" >> "$GITHUB_OUTPUT"
 
         # Content-addressed skip check: tag by the complete release asset set.
-        # Single-artifact hashes retain their historical value so this change
-        # does not cause every existing package to be republished.
-        content_sha=$(python3 devinfra/ci/release_content_hash.py "${artifacts[@]}")
-        tag="${PKG}-${content_sha:0:12}"
-        echo "content_sha=${content_sha}" >> "$GITHUB_OUTPUT"
+        # The new tag namespace causes one publication per release group.
+        # Later runs skip the same content using its namespaced tag.
+        tag=$(python3 devinfra/ci/release_content_hash.py --package "$PKG" "${artifacts[@]}")
         echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
-        # Use the REST endpoint explicitly: `gh release view` spends one GraphQL
-        # point per check, and this action runs once for every changed release.
-        if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" >/dev/null 2>&1; then
+        # Only an HTTP 404 permits a stamped build and upload.
+        should_release=$(python3 -m devinfra.ci.release_lookup --repository "$GITHUB_REPOSITORY" "$tag")
+        if [[ "$should_release" == "false" ]]; then
           echo "$PKG: unchanged (release $tag exists), skipping"
-          echo "should_release=false" >> "$GITHUB_OUTPUT"
-          exit 0
         fi
-
-        echo "should_release=true" >> "$GITHUB_OUTPUT"
+        echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
 
     # Build 2: stamped — injects GIT_COMMIT via expand_template. Same config, so
     # the outputs land at the same paths the check step resolved.
@@ -123,6 +111,7 @@ runs:
         linkage_roles: release-stamped
         bazel_invocation_ids: ${{ steps.invocation.outputs.stamped }}
         rbe_container_image: ${{ inputs.rbe_container_image }}
+        run_from_commit: ${{ github.sha }}
 
     - name: Upload release
       if: steps.check.outputs.should_release == 'true'
@@ -140,33 +129,31 @@ runs:
         done
 
         if [[ "${{ inputs.release_metadata }}" == "true" ]]; then
-          if [[ "${#files[@]}" -ne 1 ]]; then
-            echo "::error::Release metadata requires exactly one release asset"
-            exit 1
-          fi
-          artifact="${files[0]}"
-          metadata="$RUNNER_TEMP/${PKG}.release.json"
           metadata_platform="${{ inputs.metadata_platform }}"
           metadata_platform_args=()
-          artifact_sha=$(sha256sum "$artifact" | awk '{print $1}')
           if [[ -n "$metadata_platform" ]]; then
             metadata_platform_args=(--platform "$metadata_platform")
           fi
-          python3 devinfra/ci/release_metadata.py \
-            --output "$metadata" \
-            --package "$PKG" \
-            --tag "$tag" \
-            --git-commit "$(git rev-parse HEAD)" \
-            --binary "$(basename "$artifact")" \
-            --sha256 "$artifact_sha" \
-            "${metadata_platform_args[@]}"
-          files+=("$metadata")
+          for artifact in "${files[@]}"; do
+            binary=$(basename "$artifact")
+            metadata="$RUNNER_TEMP/${binary}.release.json"
+            artifact_sha=$(sha256sum "$artifact" | awk '{print $1}')
+            python3 devinfra/ci/release_metadata.py \
+              --output "$metadata" \
+              --package "$PKG" \
+              --tag "$tag" \
+              --git-commit "$(git rev-parse HEAD)" \
+              --binary "$binary" \
+              --sha256 "$artifact_sha" \
+              "${metadata_platform_args[@]}"
+            files+=("$metadata")
+          done
         fi
 
         echo "$PKG: content changed, creating release $tag"
 
         gh release create "$tag" "${files[@]}" \
-          --title "$PKG (${tag#"${PKG}"-})" \
+          --title "$PKG (${tag##*/})" \
           --notes "$PKG release" \
           --target "$GITHUB_SHA" \
           --latest=false

@@ -7,7 +7,7 @@ rounded to whole millis on every write; the frontend divides by 1000 only
 for display.
 
 Day boundaries are Pacific time regardless of client timezone
-(see plans/credit_system_v2.md). Streak and daily-bonus state is
+(see README.md). Streak and daily-bonus state is
 **append-only**: once recorded for a day it is never revoked, even if the
 sessions that earned it are later edited or deleted.
 """
@@ -131,13 +131,12 @@ def pending_streak_days(state: CreditStateRow, day: datetime.date) -> int:
 
 def day_study_seconds(s: Session, username: str, day: datetime.date) -> int:
     start_ms, end_ms = pacific_day_bounds_ms(day)
-    return int(
-        s.scalar(
-            select(func.coalesce(func.sum(SessionRow.seconds), 0)).where(
-                SessionRow.user_id == username, SessionRow.ended_at_ms >= start_ms, SessionRow.ended_at_ms < end_ms
-            )
+    seconds = s.execute(
+        select(func.coalesce(func.sum(SessionRow.seconds), 0)).where(
+            SessionRow.user_id == username, SessionRow.ended_at_ms >= start_ms, SessionRow.ended_at_ms < end_ms
         )
-    )
+    ).scalar_one()
+    return int(seconds)
 
 
 @dataclass(frozen=True)

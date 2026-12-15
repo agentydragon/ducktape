@@ -1,58 +1,28 @@
 """Tests for ResponsesResult.from_sdk output-item parsing."""
 
+import json
 from typing import Any, cast
 
 import httpx2
 import pytest
 import pytest_bazel
 from openai import AsyncOpenAI
-from openai.types.responses import (
-    Response,
-    ResponseFunctionToolCall,
-    ResponseOutputMessage,
-    ResponseOutputText,
-    response_usage,
-)
+from openai.types.responses import Response, ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
 from openai.types.responses.response_reasoning_item import Content, ResponseReasoningItem
-from pydantic import ValidationError
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     InputTokensDetails,
     OutputTokensDetails,
     ReasoningContentItem,
     ReasoningItem,
     ReasoningOutputTextItem,
+    ResponsesModel,
+    ResponsesRequest,
     ResponsesResult,
     ResponseUsage,
 )
-
-
-def test_response_usage_serializes_reported_cache_write_tokens() -> None:
-    usage = ResponseUsage(
-        input_tokens=0,
-        output_tokens=1,
-        total_tokens=1,
-        input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
-        output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
-    )
-
-    response = Response(
-        id="resp_usage",
-        object="response",
-        created_at=0,
-        model="test-model",
-        status="completed",
-        output=[],
-        parallel_tool_calls=True,
-        tool_choice="auto",
-        tools=[],
-        usage=response_usage.ResponseUsage.model_validate(usage.model_dump()),
-    )
-
-    assert response.usage is not None
-    assert response.usage.input_tokens_details.cache_write_tokens == 0
 
 
 @pytest.mark.parametrize(
@@ -117,14 +87,6 @@ async def test_response_usage_preserves_reported_details(
     )
 
 
-def test_reasoning_content_item_stays_strict() -> None:
-    # ReasoningContentItem is OpenAI-standard "reasoning_text" only; the z.ai GLM
-    # "output_text" variant is a separate type, not a widening of this one.
-    with pytest.raises(ValidationError):
-        ReasoningContentItem.model_validate({"text": "x", "type": "output_text"})
-    assert ReasoningOutputTextItem(text="thinking").type == "output_text"
-
-
 def _glm_sdk_response() -> Response:
     """A Response shaped like glm-4.6's real output through the LiteLLM bridge:
     a reasoning item whose content is mislabeled "output_text", followed by the
@@ -175,25 +137,17 @@ def _glm_sdk_response() -> Response:
 def test_from_sdk_handles_glm_mislabeled_reasoning_with_separate_answer() -> None:
     result = ResponsesResult.from_sdk(_glm_sdk_response())
 
-    assert [type(item).__name__ for item in result.output] == [
-        "ReasoningItem",
-        "AssistantMessageOut",
-        "FunctionCallItem",
-    ]
-
-    reasoning = result.output[0]
+    reasoning, answer, call = result.output
     assert isinstance(reasoning, ReasoningItem)
     # GLM's "output_text" reasoning content becomes the distinct variant type,
     # leaving ReasoningContentItem untouched.
     assert reasoning.content == [ReasoningOutputTextItem(text="The user wants the total apples.")]
 
     # The real answer survives as a separate assistant message — not buried in reasoning.
-    answer = result.output[1]
-    assert isinstance(answer, AssistantMessageOut)
+    assert isinstance(answer, AssistantMessage)
     assert answer.content is not None
     assert answer.content[0].text == "The total is 11."
 
-    call = result.output[2]
     assert isinstance(call, FunctionCallItem)
     assert call.name == "multiply"
 
@@ -220,6 +174,46 @@ def test_from_sdk_keeps_standard_reasoning_text() -> None:
     reasoning = ResponsesResult.from_sdk(resp).output[0]
     assert isinstance(reasoning, ReasoningItem)
     assert reasoning.content == [ReasoningContentItem(text="standard cot")]
+
+
+async def test_response_adapter_sends_prepared_request_and_replays_annotated_answer() -> None:
+    captured: list[dict[str, Any]] = []
+    citation = {"type": "file_citation", "file_id": "file_1", "filename": "notes", "index": 0}
+    cited = {"type": "output_text", "text": "See notes.", "annotations": [citation]}
+    empty = {"type": "output_text", "text": "", "annotations": []}
+    message = {"type": "message", "role": "assistant", "id": "msg_1"}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        captured.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            json={
+                "id": "resp_prepared",
+                "object": "response",
+                "created_at": 1,
+                "model": "configured-model",
+                "output": [{**message, "content": [cited, empty], "status": "completed"}],
+            },
+        )
+
+    async with AsyncOpenAI(
+        base_url="http://test/v1",
+        api_key="sk-test",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    ) as client:
+        model = ResponsesModel(client=client, model="configured-model")
+        source = ResponsesRequest(input="hello", instructions="prepared instructions", max_output_tokens=7)
+        prepared = model.prepare(source)
+        source.instructions = "changed after preparation"
+        response = await model.sample(prepared)
+        followup = ResponsesRequest(input=[*response.output])
+        await model.sample(model.prepare(followup))
+
+    assert captured[0]["model"] == "configured-model"
+    assert captured[0]["instructions"] == "prepared instructions"
+    assert captured[0] == prepared.model_dump()
+    # Replay retains the ID and every part, omits output-only status and normalizes empty annotations.
+    assert captured[1]["input"] == [{**message, "content": [cited, {**empty, "annotations": None}]}]
 
 
 if __name__ == "__main__":

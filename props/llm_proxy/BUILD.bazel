@@ -7,15 +7,26 @@ load("//devinfra/python:defs.bzl", "py_library")
 load("//props:py_test.bzl", "py_test")
 
 py_library(
+    name = "database",
+    srcs = ["database.py"],
+    visibility = ["//props:__subpackages__"],
+    deps = [
+        "//props/db:async_database",
+        "@pypi//fastapi",
+    ],
+)
+
+py_library(
     name = "routes",
     srcs = ["routes.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
+        ":database",
         "//openai_utils:api_shape",
         "//openai_utils:model",
         "//props:config",
         "//props/backend:auth",
-        "//props/backend:deps",
+        "//props/db:async_database",
         "//props/db:models",
         "@pypi//fastapi",
         "@pypi//httpx",
@@ -30,9 +41,8 @@ py_library(
     deps = [
         ":routes",
         "//props:config",
-        "//props/db:config",
-        "//props/db:database",
-        "//util:logging",
+        "//props:data_plane",
+        "//props/db:async_database",
         "@pypi//fastapi",
     ],
 )
@@ -43,8 +53,35 @@ py_library(
     visibility = ["//props:__subpackages__"],
     deps = [
         ":app",
-        "@pypi//typer",
-        "@pypi//uvicorn",
+        "//props:data_plane",
+    ],
+)
+
+py_test(
+    name = "test_async_proxy",
+    size = "medium",
+    srcs = ["test_async_proxy.py"],
+    requires_docker = True,
+    deps = [
+        ":app",
+        ":routes",
+        "//:conftest",
+        "//props:config",
+        "//props:conftest",
+        "//props/core:agent_types",
+        "//props/db:async_database",
+        "//props/db:database",
+        "//props/db:models",
+        "//props/orchestration:agent_credentials",
+        "//props/testing:models",
+        "//props/testing/fixtures:db",
+        "//props/testing/fixtures:runs",
+        "//testing:postgres_fixtures",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
     ],
 )
 
@@ -53,14 +90,13 @@ py_test(
     srcs = ["test_app.py"],
     deps = [
         ":app",
-        ":cli",
         "//:conftest",
         "//props:config",
         "//props:conftest",
         "@pypi//fastapi",
         "@pypi//httpx",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//typer",
     ],
 )
 
@@ -75,11 +111,14 @@ py_test(
         ":routes",
         "//:conftest",
         "//props:conftest",
-        "//props/core:agent_types",
+        "//props/db:async_database",
         "//props/db:database",
         "//props/db:models",
-        "//props/testing:constants",
+        "//props/testing:examples",
+        "//props/testing:models",
+        "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
+        "//testing:postgres_fixtures",
         "@pypi//fastapi",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -97,17 +136,16 @@ py_test(
         "//openai_utils:api_shape",
         "//props:config",
         "//props:conftest",
+        "//props/db:async_database",
         "//props/db:database",
         "//props/db:models",
+        "//props/testing/fixtures:db",
+        "//testing:postgres_fixtures",
         "@pypi//fastapi",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
-
-# =============================================================================
-# OCI Image
-# =============================================================================
 
 # Container-specific binary using aspect_rules_py (py_image_layer requires it).
 aspect_py_binary(

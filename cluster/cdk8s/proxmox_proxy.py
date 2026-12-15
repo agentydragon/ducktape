@@ -5,29 +5,20 @@ from __future__ import annotations
 
 from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
+from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.flux import (
-    ConfigMapArgs,
-    Kustomization,
-    RenderedDirectory,
-    flux_kustomization,
-    flux_kustomization_depends_on,
-)
+from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.scripts import nebula_mesh
-from util.bazel.runfiles import get_required_path, own_repo_rlocation
 
 NAME = "proxmox-proxy"
 NAMESPACE = "proxmox-proxy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/proxmox-proxy"
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 _CONFIG_MAP_NAME = "proxmox-proxy-config"
 _PROXMOX_HOST = "atlas"
 _PROXMOX_UI_PORT = 8006
@@ -35,7 +26,7 @@ _PROXMOX_UI_PORT = 8006
 
 def config_map(mesh: nebula_mesh.Mesh) -> ConfigMapArgs:
     nginx_conf = (
-        get_required_path(own_repo_rlocation("cluster/cdk8s/proxmox-proxy.conf"))
+        (Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/proxmox-proxy.conf")
         .read_text()
         .replace("@PROXMOX_IP@", str(mesh.hosts[_PROXMOX_HOST].nebula_ip))
         .replace("@PROXMOX_PORT@", str(_PROXMOX_UI_PORT))
@@ -44,17 +35,10 @@ def config_map(mesh: nebula_mesh.Mesh) -> ConfigMapArgs:
     return ConfigMapArgs(name=_CONFIG_MAP_NAME, namespace=NAMESPACE, data={"nginx.conf": nginx_conf})
 
 
-def _tcp_probe(*, initial_delay_seconds: int, period_seconds: int) -> k8s.Probe:
-    return k8s.Probe(
-        tcp_socket=k8s.TcpSocketAction(port=k8s.IntOrString.from_number(SERVICE.pod_port)),
-        initial_delay_seconds=initial_delay_seconds,
-        period_seconds=period_seconds,
-    )
-
-
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
+    health = k8s.TcpSocketAction(port=k8s.IntOrString.from_number(SERVICE.pod_port))
     k8s.KubeDeployment(
         chart,
         "deployment",
@@ -73,7 +57,7 @@ def chart(app: App) -> Chart:
                         k8s.Container(
                             name="nginx",
                             image="docker.io/library/nginx:alpine",
-                            ports=[SERVICE.port.k8s_container_port()],
+                            ports=[SERVICE.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(
                                     name="config",
@@ -82,18 +66,11 @@ def chart(app: App) -> Chart:
                                     read_only=True,
                                 )
                             ],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("50m"),
-                                    "memory": k8s.Quantity.from_string("64Mi"),
-                                },
-                                limits={
-                                    "cpu": k8s.Quantity.from_string("200m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
+                            resources=container_resources(
+                                cpu="50m", memory="64Mi", cpu_limit="200m", memory_limit="128Mi"
                             ),
-                            liveness_probe=_tcp_probe(initial_delay_seconds=5, period_seconds=10),
-                            readiness_probe=_tcp_probe(initial_delay_seconds=2, period_seconds=5),
+                            liveness_probe=k8s.Probe(tcp_socket=health, initial_delay_seconds=5, period_seconds=10),
+                            readiness_probe=k8s.Probe(tcp_socket=health, initial_delay_seconds=2, period_seconds=5),
                         )
                     ],
                     volumes=[k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=_CONFIG_MAP_NAME))],
@@ -105,18 +82,6 @@ def chart(app: App) -> Chart:
         chart,
         "service",
         metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE),
-        spec=k8s.ServiceSpec(selector=SERVICE.pods.selector, ports=[SERVICE.port.k8s_service_port()]),
+        spec=k8s.ServiceSpec(selector=SERVICE.pods.selector, ports=[SERVICE.k8s_service_port()]),
     )
     return chart
-
-
-def proxmox_proxy(chart: Chart, directory: RenderedDirectory, kyverno: Kustomization) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        suspend=False,
-        timeout="5m",
-        # Kyverno's failurePolicy: Fail webhooks admit the Deployment.
-        depends_on=[flux_kustomization_depends_on(kyverno)],
-    )

@@ -1,22 +1,37 @@
 # Sandboxes
 
-The shared library for Sandbox requesters and readers: the integration app, Runner Gateway and
-Notification Service. Kubernetes holds all Sandbox state. The app submits desired state and operator
-grants; the Sandbox Controller reconciles them and owns Sandbox status. `SandboxReader`
-reads a Sandbox and its Pod; `SandboxInventory` also creates (idempotently, by a recorded create intent),
-guards `spec.running` patches by UID and resourceVersion, refuses resume with a retryable error while the
-controller is quiescing an incarnation, and starts deletion of a suspended Sandbox. On a resourceVersion
-conflict, resume and send-wake requests reread and re-evaluate current state; concurrent wake requests
-advance one `wakeGeneration`. `kubernetes_views` derives a Sandbox's phase from its status.
+[Sandbox records](api/types.go) live in the [Environments database](../environments/README.md).
+The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
+[exact Sandbox identities and execution accounts](../environments/internal/sandboxreader/reader.go)
+and serves the canonical `EnvironmentDescriptor` through get, list and watch.
+[Management RPCs](../environments/internal/service/management.go) provide template listing,
+idempotent creation and [guarded updates](../environments/internal/service/management/access.go)
+for suspension, deletion and policy changes.
+
+The Dispatcher reserves budget for automatic wake on send. Environments handles both automatic
+wake and explicit resume. See the [lifecycle guide](../environments/lifecycle/README.md) for the
+write path and [authority rules](../environments/lifecycle/SPEC.md#authority) for the distinct
+Identity, broker and operator grants. Despite its name, `spec.resumePolicy.allowOwnServiceAccount`
+opts the Sandbox's exact live Identity into automatic wake from idle suspension only.
 
 `status.operatingMode` is the controller's effective-mode report. It is absent until the controller
-first reconciles a new Sandbox, so readers expose a nullable mode and `Unspecified` phase instead of
+first reconciles a new Sandbox, so descriptors expose an unspecified mode and phase instead of
 deriving actual state from `spec.running`. Deletion requires an explicitly reported `Suspended` mode;
 send-triggered wake work stays queued without a wake deadline until a mode is reported.
 
 `status.idleSuspendBlockers` carries the live runner reasons that prevent autosuspension. Inventory
-readers project it as `Sandbox.autosuspend_blockers`; the integration app's `SandboxView` includes the
-same reasons and nullable Session IDs.
+readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers`, preserving reasons and
+nullable Session IDs.
 
-`testing/kubernetes.py` seeds a running Sandbox and its Pod (`SandboxCluster`) on an envtest API
-server for integration tests.
+`spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
+one covers every Sandbox holding it ([messages](../notification_service/docs/agents/messages.md)).
+
+Kubebuilder markers on [`SandboxTemplateSpec`](../environments/templatespec/types.go) shape
+`spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The
+[admission test](../environments/templatespec/test_template_admission.py) exercises the generated CEL
+rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay
+within the server's cost budget.
+
+For integration tests, [`SandboxCluster`](testing/kubernetes.py) seeds a running Sandbox in the
+Environments database and its Pod on an envtest API server.
+[Namespace helpers](testing/sandbox_namespace.py) provide shared Kubernetes fixture operations.

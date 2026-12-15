@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function createIsolation() {
+        STMT_LIST;
+      }
+      var { read: scopeDefaultRead, write: scopeDefaultWrite } = atom(null);
+      var ScopeContext = (0, scopeReact.createContext)({ scope: void 0, baseStore: void 0 });
+    bindings: [scopeDefaultRead, scopeDefaultWrite]

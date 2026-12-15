@@ -1,0 +1,10 @@
+# Upstream owner: packages/excalidraw/element/textWysiwyg.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getTransform = EXPR,
+        textWysiwyg = AST_CONTAINS_STRING("^ {1,"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getTransform
+        name: getTransform

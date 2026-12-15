@@ -1,35 +1,39 @@
-# bazel-diff — Merkle-hash based Bazel target diff.
-# https://github.com/Tinder/bazel-diff
-#
-# Distributed as a single fat JAR. Wraps it in a `bazel-diff` shell entry
-# that forwards to `java -jar`, so consumers can `bazel-diff generate-hashes …`
-# without knowing where the jar lives.
 {
   pkgs,
   lib,
 }:
 let
-  version = "47.0.0";
+  version = "81.1.0";
+  releases = {
+    x86_64-linux = {
+      arch = "amd64";
+      hash = "sha256-Sfz0VJEkDrQUUD9D/aZz/7MQsFBD2/UrYp+WuxpXFR4=";
+    };
+    aarch64-linux = {
+      arch = "arm64";
+      hash = "sha256-qvEveHL09rrhxZljZGUlILMl/FzZJ5mkLZDENIkJh9o=";
+    };
+  };
+  release = releases.${pkgs.stdenv.hostPlatform.system};
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "bazel-diff";
   inherit version;
   src = pkgs.fetchurl {
-    url = "https://github.com/Tinder/bazel-diff/releases/download/v${version}/bazel-diff_deploy.jar";
-    hash = "sha256-9liQo5R500IgJCORskeef4yJ4e4Sz6PRSqKMEBjNwhI=";
+    url = "https://github.com/Tinder/bazel-diff/releases/download/v${version}/bazel-diff-rust-linux-${release.arch}";
+    inherit (release) hash;
   };
   dontUnpack = true;
-  nativeBuildInputs = [ pkgs.makeWrapper ];
   installPhase = ''
-    install -Dm644 $src $out/share/java/bazel-diff.jar
-    makeWrapper ${pkgs.jre_headless}/bin/java $out/bin/bazel-diff \
-      --add-flags "-jar $out/share/java/bazel-diff.jar"
+    runHook preInstall
+    install -Dm755 "$src" "$out/bin/bazel-diff"
+    runHook postInstall
   '';
   meta = {
     description = "Merkle-hash based Bazel target diff (query, not cquery)";
     homepage = "https://github.com/Tinder/bazel-diff";
     license = lib.licenses.bsd3;
     mainProgram = "bazel-diff";
-    platforms = lib.platforms.linux;
+    platforms = builtins.attrNames releases;
   };
 }

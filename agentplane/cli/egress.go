@@ -1,29 +1,31 @@
-package main
+package cli
 
 import (
 	"context"
-	"net/http"
 
+	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func (a *app) egressCommand() *cobra.Command {
-	return group("egress", "Read this account's effective egress rules",
-		"Calls the Egress rules API (AGENTPLANE_EGRESS_URL, AGENTPLANE_EGRESS_CREDENTIAL).",
+	return invocation.Group("egress", "Read this account's effective egress rules",
+		"Calls the Egress rules API (AGENTPLANE_EGRESS_GRPC_URL, AGENTPLANE_EGRESS_GRPC_CREDENTIAL).",
 		&cobra.Command{
 			Use:   "rules",
 			Short: "Show the egress rules that apply to this account",
-			Long: `GET /v1/rules: the ServiceAccount the credential proves (subject), and the hosts, methods and paths its
+			Long: `EgressRules.GetRules: the ServiceAccount (subject) or Identity the credential proves, and the hosts, methods and paths its
 egress policies allow. A rule with a credential also says where to send its placeholder, which you must
 do yourself: the proxy swaps in the real value only where the placeholder is presented. Select a rule from
 the output, for example with jq; the proxy alone decides what matches a call.`,
 			Args: cobra.NoArgs,
-			RunE: a.command("EGRESS", func(ctx context.Context, svc *service, _ []string) error {
-				body, err := svc.do(ctx, request{method: http.MethodGet, path: "/v1/rules"})
+			RunE: invocation.GRPCCommand(a.Invocation, "EGRESS_GRPC", egressrulespb.NewEgressRulesClient, func(ctx context.Context, client egressrulespb.EgressRulesClient, _ []string) error {
+				response, err := client.GetRules(ctx, &egressrulespb.GetRulesRequest{})
 				if err != nil {
-					return err
+					return invocation.GRPCFailure(ctx, err)
 				}
-				return a.showOne(body, rulesText)
+				return invocation.ShowProto(a.Invocation, []*egressrulespb.GetRulesResponse{response}, rulesText, protojson.MarshalOptions{EmitUnpopulated: true})
 			}),
 		})
 }

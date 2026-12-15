@@ -1,24 +1,22 @@
-package main
+package cli
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"net"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -74,84 +72,14 @@ func actionsEnv(baseURL string) map[string]string {
 
 func notificationsEnv(baseURL string) map[string]string {
 	return map[string]string{
-		"AGENTPLANE_NOTIFICATIONS_URL":        baseURL,
-		"AGENTPLANE_NOTIFICATIONS_CREDENTIAL": testCredential,
-		"AGENTPLANE_DESTINATION":              testDestination,
+		"AGENTPLANE_NOTIFICATIONS_GRPC_URL":        baseURL,
+		"AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL": testCredential,
+		"AGENTPLANE_SESSION_ID":                    "test-session",
 	}
 }
 
 func egressEnv(baseURL string) map[string]string {
-	return map[string]string{"AGENTPLANE_EGRESS_URL": baseURL, "AGENTPLANE_EGRESS_CREDENTIAL": testCredential}
-}
-
-const testDestination = `{"destination_ref": {"namespace": "test-ns", "name": "test-sandbox", "uid": "test-uid"}, "session_id": "test-session"}`
-
-// seen is a request a fake service received.
-type seen struct {
-	method, path  string
-	query         url.Values
-	body          []byte
-	authorization string
-}
-
-// fake is a service that records what it was asked and answers with handler.
-type fake struct {
-	*httptest.Server
-	mu   sync.Mutex
-	seen []seen
-}
-
-func newFake(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, s seen)) *fake {
-	t.Helper()
-	f := &fake{}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("reading request body: %v", err)
-		}
-		s := seen{r.Method, r.URL.Path, r.URL.Query(), body, r.Header.Get("Authorization")}
-		f.mu.Lock()
-		f.seen = append(f.seen, s)
-		f.mu.Unlock()
-		handler(w, r, s)
-	}))
-	t.Cleanup(f.Close)
-	return f
-}
-
-func (f *fake) all() []seen {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.seen)
-}
-
-// requests are the recorded requests with this method.
-func (f *fake) requests(method string) []seen {
-	var matching []seen
-	for _, s := range f.all() {
-		if s.method == method {
-			matching = append(matching, s)
-		}
-	}
-	return matching
-}
-
-func (f *fake) count() int {
-	return len(f.all())
-}
-
-func reply(w http.ResponseWriter, status int, body string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, body)
-}
-
-// drop ends the connection without answering: the request arrived and the response is lost.
-func drop(w http.ResponseWriter) {
-	connection, _, err := w.(http.Hijacker).Hijack()
-	if err == nil {
-		_ = connection.Close()
-	}
+	return map[string]string{"AGENTPLANE_EGRESS_GRPC_URL": baseURL, "AGENTPLANE_EGRESS_GRPC_CREDENTIAL": testCredential}
 }
 
 func decodeObject(t *testing.T, text string) map[string]any {
@@ -164,10 +92,10 @@ func decodeObject(t *testing.T, text string) map[string]any {
 }
 
 // errorOf is the error envelope on the last line of stderr.
-func errorOf(t *testing.T, stderr string) apiError {
+func errorOf(t *testing.T, stderr string) invocation.APIError {
 	t.Helper()
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	var parsed envelope
+	var parsed invocation.Envelope
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &parsed); err != nil {
 		t.Fatalf("stderr does not end in an error envelope: %q: %v", stderr, err)
 	}
@@ -185,6 +113,51 @@ func jsonLines(t *testing.T, stdout string) []map[string]any {
 	return objects
 }
 
+// unaryLog captures requests before dispatch, including calls that return errors.
+// Never block the handler waiting for a test to drain a request channel.
+type unaryLog struct {
+	mu       sync.Mutex
+	requests []proto.Message
+	headers  []string
+}
+
+func (l *unaryLog) newServer() *grpc.Server {
+	return grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		l.mu.Lock()
+		l.requests = append(l.requests, req.(proto.Message))
+		l.headers = append(l.headers, metadata.ValueFromIncomingContext(ctx, "authorization")...)
+		l.mu.Unlock()
+		return handler(ctx, req)
+	}))
+}
+
+func (l *unaryLog) authorization() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.headers)
+}
+
+func received[T proto.Message](l *unaryLog) []T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var matching []T
+	for _, call := range l.requests {
+		if request, ok := call.(T); ok {
+			matching = append(matching, request)
+		}
+	}
+	return matching
+}
+
+func onlyRequest[T proto.Message](t *testing.T, l *unaryLog) T {
+	t.Helper()
+	requests := received[T](l)
+	if len(requests) != 1 {
+		t.Fatalf("got %d requests of type %T, want one", len(requests), *new(T))
+	}
+	return requests[0]
+}
+
 type actionCallRecord struct {
 	method        string
 	authorization []string
@@ -197,7 +170,6 @@ type actionFake struct {
 
 	listGroups    func(context.Context, *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error)
 	getAction     func(context.Context, *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error)
-	getPolicy     func(context.Context, *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error)
 	submit        func(context.Context, *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error)
 	listRequests  func(context.Context, *action_servicepb.ListActionRequestsRequest) (*action_servicepb.ListActionRequestsResponse, error)
 	getRequest    func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error)
@@ -211,19 +183,11 @@ func newActionFake(t *testing.T) (*actionFake, string) {
 	for _, variable := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
 		t.Setenv(variable, "")
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer()
 	fake := &actionFake{}
 	action_servicepb.RegisterActionServiceServer(server, fake)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		_ = listener.Close()
-	})
-	return fake, "http://" + listener.Addr().String()
+	address := grpcserver.Serve(t, server)
+	return fake, "http://" + address
 }
 
 func (s *actionFake) record(ctx context.Context, method string) {
@@ -265,11 +229,8 @@ func (s *actionFake) GetAction(ctx context.Context, request *action_servicepb.Ge
 	return nil, status.Error(codes.NotFound, "Action not found")
 }
 
-func (s *actionFake) GetActionPolicy(ctx context.Context, request *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
+func (s *actionFake) GetActionPolicy(ctx context.Context, _ *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
 	s.record(ctx, "GetActionPolicy")
-	if s.getPolicy != nil {
-		return s.getPolicy(ctx, request)
-	}
 	return &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{}}, nil
 }
 

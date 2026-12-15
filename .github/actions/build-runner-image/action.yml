@@ -16,7 +16,7 @@ runs:
   steps:
     - uses: ./.github/actions/setup-nix-devtools
       with:
-        package: runner-image-tools
+        installables: ".#runner-image-tools"
 
     - uses: docker/login-action@v4
       with:
@@ -30,7 +30,7 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
       run: |
-        python3 devinfra/ci/nix_runner_image.py build \
+        python3 devinfra/buildbuddy/images/runner/build.py build \
           --work-dir "$RUNNER_TEMP/runner-image" --image "$IMAGE" \
           --github-output "$GITHUB_OUTPUT" --check-reproducible
 
@@ -44,9 +44,19 @@ runs:
           -e USE_BAZEL_VERSION="$(cat .bazelversion)" \
           buildbuddy-remote-runner:latest -euxo pipefail -c '
             command -v bb bazelisk bazel-diff
+            command -v heaptrack heaptrack_print
             bb version
             bazelisk version
             bazel-diff --help
+            heaptrack --version
+            ldd /usr/lib/heaptrack/libheaptrack_preload.so | grep -F "libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6"
+            timeout 30s heaptrack --raw --output /tmp/heaptrack-smoke \
+              /usr/bin/python3 -c "import os; assert os.readlink(\"/proc/self/exe\") == \"/usr/bin/python3.12\"; x = bytearray(4 * 1024 * 1024)"
+            gzip -dc /tmp/heaptrack-smoke.raw.gz | /usr/lib/heaptrack/libexec/heaptrack_interpret 2> /tmp/heaptrack-stats.txt \
+              | gzip -c > /tmp/heaptrack-smoke.gz
+            heaptrack_print -f /tmp/heaptrack-smoke.gz > /tmp/heaptrack-smoke.txt
+            grep -E "^[[:space:]]*allocations:[[:space:]]*[1-9][0-9]*" /tmp/heaptrack-stats.txt
+            grep -F "in /usr/bin/python3.12" /tmp/heaptrack-smoke.txt > /dev/null
             git --version
             python3 -c "import json, subprocess, urllib.request"
             test -x /usr/bin/dockerd.real

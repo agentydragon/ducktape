@@ -104,7 +104,7 @@ trees; the country packages define entities, variables, parameters, and data.
 
 Augur draws the same boundaries: core code in this repo, jurisdiction rules as
 data, deployment-specific and private data in downstream repos (README
-§ Planning boundary), and inspectable `Trace` output (books, journal, events,
+§ Public/private boundary), and inspectable `Trace` output (books, journal, events,
 receipts).
 
 ### Tax-Calculator and PSL
@@ -224,11 +224,9 @@ identity on paths or results.
    `x/models/` into core using SR 11-7's list: intended use, limitations,
    holdout and rolling-origin scores (`fit/metrics.py`), stressed conditions,
    and sensitivity of household outcomes to the major assumptions.
-5. **Consistent fit provenance.** `vecm` and `state_space` put digests of their
-   evidence and fit into `provenance`; `structural_macro` records only a note.
-   Every fitted provider should record which evidence and fit artifact it
-   sampled from, kept descriptive per the `SampledExogenousBundle.provenance`
-   contract.
+5. **Fit input notes.** The operator who runs a fit can save input notes beside
+   the run record. Fitted artifacts keep model identity and runtime inputs
+   needed for sampling, while training-source notes remain with the operator.
 
 ## Considered and Rejected
 
@@ -261,13 +259,3 @@ These follow naturally from the prior art and were rejected; the reasons are in
   simulator; exogenous paths flow one way.
 - Do not add core options for agreements between actors. An agreement is a
   tracked counterparty or contract (`Biller`, `Mortgage`).
-
-## Source Categories Covered
-
-- Quant/risk architecture: QuantLib and ORE.
-- Tax-benefit/rule microsimulation: OpenFisca and PolicyEngine.
-- Public tax microsimulation: Tax-Calculator/Policy Simulation Library.
-- Dynamic microsimulation literature: International Journal of Microsimulation
-  survey and challenge papers.
-- General simulation frameworks: Mesa and SimPy.
-- Model and risk-data governance: SR 11-7 and BCBS 239.

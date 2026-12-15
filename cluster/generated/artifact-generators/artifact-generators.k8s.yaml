@@ -11,6 +11,11 @@ spec:
       name: agentplane-staging
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/agentplane-staging/gaffer-private-archive/**"
+          to: "@artifact/cluster/generated/agentplane-staging/gaffer-private-archive/"
+      name: gaffer-private-archive
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/agentplane-staging-delivery/**"
           to: "@artifact/cluster/generated/agentplane-staging-delivery/"
         - from: "@repo/cluster/k8s/agentplane-staging/image-pins/**"
@@ -26,6 +31,21 @@ spec:
         - from: "@repo/cluster/k8s/monitoring/**"
           to: "@artifact/cluster/k8s/monitoring/"
       name: monitoring-stack
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/k8s/buildbuddy-executor/**"
+          to: "@artifact/cluster/k8s/buildbuddy-executor/"
+      name: buildbuddy-executor
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/k8s/buildbuddy-kvm-worker/**"
+          to: "@artifact/cluster/k8s/buildbuddy-kvm-worker/"
+      name: buildbuddy-kvm-worker
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/buildbuddy-kvm-worker-autoscaler/**"
+          to: "@artifact/cluster/generated/buildbuddy-kvm-worker-autoscaler/"
+      name: buildbuddy-kvm-worker-autoscaler
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/ntfy/**"
@@ -46,16 +66,6 @@ spec:
         - from: "@repo/cluster/generated/authentik/tf/**"
           to: "@artifact/cluster/generated/authentik/tf/"
       name: authentik-tf
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/authentik/tf/crossplane-sso-providers/**"
-          to: "@artifact/cluster/generated/authentik/tf/crossplane-sso-providers/"
-      name: crossplane-sso-providers
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/authentik/tf/crossplane-agent-machine-access/**"
-          to: "@artifact/cluster/generated/authentik/tf/crossplane-agent-machine-access/"
-      name: crossplane-agent-machine-access
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/cert-manager/app/**"
@@ -113,39 +123,34 @@ spec:
       name: forgejo
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/dependencies/**"
-          to: "@artifact/cluster/generated/gitlab-spike/dependencies/"
-      name: gitlab-spike-dependencies
+        - from: "@repo/cluster/generated/gitlab/dependencies/**"
+          to: "@artifact/cluster/generated/gitlab/dependencies/"
+      name: gitlab-dependencies
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/app/**"
-          to: "@artifact/cluster/generated/gitlab-spike/app/"
-      name: gitlab-spike
+        - from: "@repo/cluster/generated/gitlab/app/**"
+          to: "@artifact/cluster/generated/gitlab/app/"
+      name: gitlab
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/bootstrap/**"
-          to: "@artifact/cluster/generated/gitlab-spike/bootstrap/"
-      name: gitlab-spike-bootstrap
+        - from: "@repo/cluster/generated/gitlab/bootstrap/**"
+          to: "@artifact/cluster/generated/gitlab/bootstrap/"
+      name: gitlab-bootstrap
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/gitops/**"
-          to: "@artifact/cluster/generated/gitlab-spike/gitops/"
-      name: gitlab-spike-gitops
+        - from: "@repo/cluster/generated/gitlab/gitops/**"
+          to: "@artifact/cluster/generated/gitlab/gitops/"
+      name: gitlab-gitops
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/integrations/**"
-          to: "@artifact/cluster/generated/gitlab-spike/integrations/"
-      name: gitlab-spike-integrations
+        - from: "@repo/cluster/generated/gitlab/integrations/**"
+          to: "@artifact/cluster/generated/gitlab/integrations/"
+      name: gitlab-integrations
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/forgejo-images/**"
           to: "@artifact/cluster/k8s/forgejo-images/"
       name: forgejo-images
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/k8s/forgejo-images/crossplane-forgejo-images/**"
-          to: "@artifact/cluster/k8s/forgejo-images/crossplane-forgejo-images/"
-      name: crossplane-forgejo-images
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/gateway/**"
@@ -168,9 +173,23 @@ spec:
       name: litellm-crossplane-keys
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/litellm/buildbuddy-sync/**"
-          to: "@artifact/cluster/k8s/litellm/buildbuddy-sync/"
-      name: litellm-buildbuddy-sync
+        - from: "@repo/cluster/generated/crossplane-provider-buildbuddy/**"
+          to: "@artifact/cluster/generated/crossplane-provider-buildbuddy/"
+        - from: "@repo/cluster/k8s/crossplane-provider-buildbuddy-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-buildbuddy-image-pins/"
+      name: crossplane-provider-buildbuddy
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-agentplane/**"
+          to: "@artifact/cluster/generated/crossplane-provider-agentplane/"
+        - from: "@repo/cluster/k8s/crossplane-provider-agentplane-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-agentplane-image-pins/"
+      name: crossplane-provider-agentplane
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/litellm-buildbuddy-crossplane/**"
+          to: "@artifact/cluster/generated/litellm-buildbuddy-crossplane/"
+      name: litellm-buildbuddy-crossplane
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/reflector/**"
@@ -190,9 +209,12 @@ spec:
     - copy:
         - from: "@repo/cluster/generated/tofu-controller/**"
           to: "@artifact/cluster/generated/tofu-controller/"
-        - from: "@repo/cluster/k8s/tofu-controller-image-pins/**"
-          to: "@artifact/cluster/k8s/tofu-controller-image-pins/"
       name: tofu-controller
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/tofu-controller-vpa/**"
+          to: "@artifact/cluster/generated/tofu-controller-vpa/"
+      name: tofu-controller-vpa
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/tofu-state/**"
@@ -213,11 +235,6 @@ spec:
         - from: "@repo/cluster/generated/kyverno/policies/**"
           to: "@artifact/cluster/generated/kyverno/policies/"
       name: kyverno-policies
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/agentplane/crds/manifests/**"
-          to: "@artifact/agentplane/crds/manifests/"
-      name: agentplane-crds
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/monitoring/namespace/**"
@@ -268,11 +285,6 @@ spec:
         - from: "@repo/cluster/generated/monitoring/grafana-instance/**"
           to: "@artifact/cluster/generated/monitoring/grafana-instance/"
       name: grafana-instance
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/k8s/agents/haku-egress-proxy/**"
-          to: "@artifact/cluster/k8s/agents/haku-egress-proxy/"
-      name: haku-egress-proxy
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/haku/rbac/**"
@@ -401,9 +413,25 @@ spec:
       name: plaid-mcp
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/roaming-node-controller/**"
+          to: "@artifact/cluster/generated/roaming-node-controller/"
+        - from: "@repo/cluster/k8s/roaming-node-controller-image-pins/**"
+          to: "@artifact/cluster/k8s/roaming-node-controller-image-pins/"
+      name: roaming-node-controller
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/agents/public-coder-agent/access/**"
           to: "@artifact/cluster/generated/agents/public-coder-agent/access/"
       name: public-coder-agent-access
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/ai-session-archive/**"
+          to: "@artifact/cluster/generated/ai-session-archive/"
+        - from: "@repo/cluster/k8s/ai-session-archive-image-pins/**"
+          to: "@artifact/cluster/k8s/ai-session-archive-image-pins/"
+        - from: "@repo/secrets/shared/session-backup.yaml"
+          to: "@artifact/cluster/generated/ai-session-archive/session-backup.sops.yaml"
+      name: ai-session-archive
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/session-backup/**"
@@ -433,11 +461,6 @@ spec:
       name: agent-shared-rbac
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/agents/shared-secrets/**"
-          to: "@artifact/cluster/k8s/agents/shared-secrets/"
-      name: agent-shared-secrets
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/aiquota/**"
           to: "@artifact/cluster/k8s/aiquota/"
       name: aiquota
@@ -446,6 +469,13 @@ spec:
         - from: "@repo/cluster/generated/grafana/**"
           to: "@artifact/cluster/generated/grafana/"
       name: clickhouse-grafana
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/attendant/**"
+          to: "@artifact/cluster/generated/attendant/"
+        - from: "@repo/cluster/k8s/attendant-image-pins/**"
+          to: "@artifact/cluster/k8s/attendant-image-pins/"
+      name: attendant
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/atuin/**"
@@ -468,6 +498,18 @@ spec:
         - from: "@repo/cluster/k8s/claude-session-sync-image-pins/**"
           to: "@artifact/cluster/k8s/claude-session-sync-image-pins/"
       name: claude-session-sync
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/platform-sessions/**"
+          to: "@artifact/cluster/generated/platform-sessions/"
+      name: platform-sessions
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/platform-sessions-remote/**"
+          to: "@artifact/cluster/generated/platform-sessions-remote/"
+        - from: "@repo/cluster/k8s/platform-sessions-remote-image-pins/**"
+          to: "@artifact/cluster/k8s/platform-sessions-remote-image-pins/"
+      name: platform-sessions-remote
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/cli-proxy-api/**"
@@ -530,6 +572,16 @@ spec:
       name: flux-webhook
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/cdviz/database/**"
+          to: "@artifact/cluster/generated/cdviz/database/"
+      name: cdviz-database
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/cdviz/app/**"
+          to: "@artifact/cluster/generated/cdviz/app/"
+      name: cdviz
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/forgejo/gitops/**"
           to: "@artifact/cluster/generated/forgejo/gitops/"
       name: forgejo-gitops
@@ -550,29 +602,9 @@ spec:
       name: gatus
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/github-api-proxy/**"
-          to: "@artifact/cluster/k8s/github-api-proxy/"
-      name: github-api-proxy
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/github-tf/**"
           to: "@artifact/cluster/generated/github-tf/"
       name: github-tf
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/github-tf/crossplane-github-branch-protection/**"
-          to: "@artifact/cluster/generated/github-tf/crossplane-github-branch-protection/"
-      name: crossplane-github-branch-protection
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/github-tf/crossplane-github-secrets-sync/**"
-          to: "@artifact/cluster/generated/github-tf/crossplane-github-secrets-sync/"
-      name: crossplane-github-secrets-sync
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/github-tf/crossplane-flux-webhook-token/**"
-          to: "@artifact/cluster/generated/github-tf/crossplane-flux-webhook-token/"
-      name: crossplane-flux-webhook-token
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/github-exporter/**"
@@ -634,11 +666,6 @@ spec:
       name: haku-mailbox
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/haku/forgejo-tea/**"
-          to: "@artifact/cluster/k8s/haku/forgejo-tea/"
-      name: haku-forgejo-tea
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/haku/ui-image-webhook/**"
           to: "@artifact/cluster/generated/haku/ui-image-webhook/"
       name: haku-ui-image-webhook
@@ -654,9 +681,14 @@ spec:
       name: haku-workspaces-app
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/haku-ci/**"
-          to: "@artifact/cluster/generated/haku-ci/"
-      name: haku-ci
+        - from: "@repo/cluster/k8s/host-firewall/**"
+          to: "@artifact/cluster/k8s/host-firewall/"
+      name: host-firewall
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/haku-gitlab-ci/**"
+          to: "@artifact/cluster/generated/haku-gitlab-ci/"
+      name: haku-gitlab-ci
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/generated/headlamp/**"
@@ -692,6 +724,11 @@ spec:
         - from: "@repo/cluster/generated/kubevirt/operator/**"
           to: "@artifact/cluster/generated/kubevirt/operator/"
       name: kubevirt-operator
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/kubevirt/vpa/**"
+          to: "@artifact/cluster/generated/kubevirt/vpa/"
+      name: kubevirt-cdi-vpa
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/langfuse/**"
@@ -771,8 +808,15 @@ spec:
       name: oci-cache
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/tabbyapi-checkpoints/**"
+          to: "@artifact/cluster/generated/tabbyapi-checkpoints/"
+      name: tabbyapi-checkpoints
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/ollama/**"
           to: "@artifact/cluster/generated/ollama/"
+        - from: "@repo/cluster/k8s/ollama/image-pins/**"
+          to: "@artifact/cluster/k8s/ollama/image-pins/"
       name: ollama-app
       originRevision: "@repo"
     - copy:
@@ -828,6 +872,11 @@ spec:
       name: study-casino
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/study-casino-vpa/**"
+          to: "@artifact/cluster/generated/study-casino-vpa/"
+      name: study-casino-vpa
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/talos-cloud-controller-manager/**"
           to: "@artifact/cluster/generated/talos-cloud-controller-manager/"
       name: talos-cloud-controller-manager
@@ -848,6 +897,16 @@ spec:
       name: vpa
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/flux-system-vpa/**"
+          to: "@artifact/cluster/generated/flux-system-vpa/"
+      name: flux-system-vpa
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/agentplane-staging/vpa/**"
+          to: "@artifact/cluster/generated/agentplane-staging/vpa/"
+      name: agentplane-staging-vpa
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/website/**"
           to: "@artifact/cluster/generated/website/"
         - from: "@repo/cluster/k8s/website-image-pins/**"
@@ -858,16 +917,6 @@ spec:
         - from: "@repo/tf/gitops/home-switch/**"
           to: "@artifact/tf/gitops/home-switch/"
       name: tf-gitops-home-switch
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/tf/gitops/gitlab-spike/**"
-          to: "@artifact/tf/gitops/gitlab-spike/"
-      name: tf-gitops-gitlab-spike
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/tf/gitops/litellm-buildbuddy-sync/**"
-          to: "@artifact/tf/gitops/litellm-buildbuddy-sync/"
-      name: tf-gitops-litellm-buildbuddy-sync
       originRevision: "@repo"
   sources:
     - alias: repo

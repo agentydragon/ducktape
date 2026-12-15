@@ -2,24 +2,23 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import ItemsView, Iterable, Iterator, Mapping, ValuesView
-from typing import Any, cast, overload
+from typing import Any, Self
 
-from tana.domain.constants import LANGUAGE_KEY_ID, MIN_TUPLE_CHILDREN, SUPERTAG_KEY_ID
-from tana.domain.nodes import DOC_CLASS, BaseNode, CodeBlockNode, TupleNode, UnknownNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
+from tana.domain.system_nodes import LANGUAGE_KEY_ID, SUPERTAG_KEY_ID
 from tana.domain.types import NodeId
 from tana.graph.wrappers import is_wrapper
 
 
-class TanaGraph(Mapping[NodeId, BaseNode]):
+class TanaGraph(Mapping[NodeId, Node]):
     """In-memory graph representing a Tana workspace export."""
 
-    def __init__(self, nodes: Mapping[NodeId, BaseNode]):
-        self._nodes: dict[NodeId, BaseNode] = dict(nodes)
+    def __init__(self, nodes: Iterable[Node]):
+        self._nodes = {node.id: node for node in nodes}
         self._supertag_index: dict[NodeId, list[str]] = {}
         self._build_supertag_index()
 
-    # Mapping interface -----------------------------------------------------
-    def __getitem__(self, node_id: NodeId) -> BaseNode:
+    def __getitem__(self, node_id: NodeId) -> Node:
         return self._nodes[node_id]
 
     def __iter__(self) -> Iterator[NodeId]:
@@ -28,28 +27,15 @@ class TanaGraph(Mapping[NodeId, BaseNode]):
     def __len__(self) -> int:
         return len(self._nodes)
 
-    # Convenience helpers ---------------------------------------------------
-    @overload
-    def get(self, node_id: NodeId, /) -> BaseNode | None: ...
-
-    @overload
-    def get(self, node_id: NodeId, /, default: BaseNode) -> BaseNode: ...
-
-    @overload
-    def get[T](self, node_id: NodeId, /, default: T) -> BaseNode | T: ...
-
-    def get[T](self, node_id: NodeId, /, default: BaseNode | T | None = None) -> BaseNode | T | None:
-        return self._nodes.get(node_id, default)
-
-    def values(self) -> ValuesView[BaseNode]:
+    def values(self) -> ValuesView[Node]:
         return self._nodes.values()
 
-    def items(self) -> ItemsView[NodeId, BaseNode]:
+    def items(self) -> ItemsView[NodeId, Node]:
         return self._nodes.items()
 
-    def child_nodes(self, node: BaseNode) -> list[BaseNode]:
+    def child_nodes(self, node: Node) -> list[Node]:
         """Return child nodes for a given node."""
-        return [self._nodes[cid] for cid in node.children if cid in self._nodes]
+        return [child for child_id in node.children if (child := self.get(child_id)) is not None]
 
     def get_supertags(self, node_id: NodeId) -> list[str]:
         return self._supertag_index.get(node_id, [])
@@ -57,33 +43,24 @@ class TanaGraph(Mapping[NodeId, BaseNode]):
     def has_supertag(self, node_id: NodeId, tag: str) -> bool:
         return tag in self._supertag_index.get(node_id, [])
 
-    def get_language(self, node: CodeBlockNode) -> str:
+    def get_language(self, node: Node) -> str:
         """Extract programming language from a code block node."""
         for child in self.child_nodes(node):
-            if isinstance(child, TupleNode) and len(child.children) >= 2:
+            if child.is_tuple and len(child.children) >= MIN_TUPLE_CHILDREN:
                 key_id = child.children[0]
                 if key_id == LANGUAGE_KEY_ID:
                     val_nodes = self.child_nodes(child)
-                    if len(val_nodes) >= 2 and isinstance(val_nodes[1], BaseNode) and val_nodes[1].name:
+                    if len(val_nodes) >= 2 and val_nodes[1].name:
                         return val_nodes[1].name
                     return ""
         return ""
 
-    # Construction ----------------------------------------------------------
     @classmethod
-    def from_documents(cls, documents: Iterable[dict[str, Any]]) -> TanaGraph:
+    def from_documents(cls, documents: Iterable[dict[str, Any]]) -> Self:
         """Build a graph from raw JSON documents."""
 
-        def _make_node(raw: dict[str, Any]) -> BaseNode:
-            doc_type = raw.get("props", {}).get("_docType")
-            node_model = DOC_CLASS.get(doc_type, UnknownNode)
-            # All DOC_CLASS values are BaseNode subclasses; model_validate returns the specific type
-            return cast(BaseNode, node_model.model_validate(raw))
+        return cls(map(Node.model_validate, documents))
 
-        mapping = {NodeId(str(doc["id"])): _make_node(doc) for doc in documents}
-        return cls(mapping)
-
-    # Internal --------------------------------------------------------------
     def _build_supertag_index(self) -> None:
         idx: defaultdict[NodeId, list[str]] = defaultdict(list)
 
@@ -94,7 +71,7 @@ class TanaGraph(Mapping[NodeId, BaseNode]):
 
         for node in self._nodes.values():
             if not (
-                isinstance(node, TupleNode)
+                node.is_tuple
                 and len(node.children) >= MIN_TUPLE_CHILDREN
                 and node.props.owner_id
                 and (key_node := self.get(node.children[0]))

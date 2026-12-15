@@ -2,17 +2,12 @@
 
 Calculates an Indoor Air Quality Index (IAQI) from multiple air quality sensors. IAQI ranges from 0-100, where 100 is excellent air and 0 is severely polluted.
 
-## Features
-
-- **Overall IAQI calculation**: Combines multiple air quality sensors into a single 0-100 index
-- **Individual component tracking**: Exposes IAQI value for each pollutant separately
-- **Bottleneck identification**: Identifies which pollutants are causing poor air quality
-- **Human-readable descriptions**: Easy-to-understand descriptions of air quality issues
-- **Raw value tracking**: Stores raw sensor values for context
+Uses the [Atmotube IAQI method](https://atmotube.com/atmocube-support/indoor-air-quality-index-iaqi): each pollutant is linearly interpolated between local breakpoints, and the aggregate is the lowest subindex. The local pollutant keys, units, and breakpoints are defined in [`sensor.py`](custom_components/indoor_aqi/sensor.py).
 
 ## Installation
 
-1. Copy `custom_components/indoor_aqi` directory to your Home Assistant configuration
+1. Copy `custom_components/indoor_aqi` to `<config>/custom_components/indoor_aqi`, where
+   `<config>` is your Home Assistant configuration directory.
 2. Add to your `configuration.yaml`:
 
    ```yaml
@@ -37,85 +32,18 @@ Calculates an Indoor Air Quality Index (IAQI) from multiple air quality sensors.
 
 3. Restart Home Assistant.
 
-`dashboard_examples.yaml` has examples of how to display IAQI in dashboards.
+The `indoor_aqi` block at the top of the [retained room package](../packages/rai/sensors.yaml)
+records the legacy monitor ID and sensor mappings. Copy just that block to reproduce the
+room monitor on a compatible instance. Each monitor can override the top-level `stale_time`.
 
-### Configuration
-
-| Option       | Description                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------------- |
-| `monitors`   | List of monitor configurations - each "monitor" is 1 set of sensors aggregated into an IAQI |
-| `name`       | Display name for the aggregated IAQI sensor                                                 |
-| `unique_id`  | Unique identifier for the aggregated IAQI sensor (optional but recommended)                 |
-| `sensors`    | Map of pollutant type to entity_id of sensors that are aggregated into IAQI                 |
-| `stale_time` | How long before sensor readings are considered stale (optional, default: 3600s)             |
-
-### Supported Pollutant Types
-
-|------|-------------|
-| `co2` | Carbon Dioxide |
-| `voc` | Volatile Organic Compounds |
-| `pm1` | Particulate Matter 1μm |
-| `pm10` | Particulate Matter 10μm |
-| `pm25` | Particulate Matter 2.5μm |
-| `nox` | Nitrogen Oxides |
-| `co` | Carbon Monoxide |
-| `o3` | Ozone |
-| `ch2o` | Formaldehyde |
-
-## How it Works
-
-IAQI is calculated using the approach described by [Atmotube](https://atmotube.com/atmocube-support/indoor-air-quality-index-iaqi):
-
-For each pollutant, calculate a sub-index from 0-100 by linear interpolation between defined breakpoints
-Overall IAQI is the minimum (worst) of all sub-indices.
-Highlighted "bottleneck" pollutants are those with IAQI component values close to the minimum.
-
-## Attributes
-
-The sensor exposes the following attributes:
-
-| Attribute           | Description                                                               |
-| ------------------- | ------------------------------------------------------------------------- |
-| `level`             | Text description of air quality level                                     |
-| `color`             | Color representing the quality level (green, yellow, orange, red, purple) |
-| `bottlenecks`       | List of pollutants causing poor air quality (worst first)                 |
-| `bottleneck_string` | Human-readable description of bottlenecks with values and units           |
-| `iaqi_[pollutant]`  | Individual IAQI value for each pollutant                                  |
-| `raw_[pollutant]`   | Raw sensor value for each pollutant                                       |
-| `subindex_count`    | Number of valid pollutant readings                                        |
-| `sensor_errors`     | List of any sensor errors encountered                                     |
+[`dashboard_examples.yaml`](dashboard_examples.yaml) shows dashboard use, including `bottleneck_string` (components within 5 points of the minimum, with values and units) and per-pollutant `iaqi_*` attributes; [`sensor.py`](custom_components/indoor_aqi/sensor.py) owns the complete emitted attribute set.
 
 ## Development & Testing
 
-### Test Setup with pytest_homeassistant_custom_component
+The Home Assistant pytest plugin installs a `custom_components` namespace rooted in its own
+test configuration. The [fixture](custom_components/indoor_aqi/conftest.py) adds the integration
+directory from this checkout so Home Assistant can discover `indoor_aqi` under Bazel.
 
-The tests use `pytest_homeassistant_custom_component` for Home Assistant fixtures (`hass`, `enable_custom_integrations`, etc.). Running these tests under Bazel requires two workarounds in `conftest.py`:
-
-**1. Custom component discovery path**
-
-The plugin includes its own `custom_components` namespace package. When it loads, `custom_components.__path__` only points to the plugin's `testing_config/custom_components/` directory. HA's loader uses this path to discover integrations, so without intervention, it can't find `indoor_aqi`.
-
-Fix: The `auto_enable_custom_integrations` fixture adds our `custom_components` directory to `custom_components.__path__`:
-
-```python
-cc_path = str(config_dir / "custom_components")
-if cc_path not in custom_components.__path__:
-    custom_components.__path__.insert(0, cc_path)
+```sh
+bbr test //homeassistant/iaqi/...
 ```
-
-**2. Recorder patching order**
-
-The plugin patches HA's recorder module at load time and asserts that `homeassistant.components.recorder.util` isn't already imported. Some HA modules (`homeassistant.setup`, `homeassistant.config_entries`) trigger recorder loading as a side effect.
-
-If test files have top-level imports of these modules, they execute during pytest collection (before the plugin loads), causing the assertion to fail.
-
-Fix: Use lazy imports inside test functions for heavyweight HA modules:
-
-```python
-async def test_setup_component(hass):
-    # Import inside function, not at module level
-    from homeassistant.setup import async_setup_component  # noqa: PLC0415
-    ...
-```
-
-Lightweight imports like `from homeassistant.const import STATE_UNAVAILABLE` are safe at module level.

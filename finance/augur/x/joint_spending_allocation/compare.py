@@ -17,6 +17,7 @@ from finance.augur.sim.world import World
 from finance.augur.x.bounded_spending.python_policy import Parameters
 from finance.augur.x.joint_spending_allocation.policy import JointHousehold
 from finance.augur.x.joint_spending_allocation.situation import Situation, compose, sample, situation
+from finance.augur.x.payments import ANNUAL_CONSUMPTION
 
 RETIREE = AgentId("retiree")
 
@@ -94,7 +95,7 @@ def run_path(
             payment.receipt
             for payment in world.payments
             if isinstance(payment.receipt.target, ConsumptionTarget)
-            and payment.receipt.target.component_id == "annual_consumption"
+            and payment.receipt.target.component_id == ANNUAL_CONSUMPTION
         ]
         # An unattempted request is absent; on a stopped month the completed prefix still
         # proves actual payment is zero, so paid is known while requested is not.

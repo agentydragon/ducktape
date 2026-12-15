@@ -8,9 +8,10 @@ Works with both forms of share URL:
 
 Strategy (no API, no auth, stdlib only):
   1. Follow the share link to the album page HTML.
-  2. Scrape the per-photo page paths (/share/<ALBUM>/photo/<PHOTO_ID>?key=<KEY>).
-  3. Open each photo page and scrape its lh3.googleusercontent.com base URL.
-  4. Append a size suffix to that base URL and download the bytes.
+  2. Read the album's item list from the page's embedded `ds:1` data block: one entry per
+     photo with its id and lh3.googleusercontent.com/pw/ base URL, in album order.
+     (The HTML itself links only the first ~30 photos; the data block has the rest.)
+  3. Append a size suffix to each base URL and download the bytes.
 
 Only works for albums shared by *link* (the URL carries a `key=` token). Albums
 shared privately to specific Google accounts return a login wall and cannot be
@@ -26,8 +27,8 @@ Examples:
 """
 
 import argparse
+import json
 import re
-import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -38,7 +39,8 @@ HEADERS = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}
 # An lh3 base URL: https://lh3.googleusercontent.com/pw/<token>   (token may contain - _ and /)
 # The size suffix begins at "=" (e.g. =s250-k-no), which is NOT in this class, so the
 # match naturally stops at the base.
-IMG_BASE_RE = re.compile(r"https://lh3\.googleusercontent\.com/[\w/-]+")
+# Only /pw/ URLs are photos; the page also carries the owner's avatar on another lh3 path.
+IMG_BASE_RE = re.compile(r"https://lh3\.googleusercontent\.com/pw/[\w/-]+")
 PHOTO_ID_RE = re.compile(r"/photo/([\w-]+)")
 SHARE_ID_RE = re.compile(r"/share/([\w-]+)")
 KEY_RE = re.compile(r"[?&]key=([\w-]+)")
@@ -57,44 +59,45 @@ def fetch_bytes(url: str, timeout: int = 60) -> bytes:
         return resp.read()
 
 
-def parse_album(share_url: str):
-    """Return (final_url, album_id, key, [photo_ids]) from an album OR single-photo URL."""
+def album_items(html: str) -> list[tuple[str, str]]:
+    """Return [(photo_id, lh3 base URL)] from the album page's embedded `ds:1` data block.
+
+    The block is `[null, [items...], <continuation token>, <album metadata>, ...]`; each item is
+    `[photo_id, [base_url, width, height, ...], timestamp_ms, ...]`.
+    """
+    start = html.find("key: 'ds:1'")
+    if start < 0:
+        raise SystemExit("ERROR: album page has no ds:1 data block; Google changed the page format.")
+    data, _ = json.JSONDecoder().raw_decode(html, html.index("data:", start) + len("data:"))
+    if data[2]:
+        # Albums past one page carry a token for a follow-up RPC that this script doesn't implement.
+        raise SystemExit(
+            f"ERROR: album has more photos than its first page ({len(data[1])}); "
+            f"pagination is not implemented, so the download would be incomplete."
+        )
+    return [(item[0], item[1][0]) for item in data[1]]
+
+
+def resolve(share_url: str) -> tuple[str, str | None, list[tuple[str, str]]]:
+    """Return (final_url, album_id, [(photo_id, lh3 base URL)]) for an album OR single-photo URL."""
     html, final_url = fetch(share_url)
+    m = SHARE_ID_RE.search(final_url)
+    album_id = m.group(1) if m else None
 
-    album_id = None
-    m = SHARE_ID_RE.search(final_url) or SHARE_ID_RE.search(html)
-    if m:
-        album_id = m.group(1)
-
-    key = None
-    m = KEY_RE.search(final_url) or KEY_RE.search(html)
-    if m:
-        key = m.group(1)
-
-    # If the resolved URL is itself a single photo, just use that one id.
     single = PHOTO_ID_RE.search(final_url)
     if single:
-        return final_url, album_id, key, [single.group(1)]
-
-    # Otherwise scrape all photo ids from the album page, de-duped, order preserved.
-    ids, seen = [], set()
-    for pid in PHOTO_ID_RE.findall(html):
-        if pid not in seen:
-            seen.add(pid)
-            ids.append(pid)
-    return final_url, album_id, key, ids
+        m = IMG_BASE_RE.search(html)
+        if not m:
+            raise SystemExit(f"ERROR: no image URL on photo page {final_url=}")
+        return final_url, album_id, [(single.group(1), m.group(0))]
+    return final_url, album_id, album_items(html)
 
 
-def photo_page_url(album_id: str, key: str | None, photo_id: str) -> str:
+def share_link(final_url: str, album_id: str, photo_id: str) -> str:
+    """The per-photo Google Photos link a person can open (they can't open photos by number)."""
+    m = KEY_RE.search(final_url)
     base = f"https://photos.google.com/share/{album_id}/photo/{photo_id}"
-    return f"{base}?key={key}" if key else base
-
-
-def base_image_url(photo_url: str):
-    """Open a photo page and return its bare lh3 base URL (no size suffix)."""
-    html, _ = fetch(photo_url)
-    m = IMG_BASE_RE.search(html)
-    return m.group(0) if m else None
+    return f"{base}?key={m.group(1)}" if m else base
 
 
 def sized(base: str, width: int | None, original: bool) -> str:
@@ -120,45 +123,40 @@ def main():
     ap.add_argument("--list", action="store_true", help="print direct image URLs and exit without downloading")
     args = ap.parse_args()
 
-    try:
-        final_url, album_id, key, photo_ids = parse_album(args.url)
-    except urllib.error.URLError as e:
-        sys.exit(f"ERROR: could not open share link: {e}")
+    final_url, album_id, photos = resolve(args.url)
 
-    if not photo_ids:
-        sys.exit(
+    if not photos:
+        raise SystemExit(
             "ERROR: no photos found. The link may be private, expired, or not a "
             "link-shared album. Confirm it opens in an incognito browser window."
         )
 
     print(f"Resolved: {final_url}")
-    print(f"Album: {album_id or '(single photo)'}   Photos: {len(photo_ids)}")
+    print(f"Album: {album_id}   Photos: {len(photos)}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     results = []
-    for i, pid in enumerate(photo_ids, 1):
-        purl = photo_page_url(album_id, key, pid) if album_id else final_url
-        base = base_image_url(purl)
-        if not base:
-            print(f"  [{i}/{len(photo_ids)}] {pid}: could not extract image URL (skipped)")
-            continue
+    digits = max(2, len(str(len(photos))))
+    for i, (pid, base) in enumerate(photos, 1):
         img_url = sized(base, args.width, args.original)
-        results.append((i, pid, img_url))
+        link = share_link(final_url, album_id, pid)
         if args.list:
-            print(img_url)
+            print(f"{link}\t{img_url}")
             continue
         ext = "jpg"  # =wN renders JPEG; =d originals keep their type but jpg is a safe default
-        dest = args.out / f"photo_{i:02d}.{ext}"
+        dest = args.out / f"photo_{i:0{digits}d}.{ext}"
         try:
             data = fetch_bytes(img_url)
             dest.write_bytes(data)
-            print(f"  [{i}/{len(photo_ids)}] {pid}: {len(data) // 1024} KB -> {dest}")
+            results.append(f"{dest.name}\t{link}")
+            print(f"  [{i}/{len(photos)}] {pid}: {len(data) // 1024} KB -> {dest}")
         except urllib.error.URLError as e:
-            print(f"  [{i}/{len(photo_ids)}] {pid}: download failed ({e})")
+            print(f"  [{i}/{len(photos)}] {pid}: download failed ({e})")
 
     if not args.list:
-        print(f"\nDone. {len(results)} image URL(s) resolved into {args.out}/")
-        print("View the files (e.g. with the `view` tool) to inspect them.")
+        (args.out / "links.tsv").write_text("".join(f"{r}\n" for r in results))
+        print(f"\nDone. {len(results)} photo(s) in {args.out}/; links.tsv maps each file to its share link.")
+        print("View the files (e.g. with the `view` tool). Name photos to people by link, not by number.")
 
 
 if __name__ == "__main__":

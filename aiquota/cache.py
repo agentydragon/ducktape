@@ -1,21 +1,70 @@
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 from platformdirs import user_cache_dir
 
 from aiquota.config import Config
-from aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, SuccessfulProviderFetch
+from aiquota.models import (
+    AllQuotas,
+    FetchError,
+    FetchSuccess,
+    ProviderFetch,
+    ProviderQuota,
+    SuccessfulProviderFetch,
+    is_substantive,
+)
+from aiquota.providers.anthropic_platform import AnthropicPlatformProvider
 from aiquota.providers.base import Provider
 from aiquota.providers.claude import ClaudeProvider
 from aiquota.providers.cli_proxy_api import CLIProxyAPIManagementClient
 from aiquota.providers.client import ProviderClientFactory, provider_client
 from aiquota.providers.codex import CodexProvider
+from aiquota.providers.openai_platform import OpenAIPlatformProvider
 from aiquota.providers.zai import ZaiProvider
 from aiquota.remote import QuotaAPIClient
+from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 
 CACHE_TTL = timedelta(seconds=120)
+
+
+async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> AllQuotas:
+    """Poll concurrently, preserving display order and each account's own last good reading."""
+    prior = {(q.provider, q.account_id): q for q in previous.providers} if previous else {}
+    outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
+    results = []
+    for provider, output in zip(providers, outputs, strict=True):
+        old = prior.get((provider.name, provider.account_id))
+        success = old.last_success if old else None
+        if isinstance(output.result, FetchSuccess) and is_substantive(output.result):
+            success = SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
+        results.append(
+            ProviderQuota(
+                provider=provider.name,
+                account_id=provider.account_id,
+                account_label=provider.account_label,
+                plan_type=provider.plan_type,
+                account_tier=provider.account_tier,
+                last_output=output,
+                last_success=success,
+            )
+        )
+
+    # Discovery can fail before identifying one or more accounts. Keep missing
+    # accounts visible with that error, without transferring a success to another ID.
+    failures = {
+        q.provider: q.last_output
+        for q in results
+        if q.account_id is None and isinstance(q.last_output.result, FetchError)
+    }
+    present = {(q.provider, q.account_id) for q in results}
+    for key, old in prior.items():
+        if key not in present and old.provider in failures:
+            results.append(old.model_copy(update={"last_output": failures[old.provider]}))
+    return AllQuotas(providers=results, fetched_at=datetime.now(UTC))
 
 
 class QuotaCache:
@@ -29,7 +78,7 @@ class QuotaCache:
         except OSError, ValueError:
             return None
 
-    def write(self, quotas: AllQuotas) -> None:
+    def write(self, quotas: AllQuotas | AllQuotasView) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(quotas.model_dump_json())
@@ -40,25 +89,31 @@ class QuotaCache:
         cached = self.read()
         if not force_refresh and cached is not None and datetime.now(UTC) - cached.fetched_at < self.ttl:
             return cached
-        prior = {pq.provider: pq for pq in cached.providers} if cached else {}
-        outputs = await asyncio.gather(*(p.fetch() for p in providers))
-        results = [_assemble(p.name, out, prior.get(p.name)) for p, out in zip(providers, outputs, strict=True)]
-        fresh = AllQuotas(providers=results, fetched_at=datetime.now(UTC))
+        fresh = await poll_quotas(providers, cached)
         self.write(fresh)
         return fresh
 
-    async def fetch_remote(self, fetcher: Callable[[], Awaitable[AllQuotas]], force_refresh: bool = False) -> AllQuotas:
-        cached = self.read()
+    async def fetch_remote_view(
+        self, fetcher: Callable[[], Awaitable[AllQuotasView]], force_refresh: bool = False
+    ) -> AllQuotasView:
+        cached: AllQuotasView | None
+        try:
+            cached = AllQuotasView.model_validate_json(self.path.read_text())
+        except OSError, ValueError:
+            raw = self.read()
+            cached = to_view(raw) if raw is not None else None
         if not force_refresh and cached is not None and datetime.now(UTC) - cached.fetched_at < self.ttl:
-            return cached
+            return refresh_view(cached)
         try:
             fresh = await fetcher()
-        except Exception:
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
             if cached is None:
                 raise
-            return cached
+            message = str(exc)
+            error = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            return refresh_view(cached, connection_error=error)
         self.write(fresh)
-        return fresh
+        return refresh_view(fresh)
 
 
 class QuotaService:
@@ -77,8 +132,14 @@ class QuotaService:
 
     async def fetch_all(self) -> AllQuotas:
         if self.remote_client:
-            return await self.cache.fetch_remote(self.remote_client.fetch, force_refresh=self.debug)
+            view = await self.cache.fetch_remote_view(self.remote_client.fetch, force_refresh=self.debug)
+            return AllQuotas.model_validate(view, from_attributes=True)
         return await self.cache.fetch_all(self.providers, force_refresh=self.debug)
+
+    async def fetch_view(self) -> AllQuotasView:
+        if self.remote_client:
+            return await self.cache.fetch_remote_view(self.remote_client.fetch, force_refresh=self.debug)
+        return to_view(await self.fetch_all())
 
 
 def _instantiate(
@@ -93,21 +154,85 @@ def _instantiate(
     candidates: list[tuple[Provider, bool]] = [
         (ClaudeProvider(config.claude, client_factory, management_client), config.claude.enabled),
         (CodexProvider(config.codex, client_factory, management_client), config.codex.enabled),
+        (OpenAIPlatformProvider(config.openai_platform, client_factory), config.openai_platform.enabled),
+        (AnthropicPlatformProvider(config.anthropic_platform, client_factory), config.anthropic_platform.enabled),
         (ZaiProvider(config.zai, client_factory), config.zai.enabled),
     ]
     return [p for p, enabled in candidates if enabled]
 
 
-def _assemble(name: str, output: ProviderFetch, prior: ProviderQuota | None) -> ProviderQuota:
-    """Wrap a provider fetch, retaining the last substantive quota snapshot."""
-    success: SuccessfulProviderFetch | None = None
-    if isinstance(output.result, FetchSuccess) and (
-        output.result.windows
-        or output.result.available_reset_credits is not None
-        or output.result.paid_credits is not None
-        or output.result.prepaid_balance is not None
-    ):
-        success = SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
-    return ProviderQuota(
-        provider=name, last_output=output, last_success=success or (prior.last_success if prior else None)
-    )
+async def _instantiate_accounts(
+    config: Config, client_factory: ProviderClientFactory, cli_proxy_api_key: str | None
+) -> list[Provider]:
+    providers = _instantiate(config, client_factory, cli_proxy_api_key)
+    if not config.cli_proxy_api.url:
+        return providers
+    management = CLIProxyAPIManagementClient(config.cli_proxy_api.url, cli_proxy_api_key, client_factory)
+    try:
+        entries = await management.list_auth_files()
+    except Exception as error:
+        return [
+            _UnavailableProvider(p.name, f"CLIProxyAPI inventory: {type(error).__name__}")
+            if p.name in {"claude", "codex"}
+            else p
+            for p in providers
+        ]
+
+    async def account(entry: dict[str, object], provider: Provider) -> Provider:
+        index = entry.get("auth_index")
+        if not isinstance(index, str) or not index:
+            return _UnavailableProvider(provider.name, "credential is missing its auth index")
+        bound = replace(management, auth_index=index)
+        try:
+            if provider.name == "codex":
+                claims = entry.get("id_token")
+                account_id = claims.get("chatgpt_account_id") if isinstance(claims, dict) else None
+                plan = claims.get("plan_type") if isinstance(claims, dict) else None
+                if not isinstance(account_id, str) or not account_id:
+                    raise ValueError("provider account identity is unavailable")
+                result: Provider = CodexProvider(config.codex, client_factory, replace(bound, account_id=account_id))
+                result.account_id = account_id
+            else:
+                result = await ClaudeProvider.for_managed_account(config.claude, bound)
+                plan = None
+            metadata = config.accounts.get(f"{provider.name}:{result.account_id}")
+            email = entry.get("email")
+            result.account_label = (
+                metadata.label if metadata and metadata.label else email if isinstance(email, str) else None
+            )
+            result.account_tier = metadata.tier if metadata else None
+            result.plan_type = plan if isinstance(plan, str) else None
+            return result
+        except Exception as error:
+            return _UnavailableProvider(provider.name, f"account identity unavailable: {type(error).__name__}")
+
+    expanded: list[Provider] = []
+    for provider in providers:
+        if provider.name not in {"codex", "claude"}:
+            expanded.append(provider)
+            continue
+        matching = [e for e in entries if str(e.get("provider", "")).lower() == provider.name]
+        if not matching:
+            expanded.append(_UnavailableProvider(provider.name, "no credential found"))
+            continue
+        accounts = await asyncio.gather(*(account(e, provider) for e in matching))
+        ids = [p.account_id for p in accounts if p.account_id is not None]
+        if len(ids) != len(set(ids)):
+            expanded.append(_UnavailableProvider(provider.name, "duplicate provider account identity"))
+        else:
+            expanded.extend(p for p in accounts if p.account_id is not None)
+            unknown = [p for p in accounts if p.account_id is None]
+            if unknown:
+                expanded.append(
+                    _UnavailableProvider(provider.name, f"{len(unknown)} credential(s) could not be identified")
+                )
+    return expanded
+
+
+class _UnavailableProvider(Provider):
+    def __init__(self, name: str, error: str) -> None:
+        self.name = name
+        self.error = error
+
+    async def fetch(self) -> ProviderFetch:
+        return ProviderFetch(fetched_at=datetime.now(UTC), result=FetchError(error=self.error))

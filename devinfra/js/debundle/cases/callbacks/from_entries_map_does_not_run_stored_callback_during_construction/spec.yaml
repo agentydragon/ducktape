@@ -1,0 +1,30 @@
+logical_modules:
+  static/app:
+    values/later:
+      members:
+        - { name: later, selector: { binding: { name: later } } }
+        - { name: result, selector: { binding: { name: result } } }
+      source_matches:
+        - match: later = 42;
+          claim_statement: true
+          exact: true
+        - match: console.log(duringConstruction, invocations, result);
+          claim_statement: true
+          exact: true
+    values/registry:
+      members:
+        - { name: entries, selector: { binding: { name: entries } } }
+        - { name: registry, selector: { binding: { name: registry } } }
+        - name: duringConstruction
+          selector: { binding: { name: duringConstruction } }
+        - name: invocations
+          selector: { binding: { name: invocations } }
+        - { name: read, selector: { binding: { name: read } } }
+      source_matches:
+        - match: globalThis.saved = read;
+          claim_statement: true
+          exact: true
+import_order:
+  static/app: [values/later, values/registry]
+unassigned_mode:
+  static/app: { kind: catchall_file }

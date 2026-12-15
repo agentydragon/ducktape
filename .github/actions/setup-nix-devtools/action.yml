@@ -1,11 +1,11 @@
 name: Setup Nix + Devtools
-description: Install Nix with the anonymous bootstrap cache and a flake package output
+description: Install Nix with the anonymous bootstrap cache and selected flake package outputs
 
 inputs:
-  package:
-    description: "Nix flake package to install (e.g. devtools, precommit, citools)"
+  installables:
+    description: "Nix installables passed directly to nix profile install (e.g. .#bb .#bbapi .#bbr)"
     required: false
-    default: devtools
+    default: ".#devtools"
 
 runs:
   using: composite
@@ -25,7 +25,7 @@ runs:
         )"
         echo "value=$key" >> "$GITHUB_OUTPUT"
 
-    - uses: cachix/install-nix-action@v31
+    - uses: cachix/install-nix-action@v32
       with:
         extra_nix_config: |
           experimental-features = nix-command flakes
@@ -33,6 +33,8 @@ runs:
           extra-substituters = https://cache.allegedly.works/public
           fallback = true
 
-    - name: Install ${{ inputs.package }}
+    - name: Install ${{ inputs.installables }}
       shell: bash
-      run: nix profile install .#${{ inputs.package }}
+      # A GitHub debug rerun records Nix transfer statuses, bytes, durations, and
+      # activity boundaries so cache requests can be separated from local realization.
+      run: nix ${{ runner.debug == '1' && '--debug --log-format internal-json' || '' }} profile install ${{ inputs.installables }}

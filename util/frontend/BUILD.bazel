@@ -1,24 +1,27 @@
+load("@aspect_bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load(":vitest.bzl", "util_vitest_test")
 
 package(default_visibility = ["//visibility:private"])
 
-filegroup(
+# rules_ts can only copy a source file to bin from its own package.
+copy_to_bin(
+    name = "tabler_icons",
+    srcs = ["tabler_icons.d.ts"],
+    visibility = ["//visibility:public"],
+)
+
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
+    extra_srcs = ["//util/frontend/transcript:typed_lint_srcs"],
     visibility = [
         "//agentplane/app/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//aiquota/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
@@ -36,7 +39,6 @@ filegroup(
         "//:node_modules/@codemirror/view",
         "//:node_modules/@lezer/highlight",
         "//:node_modules/@replit/codemirror-lang-nix",
-        "//:node_modules/@types/dompurify",
         "//:node_modules/@uiw/react-codemirror",
         "//:node_modules/dompurify",
         "//:node_modules/happy-dom",
@@ -45,6 +47,7 @@ filegroup(
     ],
     visibility = [
         "//agentplane/app/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
@@ -61,6 +64,21 @@ typed_eslint_test(
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
+    visibility = ["//util/frontend/transcript:__pkg__"],
+)
+
+ts_library(
+    name = "rfb",
+    srcs = [
+        "novnc.d.ts",
+        "rfb.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//attendant/viewer:__pkg__",
+        "//platform_sessions/frontend:__pkg__",
+    ],
+    deps = ["//:node_modules/@novnc/novnc"],
 )
 
 js_library(
@@ -80,7 +98,9 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//props/frontend:__subpackages__",
+        "//util/frontend/transcript:__pkg__",
     ],
     deps = [
         ":code_block_css",
@@ -98,6 +118,35 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "json_view",
+    srcs = ["json_view.tsx"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//finance/plaid/spend/ui:__pkg__",
+    ],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:code_block",
+        "//util/frontend/transcript:text_block",
+    ],
+)
+
+util_vitest_test(
+    name = "json_view_test",
+    srcs = ["json_view.test.tsx"],
+    deps = [
+        ":json_view",
+        ":react_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+    ],
+)
+
 js_library(
     name = "markdown_css",
     srcs = ["markdown.css"],
@@ -111,16 +160,33 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
     ],
     deps = [
         ":code_block",
         ":markdown_css",
         "//:node_modules/@mantine/core",
-        "//:node_modules/@types/dompurify",
         "//:node_modules/@types/react",
         "//:node_modules/dompurify",
         "//:node_modules/marked",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
+    name = "resize_handle",
+    srcs = ["resize_handle.tsx"],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
+    deps = [
+        "//:node_modules/@mantine/hooks",
+        "//:node_modules/@types/react",
         "//:node_modules/react",
     ],
 )
@@ -133,57 +199,122 @@ ts_library(
     visibility = ["//agentplane/app/frontend:__subpackages__"],
 )
 
+ts_library(
+    name = "test_setup",
+    testonly = True,
+    srcs = ["test_setup.ts"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane/app/frontend:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+    ],
+    deps = [":test_intersection_observer"],
+)
+
+ts_library(
+    name = "deferred_test_utils",
+    testonly = True,
+    srcs = ["testing/deferred.ts"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane/app/frontend/actions:__pkg__",
+        "//agentplane/app/frontend/sessions:__pkg__",
+        "//agentplane/app/frontend/sessions/electric:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//finance/augur/frontend:__pkg__",
+        "//finance/plaid/spend/ui:__pkg__",
+        "//haku/console/frontend:__pkg__",
+        "//props/frontend/src/components:__pkg__",
+        "//props/frontend/src/pages:__pkg__",
+    ],
+)
+
+ts_library(
+    name = "react_test_utils",
+    testonly = True,
+    srcs = ["testing/react.tsx"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane/app/frontend/actions:__pkg__",
+        "//agentplane/app/frontend/actions/push:__pkg__",
+        "//agentplane/app/frontend/egress:__pkg__",
+        "//agentplane/app/frontend/identities:__pkg__",
+        "//agentplane/app/frontend/policy:__pkg__",
+        "//agentplane/app/frontend/sandboxes:__pkg__",
+        "//agentplane/app/frontend/sessions:__pkg__",
+        "//agentplane/app/frontend/sessions/electric:__pkg__",
+        "//agentplane/app/frontend/shell:__pkg__",
+        "//agentplane/app/frontend/testing:__pkg__",
+        "//agentplane/app/frontend/transport:__pkg__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//aiquota/frontend:__pkg__",
+        "//devinfra/claude/session_export/frontend:__pkg__",
+        "//haku/console/frontend:__pkg__",
+        "//props/frontend/src/components:__pkg__",
+        "//props/frontend/src/pages:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+    ],
+)
+
 vitest_config(
     name = "vitest_config",
     data = [
-        ":test_intersection_observer",
+        ":test_setup",
         "//:node_modules/happy-dom",
         "//:node_modules/jsdom",
     ],
     environment = "node",
-    setup_files = ["test_setup.ts"],
+    setup_files = ["test_setup.js"],
 )
 
-vitest_test(
+util_vitest_test(
     name = "code_block_test",
     srcs = ["code_block.test.ts"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":code_block",
         "//:node_modules/vitest",
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "inline_code_test",
     srcs = ["inline_code.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":code_block",
-        "//:node_modules/@mantine/core",
+        ":react_test_utils",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "markdown_test",
     srcs = ["markdown.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":markdown",
-        "//:node_modules/@mantine/core",
+        ":react_test_utils",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "tooltip_interaction",
+    srcs = ["tooltip_interaction.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//finance:__subpackages__"],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
 )
 
@@ -196,24 +327,73 @@ ts_library(
         "//finance:__subpackages__",
     ],
     deps = [
+        ":tooltip_interaction",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "help_tooltip_test",
     srcs = ["help_tooltip.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":help_tooltip",
+        ":react_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+    ],
+)
+
+js_library(
+    name = "disclosure_css",
+    srcs = ["disclosure.css"],
+)
+
+ts_library(
+    name = "disclosure",
+    srcs = ["disclosure.tsx"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
+    deps = [
+        ":disclosure_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
+    ],
+)
+
+ts_library(
+    name = "clamped_block",
+    srcs = ["clamped_block.tsx"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//ai_session_archive/frontend:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
+    deps = [
+        ":code_block",
+        ":disclosure",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+util_vitest_test(
+    name = "clamped_block_test",
+    srcs = ["clamped_block.test.tsx"],
+    deps = [
+        ":clamped_block",
+        ":react_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
         "//:node_modules/vitest",
     ],
 )

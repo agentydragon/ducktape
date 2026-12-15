@@ -1,7 +1,6 @@
 """CLI entry point for gmail-archiver."""
 
 import asyncio
-import base64
 import re
 from datetime import UTC, datetime
 from email.parser import BytesParser
@@ -16,27 +15,22 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn
 from rich.table import Table
 
-from gmail_api.labels import SystemLabel
-from gmail_archiver.cli.common import DryRunDefaultTrueOption, TokenFileOption, get_client
 from gmail_archiver.cli.filters import filters_app
 from gmail_archiver.cli.labels import labels_app
-from gmail_archiver.dirs import get_cache_dir
+from gmail_archiver.cli.options import DryRunDefaultTrueOption, TokenFileOption, get_client
 from gmail_archiver.event_classifier import EmailTemplateExtractor
+from gmail_archiver.fmt import format_truncation_suffix
+from gmail_archiver.gmail_client import LabelMaps
 from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.models import Email
 from gmail_archiver.plan import Plan, Planner
 from gmail_archiver.plan_display import display_plan, summarize_plan
+from gmail_archiver.planners import anthem, anthropic, dbsa, usps
 from gmail_archiver.planners.aliexpress import AliExpressPlanner
-from gmail_archiver.planners.anthem_eob import AnthemEobPlanner
-from gmail_archiver.planners.anthem_reimbursement import AnthemReimbursementPlanner
-from gmail_archiver.planners.anthropic import AnthropicReceiptPlanner
-from gmail_archiver.planners.dbsa import DbsaEventPlanner
 from gmail_archiver.planners.doordash import DoorDashPlanner
 from gmail_archiver.planners.one_medical import OneMedicalPlanner
 from gmail_archiver.planners.spruce import SprucePlanner
 from gmail_archiver.planners.square import SquarePlanner
-from gmail_archiver.planners.usps import UspsPlanner
-from util.fmt import format_truncation_suffix
 
 app = typer.Typer(help="Archive old Gmail emails based on extracted dates")
 app.add_typer(filters_app, name="filters")
@@ -60,17 +54,17 @@ def autoclean_inbox(dry_run: DryRunDefaultTrueOption = True, token_file: TokenFi
     console.print("[bold]Gmail Email Archiver[/bold] - Inbox Auto-Cleaner")
     console.print(f"Dry run: {dry_run}, Archive label: gmail-archiver/inbox-auto-cleaned\n")
 
-    inbox = GmailInbox(client, console, cache_dir=get_cache_dir())
+    inbox = GmailInbox(client, console)
 
     extractor = EmailTemplateExtractor()
     planners: list[Planner] = [
         AliExpressPlanner(),
-        AnthropicReceiptPlanner(),
+        anthropic.RECEIPTS,
         DoorDashPlanner(),
-        UspsPlanner(),
-        DbsaEventPlanner(extractor),
-        AnthemEobPlanner(),
-        AnthemReimbursementPlanner(),
+        usps.INFORMED_DELIVERY,
+        dbsa.events(extractor),
+        anthem.EOBS,
+        anthem.REIMBURSEMENTS,
         SquarePlanner(),
         OneMedicalPlanner(),
         SprucePlanner(),
@@ -89,53 +83,26 @@ def autoclean_inbox(dry_run: DryRunDefaultTrueOption = True, token_file: TokenFi
 
     display_plan(combined, inbox, console, dry_run=dry_run, group_by_category=True)
 
-    # Use batched execution like cli/filters.py does
-    if not dry_run and combined.count_operations() > 0:
+    operation_count = combined.count_operations()
+    if not dry_run and operation_count:
         console.print("Executing label operations...")
 
-        # Resolve label names -> IDs once (creating missing user labels) so batchModify
-        # receives label IDs as required by the Gmail API. Previously we passed label
-        # *names*, which triggered HttpError 400 "Invalid label: ..." when Gmail
-        # validated the request body.
-        label_name_to_id: dict[str, str] = {}
+        labels = LabelMaps(client)
+        # Resolve every name before changing the first message.
+        batches = [
+            (
+                ids,
+                [labels.ensure_label(name) for name in sig.labels_to_add],
+                [labels.ensure_label(name) for name in sig.labels_to_remove],
+            )
+            for sig, ids in combined.group_by_signature().items()
+        ]
+        for ids, add, remove in batches:
+            client.modify_labels_batch(ids, add_label_ids=add, remove_label_ids=remove)
 
-        system_label_ids = set(SystemLabel)
-
-        def ensure_label_id(label_name: str) -> str:
-            if label_name in label_name_to_id:
-                return label_name_to_id[label_name]
-            # System labels are already IDs; user labels need to exist to obtain an ID
-            if label_name in system_label_ids:
-                label_name_to_id[label_name] = label_name
-            else:
-                label_name_to_id[label_name] = client.get_or_create_label(label_name)
-            return label_name_to_id[label_name]
-
-        # Pre-resolve all labels we plan to touch to avoid surprises mid-batch
-        for planned_action in combined.actions.values():
-            for lbl in planned_action.action.labels_to_add | planned_action.action.labels_to_remove:
-                ensure_label_id(lbl)
-
-        # Execute each unique action signature in batches
-        total_processed = 0
-        for sig, msg_ids in combined.group_by_signature().items():
-            batch_size = 1000
-            add_ids = [ensure_label_id(lbl) for lbl in sig.labels_to_add]
-            remove_ids = [ensure_label_id(lbl) for lbl in sig.labels_to_remove]
-
-            for batch in batched(msg_ids, batch_size, strict=False):
-                body: dict = {"ids": list(batch)}
-                if add_ids:
-                    body["addLabelIds"] = add_ids
-                if remove_ids:
-                    body["removeLabelIds"] = remove_ids
-
-                client.service.users().messages().batchModify(userId="me", body=body).execute()
-                total_processed += len(batch)
-
-        console.print(f"[green]✓[/green] Executed {total_processed} label operation(s)")
+        console.print(f"[green]✓[/green] Executed {operation_count} label operation(s)")
     elif dry_run:
-        console.print(f"[yellow]DRY RUN:[/yellow] Would perform {combined.count_operations()} label operation(s)")
+        console.print(f"[yellow]DRY RUN:[/yellow] Would perform {operation_count} label operation(s)")
 
     console.print(f"\n{summarize_plan(combined)}")
 
@@ -178,11 +145,8 @@ def download_matching(
     console.print(f"Found {len(all_message_ids)} matching emails.\n")
 
     if output_dir.exists():
-        existing_files = list(output_dir.glob("*.eml"))
-        existing_ids = {f.stem for f in existing_files}
-        search_result_ids = set(all_message_ids)
-
-        orphaned_ids = existing_ids - search_result_ids
+        existing_ids = {f.stem for f in output_dir.glob("*.eml")}
+        orphaned_ids = existing_ids.difference(all_message_ids)
 
         if orphaned_ids:
             console.print(f"[yellow]Found {len(orphaned_ids)} downloaded emails no longer in search results:[/yellow]")
@@ -226,10 +190,9 @@ def download_matching(
     if suffix := format_truncation_suffix(len(all_message_ids), sample_size, "emails"):
         console.print(suffix + "\n")
 
-    existing_preview = {f.stem for f in output_dir.glob("*.eml")} if output_dir.exists() else set()
-    to_download_count = len([msg_id for msg_id in all_message_ids if msg_id not in existing_preview])
-
     if not yes:
+        existing_preview = {f.stem for f in output_dir.glob("*.eml")}
+        to_download_count = sum(msg_id not in existing_preview for msg_id in all_message_ids)
         if to_download_count < len(all_message_ids):
             confirm = typer.confirm(
                 f"\nDownload {to_download_count} new emails to {output_dir}? ({len(all_message_ids) - to_download_count} already exist)"
@@ -255,8 +218,8 @@ def download_matching(
 
     console.print(f"\n[bold]Downloading {len(to_download)} emails to {output_dir}...[/bold]\n")
 
-    all_successful = []
-    all_failed = []
+    downloaded = failed = 0
+    failure_sample: list[tuple[str, str]] = []
 
     with Progress(
         SpinnerColumn(),
@@ -268,12 +231,10 @@ def download_matching(
         task = progress.add_task("Downloading emails...", total=len(to_download))
 
         for batch_ids in batched(to_download, batch_size, strict=False):
-            raw_messages, errors = client.get_messages_raw_batch(
-                list(batch_ids), batch_size=batch_size, retry_failures=True
-            )
-
-            all_successful.extend(raw_messages)
-            all_failed.extend(errors)
+            raw_messages, errors = client.get_messages_raw_batch(list(batch_ids), batch_size=batch_size)
+            downloaded += len(raw_messages)
+            failed += len(errors)
+            failure_sample.extend(errors[: 10 - len(failure_sample)])
 
             for message_id, raw_bytes in raw_messages:
                 output_file = output_dir / f"{message_id}.eml"
@@ -282,13 +243,13 @@ def download_matching(
 
             progress.update(task, advance=len(errors))
 
-    console.print(f"\n[bold green]✓[/bold green] Downloaded {len(all_successful)} emails to {output_dir}")
+    console.print(f"\n[bold green]✓[/bold green] Downloaded {downloaded} emails to {output_dir}")
 
-    if all_failed:
-        console.print(f"\n[bold red]✗[/bold red] Failed to download {len(all_failed)} emails:")
-        for msg_id, error in all_failed[:10]:  # Show first 10
+    if failed:
+        console.print(f"\n[bold red]✗[/bold red] Failed to download {failed} emails:")
+        for msg_id, error in failure_sample:
             console.print(f"  - {msg_id}: {error[:80]}")
-        if suffix := format_truncation_suffix(len(all_failed), 10, "failures"):
+        if suffix := format_truncation_suffix(failed, len(failure_sample), "failures"):
             console.print(suffix)
 
 
@@ -340,7 +301,7 @@ def download_email(
     console.print(f"Downloading message {message_id}...")
 
     try:
-        msg = client.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+        raw_bytes = client.get_raw_message(message_id)
     except HttpError as e:
         if e.resp.status == 404:
             console.print("Message not found, trying as thread ID...")
@@ -355,7 +316,7 @@ def download_email(
                 message_id = messages[0]["id"]
                 console.print(f"Found thread with {len(messages)} message(s), downloading first: {message_id}")
 
-                msg = client.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+                raw_bytes = client.get_raw_message(message_id)
             except HttpError as thread_error:
                 print_error(console, f"Failed to fetch as message or thread: {thread_error}")
                 raise typer.Exit(code=1)
@@ -365,7 +326,6 @@ def download_email(
 
     output = output or Path(f"{message_id}.eml")
 
-    raw_bytes = base64.urlsafe_b64decode(msg["raw"])
     parsed = BytesParser(policy=default).parsebytes(raw_bytes)
 
     output.write_bytes(raw_bytes)
@@ -396,14 +356,11 @@ def classify_event(
     console = Console()
     console.print(f"Reading {eml_file}...")
 
-    # Read raw bytes from .eml file
     raw_bytes = eml_file.read_bytes()
 
     # Create Email object from raw bytes (using dummy metadata for local .eml)
     message_id = eml_file.stem
-    email = Email(
-        id=message_id, thread_id=None, label_ids=[], internal_date=datetime.now(UTC), snippet=None, raw_bytes=raw_bytes
-    )
+    email = Email(id=message_id, label_ids=[], internal_date=datetime.now(UTC), raw_bytes=raw_bytes)
 
     console.print("\n[bold]Email Details:[/bold]")
     console.print(f"  Message ID: {message_id}")

@@ -1,0 +1,74 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "native_lib",
+    srcs = [
+        "bazel_bases.go",
+        "clone_recovery.go",
+        "foreign_clones.go",
+        "git.go",
+        "git_merge.go",
+        "git_patches.go",
+        "git_run.go",
+        "github.go",
+        "main.go",
+        "progress.go",
+        "removal.go",
+        "repo_cache.go",
+        "repo_cache_removal.go",
+        "report.go",
+        "run.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/devinfra/gc/native",
+    visibility = ["//visibility:private"],
+    deps = [
+        "@com_github_cli_go_gh_v2//pkg/api",
+        "@com_github_dustin_go_humanize//:go-humanize",
+        "@com_github_prometheus_procfs//:procfs",
+        "@com_github_spf13_cobra//:cobra",
+        "@land_charm_bubbles_v2//progress",
+        "@land_charm_bubbletea_v2//:bubbletea",
+        "@land_charm_lipgloss_v2//:lipgloss",
+        "@land_charm_lipgloss_v2//table",
+        "@org_golang_x_sync//errgroup",
+        "@org_golang_x_sys//unix",
+        "@org_golang_x_term//:term",
+    ],
+)
+
+go_binary(
+    name = "native",
+    embed = [":native_lib"],
+    race = "off",
+    visibility = ["//visibility:public"],
+)
+
+copy_file(
+    name = "release_binary",
+    src = ":native",
+    out = "workspace-gc-native",
+    is_executable = True,
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "native_test",
+    srcs = [
+        "bazel_bases_test.go",
+        "fixtures_test.go",
+        "foreign_clones_test.go",
+        "git_test.go",
+        "github_test.go",
+        "repo_cache_test.go",
+        "report_test.go",
+    ],
+    embed = [":native_lib"],
+    deps = [
+        "@com_github_cli_go_gh_v2//pkg/api",
+        "@com_github_prometheus_procfs//:procfs",
+        "@land_charm_bubbletea_v2//:bubbletea",
+        "@land_charm_lipgloss_v2//:lipgloss",
+        "@org_golang_x_sys//unix",
+    ],
+)

@@ -1,0 +1,98 @@
+# Agentplane TODOs
+
+- [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
+      `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
+      Kubernetes declarations and PolicyService clients together, including unknown future variants.
+      Today the CRD validates the string while generated clients expose only `string`.
+
+- [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
+      fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
+      rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
+      plan used it but still filtered 281,822 rows, read 66,901 shared blocks, and took 1.08s with
+      no matches. On 2026-12-12 staging had both indexes ready and valid. A read-only
+      `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` of the single-repository
+      `issue_comment:created` fanout shape used the 00035 event index: one index search
+      constrained by app, repository, installation, event and start position; 944 rows removed
+      by the residual filter, zero returned (limit 128), 189 shared hits and 811 reads for
+      execution, 12.871 ms execution and 8.888 ms planning. The probe used the oldest retained
+      Ducktape PR subscription's start cursor and subject, and the production subject and
+      already-delivered predicates. This is one parameter set on a later dataset, not a paired
+      benchmark. Measure a default multi-event subscription before pursuing a subject-driven query. The recent one-hour log sample still had over a thousand fanout statements above 1s.
+      `pg_stat_statements` since 2026-11-28 records 9.4M `githubIngressLock` acquisitions, with
+      90ms mean and 40s maximum; a 10s live sample saw up to seven waiters. This measures time to
+      acquire the lock, not exact hold duration. Decide whether commit-ordered `position` and global
+      serialization are required to preserve the subscription start boundary and fanout behavior;
+      accepting weaker or unordered delivery ordering remains open. Sampler plans now use the
+      active-process, live-cell and intent indexes; collect post-index stats before adding more.
+
+- [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
+      Dispatcher RPCs. Resolve which execution profiles these Actions may use and how each is
+      authorized, and how callers observe applied, no-op, and failed changes in History
+      ([Session tool surface convergence](plans/task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)).
+      Preserve the existing orchestration operations until the review explicitly replaces or retires
+      their distinct authority path ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
+- [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
+      ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
+- [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.
+      Same-repo PR CI executes branch-controlled code with CI credentials; agents already have
+      BuildBuddy access, which the operator accepts; the tested repo-fetch PAT has limited authority
+      in the checks recorded below. Assess any extra authority from raw credentials, workflow
+      dispatch and the automation App private key; decide and test the accepted boundary while
+      keeping CI and publishing working
+      ([workflow audit](plans/gaffer_private_push.md#private-repository-workflow-audit)).
+- [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their
+      own PRs in `agentydragon/ducktape`. Verify PR authorship against the caller’s GitHub
+      identity; allow only adding that label, preserving existing labels and forbidding other
+      issue edits. The bot currently needs operator approval for this step (PR #18714).
+
+- [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
+      subagent operation and safe lookup of past conversations without putting task-specific procedures
+      in the shared prompt.
+- [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
+      calls and results from past turns, for both native harness and central sampler Sessions. Check
+      whether existing [`history/read_turns`](action_service/session_delegation/README.md) and
+      [raw History reads](history_service/README.md#read-and-follow-one-session) provide the needed
+      fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
+      paging and make missing, unavailable or incomplete evidence explicit rather than presenting a
+      projection or summary as an exact record.
+      Tell the agent in the compaction output that it can use this facility when it needs exact details
+      from earlier turns. For opaque provider compaction, use a supported post-compaction instruction
+      without altering the provider's opaque payload. Verify that the instruction reaches the continued
+      model and that it can retrieve earlier items and calls/results after compaction, including for a
+      central sampler Session.
+- [ ] Decide what to do with the two disposable `sampler-storage-smoke-20261112` Sessions in staging
+      History, if they still exist (`f247d7fd-1ffd-483f-af22-e9d6108d83ef` and
+      `91397b91-a732-41e3-bfa8-ae79a8977efa`). Their saved attachment projection still carries the
+      retired `executionPrincipal`, so the fold treats them as permanent failures, and
+      `GetSessionSummary` fails for them and `BatchGetSessionSummaries` for any batch naming either.
+      Options: keep them failed, rebuild their projection from validated binary History (verify first
+      that every input decodes and the projection is reconstructible), or retire them. A rebuild or
+      retirement needs separate operator authorization.
+- [ ] Run the Claude harness in the exec server's container. The Codex app-server keeps its own
+      container and executes commands through the exec server it is pointed at
+      (`CODEX_EXEC_SERVER_URL`), in the executor container. A Claude harness in a Pod runs in its own
+      runner container with its direct Bash children, sharing that container's memory budget
+      ([execution isolation](env/runtime/execution/ISOLATION.md)). Claude assumes in many places that
+      it shares a filesystem with the commands it launches, so its commands cannot simply be routed
+      through the exec server. Investigate moving the harness into the executor container instead, so
+      every harness's commands run in one environment, with a resource boundary inside the container
+      (for example per-harness and per-command cgroups) keeping the harness and the executor outside
+      their commands' memory budget. On 2026-11-25 an eight-Session staging sandbox's executor (2 GiB
+      limit) was OOM-killed, which fenced the backend and dropped every Session's in-flight commands
+      (PR #19996 raised the limit).
+- [ ] Design consistent provider retry behavior and diagnostics across the sampler and operator frontend.
+      Consider exponential backoff with jitter; show in-flight request state such as the attempt, next retry,
+      and last upstream error; and make upstream body/error text consistent across error construction paths
+      (showing the upstream text is acceptable). Design TBD.
+
+- [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
+      Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
+      launcher, backing filesystem, and storage pool readings separate.
+- [ ] Verify that [staging's enabled Mimir queries](environments/SPEC.md#sandbox-resource-readings)
+      return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
+- [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
+- [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
+      Check which series Mimir already retains before adding guest or launcher exports through Alloy.
+      The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
+      volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
+      and show the lowest headroom per bucket.

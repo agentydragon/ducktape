@@ -25,7 +25,7 @@ build:rbe --modify_execution_info=^(?!TestRunner$).*=-no-remote-exec
 # select local; an RBE execution failure still cannot fall back locally.
 test:rbe --strategy=TestRunner=remote,local
 build:rbe --shell_executable=/bin/bash
-build:rbe --jobs=50
+build:rbe --jobs=100
 build:rbe --remote_download_minimal
 # Deviation: minimal deliberately excludes a test runner action's outputs from
 # the download set, which empties `test.outputs/` out of the build event stream
@@ -37,4 +37,5 @@ build:rbe --bes_backend=grpcs://remote.buildbuddy.io
 common:rbe --remote_cache=grpcs://remote.buildbuddy.io
 common:rbe --remote_timeout=10m
 common:rbe --remote_cache_compression
+common:rbe --experimental_remote_cache_chunking
 build:rbe --noslim_profile --experimental_profile_include_target_label --experimental_profile_include_primary_output

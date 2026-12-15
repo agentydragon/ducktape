@@ -56,7 +56,7 @@ their heading, never by position — positions change as entries come and go.
 
 Durable Haku Agent/access-profile standing identity; deploy-selected after Agent
 authentication, with the same RBAC as Haku's OIDC and runtime identities.
-Source of truth: <../console/mcp_config.py>, <../../cluster/cdk8s/haku/console_config.py>,
+Source of truth: <../console/identity/config.py>, <../../cluster/cdk8s/haku/console_config.py>,
 Kubernetes RoleBindings under <../../cluster/k8s/>.
 
 ### OIDC group `oidc-ksbx-groups:haku`
@@ -77,21 +77,24 @@ Cluster-wide read-only object/status; logs+configmaps only in infra namespaces v
 per-namespace bindings (no secrets, no app-content namespaces).
 Source of truth: <../../cluster/docs/agent_rbac.md>.
 
-### Kyverno `restrict-agent-gateway-routes`
+### Native admission policy `restrict-agent-gateway-routes`
 
-Agents cannot create public routes even if RBAC ever drifted.
-Source of truth: <../../cluster/cdk8s/kyverno/policies.py>.
+Kubernetes denies Gateway API writes in the agent sandbox namespaces even if RBAC drifts.
+Source of truth: <../../cluster/cdk8s/gateway.py>.
 
-### `haku-egress-proxy` egress fence
+### Agentplane egress fence
 
-On `haku-sandbox` **and** `haku-ci` (agent-authored build compute), which share one
-allowlist chokepoint; currently mitmproxy. Pod egress to the public internet is
-allowlisted at L3/L4 only — mitmproxy terminates TLS but enforces no host list of its
-own, so the Cilium `toFQDNs` policy is the whole fence (an L7 allowlist is what
-iron-proxy adds, and these pods are not on it yet). In-cluster and node-IP destinations
-(all of `*.allegedly.works`) are deliberately unfenced via `toEntities: cluster`; those
-services authenticate their own callers.
-Source of truth: <../../cluster/k8s/agents/haku-egress-proxy/>, <../../cluster/cdk8s/haku_ci/>.
+On `haku-sandbox` **and** `haku-gitlab-ci` (agent-authored build compute). Each namespace's force-proxy
+CCNP admits kube-dns, in-cluster destinations and Agentplane egress, nothing on the public
+internet. Public egress goes only through Agentplane egress, which checks every request (host and
+method) against the PolicySets bound to the caller's account and records each decision under that
+subject. `haku-sandbox` workloads present standing SVIDs from egress sidecars and all act as the
+shared haku-ui account; `haku-gitlab-ci`'s job Pods go through the `haku-gitlab-ci-egress` relay,
+account `haku-gitlab-ci-egress` (PolicySet `haku-gitlab-ci-build-fetch`). Enforcement is L7 only: the egress proxy's own
+Pods have open 80/443. In-cluster and node-IP destinations (all of `*.allegedly.works`) are
+deliberately unfenced via `toEntities: cluster`; those services authenticate their own callers.
+Source of truth: <../../cluster/cdk8s/haku/namespace.py>, <../../cluster/cdk8s/haku_gitlab_ci/>,
+<../../cluster/cdk8s/agentplane/actions_staging_policies.py>.
 
 ### Operator-source credentials reflected into `haku-sandbox`
 
@@ -211,8 +214,8 @@ channels: haku-ui only holds data Haku can already read (the reflected read-only
 credentials; haku-state content), and exploiting it takes a prompt-injected Haku plus
 the operator's browser on the console.
 
-**haku-ui backend egress** — fenced by the `haku-egress-proxy` allowlist (enforcement
-inventory above).
+**haku-ui backend egress** — fenced by the shared haku-ui account's Agentplane egress PolicySets
+(enforcement inventory above).
 
 **Data in URLs to whitelisted hosts (`claude.ai`, `github.com`, …) via `openLink`** —
 **accepted residual**: the handoff use-case requires it; whitelist hosts are
@@ -242,11 +245,10 @@ bulk channels.
 ## Invariants — preserve these when changing anything
 
 1. Never add `httproutes`/`gateways` (or `networkpolicies`) to Haku's Role; never weaken the
-   Kyverno route denylist.
+   `restrict-agent-gateway-routes` admission policy.
 2. Every credential for an operator-owned source reflected into `haku-sandbox` is read-only.
    A Haku-owned write credential must be scoped to its surface and named in the canonical base
-   hard-rule inventory; any other write capability requires its own closure-style server (the
-   credential stays behind a console server entry, as with `kubectl-passthrough-mcp` above) and
+   hard-rule inventory; any other write capability requires its own closure-style server and
    an inventory update. In particular, `haku-mail-token` may mutate only the contents of Haku's
    `haku@allegedly.works` mailbox; it grants neither outbound mail nor server administration.
 3. The console renders **no** Haku-authored content. No haku-state credential is reflected into
@@ -282,7 +284,7 @@ bulk channels.
   still work (Haku item `haku-ui-browser-exfil-csp-gap-2026` tracks the initial
   verification).
 - **Gateway `allowedRoutes` still `from: All`** — belt-and-suspenders tightening deferred,
-  fenced meanwhile by the Kyverno `restrict-agent-gateway-routes` policy; see
+  fenced meanwhile by the native `restrict-agent-gateway-routes` policy; see
   `cluster/k8s/TODO.md`.
 - **Tool inputs/outputs flow to the model provider's control plane** regardless of sandbox
   location — inherent to using hosted models; acknowledged in

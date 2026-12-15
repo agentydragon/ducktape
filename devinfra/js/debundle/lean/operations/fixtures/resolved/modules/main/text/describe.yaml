@@ -1,0 +1,7 @@
+members:
+  - name: areaLabel
+    selector:
+      binding: { name: label, kind: variable_declarator }
+  - name: describeArea
+    selector:
+      binding: { name: describe, kind: function_declaration }

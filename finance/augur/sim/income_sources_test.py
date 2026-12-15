@@ -6,21 +6,21 @@ apart is what lets a simulator answer both "how much treasury interest did alice
 "how much of it can California tax" — a ledger that resolved the exemption on the way in
 could answer only the second, and would report exempt income as no income at all.
 
-Two taxpayers and two sources is the smallest shape that can catch the row arithmetic going
-wrong. A row is `taxpayer * source_count + source`, so with one taxpayer the first term
-vanishes and with one source the second does; either degenerate shape agrees with a plain
-per-taxpayer index that is wrong. Four distinct amounts separate them.
+Two taxpayers and two sources is the smallest shape that can catch income booked to the wrong
+taxpayer or the wrong source: with one taxpayer a lookup that ignores the taxpayer still agrees,
+and with one source a lookup that ignores the source does. Four distinct amounts separate them.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
+import pytest
 import pytest_bazel
 
 from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.fixed_point import currency_amount_to_quanta
-from finance.augur.sim.ids import AccountId, AgentId, JurisdictionId
+from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId
 from finance.augur.sim.income import (
     ORDINARY_INCOME,
     InterestIncome,
@@ -29,21 +29,16 @@ from finance.augur.sim.income import (
     Treasury,
     income_source_sort_key,
 )
-from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath
-from finance.augur.sim.money import USD
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
-from finance.augur.sim.tax_authority import TaxAuthority
-from finance.augur.sim.tax_indexation import FixedNominalLaw
-from finance.augur.sim.tax_profile import TaxProfile, compile_profile
 from finance.augur.sim.testing.rollouts import book, tax_by_jurisdiction
 from finance.augur.sim.testing.session import each, finish
+from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
 
 QUANTUM = Decimal("0.01")
-CHECKING = AccountId("checking")
 PAYER = AgentId("payer")
 IRS = AgentId("irs")
 # Every recipient is a California resident filing federally too.
@@ -60,7 +55,7 @@ ORDINARY_SOURCE = "ordinary"
 # Through December of the first year, so the year-end assessment has fired.
 HORIZON_MONTHS = 13
 WAGE_MONTH, INTEREST_MONTH = 0, 3
-# Four distinct amounts, one per (taxpayer, source): any collision in the row arithmetic
+# Four distinct amounts, one per (taxpayer, source): income booked to the wrong pair
 # produces a visibly wrong sum rather than a plausible one.
 ALICE_WAGES, ALICE_INTEREST = Decimal(120_000), Decimal(45_000)
 BOB_WAGES, BOB_INTEREST = Decimal(260_000), Decimal(70_000)
@@ -95,7 +90,6 @@ def compose(payments: tuple[Payment, ...]) -> World:
     """Every recipient a California resident with their own tax profile, paid from `payer`."""
 
     recipients = sorted({payment.to_agent_id for payment in payments})
-    jurisdictions = {id_: load_jurisdiction(id_) for id_ in FILED_IN}
     world = World(
         MarketPath((), 0, rollout_count=1),
         horizon_months=HORIZON_MONTHS,
@@ -110,16 +104,7 @@ def compose(payments: tuple[Payment, ...]) -> World:
     ):
         _account(world, agent_id, balance)
     for recipient in recipients:
-        world.track(
-            TaxAuthority(
-                compile_profile(
-                    TaxProfile(agent_id=recipient, jurisdiction_ids=list(FILED_IN), tax_authority_agent_id=IRS),
-                    jurisdictions,
-                    currency=USD,
-                ),
-                indexation=FixedNominalLaw(),
-            )
-        )
+        world.track(filer(recipient, FILED_IN, authority=IRS))
     for index, payment in enumerate(payments):
         world.declare_flow(
             schedule=Once(month=payment.month),
@@ -200,35 +185,25 @@ def test_the_ledger_is_year_to_date_and_opens_the_next_year_empty() -> None:
     assert set(_earned(rollout, NEXT_YEAR).values()) == {0}
 
 
-def test_wages_are_taxed_by_both_jurisdictions() -> None:
-    """The positive anchor for every exemption below: without it they could all pass on a
-    scenario that collects nothing."""
-
-    tax = tax_by_jurisdiction(run(Payment(AgentId("alice"), ORDINARY_INCOME, ALICE_WAGES)))
-
-    assert tax["federal_us"] > 0
-    assert tax["california"] > 0
-
-
-def test_treasury_interest_is_federally_taxed_and_state_exempt() -> None:
-    """31 USC 3124. This is the row no bracket configuration could express while every
-    jurisdiction read one shared income scalar."""
-
-    tax = tax_by_jurisdiction(run(Payment(AgentId("alice"), TREASURY, ALICE_WAGES)))
-
-    assert tax["federal_us"] > 0
-    assert tax["california"] == 0
-
-
-def test_in_state_muni_interest_is_exempt_everywhere() -> None:
-    """IRC 103 excludes it federally; California exempts its own munis. "In-state" is not
-    stored anywhere — it is California's rule for `Municipal(state=california)`, decided by
-    the jurisdiction reading the row rather than by the instrument."""
-
-    tax = tax_by_jurisdiction(run(Payment(AgentId("alice"), MUNI, ALICE_WAGES)))
-
-    assert tax["federal_us"] == 0
-    assert tax["california"] == 0
+@pytest.mark.parametrize(
+    ("source", "exempt"),
+    [
+        pytest.param(ORDINARY_INCOME, (False, False), id="wages-positive-anchor"),
+        # 31 USC 3124 exempts federal obligations from state tax.
+        pytest.param(TREASURY, (False, True), id="treasury-state-exemption"),
+        # IRC 103 and California's own-muni rule exempt this interest at both levels.
+        pytest.param(MUNI, (True, True), id="in-state-muni"),
+    ],
+)
+def test_income_exemptions_depend_on_source_and_jurisdiction(
+    source: TransferIncomeCategory, exempt: tuple[bool, bool]
+) -> None:
+    tax = tax_by_jurisdiction(run(Payment(AgentId("alice"), source, ALICE_WAGES)))
+    for jurisdiction, is_exempt in zip(("federal_us", "california"), exempt, strict=True):
+        if is_exempt:
+            assert tax[jurisdiction] == 0
+        else:
+            assert tax[jurisdiction] > 0
 
 
 def test_federal_tax_on_treasury_interest_matches_tax_on_identical_wages() -> None:

@@ -1,0 +1,12 @@
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+exports_files(
+    [
+        "bazel_integration.md",
+        "cli.md",
+        "module_proposals.md",
+        "placement_algorithm.md",
+        "polynomial_esm_scheduling.md",
+        "wire_format.md",
+    ],
+)

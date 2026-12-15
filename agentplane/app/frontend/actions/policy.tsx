@@ -1,31 +1,43 @@
-import type { JSX } from "react";
-import { Alert, Box, Code, Stack, Table, Text, Title } from "@mantine/core";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
+import { type JSX, useMemo } from "react";
 
-import type { ActionPolicyUnavailable, ActionPolicyView, EffectivePolicyView } from "../schema";
+import {
+  GetActionPolicyResponseSchema,
+  type CallerActionPolicy,
+  type EffectivePolicy,
+} from "../../../action_service/api/contracts/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import { followWatch } from "../transport/watch_stream";
 
-function actionsText(policy: EffectivePolicyView["policy"]): string {
-  return Object.entries(policy.actions)
-    .map(([group, names]) => `${group}: ${names.join(", ")}`)
-    .join(" · ");
-}
-
-/** One policy list as the Action Service walks it: first match wins, in this order. */
-function PolicyList({
-  title,
-  policies,
-  empty,
+/** The Action Service's own auto-approval policy, in evaluation order. */
+export function ActionPolicySection({
+  policy,
+  error = null,
 }: {
-  title: string;
-  policies: EffectivePolicyView[];
-  empty: string;
+  policy: CallerActionPolicy | null;
+  error?: string | null;
 }): JSX.Element {
+  if (error)
+    return (
+      <Alert color="red" role="alert" title="The Action Service could not be asked">
+        {error}
+      </Alert>
+    );
+  if (!policy) return <></>;
   return (
-    <Stack gap="xs">
-      <Title order={5}>{title}</Title>
-      {policies.length === 0 ? (
+    <Stack gap="md">
+      {!policy.synced && (
+        <Alert color="orange" role="alert" title="The Action Service's watch has not synced">
+          Auto-approval is unavailable until the watch syncs.
+        </Alert>
+      )}
+      <Title order={5}>Action auto-approval</Title>
+      {!policy.synced ? null : policy.autoApproveIf.length === 0 ? (
         <Text size="sm" c="dimmed">
-          {empty}
+          No auto-approval rules for this Identity.
         </Text>
       ) : (
         <Table>
@@ -38,41 +50,12 @@ function PolicyList({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {policies.map((effective, position) => (
-              <Table.Tr key={`${effective.binding}/${effective.policy_set}/${effective.source}/${effective.index}`}>
-                <Table.Td>
-                  <Text size="sm">{position + 1}</Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {effective.binding} · {effective.policy_set}[{effective.index}]
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {effective.policy.type}
-                  </Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {actionsText(effective.policy)}
-                  </Text>
-                  {/* On a phone the schema folds under the actions, wrapped so the table keeps
-                      to the viewport. */}
-                  {effective.policy.type === "argument_schema" && (
-                    <Box hiddenFrom="sm" mt="xs">
-                      <CodeBlock text={JSON.stringify(effective.policy.argument_schema)} language="json" />
-                    </Box>
-                  )}
-                </Table.Td>
-                <Table.Td visibleFrom="sm">
-                  {effective.policy.type === "argument_schema" ? (
-                    <CodeBlock text={JSON.stringify(effective.policy.argument_schema, null, 1)} language="json" />
-                  ) : (
-                    <Text size="sm" c="dimmed">
-                      any
-                    </Text>
-                  )}
-                </Table.Td>
-              </Table.Tr>
+            {policy.autoApproveIf.map((effective, position) => (
+              <PolicyRow
+                key={`${effective.binding}/${effective.policySet}/${effective.source}/${effective.index}`}
+                effective={effective}
+                position={position}
+              />
             ))}
           </Table.Tbody>
         </Table>
@@ -81,48 +64,95 @@ function PolicyList({
   );
 }
 
-/** Why the frame carries no policy: the service could not be asked, and by whom or what. */
-function Unavailable({ failure }: { failure: ActionPolicyUnavailable }): JSX.Element {
+function PolicyRow({ effective, position }: { effective: EffectivePolicy; position: number }): JSX.Element {
+  const kind = effective.policy?.kind;
+  const executionProfileId = effective.policy?.executionProfileId;
+  const actions = kind?.value?.actions ?? [];
+  const schema = kind?.case === "argumentSchema" ? kind.value.argumentSchema : undefined;
+  const kindName = kind?.case?.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`) ?? "unknown";
   return (
-    <Alert color="red" role="alert" title="The Action Service could not be asked">
-      <Text size="sm">
-        <Code>{failure.code}</Code>
-        {failure.upstream && (
-          <>
-            {" "}
-            · {failure.upstream.method} {failure.upstream.url}:{" "}
-            {failure.upstream.upstream_status ?? failure.upstream.error_type}
-          </>
+    <Table.Tr>
+      <Table.Td>
+        <Text size="sm">{position + 1}</Text>
+      </Table.Td>
+      <Table.Td>
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          {effective.binding} · {effective.policySet}[{effective.index}]
+        </Text>
+        <Text size="xs" c="dimmed">
+          {kindName}
+        </Text>
+        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+          {executionProfileId === undefined ? "Unprofiled requests only" : `Execution profile · ${executionProfileId}`}
+        </Text>
+      </Table.Td>
+      <Table.Td>
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          {actions.map(({ group, names }) => `${group}: ${names.join(", ")}`).join(" · ")}
+        </Text>
+        {schema !== undefined && (
+          <Box hiddenFrom="sm" mt="xs">
+            <CodeBlock text={JSON.stringify(schema)} language="json" />
+          </Box>
         )}
-      </Text>
-    </Alert>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        {schema !== undefined ? (
+          <CodeBlock text={JSON.stringify(schema, null, 1)} language="json" />
+        ) : (
+          <Text size="sm" c="dimmed">
+            any
+          </Text>
+        )}
+      </Table.Td>
+    </Table.Tr>
   );
 }
 
-/**
- * The auto-approval list the Action Service walks for the ServiceAccount, as the service itself
- * resolves it. What arrives here is the service's answer, or why there is none. Read-only.
- */
-export function ActionPolicySection({
-  policy,
+/** Watch the subject directly through Action Service's generated HTTP facade. */
+export function ActionPolicyWatch({
+  subject,
+  fence = "",
 }: {
-  policy: ActionPolicyView | ActionPolicyUnavailable | null;
-}): JSX.Element {
-  if (!policy) return <></>;
-  if ("kind" in policy) return <Unavailable failure={policy} />;
+  subject: { name: string; uid: string };
+  fence?: string;
+}): JSX.Element | null {
+  const { name, uid } = subject;
+  const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
+  const follow = useMemo(() => {
+    if (!key) return null;
+    const params = new URLSearchParams({ identityUid: uid });
+    return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
+      followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
+        onOpen: handlers.onOpen,
+        onFrame: (result) => {
+          const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
+          if (
+            !policy ||
+            policy.subject ||
+            policy.identity?.uid !== uid ||
+            (policy.identity.name && policy.identity.name !== name)
+          )
+            throw new Error("Action Service returned a different subject");
+          handlers.onValue(policy);
+        },
+        onConnection: handlers.onConnection,
+      });
+  }, [key, name, uid]);
+  const { value: policy, connection } = useWatchValue(follow, false, key);
+  useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);
+  if (!key) return null;
+  if (!policy)
+    return connection.phase === "reconnecting" ? (
+      <ActionPolicySection policy={null} error={connection.lastError ?? "Action policy watch disconnected"} />
+    ) : (
+      <Text role="status">Waiting for Action policy…</Text>
+    );
+  if (connection.phase === "live") return <ActionPolicySection policy={policy} />;
   return (
-    <Stack gap="md">
-      {!policy.synced && (
-        <Alert color="orange" role="alert" title="The Action Service's watch has not synced">
-          Nothing auto-decides until it has: every Action from this ServiceAccount waits for the operator, whatever the
-          objects say.
-        </Alert>
-      )}
-      <PolicyList
-        title="Auto-approve if"
-        policies={policy.auto_approve_if}
-        empty="Nothing: every Action from this ServiceAccount waits for the operator."
-      />
-    </Stack>
+    <Box opacity={0.65}>
+      <Text role="status">Last seen Action policy. Waiting for an update…</Text>
+      <ActionPolicySection policy={policy} />
+    </Box>
   );
 }

@@ -1,0 +1,12 @@
+logical_modules:
+  static/app:
+    accessors:
+      source_matches:
+        - match: "class CardsViewAccessor extends ANYTHING.CardsBase {}"
+          bindings: [CardsViewAccessor]
+        - match: "class TreeViewAccessor extends ANYTHING.TreeBase {}"
+          bindings: [TreeViewAccessor]
+import_order:
+  static/app: [accessors]
+unassigned_mode:
+  static/app: { kind: catchall_file }

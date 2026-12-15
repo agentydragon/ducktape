@@ -1,0 +1,14 @@
+logical_modules:
+  static/app:
+    bar:
+      source_matches:
+        - match: console.log("claimed");
+          claim_statement: true
+          exact: true
+    foo:
+      members:
+        - { name: a, selector: { binding: { name: a } } }
+import_order:
+  static/app: [foo, bar]
+unassigned_mode:
+  static/app: { kind: catchall_file, target: foo }

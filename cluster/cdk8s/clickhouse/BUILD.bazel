@@ -7,14 +7,7 @@ package(default_visibility = ["//cluster/cdk8s:__pkg__"])
 py_library(
     name = "client",
     srcs = ["client.py"],
-    visibility = [
-        "//cluster/cdk8s:__pkg__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/cdk8s/clickhouse:__pkg__",
-        "//cluster/cdk8s/grafana:__pkg__",
-        "//cluster/cdk8s/langfuse:__pkg__",
-        "//cluster/cdk8s/public_coder:__pkg__",
-    ],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
@@ -28,14 +21,12 @@ py_library(
     name = "schema",
     srcs = ["schema.py"],
     data = ["schema.sql"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":client",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:pod_policy",
-        "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
@@ -56,16 +47,19 @@ py_library(
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:piraeus_storage",
+        "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/providers/clickhouse:clickhouseinstallation",
         "//cluster/cdk8s/providers/clickhouse:clickhousekeeperinstallation",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/prometheus_operator:pod_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
-        "//util/bazel:runfiles",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -73,13 +67,16 @@ py_library(
     name = "operator",
     srcs = ["operator.py"],
     deps = [
+        ":client",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
+        "@pypi//pyyaml",
     ],
 )
 
@@ -92,7 +89,10 @@ py_test(
         ":client",
         ":installation",
         "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -108,8 +108,8 @@ py_test(
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":client",
-        "//util/bazel:runfiles",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )

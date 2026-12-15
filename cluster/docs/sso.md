@@ -1,5 +1,10 @@
 # SSO Integration (Authentik)
 
+To diagnose native password login, run `bb run //cluster/scripts:check_authentik_login` from
+the repo devshell. The probe uses the Terraform-managed local user and its
+Kubernetes Secret, then checks the default Authentik flow over a port-forward.
+Use a browser to check Google sign-in or MFA.
+
 ## Two provider management patterns
 
 ### TF-managed providers (preferred)
@@ -8,33 +13,40 @@
 directly. Terraform owns generated client-secret lifecycles and the corresponding
 applications, access policies, and consumer Secrets.
 
-**Secret flow**: TF creates provider → reads `client_secret` → writes `kubernetes_secret`
-in `authentik` namespace → Reflector mirrors to consumer namespace(s).
+For the SSO root, define interactive OIDC clients in [providers.tf](../../tf/gitops/sso-providers/providers.tf).
+The map owns client IDs, strict callbacks, and scope selections. Keys are OpenTofu
+state addresses. Preserve the old address with a `moved` block when renaming a key
+so Authentik keeps the provider and its generated client secret.
+[Action federation](../../tf/gitops/sso-providers/provider_agentplane_actions.tf)
+has no interactive redirect and trusts a specific source provider.
 
-There are two current provider sources of truth: search Terraform for
-`authentik_provider_{oauth2,proxy}` and read the blueprints in
-`k8s/authentik/app/blueprints/` (every file there is deployed). Do not hand-maintain an application enumeration
-here; ownership is still being consolidated under
-<https://github.com/agentydragon/ducktape/issues/987>.
+Look in `provider_<app>.tf` for the application and access policy. Check how
+the workload reads its credentials before changing Secret keys or namespaces.
 
-OIDC provider files normally pair `authentik_provider_oauth2` with
-`authentik_application` and write a `kubernetes_secret` in the `authentik` namespace
-with Reflector annotations scoped to the consumer. Redirect URIs and Secret keys remain
-app-specific. Compare:
+- [Grafana](../../tf/gitops/sso-providers/provider_grafana.tf) and
+  [Props](../../tf/gitops/sso-providers/provider_props.tf) get credentials through
+  [reflected Secrets](../../tf/gitops/sso-providers/reflected_oidc_secrets.tf)
+  scoped to the consumer namespace. Props also needs a separate session secret
+  and restricts login to the admins group.
+- [Headlamp](../../tf/gitops/sso-providers/provider_headlamp.tf) defines its own
+  reflected Secret. [Attendant](../../tf/gitops/sso-providers/provider_attendant.tf)
+  writes directly to its own namespace.
 
-- `provider_grafana.tf` — redirect `https://grafana.allegedly.works/login/generic_oauth`;
-  secret keys `GF_AUTH_GENERIC_OAUTH_CLIENT_{ID,SECRET}`.
-- `provider_headlamp.tf` — redirect `https://headlamp.allegedly.works/oidc-callback`;
-  secret keys `OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET`/`OIDC_ISSUER_URL`/`OIDC_SCOPES`.
-- `provider_props.tf` — redirect `https://props.allegedly.works/auth/callback`;
-  secret keys `client-id`/`client-secret` plus an app-specific
-  `random_password`-generated `session-secret`, and an `authentik_policy_binding`
-  gating login to `data.authentik_group.admins`.
+For the full inventory, search Terraform for `authentik_provider_{oauth2,proxy}`
+and check [deployed blueprints](../k8s/authentik/app/blueprints/).
+[Issue #987](https://github.com/agentydragon/ducktape/issues/987) tracks consolidation.
 
 **Gotcha — give every `allowed_redirect_uris` entry a `redirect_uri_type`.** Authentik
 defaults an omitted type to `authorization`; provider 2026.8.0 stores that on read and
 diffs it against the omitted key, so the plan never converges and every 15-minute
 reconcile PUTs the provider.
+
+**Gotcha — `authentik_rbac_permission_role` returned `405 Method Not Allowed` on Authentik
+2026.2.1.** Upstream never routed the `assign`/`unassign` actions of
+`RoleAssignedPermissionViewSet`, so `POST /api/v3/rbac/permissions/assigned_by_roles/{uuid}/assign/`
+failed in every release checked and on `master` (2026-05-05). Server and provider are now
+2026.8: re-test before using the resource. The retired `claude-diagnostics` role (#11887) set
+its permissions in an `authentik_rbac.role` blueprint entry instead, which avoids that endpoint.
 
 ### Blueprint-managed providers (migration backlog)
 

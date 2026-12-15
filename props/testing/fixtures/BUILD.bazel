@@ -3,7 +3,10 @@
 
 load("//devinfra/python:defs.bzl", "py_library")
 
-package(default_testonly = True)
+package(
+    default_testonly = True,
+    default_visibility = ["//props:__subpackages__"],
+)
 
 py_library(
     name = "db",
@@ -18,7 +21,6 @@ py_library(
         "//props/testing/fixtures/testdata/specimens/test-fixtures/valid2:specimen_code_tar",
         "//props/testing/fixtures/testdata/specimens/test-fixtures/valid2:specimen_data_blob",
     ],
-    visibility = ["//props:__subpackages__"],
     deps = [
         "//openai_utils:model_metadata",
         "//props:config",
@@ -26,38 +28,38 @@ py_library(
         "//props/db:database",
         "//props/db/sync",
         "//props/db/sync:model_metadata",
-        "//util/bazel:runfiles",
-        "//util/testing:postgres",
+        "//testing:postgres",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//sqlalchemy",
         "@pypi//testcontainers",
+        "@rules_python//python/runfiles",
     ],
 )
 
 py_library(
     name = "e2e_container",
     srcs = ["e2e_container.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
+        "//devinfra/oci",
         "//openai_utils:model",
         "//openai_utils:model_metadata",
         "//props:config",
         "//props/backend:app",
         "//props/core:agent_types",
         "//props/core:oci_utils",
+        "//props/db:async_database",
         "//props/db:config",
         "//props/db:database",
         "//props/db/sync:model_metadata",
         "//props/llm_proxy:app",
         "//props/orchestration:agent_registry",
+        "//props/orchestration:agent_run",
         "//props/orchestration:docker_env",
         "//props/orchestration:docker_executor",
         "//props/registry_proxy:app",
-        "//props/testing:constants",
         "//props/testing:fake_openai_server",
-        "//util:oci",
-        "//util/testing:asgi",
+        "//props/testing:models",
+        "//testing:asgi",
         "@pypi//aiodocker",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
@@ -67,12 +69,11 @@ py_library(
 py_library(
     name = "e2e_infra",
     srcs = ["e2e_infra.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
+        "//devinfra/oci",
         "//props/db:models",
+        "//testing:ryuk",
         "//third_party/containers:registry_3",
-        "//third_party/containers:ryuk",
-        "//util:oci",
         "@pypi//httpx",
         "@pypi//opentelemetry_api",
         "@pypi//pytest",
@@ -83,13 +84,9 @@ py_library(
 py_library(
     name = "ground_truth",
     srcs = ["ground_truth.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
         "//props/core:ids",
-        "//props/core/models:true_positive",
-        "//props/db:examples",
         "//props/db:models",
-        "@pypi//more_itertools",
         "@pypi//pytest",
         "@pypi//sqlalchemy",
     ],
@@ -98,13 +95,12 @@ py_library(
 py_library(
     name = "credentials",
     srcs = ["credentials.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
         ":runs",
         "//props/db:database",
         "//props/db:models",
         "//props/orchestration:agent_credentials",
-        "//props/testing:constants",
+        "//props/testing:models",
         "@pypi//pydantic",
     ],
 )
@@ -112,17 +108,15 @@ py_library(
 py_library(
     name = "runs",
     srcs = ["runs.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
         ":ground_truth",
         "//props/core:agent_types",
         "//props/core:ids",
         "//props/core/models:examples",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/db:snapshots",
-        "//props/testing:constants",
+        "//props/testing:models",
         "@pypi//pytest",
         "@pypi//sqlalchemy",
     ],
@@ -131,7 +125,6 @@ py_library(
 py_library(
     name = "scopes",
     srcs = ["scopes.py"],
-    visibility = ["//props:__subpackages__"],
     deps = [
         "//props/core:ids",
         "//props/core/models:examples",

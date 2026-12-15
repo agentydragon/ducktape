@@ -1,90 +1,331 @@
 # Agentplane egress proxy
 
 The central proxy of Agentplane's credentialless egress: a Go forward proxy that proves each
-caller's Pod-bound token, decides the request from the `egress` rules of `PolicySet`s a
+caller's workload SVID over mTLS, decides the request from the `egress` rules of `PolicySet`s a
 `PolicyBinding` grants it, and substitutes the real credential. What it guarantees is in <SPEC.md>. How the kinds compose into
 one decision is in <../docs/egress_composition.md>. Transport choices and rejected alternatives are in
 <docs/design.md>.
 
-The rules API serves [`/llms.txt`](docs/agents/llms.txt), its linked credential/refusal guide under
-`/docs/agents/` and the OpenAPI document of `/v1/rules` at `/openapi.json`. The document is generated from
-[`egress_rules.proto`](egress_rules.proto), so a field is described once, in the proto. Update the
-guide when credential presentation or refusal behavior changes.
+The shared guide service hosts the [egress guide](docs/agents/index.md) and its credential and refusal guide, available with `agentplane guide /egress/index.md`.
+Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside a Sandbox.
+
+## PostgreSQL
+
+The proxy can authenticate a PostgreSQL connection without giving its password to the Sandbox.
+An Identity needs a `postgres` policy rule for the exact upstream hostname, port, database and
+login role. The rule references an `EgressCredential` whose Secret source contains the real
+password and whose target is `postgresPassword`. For example, the PolicyService object specs are:
+
+```yaml
+# EgressCredential prod-db-reader
+description: Application database read-only login
+source:
+  secretRef: { name: prod-db-reader, key: password }
+targets:
+  - method: postgresPassword
+---
+# PolicySet app-db-read
+rules:
+  - type: postgres
+    credentialRef: { name: prod-db-reader }
+    postgres:
+      host: db.example.com
+      port: 5432
+      databases: [app]
+      username: app_reader
+```
+
+Bind the PolicySet to the Identity with a PolicyBinding. The database must already accept the
+role and password; PostgreSQL enforces its SQL privileges. Internal hosts additionally require
+`clusterInternal: true` in the `postgres` block. Conflicting grants for one hostname, database
+and role fail closed.
+
+After the central proxy enables `postgres` and the Sandbox relay enables its PostgreSQL listener,
+the Sandbox can connect using its trusted interception CA:
+
+```sh
+PGPASSWORD=agentplane-credential-prod-db-reader \
+psql "host=db.example.com hostaddr=127.0.0.1 port=15432 dbname=app user=app_reader \
+sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
+```
+
+`hostaddr` is the relay address, while `host` supplies TLS SNI and certificate verification.
+KubeVirt guests use `10.0.2.1` and Firecracker guests use `192.0.2.1` instead of `127.0.0.1`.
+The proxy verifies TLS on
+both legs and authenticates each independently. The agent can execute everything the database
+role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.
+
+In staging, an operator can bind the `agentplane-postgres-read` PolicySet to a selected Identity
+for read access across the Agentplane service databases. It has no default binding. The route
+uses the replica-only `postgres-ro` Service and the `agentplane_reader` login. The
+[table allowlist](../../cluster/cdk8s/agentplane/reader_tables.py) excludes browser sessions,
+OAuth tokens, state and verifiers, and Web Push credentials and endpoints. The grant still exposes
+private data across Identities, including user-supplied secrets in messages, tool results or
+retained HTTP bodies. See the [connection example](docs/agents/credentials.md#agentplane-staging-databases).
+
+Enable central PostgreSQL egress with a complete `postgres` settings block:
+
+```yaml
+postgres:
+  cancel_capacity: 2000
+  cancel_workers: 8
+  cancel_timeout_seconds: 10
+  setup_timeout_seconds: 30
+  drain_grace_seconds: 3
+```
+
+`cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
+maximum number of upstream cancellations processed concurrently (1 to 32, and no greater than
+`cancel_capacity`). The relay's `postgres_listen_address` selects its local listener. Roll out
+binaries accepting these settings before adding them to deployment configuration. Query cancellation
+is routed to the owning proxy through encrypted notifications on the decision-history database; it
+is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
+the proxy. `cancel_timeout_seconds` includes notification delivery, queue time, and the upstream
+send. `setup_timeout_seconds` bounds connection setup and cancellation-listener startup.
+During a roll, PostgreSQL sessions get up to `drain_grace_seconds` to finish before they are
+closed. Closing a session can interrupt an active query.
+See [SPEC.md](SPEC.md) for admission and revocation semantics.
+
+For comparison, an HTTPS bearer credential and its rule use the same Secret and PolicySet model:
+
+```yaml
+# EgressCredential reports-api
+description: Reports API bearer token
+source:
+  secretRef: { name: reports-api, key: token }
+targets:
+  - { method: schemeToken, header: Authorization, scheme: Bearer }
+---
+# PolicySet reports-read
+rules:
+  - type: egress
+    hosts: [api.example.com]
+    methods: [GET]
+    paths: [/v1/reports]
+    credentialRef: { name: reports-api }
+```
+
+With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:
+
+```sh
+curl https://api.example.com/v1/reports \
+  -H 'Authorization: Bearer agentplane-credential-reports-api'
+```
+
+For example, a PolicyBinding named `my-agent-access` grants both PolicySets to an Identity:
+
+```yaml
+subject:
+  identity: { name: my-agent }
+policySets: [app-db-read, reports-read]
+```
 
 ```sh
 bbr test //agentplane/egress/...
 ```
 
+PolicyService stores an EgressCredential UID with each credential reference. Ordinary name-only
+edits keep that pin; an authorized policy writer must explicitly select a replacement. A reference
+whose credential was absent carries the zero UUID and stays unavailable until selected. The proxy
+substitutes only when the pin is nonempty, nonzero, and matches the live EgressCredential UID.
+Missing and unresolved pins fail closed, even if a credential with that name exists. The visible
+credential name still determines its placeholder.
+
+The proxy checks the resolved UID for HTTP substitution, Git Smart HTTP, GitHub REST and GraphQL,
+and PostgreSQL admission. Deleting the pinned credential revokes its use, including established
+credentialed traffic after the proxy observes the change. A same-name successor cannot satisfy the
+old pin. The `agentplane egress rules` response exposes credential presentation details only when
+the same UID check succeeds.
+
+## Experimental Git and GitHub routes
+
+The proxy enforces the `gitSmartHttp` and `githubApi` egress rule types alongside ordinary HTTP
+rules. Both protocol gates default to off. Enable them independently in the proxy deployment
+settings:
+
+```yaml
+feature_gates:
+  git_smart_http: true
+  github_api: false
+github_author_timeout_seconds: 5
+github_stack_pr_lookup_parallelism: 4
+```
+
+Rules in a bound PolicySet specify destinations and operations and reference an ordinary
+`EgressCredential`. The same credential can be referenced by another rule for a different
+operation. An ordinary HTTP rule that grants substitution on the same endpoint does not enforce
+the typed rule's ref or PR restrictions; don't grant such an overlapping route to callers who
+should be restricted.
+
+Git smart HTTP can target any configured HTTPS Git server with an Authorization Basic password
+target. It forwards uncompressed and gzip upload-pack requests for clone and fetch; partial
+clones also need filter support on the Git server. Receive-pack requests must be uncompressed so
+the proxy can check each requested ref update. The proxy accepts Git's receive-pack probe for
+large pushes and streams the pack after checking the complete command section. For
+`git push --atomic`, the proxy checks every ref before forwarding the request; the upstream Git
+server must advertise and enforce atomic updates.
+
+GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
+For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
+account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
+
+### GitHub CLI draft operations
+
+An editor can use GitHub CLI 2.106.1 to run `gh pr ready NUMBER --repo OWNER/REPO`
+or add `--undo` to convert the PR to draft. Use an explicit PR number and repository.
+The proxy allows the CLI's exact PR-by-number document for repositories with PR
+read permission, and its two draft mutations for PRs authored by the credential
+principal. It resolves each mutation's node ID through a credentialed lookup and
+checks the repository before forwarding the original GraphQL request.
+
+The supported documents are the [PR lookup](internal/proxy/testdata/github_cli/lookup.json),
+[ready-for-review mutation](internal/proxy/testdata/github_cli/ready.json),
+and [convert-to-draft mutation](internal/proxy/testdata/github_cli/undo.json).
+The proxy returns a JSON diagnostic for refused GraphQL requests that match a scoped
+rule. GitHub CLI displays its message, including the link to this section.
+
+### GitHub native stacks
+
+GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
+`unstack` separately. Stack writes require an explicit member selector and the rule's
+`credentialPrincipalId`:
+
+```yaml
+stacks:
+  read: true
+  create: true
+  append: true
+  unstack: true
+  memberPullRequests:
+    author: credentialPrincipal
+    headRefs: ["refs/heads/agent/*"]
+```
+
+The selector applies to every affected PR, including existing stack members for append and
+unstack. Each must have the configured author and a matching head branch in the same repository.
+Create and append require auto-merge disabled and newly attached PRs to be open; existing
+members of a stack being appended may also be closed or merged. Unstack removes
+PRs from the stack without deleting the PRs or branches. For stack writes, the proxy checks PRs
+using fresh REST reads. Set `github_stack_pr_lookup_parallelism` when enabling the GitHub API
+gate. It accepts integers from 1 (sequential) to 16 and limits the number of PR reads in flight
+per stack write. The membership lookup (for append and unstack) and PR checks share one lookup
+deadline. Read access does not use the selector.
+GitHub's append and unstack APIs have no expected-membership precondition; avoid editing the
+same stack concurrently across identities.
+
+The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) does not expose stack
+reorder or rebase operations. The proxy does not forward undocumented endpoints or any merge
+operation.
+
+The [shared GitHub observations design](../plans/task_dag.md#github_observation_service--shared-github-observations)
+tracks whether egress can share GitHub reads with Notifications and Actions.
+
+TODO: Give agents a read-only way to discover which feature gates affect their available routes,
+for example in `agentplane egress rules`. A gate is not a grant.
+
 ## Layout
 
-One Go package per concern:
+The Go implementation is split into public boundary packages and `internal/` runtime packages:
 
 - `cmd`: the `egress-proxy` entry point and its settings.
-- `proxy`: CONNECT tunnels intercepted with a forged leaf, and plain HTTP proxying, on `net/http`.
+- `internal/proxy`: CONNECT tunnels intercepted with a forged leaf, and plain HTTP proxying, on `net/http`.
   Every request passes identity, policy, credential and address checks before anything is dialed.
-- `identity`: the shared `workload_auth` resolver behind a proxied connection, translating a refused
-  bearer into the reason the client sees.
-- `policy`: the pure decision over an in-memory `Index` — the matching egress rule the request's
+  One forward listener on port 8888 authenticates workload SVIDs.
+- `internal/identity`: resolves each request's SVID to its live `WorkloadCredential`; its required Identity
+  subject is the policy subject.
+- `internal/policy`: the pure decision over an in-memory `Index` — the matching egress rule the request's
   placeholder directs it to, and substitution. The bindings and their egress rules are a
   `../policy/reader` index. No I/O.
-- `presentation`: one parse per declared target, shared by detection and substitution — where a
+- `internal/presentation`: one parse per declared target, shared by detection and substitution — where a
   credential's placeholder sits in a request, and how to put the real value there.
 - `resources`: the boundary types of `EgressCredential`, the egress rules of a `PolicySet`, and Secrets
   as read off the API server; the derivation of a credential's placeholder from its name.
-- `upstream`: the admitted host resolved by the proxy, refused when it points anywhere not globally
+- `internal/upstream`: the admitted host resolved by the proxy, refused when it points anywhere not globally
   reachable, and pinned so the dial goes to the address checked.
-- `informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/reader` watches
-  the PolicySets and PolicyBindings, keeps the `EgressReady` condition on each binding, and bounds
-  watch periods for every kind; this package adds EgressCredentials and Secrets through
+- `internal/informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/reader` watches
+  the PolicySets, PolicyBindings and Identities through PolicyService and bounds watch periods
+  for every kind; this package adds EgressCredentials and Secrets through
   Kubernetes-generated clients and shared informers from `client/`.
-- `rules`: the agent-facing `egress.agentplane-staging.svc.cluster.local/v1/rules` API, on its own
-  independently authenticated listener: the gRPC `EgressRules` service and its generated HTTP/JSON facade,
-  beside the agent documentation.
-- `decision` and `history`: admission records, and their bounded best-effort write to the shared
-  PostgreSQL history; `admin` serves that history, a change stream, readiness and liveness, and
-  those reads again as the gRPC `EgressAdmin` and standard health services.
-- `history_migrations`: the Goose schema of that history (below) and its migrator command.
+- `internal/rules`: the `EgressRules` gRPC service, which projects the authenticated workload's effective rules.
+- `internal/decision` and `internal/history`: admission records, and their bounded best-effort write to the shared
+  PostgreSQL history; `internal/admin` serves that history, its changes, the credential inventory and
+  readiness as the gRPC `EgressAdmin` and standard health services.
+- `internal/history/migrations`: the Goose schema of that history (below), embedded in the proxy binary.
 
 Also here:
 
-- `sidecar/`: the Go runtime behind image `agentplane-egress-sidecar`. It reads the Pod's
-  projected token for every HTTP request or CONNECT and forwards it as `Proxy-Authorization`.
-  It also hosts direct generic gRPC routes to Agentplane services, replacing authorization with
-  that service's projected token on every call. The runtime uses no Python interpreter. Its
+- `sidecar/`: the Go runtime behind image `agentplane-egress-sidecar`. It presents the
+  sidecar-held SVID in the TLS handshake to the proxy, whose certificate trust and fixed SPIFFE
+  identity, `spiffe://agentplane/egress-proxy`, it verifies; `proxy.transport` keeps its tagged
+  `mode: tls` and `auth.mode: spiffe`, their only values. The sidecar sends no workload bearer to
+  the central proxy.
+  It also hosts local generic gRPC routes to Agentplane services, each with an explicit transport:
+  `plaintext`, or `tls_connect` with the sidecar SVID. The runtime uses no Python interpreter. Its
   settings come only from the YAML file named by `AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE`, which it
-  refuses to start without; it reads no per-setting env and takes no flags.
+  refuses to start without; it reads no per-setting env and accepts no flags.
+- Workload HTTP routes carry only the upstream authority and exact service URI. Their destination
+  TLS uses the same Sandbox SVID and CA configured on `proxy.transport`; the central proxy sees an
+  authenticated CONNECT and does not terminate the service TLS connection or assert a caller.
+- The shared local platform listener routes `EnvironmentService` methods to `environments:8082`
+  through central CONNECT, presenting the Sandbox SVID and verifying the Controller SVID. Managed
+  CLIs receive `AGENTPLANE_ENVIRONMENTS_URL` separately from their Sessions URL. Relay routes
+  load at startup. ConfigMap updates can change the mounted file while an existing process
+  continues to use its launch-time settings.
 - `sidecar_config.py` and `platform_routes.py`: Python settings and route models cdk8s renders each
-  Sandbox template's sidecar settings ConfigMap from. The process entry point and both forwarding
+  Sandbox template's shared listener and per-service route settings from. The process entry point and both forwarding
   paths live in Go; `platform_routes.py` does not serve traffic.
-- `decisions_client.py` and `decisions.py`: the integration app's authenticated gRPC decisions
-  stream client and browser projection, served by `EgressAdmin.WatchDecisions` on the admin listener.
+- `../app/internal/httpapi/streams/routes.go`: the integration app's authenticated Egress HTTP facade
+  for the generated Egress API.
 - `testing/`: the throwaway CAs and process launchers `test_proxy.py` runs the built binaries with.
   It drives the real binaries against envtest API servers (<../testing/kubernetes_apiserver.py>) and
   a PostgreSQL container; the package tests beside the code cover the decision itself.
 
-The versioned Kubernetes types live in `api/v1alpha1/` and `../policy/api/v1alpha1/`.
-Their `+genclient` markers drive the pinned Kubernetes `client-gen`, `lister-gen` and `informer-gen`
-actions in <../../devinfra/go/kubernetes_clients.bzl>. Generated Go packages are Bazel outputs;
-there is no checked-in generated client tree or manual regeneration step. Build them with
-`bbr build //agentplane/egress/client:informers //agentplane/policy/client:informers`.
+The credential definition types in `api/v1alpha1/` are shared by PolicyService and the Agentplane
+Crossplane provider. Kubernetes client generation is only for native resources the service still
+uses, such as WorkloadCredential.
 
 ## Running
 
-Settings are YAML keys of the file named by `AGENTPLANE_EGRESS_CONFIG_FILE`. Scalar settings also
-accept `AGENTPLANE_EGRESS_*` environment overrides; lists and maps come from the file. The binary
-takes no flags. Unknown file keys are refused by Viper
-(<cmd/config.go>); unrelated environment variables are ignored. The proxy needs an interception CA (`ca_cert`,
+All non-secret settings are required in the YAML file named by `AGENTPLANE_EGRESS_CONFIG_FILE`;
+unknown keys and extra YAML documents are refused. Static settings do not have per-setting
+environment or CLI overrides. `AGENTPLANE_EGRESS_DATABASE_URL` is a separate Secret-backed input
+for the shared history database and `--migrate-only`; it is not part of the YAML file. The proxy needs
+an interception CA (`ca_cert`,
 `ca_key`) that the runner containers trust; it signs a short-lived leaf per handshake. Upstream certificates are
 verified against the system roots, or against `upstream_ca_file` when given; the deployment passes
-public roots plus the cluster CA, so a `clusterInternal` rule can reach the API server. Identity and egress policy come from
-the API server, in-cluster or through `kubeconfig`.
+public roots plus the cluster CA, so a `clusterInternal` rule can reach the API server. Identities come from PolicyService (the required `policy_service` block: mutual TLS as the egress proxy's SVID,
+a `WatchIdentities`-fed view that reads a missed Identity through `GetIdentity`). PolicyService also
+resolves workload registrations and supplies PolicySets, PolicyBindings, and credential definitions.
+The proxy uses the Kubernetes API server for Secrets.
 
-The proxy is published as `agentplane-egress-proxy` and its history migrator as
-`agentplane-egress-history-migrate` (<../../devinfra/ci/image_targets.json>). The Deployment,
+The proxy embeds history migrations and is published as `agentplane-egress-proxy` (<../../devinfra/ci/image_targets.json>). The Deployment,
 sidecar, and CA distribution are generated by `cluster/cdk8s/agentplane/egress.py`. Flux selects
 the newest published devel tags through the shared Forgejo ImageRepository/ImagePolicy roster
-and each environment's image-pins component. The proxy and migrator keep separate pins.
-The deployment supplies proxy settings through its YAML file and `AGENTPLANE_EGRESS_*` environment.
+and each environment's image-pins component. Normal startup initializes the schema before serving or starting decision workers.
+The deployment supplies static proxy settings through its YAML file and the history database URL through
+the explicit Secret-backed environment input.
+The `forward` listener requires serving TLS files and an `auth` list containing SPIFFE with its
+trust bundle. Who a caller is and when its access ends: <SPEC.md> § Identity. The service authorities in
+`tls_passthrough_targets` are carried as opaque TLS: each destination verifies workload SVIDs itself, and
+central never asserts the caller (<SPEC.md> § Decision).
+
+## Inference handler capability
+
+The egress binary can host the existing authenticated inference handler and ModelConfig gRPC service
+when `AGENTPLANE_LLM_INGRESS_CONFIG_FILE` and `AGENTPLANE_LLM_INGRESS_LITELLM_KEY` are supplied.
+It reads the same ingress settings and uses the existing handler for workload and trusted sampler
+authentication, Session attribution, Codex catalog responses, provider-native streaming, errors,
+and cancellation. The egress config remains independent: when the ingress settings path is absent,
+egress starts without a catalog or model key.
+
+The settings files select which listeners run: egress settings alone run the existing proxy,
+inference settings alone run inference without opening egress listeners or connecting to egress
+history, and both settings files run both listeners in one process. The inference settings supply
+their own PolicyService peer and listener SVID when running alone. In a combined process, the
+inference listener uses the egress PolicyService peer and Identity view with its own served namespace
+list. This is a process
+capability; deployment routing and the standalone ingress remain separate until a later cutover
+change.
 
 ## BuildBuddy clients
 
@@ -118,7 +359,7 @@ The egress policy still decides the admitted hosts, methods, and paths. `app.bui
 HTTP API; `remote.buildbuddy.io` serves Build Event Service, remote cache, Remote Execution, and the
 Remote Runner control service over gRPCS. Standard server-authenticated TLS is sufficient for
 API-key authentication. BuildBuddy also supports mTLS as a separate authentication mode; that is
-not header substitution and this proxy does not provision or present a client certificate.
+not header substitution, and this proxy does not present a BuildBuddy client certificate.
 
 This support is deliberately **local-client only**. `bb remote` first authenticates its local gRPC
 control call with this metadata, but it also copies the API key into the Bazel command executed by
@@ -127,149 +368,90 @@ would remain inert there. Do not configure credentialless `bb remote` until Buil
 runner-side credential reference or Agentplane owns an equivalent broker at that boundary; the
 boundary and the candidate rewrite are in <../docs/buildbuddy_remote_auth.md>.
 
-## Authenticated workload credentials
+## Kubernetes accounts
 
-For a trusted first-party destination that directly validates the Sandbox Pod's projected workload
-token, an `EgressCredential` may resolve the bearer already authenticated on the sidecar-to-central
-hop. This remains ordinary egress policy and target substitution: there is no destination-specific branch,
-second token, sideband, or unconditional `Authorization` injection.
-
-```yaml
-apiVersion: agentplane.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: agentplane-workload
-spec:
-  description: Calling Sandbox Pod workload identity for trusted first-party services.
-  source:
-    authenticatedWorkloadToken: {}
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
-```
-
-The sidecar presents the configured workload audience (`WORKLOAD_TOKEN_AUDIENCE`,
-`agentplane-egress`). Central strips `Proxy-Authorization`, validates and binds its bearer to the
-authenticated caller, and substitutes it only when the selected rule names this credential and the request
-presents exactly `Authorization: Bearer agentplane-credential-agentplane-workload`. Missing, stale,
-or mismatched authenticated context fails closed.
-
-Authoritative evidence is pinned to BuildBuddy source commit
-[`6fc01488`](https://github.com/buildbuddy-io/buildbuddy/tree/6fc01488a60d69832f86eff154ac985e1170653e):
-the [authentication guide](https://github.com/buildbuddy-io/buildbuddy/blob/6fc01488a60d69832f86eff154ac985e1170653e/docs/guide-auth.md)
-names the gRPC metadata header and TLS modes; the
-[HTTP API documentation](https://github.com/buildbuddy-io/buildbuddy/blob/6fc01488a60d69832f86eff154ac985e1170653e/docs/enterprise-api.md)
-uses the same header; the [browser cookie definitions](https://github.com/buildbuddy-io/buildbuddy/blob/6fc01488a60d69832f86eff154ac985e1170653e/server/util/cookie/cookie.go)
-show the interactive-session form; and the
-[`bb remote` implementation](https://github.com/buildbuddy-io/buildbuddy/blob/6fc01488a60d69832f86eff154ac985e1170653e/cli/remotebazel/remotebazel.go)
-both appends the key to the local outgoing gRPC context and retains it in the nested Bazel command.
+A `kubernetesServiceAccount` credential acts as a ServiceAccount on the proxy's own API server by
+impersonation (contract: <SPEC.md> § Decision). The deployment sets `local_api_server` (host, port,
+and the proxy's automounted token file) and renders the accounts namespace with a Role granting the
+proxy `impersonate` on `serviceaccounts` there and nowhere else
+(<../../cluster/cdk8s/agentplane/kubernetes_accounts.py>). Impersonating ServiceAccounts rather
+than users keeps OIDC users bound by name out of reach. A TokenRequest source (minted, cached
+account tokens) is not built: it is needed only for a remote API server that refuses the proxy
+impersonation rights.
 
 ## Rules API
 
-Agents send an ordinary proxied HTTP `GET` to
-`http://egress.agentplane-staging.svc.cluster.local/v1/rules` with
-`Authorization: Bearer agentplane-credential-agentplane-workload`. The placeholder is inert and
-published in nonsecret runner instructions. The default `basic` egress policy binds this exact
-host, method, and path to the `agentplane-workload` credential's `schemeToken` target.
-Central applies normal exact-placeholder substitution using the authenticated sidecar workload
-context; no rules-specific proxy dispatch or credential injection mode is involved.
-
-Service port `80` targets the separate HTTP API listener on `8082`; port `8888` remains the forward
-proxy. Central resolves and dials the API like any other destination admitted by an egress policy.
-The endpoint validates ordinary `Authorization` through the same `workload_auth` resolver,
-reviewing the bearer itself rather than inheriting the tunnel's verdict: one proxied read is two
-reviews, deliberately, each reused for 30 s. The API sees central's
-source address, not the caller's Pod address; proxy-hop identity and caller metadata are not API
-identity authorities. Missing or forged destination auth fails closed.
-
-The API shares the central process's current enforcement `Index`, which projects the subject the
-bearer proved and returns only the redacted field allowlist. Operator
-Operator decision and health reads are on the separate admin listener ([Admin gRPC API](#admin-grpc-api)), not the rules API.
-Network policy admits the agent API from central egress only. Service target-port separation prevents recursion.
-The Service may select a different replica from the one that admitted the request. The answer is
-an informational snapshot of the answering replica, not a global acknowledgement or admission promise.
+`agentplane egress rules` calls native `EgressRules.GetRules` through the sidecar's shared
+platform gRPC listener on port 3130, which dispatches by exact service prefix. The sidecar holds the
+credential and presents the runner SVID; the call reaches the shared gRPC port 8081 through an opaque
+central CONNECT, and the server verifies its actual peer by the forward hop's authentication policy.
+The proxy asserts no identity. Rules has no separate audience, certificate or HTTP API.
 
 ## Admin gRPC API
 
-`EgressAdmin` (<egress_admin.proto>) serves the operator reads on the admin listener:
-`ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that list on subscribing and
-again each time it differs, and `GetHealth` carries the readiness verdict as `ready` with the facts it
-rests on (`decision_history`, the refresh ages). All three read through the same `Decisions`,
-`Changes`, history counters and `Index`.
+`EgressAdmin` (<api/admin/egress_admin.proto>) serves the operator reads on the admin listener:
+`ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that window on subscribing
+and then its changes, `WatchCredentials` sends the redacted credential inventory and then its changes,
+and `GetHealth` carries the readiness verdict as `ready` with the facts it rests on (`synced`,
+`draining`, the `failing` kinds, `decision_history`). Decision reads go through `Decisions` and
+`Changes`, credential reads through the `Index`.
 
 The standard `grpc.health.v1.Health` service is served on the same listener for Kubernetes' native `grpc` probes:
 the empty service is readiness and the service `livez` liveness, which stays `SERVING` while the process
 answers so a recoverable watch outage never restarts it. It admits every caller, because the kubelet
 sends no bearer; `GetHealth` does not. `Watch` is not served.
 
-The admin listener is an HTTP server that takes cleartext HTTP/2 and sends a request of content type
-`application/grpc` to the gRPC server; every other request is a 404. The gRPC server is mounted on the HTTP
-server as a handler (`grpc.Server.ServeHTTP`), so the HTTP server's `Shutdown` is what stops it, after
-ending the open watches.
-
-Every `EgressAdmin` call admits only the ServiceAccounts in `admin_grpc_callers`, each proving itself by
-a bearer of audience `admin_grpc_audience` that is reviewed for every call (an acceptance is reused
-for 30 s), before anything is read
-(<../docs/grpc_services.md>). A watch is admitted once, so it ends after ten minutes and when the proxy
-drains; the caller subscribes again and is admitted afresh.
-
-The health service is always mounted. `EgressAdmin` is mounted only when `admin_grpc_audience` and
-`admin_grpc_callers` (`namespace/name` entries) are both set; without them the admin listener serves
-health alone.
-
-## Rules gRPC API
-
-`EgressRules` (<egress_rules.proto>) serves `GetRules` on the agent API listener, which takes
-gRPC beside HTTP. `GET /v1/rules` is its gRPC-Gateway facade (<../grpc/facade/facade.go>), which forwards
-over loopback to that listener so the servicer authenticates every request. The answer is the redacted
-view of the ServiceAccount the bearer proves and nothing else: the bearer is read from `authorization`
-metadata, which the facade fills from the `Authorization` header, and reviewed by the verifier, so the hop
-token and the projected tokens it accepts are accepted on both.
-
-**Deviation** from <../docs/grpc_services.md>: callers are the sandbox workloads themselves, so there is no
-allow-list and no `auth.Resolver` of its own; every bearer is `Unauthenticated` (`401`) alike, and one that
-could not be reviewed is `Unavailable` (`503`). The documentation routes (`/llms.txt`, `/docs/agents/`, `/openapi.json`)
-stay hand-written HTTP. It is mounted unconditionally, because it has no setting.
+Every `EgressAdmin` call authenticates an exact service SPIFFE ID from `admin_grpc_service_callers`
+over mTLS before reading anything, and `EgressAdmin` is mounted only when that list is nonempty
+(<SPEC.md> § Decisions). The health service is always mounted. On shutdown the server ends the open
+watches, then stops gracefully: other calls in flight finish within the drain deadline.
+See <../docs/grpc_services.md>.
 
 ## ServiceAccount permissions
 
-In the rules namespace (`--rules-namespace`): `get`, `list`, `watch` on `egresscredentials`, `policysets` and `policybindings`, and `patch` on
-`policybindings/status`. **Nothing at all in an `allowed_service_account_namespaces` entry**: the
-TokenReview names the ServiceAccount a bearer's Pod runs as, and that is the subject, so naming a
-second workload namespace needs no Role there. In the credentials namespace
-(required `--credentials-namespace`): `get`, `list`, `watch` on
-`secrets`, and nothing else. Cluster-wide: `create` on `tokenreviews.authentication.k8s.io`. There
-is no leader election: every replica applies the same `EgressReady` under one field manager, and
-writes only when the condition it decides differs from the one the binding carries.
+The proxy reads policy, Identities, workload registrations and credential definitions through
+PolicyService over mTLS. Registration lookups are scoped to its configured workload namespaces
+(see <SPEC.md> § Identity). In the credentials namespace (`credentials_namespace`) it can get, list and watch
+Secrets. It does not need Kubernetes access to the native EgressCredential kind or a connection
+to the policy database. Each replica watches policy independently and cannot report binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
 label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the
 database credential along with the ones it is meant to substitute. Staging uses
 `agentplane-staging-egress-credentials`.
 
-### Rejected: binding a bearer to its Pod's source address
+Credential definitions live in the policy database. The proxy's PolicyService watch supplies
+each source reference and exact presentation; the proxy alone reads Kubernetes Secret values
+and the local API bearer. The [credential definition cutover](docs/credential_definition_cutover.md)
+describes ownership and verification.
 
-Reading the calling Pod and refusing a connection whose source is not that Pod's IP, on every
-request including cache hits, stops a token copied out of its Pod from being replayed elsewhere in
-the cluster. It costs a `pods` read in every `allowed_service_account_namespaces` entry, the grant
-the rule above keeps at nothing. Without it the exposure is bounded (<SPEC.md> § Identity): one
-in-cluster workload borrowing another's egress rules, not a way past the egress policy. Restore it if that
-borrowing becomes a real concern — a compromised sidecar reading another Pod's projected token, or
-a namespace whose Pod specs are not ours — with a pod IP on the principal, the check in `identity`,
-the peer-address read in `proxy`, and that `pods` read.
+## Passthrough identity tracking
+
+A rejected passthrough CONNECT logs `track_identity` with a fixed `reason`: `identity_unknown`,
+`policy_unavailable`, `request_canceled`, or `request_deadline`. These describe the proxy's
+last observed policy view, not a definitive diagnosis of the upstream cause. The counter
+`agentplane_egress_identity_tracking_failures_total` uses only that bounded reason as an attribute.
 
 ## Decision history
 
-`history.Log.Record` puts an immutable `decision.Record` on a bounded queue (2,000 by default,
-`decision_queue_size`) and returns; admission never waits for the database, and a record that does
-not fit is counted and dropped. One writer drains up to 100 records per batch (`decision_batch_size`),
-waking at least once a minute when idle, over a pool of two connections whose operations, connection
-waits and connects are each bounded to two seconds. A batch gets three attempts with exponential
-backoff from one second; a retry reuses the batch's event IDs and decision timestamps, and the insert
-is `ON CONFLICT (event_id) DO NOTHING`. Records already past the retention window are dropped before
-the write and counted as expired. Shutdown flushes for five seconds and counts what remains as
-shutdown loss. `GetHealth` reports the counters as `decision_history`.
+The proxy commits one redacted admission record to PostgreSQL before forwarding HTTP or opening
+a CONNECT tunnel. An intercepted CONNECT has its own commit before the proxy acknowledges it;
+each inner request commits separately before it can use an upstream connection. For opaque CONNECT
+the commit comes before the upstream TCP dial. PostgreSQL acknowledges only after flushing WAL,
+with synchronous replication according to the server configuration.
+
+The admission write has a two-second budget including time waiting for a connection from the shared
+two-connection pool. An error, deadline or lost commit acknowledgement returns `502` with
+`X-Agentplane-Egress: {"source":"egress","reason":"unavailable"}`; the proxy does not send that attempt upstream or
+retry it. The record may still exist if the commit succeeded but its acknowledgement was lost, or
+if the proxy stopped after the commit. A record describes admission and is not proof of forwarding.
+
+Policy and authentication denials still use a bounded, asynchronous queue (2,000 by default,
+`decision_queue_size`). One writer drains up to 100 denials per batch (`decision_batch_size`).
+A batch gets three attempts with exponential backoff from one second; a retry reuses the batch's
+event IDs and decision timestamps, and the insert is idempotent on event ID. Records already past
+retention and records lost to overflow, an unavailable database, or a five-second shutdown flush
+are counted in `GetHealth` under `decision_history`.
 
 After every batch or idle wake the writer deletes at most 1,000 expired rows, selected `FOR UPDATE
 SKIP LOCKED` on the `(decided_at, event_id)` index so concurrent replicas neither block nor
@@ -281,11 +463,15 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-The schema is Goose SQL in `history_migrations/history/`, tracked by `egress_goose_version`.
-Staging and testing each hold an `egress` database in their CNPG cluster. Both use Goose;
-Alembic is no longer a migration owner. Existing history rows and
-the inert `egress_alembic_version` table remain in place. The migrator runs as the proxy Pod's init
-container, so a failed migration keeps that Pod unready while the previous proxies keep enforcing.
+[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
+upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
+older replicas can lack `subject_identity_uid`; [`exact_identity`](SPEC.md#decisions) excludes those
+rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
+
+Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in
+`egress_goose_version`. Existing
+history rows and the inert `egress_alembic_version` table remain in place. The proxy migrates before starting its
+listeners or workers, so a failed migration keeps that Pod unready while previous proxies keep enforcing.
 
 ## Open questions
 
@@ -297,13 +483,27 @@ container, so a failed migration keeps that Pod unready while the previous proxi
 
 ## Replica lifecycle
 
-Readiness (the empty health service and `GetHealth`'s `ready`) and every CONNECT/HTTP admission share `Index` availability: all four watched kinds must be
-initially synced and have completed a watch cycle within three configured resync periods
-(`resync_seconds`, default 300, at least two). A negative clock age also fails closed. DB health does
-not participate. The `livez` health service only proves the admin listener answers; a recoverable watch outage does not
-cause a restart loop. Every request on an existing TLS/HTTP2 connection is gated again. After DNS I/O,
-a changed egress-policy decision denies that admission without forwarding or replay.
-Revocation is eventually observed independently by each watch, not globally linearizable.
+Readiness (the empty gRPC health service and `GetHealth.ready`) requires both a healthy policy
+index and working admission writes. The policy index's watched kinds must have synced and none may
+be failing. `GetHealth` names each failed watch; `decision_history.available` reports admission
+write health. The proxy checks this write path at startup and every five seconds with a committed
+insert and delete in one transaction, leaving no visible history row. A failed admission write
+also marks it unready immediately. A subsequent successful write or probe restores readiness, even
+if traffic stopped reaching the replica. `livez` still only checks that the admin listener answers.
+
+Each request on an existing connection still needs a fresh policy decision and its own commit.
+The proxy checks policy again after DNS and after the admission commit. How quickly each replica
+observes a revocation still depends on its watches. Established opaque streams have no per-request
+inspection, and an outage does not interrupt already admitted response streams.
+
+A healthy request now pays for the database round trips and WAL flush. A saturated pool, slow
+storage, or a history primary outage can refuse new traffic across otherwise healthy proxy replicas.
+Before rollout, compare proxy tail latency and history database connection, commit and WAL load
+under representative concurrency. Monitor readiness, `decision_history.available`, write failures,
+and `502 unavailable` responses during rollout and database failover. There is no schema change.
+If the rollout needs to be backed out, revert the proxy image; the old binary can still read the
+same history and will return to best-effort logging. The durable guarantee applies to all traffic
+only after the last old replica is gone.
 
 SIGTERM/SIGINT marks the index draining, so readiness fails and the listener closes at once.
 Admitted requests (HTTP responses, WebSockets, gRPC streams) drain for up to 20 seconds, then
@@ -318,4 +518,4 @@ replacement is ready, and a voluntary eviction keeps one.
 Both replicas are pinned to the `hil-ovh` zone by node selector with no anti-affinity or topology
 spread, so they may share a node; the PDB limits voluntary evictions, not involuntary failures.
 Testing runs one replica with `Recreate`. Both use a 60-second
-termination grace and gRPC health probes on the admin listener: readiness on the empty service, liveness on `livez`.
+termination grace and verified TLS exec probes on the admin listener: readiness on the empty service, liveness on `livez`.

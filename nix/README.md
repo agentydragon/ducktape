@@ -15,14 +15,26 @@ nix/
 │   ├── modules/   # Shared Home Manager modules
 │   ├── programs/  # Reusable Home Manager program modules
 │   └── skills.nix # Shared AI-tool skill deployment helper
+├── docs/          # Maintained Nix notes
 ├── droid/         # Android (phone) configurations — see droid/README.md
 ├── flake/         # Flake output composition
+│   ├── artifact-checks.nix
 │   ├── devtools.nix
 │   └── packages.nix
 ├── packages/      # Custom Nix packages
 ├── lib/           # Shared Nix helpers
 └── TODO.md        # Future improvements
 ```
+
+## Maintained Nix Notes
+
+- [Telegram Desktop poll timer crash](docs/telegram_poll_timer.md): historical
+  crash evidence and the current locked source status.
+- [Retired workstation features](docs/workstation_retired_features.md): removed
+  features and what to consider before restoring them.
+- [Private Gaffer artifacts](docs/private_flake_inputs.md): `gaffer-private` is
+  not a flake input; its binaries are pinned store closures from a private
+  cache.
 
 ## Usage
 

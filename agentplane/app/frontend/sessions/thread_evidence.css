@@ -1,0 +1,7 @@
+/* Keep the separate debug action next to its label without nesting a button inside the accordion
+   control button. */
+.agentplane-evidence-frames-debug {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}

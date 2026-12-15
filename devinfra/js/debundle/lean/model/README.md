@@ -1,0 +1,278 @@
+# CoreJS differential coverage
+
+[`differential.mjs`](differential.mjs) runs JavaScript in Node and the Lean interpreter.
+It compares original programs, their output, endings and recorded host calls.
+Run the CI suites with
+
+```sh
+bbr test //devinfra/js/debundle/lean/model:corejs_differential_sweep_test \
+  //devinfra/js/debundle/lean/model:corejs_binding_differential_test \
+  //devinfra/js/debundle/lean/model:corejs_inheritance_differential_test
+```
+
+The broad suite, `model:corejs_differential_sweep_test`, runs the handwritten
+cases and required generated comparisons once with seeds 1–40. The binding suite
+uses seeds 1–12. Appended `--test_arg=--count --test_arg=N` and
+`--test_arg=--seed --test_arg=S` override the target's arguments.
+
+The error realm and global environment comparisons each use a dedicated Lean
+fixture runner in this directory: [`ErrorRealmTest.lean`](ErrorRealmTest.lean)
+for `model:error_realm_differential_test` and
+[`GlobalEnvTest.lean`](GlobalEnvTest.lean) for `model:global_env_differential_test`.
+
+[`model:writable_global_test`](writable_global_test.mjs) compares a saved
+`Uint8Array` with a fresh read after a callback replaces the global. Node and
+`corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
+in fresh realms. The test also checks both linked programs for an ordered
+Operations move, runs the emitted entry under Node, and checks that hoisting
+the fresh read ahead of the callback is refused. Reading the same output under
+the open-world profile must fail the CoreJS identity check.
+
+In this standalone profile, the four modeled integer typed-array names refer
+to writable data properties in a private object record. The profile assumes
+a fresh realm with no global object alias. It leaves `globalThis` unsupported.
+The Operations CLI uses world observations for these names by default.
+Its [standalone deployment](../operations/README.md#standalone-ecmascript-deployment)
+selects the same writable bindings for every module and for output readback.
+
+| Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primitive expressions, conversions, assignments, evaluation order | [`cases.mjs`](cases.mjs): numbers, conversions, assignment targets, calls                                                                                                                                                                                              | Recursive expressions including negation; every unary, binary and logical operator in the frontend tables executes on generated operands.            |
+| Closures, captures, calls, `this`, hoisting                       | `cases.mjs`: loop captures, hoisting, methods, named function expressions                                                                                                                                                                                              | Private captured state, method receiver, retained callback, per-iteration captures.                                                                  |
+| Objects, descriptors, getters/setters, prototypes                 | `cases.mjs`: inherited accessors, descriptor validation, prototype changes                                                                                                                                                                                             | Getter/setter mutation, deletion, inherited membership, prototype replacement.                                                                       |
+| Arrays                                                            | `cases.mjs`: nested literals, reads, length, deletion                                                                                                                                                                                                                  | Nested reads, identity, bounds and membership. Writes still end `unknown`.                                                                           |
+| Plain classes                                                     | `cases.mjs`: constructor, fields, statics, methods, accessors, names, errors                                                                                                                                                                                           | Instance/static fields, constructor, getters/setters, captured `this`.                                                                               |
+| Private names                                                     | `cases.mjs`: private field updates, accessors without a getter or setter, static private elements, `#x in o`, brands per class evaluation, `super` in private members                                                                                                  | None.                                                                                                                                                |
+| Default derived classes                                           | `cases.mjs`: prototype links, dynamic superclass, null heritage, TDZ, instance fields, returns/throws; `opaque_cases.mjs`: opaque base body                                                                                                                            | Varied depth and arity, both prototype chains, base receiver and fields, method overrides, and retargeting, returns, and throws.                     |
+| Well-known symbols                                                | `cases.mjs`: symbol method keys, each modeled member of the intrinsic `Symbol` read directly or through an alias, `Symbol.dispose`, an unmodeled member; `Symbol.for`/`keyFor` keys, throws and an object key; `module_cases.mjs`: one key registered from two modules |                                                                                                                                                      |
+| Control flow and exceptions                                       | `cases.mjs`: loops, jumps, abrupt `finally`, TDZ, engine errors, thrown values                                                                                                                                                                                         | Finite loops; caught primitive, engine and host exceptions; `finally` on return.                                                                     |
+| Primitive host calls                                              | `cases.mjs`: string/number/boolean methods, `Math`, parsing, throws, unknown boundaries                                                                                                                                                                                | Primitive calls and chains; a caught host exception. Selected functions only.                                                                        |
+| Linked modules                                                    | [`module_cases.mjs`](module_cases.mjs): live bindings, cycles, hoisting/TDZ, import assignment, aliases, defaults, missing exports, evaluation failure                                                                                                                 | Live diamond, caught TDZ, dependency throw. Default expression, alias, function or class. Import assignment, update and compound assignment.         |
+| Opaque statements and function bodies                             | [`opaque_cases.mjs`](opaque_cases.mjs): binding/property access, callbacks, explicit throws, allocation, construction, engine-error propagation                                                                                                                        | Opaque parameter destructuring calls a captured model function, returning normally or throwing into a model catch.                                   |
+| Opaque closures                                                   | `opaque_cases.mjs`: constructor closure                                                                                                                                                                                                                                | A closure captures an uninitialized binding, crosses an independent declaration, and is invoked after initialization. Both callback endings execute. |
+
+The intrinsic `Symbol` (host identity `%Symbol%`) gives its modeled well-known members
+without a host observation: ECMA-262 makes each a non-writable, non-configurable data property.
+Older realms lack explicit resource management's `Symbol.dispose` and `Symbol.asyncDispose`, so the
+host answers for those two. Node 22 has its own `nodejs.dispose` and `nodejs.asyncDispose`
+symbols there, so its recording does not confirm them and the model stops. Every profile that reads the `Symbol` binding, including the Node
+recording, takes members this way; `browser-page` still observes `Symbol.<member>` as one host
+reference (`Prim.wellKnownSymbol`).
+
+`Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
+(`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
+`forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
+is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
+shared by every module and never drops an entry. A key that needs user code to become a string,
+such as an object, ends the run.
+
+Generated opaque allocations build prototype chains of varying depths from a fresh ordinary object or a supplied handle, then observe inherited writes and prototype identity.
+
+Flat, nonempty `var` object patterns with static keys and identifier targets use the
+ordinary property-read interpreter. The model keeps the RHS value through all reads,
+including getters and exceptions, and hoists the target bindings. The objects generator
+destructures two to four renamed keys per seed and observes all the resulting values.
+Handwritten cases cover null, throwing getters, rebinding the receiver and exports.
+
+[`generate.mjs`](generate.mjs) generates the whole-program families above without
+discarding units or retrying after `unknown`. Every seed must complete in Node and the model. The test requires every promised
+family and every generated linked graph to run; removing a family cannot leave an
+empty successful coverage assertion. The binding suite exercises original programs
+covering literals, binary and unary expressions, and conditional branches.
+
+The separate [general generator](../translation/testing/gen/) sample reports
+units accepted alone and units surviving dependency/unknown-code filtering.
+Those counts measure admission; use the required family executions above for
+runtime coverage.
+
+## `Reflect.get`
+
+[`test262_proxy_get_test`](BUILD.bazel) runs five unmodified Test262 Proxy `[[Get]]` cases
+through the Lean native JavaScript parser, CoreJS lowering, and interpreter. Node runs the same
+sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../bazel/artifacts.MODULE.bazel)
+fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
+and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
+a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
+propagation through a proxy prototype. The shared minimal harness supplies `assert`,
+`assert.sameValue`, and `assert.throws` for the selected cases. This is bounded positive conformance
+coverage, not a general Test262 runner; it does not cover other Proxy internal methods or
+script-global behavior.
+
+[`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
+inherited getters, an explicit receiver, an omitted receiver versus explicit
+`undefined`, a proxy in the prototype chain, an own property shadowing that
+proxy, a getter's thrown sentinel, and target validation before key conversion.
+
+The implementation follows the [ECMA-262 `Reflect.get` algorithm](https://tc39.es/ecma262/#sec-reflect.get):
+it rejects a non-object target before converting the key, converts supported
+primitive keys, uses the target as receiver only when the third argument is
+absent, then performs `[[Get]]`. That read runs inherited getters with the
+receiver and uses a proxy `get` trap at the first proxy in the target's
+prototype walk, including its target invariant check.
+
+The supported domain is modeled heap objects and their modeled prototypes,
+with property keys that convert without running JavaScript. Object keys that
+need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
+`Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
+forward through one Proxy when `ownKeys` lookup returns null or undefined.
+An active trap runs with the handler as receiver and the target as its argument.
+CoreJS reads its array-like result in order, checking each key's type immediately
+and checking duplicates after the last read. It then checks required keys against
+the current target, including exact membership for frozen targets. Exceptions
+propagate from lookup, invocation and result reads. Object length coercions,
+lists over 1024 entries and invariants on nested Proxy, function or integer-view
+targets stop as unknown. See the [Node differential](proxy_own_keys_differential_test.mjs).
+
+Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
+`delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
+output and completion. `done` and `throw` are exercised exits. `keys` has a separate
+Node-derived reply expectation, checked before replay continues. The scripted world
+propagates request errors; it cannot catch one and continue its own script. An explicit
+world `unknown` exit and invalid handles need kernel-level examples, not a faithful
+Node execution. This is a bounded coverage inventory, not full JavaScript coverage or
+a proof of interpreter conformance.
+
+## Plain class creation with opaque bodies
+
+In opaque mode the frontend retains a plain class's creation structure when a
+constructor, method, or accessor body is outside the executable fragment. Each
+such function captures its lexical free cells; only an invocation enters the
+world conversation, with the original callee, receiver, and arguments. Its code
+identity is the preserved source-unit ID and its part is the one-based lexical
+function index within that unit (including modeled and nested functions).
+
+Class constructors still reject ordinary calls; methods and accessors still
+reject construction. Instance fields execute before the constructor body, and
+modeled eager keys/static initializers remain explicit. New body fallback does
+not handle `super`, `new.target`, async/generator functions, direct eval, or relocation-sensitive
+imports. A refused body cannot silently erase those restrictions.
+
+The plain-class allocation proof admits only fixed-string method/accessor keys and no fields.
+It captures method bodies without executing them, writes only fresh objects and
+the class's own binding, and composes with the existing allocation move theorem.
+
+Handwritten cases cover deferred execution, receivers/arguments, class self names,
+nested lexical captures, constructor returns/throws, invocation restrictions,
+accessors, stable part identities, and eager static/field behavior. Each generated
+seed varies member order, receiver, captures and accessors. Its constructor and
+selected methods or accessors call into modeled JavaScript after initialization;
+the test checks the body calls in Node and CoreJS.
+
+## Default derived classes
+
+The standalone frontend models default derived constructors with public instance
+fields. Fixed-name methods and accessors may have opaque bodies under the same
+restrictions as plain classes. Heritage evaluates in the class-name TDZ and
+constructor validation precedes the `prototype` read. Null heritage and a null
+superclass prototype remain distinct.
+
+The implicit constructor follows its current internal prototype and forwards the
+original arguments and `newTarget` through the chain. The eventual base constructor
+allocates the receiver using `newTarget.prototype`, initializes its fields, and runs
+its body. Each derived constructor then initializes its own fields on the object
+returned by its superclass, in declaration order. A throw from the superclass
+skips those initializers. Opaque bodies still receive the actual callee. Body fallback refuses
+`new.target` because the world protocol does not carry it. Opaque/host superclass
+capabilities not represented by the model end `unknown`.
+
+Handwritten cases cover chains, both prototype links, constructor-prototype mutation,
+invalid heritage/prototypes, null heritage, TDZ, derived field order, returned objects, exceptions,
+invocation restrictions, and opaque base bodies. The separate
+`corejs_inheritance_differential_test` (`--inheritance-only`) also generates
+default-constructor chains with varying depth, argument count, and override
+position. Each seed retargets a constructor in the chain, observes a replacement
+object from the base constructor, or catches a value the base throws. Exact
+Node and CoreJS output checks witness argument order, both prototype chains,
+the receiver and field value during base construction, inherited getter dispatch,
+the override, and the selected outcome. The harness counts these generated
+observations separately from handwritten cases. The CI target runs 24 seeds over two shards.
+
+The generated heritage cases also exercise anonymous base and subclass members,
+lexical blocks, intervening allocations and mutations on the original inputs.
+
+For a timeout, inspect `progress.log` in Bazel's undeclared outputs. It records
+Node case labels, CoreJS batches, and module-order subprocess boundaries.
+
+### Async calls
+
+`linked_async_differential_test` compares linked functions and arrows with
+Node: synchronous side effects, fulfillment, rejection identity, lexical
+captures and prototypes. It also checks refusal of unsupported `await`
+and thenable resolution. A saved member call checks the getter, receiver
+and callback after replacing `Promise.prototype.then`. This exercises
+ordinary property lookup and dispatch, without a job queue.
+
+## `Reflect.set`
+
+[`reflect_set_differential_test`](BUILD.bazel) compares the model with Node for
+the default and explicit receiver, an inherited setter, a rejected getter-only
+write, an explicit `undefined` receiver, a rejecting Proxy, strict assignment
+through that Proxy, a throwing setter, and target validation before key
+conversion. The Node control also checks that strict assignment throws a
+`TypeError`.
+
+The modeled path follows the `Reflect.set` target check, key conversion,
+receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
+property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
+targets and keys whose conversion would execute JavaScript remain outside this
+path.
+
+[`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
+shared parser/model harness from the `[[Get]]` subset. Six cases check trap
+arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
+Boolean `false` and `undefined` trap results through `Reflect.set`, and the
+permitted invariant branch for a configurable, non-writable target property.
+The rejecting invariant branch for a non-configurable, non-writable property
+remains outside this JavaScript-level subset: CoreJS cannot inspect the host
+`TypeError` value used by Test262's `assert.throws`. The existing
+[`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
+The subset does not cover every falsey trap result or all descriptor invariant
+branches, and it is not general Test262 coverage.
+
+## Test262 execution
+
+The shared runner executes each selected case as strict code with
+`corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
+world, which runs the modeled built-ins and rejects recordings. Node runs the
+strict and sloppy controls separately. [`ast_ecmascript_test`](BUILD.bazel)
+checks that only the ordinary `--ast` replay can satisfy a deliberately incorrect
+assertion using a recorded result, and that missing entropy stops execution
+even inside a catch clause.
+
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
+`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
+checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
+ordinary code units plus isolated lead and trail surrogates. Node runs the same
+sources as an independent strict/sloppy reference. Object-valued index coercion
+remains unsupported.
+
+The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
+as `unsupported`; these still fail for every selected case. Node control failures
+and broken parser/CoreJS invocations are reported as `harness error`. If Node's
+strict and sloppy controls pass but CoreJS throws or returns another completion,
+the runner reports a `genuine mismatch`. The
+[`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
+
+[`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
+archive, parser, and minimal harness for four unmodified ordinary-object cases.
+They check configurable data-to-accessor and accessor-to-data changes, including
+the resulting default attributes, plus the permitted `set: undefined` and
+`get: undefined` updates on non-configurable accessors. Rejections that require
+Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
+model still treats engine-error identity and properties as unknown.
+
+[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+`Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
+`Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
+non-extensible prototype still lets an instance gain its own property. Refused
+additions and deletions throw an engine `TypeError`, so
+[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+directly, together with the primitive arguments.
+
+[`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
+pinned Test262 archive. The optional-binding case checks that a throw from a
+bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
+retains its value through loop and catch completion. `S12.14_A18_T6.js` checks
+that a caught ordinary object retains its properties and that mutation through
+the catch binding reaches the original object. The subset does not inspect
+engine-error properties or assert identity for an Error object.

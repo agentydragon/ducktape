@@ -1,0 +1,18 @@
+# Published module: tslib/tslib.es6.mjs.
+source_matches:
+  - match: |
+      var __assign = EXPR;
+      function __rest(s, e) {
+        var t = {};
+        STMT_LIST;
+      }
+      function __spreadArray(to, from, pack) {
+        if (pack || arguments.length === 2)
+          for (var i = 0, l = from.length, ar; i < l; i++)
+            (ar || !(i in from)) && (ar || (ar = Array.prototype.slice.call(from, 0, i)), (ar[i] = from[i]));
+        STMT_LIST;
+      }
+    bindings:
+      - __assign
+      - __rest
+      - __spreadArray

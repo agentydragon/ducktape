@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agentplane.native.claude import blocks, facade, wire
+from agentplane.native.claude import blocks, driver, wire
 from agentplane.native.claude.scenarios import HOOK_EVENTS
 from agentplane.native.testing.async_process import AsyncNativeProcess, FrameCursor, FrameResponder
 
@@ -19,13 +21,6 @@ class ClaudeEvents:
 
     async def next(self) -> wire.ClaudeFrame:
         return wire.parse_frame(await self._frames.next())
-
-    async def control_response(self, request_id: str) -> wire.ControlResponseFrame:
-        while True:
-            match await self.next():
-                case wire.ControlResponseFrame(response=wire.ControlResponseBody(request_id=received)) as frame:
-                    if received == request_id:
-                        return frame
 
     async def lifecycle(self, command_uuid: str, state: wire.CommandState) -> wire.CommandLifecycleFrame:
         while True:
@@ -71,11 +66,18 @@ class ClaudeInput:
         return await self._events.active()
 
 
+@dataclass(eq=False, repr=False)
 class ClaudeRun:
     """One native Claude harness process, including its stream-json initialization handshake."""
 
-    def __init__(
-        self,
+    _process: AsyncNativeProcess
+    _hooks: bool
+    _sdk_mcp_servers: list[str] | None
+
+    @classmethod
+    @asynccontextmanager
+    async def start(
+        cls,
         logs: Path,
         command: list[str],
         *,
@@ -85,105 +87,84 @@ class ClaudeRun:
         hooks: bool = False,
         sdk_mcp_servers: list[str] | None = None,
         initialize: bool = True,
-    ):
-        self._logs = logs
-        self._command = command
-        self._cwd = cwd
-        self._environment = environment
-        self._responder = responder
-        self._hooks = hooks
-        self._sdk_mcp_servers = sdk_mcp_servers
-        self._initialize = initialize
-        self._process: AsyncNativeProcess | None = None
-        self._harness: facade.ClaudeHarness | None = None
-
-    async def __aenter__(self) -> ClaudeRun:
-        process = AsyncNativeProcess(
-            self._logs,
-            self._command,
-            cwd=self._cwd,
-            environment=dict(self._environment),
-            frame_responder=self._responder,
-        )
-        self._process = await process.__aenter__()
-        self._harness = facade.ClaudeHarness(process)
-        try:
-            if self._initialize:
-                response = await self.initialize()
-                if not isinstance(response, wire.ControlResponseFrame):
-                    raise RuntimeError(f"Claude initialization failed: {response}")
-        except BaseException:
-            self._process, self._harness = None, None
-            await process.close()
-            raise
-        return self
-
-    async def __aexit__(self, exc_type: type[BaseException] | None, *args: object) -> None:
-        await self._native().__aexit__(exc_type, *args)
-
-    def _native(self) -> AsyncNativeProcess:
-        if self._process is None:
-            raise RuntimeError("Claude run was not started")
-        return self._process
-
-    def _claude(self) -> facade.ClaudeHarness:
-        if self._harness is None:
-            raise RuntimeError("Claude run was not started")
-        return self._harness
+    ) -> AsyncIterator[ClaudeRun]:
+        async with AsyncNativeProcess(
+            logs, command, cwd=cwd, environment=dict(environment), frame_responder=responder
+        ) as process:
+            run = cls(process, hooks, sdk_mcp_servers)
+            if initialize:
+                await run.initialize()
+            yield run
 
     @property
     def running(self) -> bool:
-        return self._native().alive()
+        return self._process.alive()
 
     def events(self) -> ClaudeEvents:
-        return ClaudeEvents(self._native().frames())
+        return ClaudeEvents(self._process.frames())
 
     def native_frames(self) -> list[dict[str, Any]]:
-        return self._native().stdout_frames()
+        return self._process.stdout_frames()
 
     def frames(self) -> FrameCursor:
-        return self._native().frames()
+        return self._process.frames()
 
-    async def initialize(self) -> wire.ControlResponseFrame | wire.ResultFrame:
-        receipt = await self._claude().initialize(
+    async def initialize(self) -> wire.ControlResponseFrame:
+        request = driver.initialize(
             hooks={event: [f"capture-{event}"] for event in HOOK_EVENTS} if self._hooks else None,
             sdk_mcp_servers=self._sdk_mcp_servers,
         )
-        return receipt.response
+        # Resuming can emit task-notification results before the initialization reply. Only this
+        # request's control response completes the handshake; EOF or the request timeout handles a
+        # process that never sends it.
+        response = await self._request(request)
+        if response.response.subtype == "error":
+            raise RuntimeError(f"Claude initialization rejected: {response.response.error}")
+        return response
 
     async def send(self, text: str) -> ClaudeInput:
-        events = self.events()
-        frame = await self._claude().submit(text)
-        return ClaudeInput(frame, events)
+        return await self.send_frame(driver.user_frame(text))
 
     async def send_frame(self, frame: wire.UserInput) -> ClaudeInput:
         """Send a constructed user frame verbatim for bounded protocol probes."""
         events = self.events()
-        await self._native().send(frame)
+        await self._process.send(frame)
         return ClaudeInput(frame, events)
 
     async def send_many(self, texts: list[str]) -> list[ClaudeInput]:
         events = [self.events() for _ in texts]
-        frames = await self._claude().submit_many(texts)
+        frames = [driver.user_frame(text) for text in texts]
+        for frame in frames:
+            await self._process.send(frame)
         return [ClaudeInput(frame, observer) for frame, observer in zip(frames, events, strict=True)]
 
     async def interrupt(self, *, cancel_queued: bool) -> wire.ControlResponseFrame:
-        response = (await self._claude().interrupt(cancel_queued=cancel_queued)).response
-        if not isinstance(response, wire.ControlResponseFrame):
-            raise RuntimeError(f"Claude interrupt failed: {response}")
-        return response
+        return await self._request(driver.interrupt(cancel_queued=cancel_queued))
 
     async def set_model(self, model: str) -> wire.ControlResponseFrame:
-        response = (await self._claude().set_model(model)).response
-        if not isinstance(response, wire.ControlResponseFrame):
-            raise RuntimeError(f"Claude model switch failed: {response}")
-        return response
+        return await self._request(driver.set_model(model))
 
     async def set_effort(self, effort: str) -> wire.ControlResponseFrame:
-        response = (await self._claude().set_effort(effort)).response
-        if not isinstance(response, wire.ControlResponseFrame):
-            raise RuntimeError(f"Claude effort switch failed: {response}")
-        return response
+        return await self._request(driver.set_effort(effort))
 
     async def crash(self) -> int:
-        return await self._native().crash()
+        return await self._process.crash()
+
+    async def _request(
+        self,
+        request: wire.InitializeRequest | wire.InterruptRequest | wire.SetModelRequest | wire.ApplyFlagSettingsRequest,
+    ) -> wire.ControlResponseFrame:
+        """Send one control request and return the control response that names its `request_id`."""
+        receipt = await self._process.request(
+            request, matches=lambda frame: _is_control_response(frame, request.request_id)
+        )
+        return wire.ControlResponseFrame.model_validate(receipt.frame)
+
+
+def _is_control_response(frame: dict[str, Any], request_id: str) -> bool:
+    response = frame.get("response")
+    return (
+        frame.get("type") == "control_response"
+        and isinstance(response, dict)
+        and response.get("request_id") == request_id
+    )

@@ -11,7 +11,7 @@ kind: PersistentVolumeClaim
 metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
-  name: session-backup-data
+  name: session-backup-data-hdd
   namespace: session-backup
 spec:
   accessModes:
@@ -19,7 +19,7 @@ spec:
   resources:
     requests:
       storage: 100Gi
-  storageClassName: piraeus-ssd-2-autodiskful
+  storageClassName: piraeus-hdd-2
   volumeMode: Filesystem
 ---
 apiVersion: apps/v1
@@ -54,7 +54,7 @@ spec:
               value: /auth/.htpasswd
             - name: OPTIONS
               value: --append-only --private-repos
-          image: docker.io/restic/rest-server:0.14.0@sha256:d2aff06f47eb38637dff580c3e6bce4af98f386c396a25d32eb6727ec96214a5
+          image: docker.io/restic/rest-server:0.15.0@sha256:5922067eb6f1ed8a632bc56101677ab4968a3b88a28806423e95ebb5eeecdebb
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3
@@ -90,7 +90,7 @@ spec:
               name: secret-session-backup-rest-server-auth
               readOnly: true
             - mountPath: /data
-              name: pvc-session-backup-data
+              name: pvc-session-backup-data-hdd
       dnsPolicy: ClusterFirst
       hostNetwork: false
       restartPolicy: Always
@@ -113,9 +113,9 @@ spec:
               - key: .htpasswd
                 path: .htpasswd
             secretName: session-backup-rest-server-auth
-        - name: pvc-session-backup-data
+        - name: pvc-session-backup-data-hdd
           persistentVolumeClaim:
-            claimName: session-backup-data
+            claimName: session-backup-data-hdd
             readOnly: false
 ---
 apiVersion: v1
@@ -173,6 +173,14 @@ spec:
   ingress:
     - fromEntities:
         - ingress
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: ai-session-archive-importer
+            k8s:io.kubernetes.pod.namespace: session-backup
       toPorts:
         - ports:
             - port: "8000"

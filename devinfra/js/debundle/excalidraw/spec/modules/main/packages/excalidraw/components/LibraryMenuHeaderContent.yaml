@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/LibraryMenuHeaderContent.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getSelectedItems = (libraryItems, selectedItems) =>
+        libraryItems.filter(item => selectedItems.includes(item.id));
+    bindings:
+      - getSelectedItems

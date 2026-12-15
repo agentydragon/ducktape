@@ -1,0 +1,13 @@
+# @radix-ui/react-id with its inlined @radix-ui/react-use-layout-effect dependency.
+source_matches:
+  - match: |
+      var idReact = toESM(requireReact(), 1);
+      var layoutEffectReact = toESM(requireReact(), 1),
+        useIdLayoutEffect = globalThis?.document ? layoutEffectReact.useLayoutEffect : () => {};
+      var useReactId = idReact.useId || (() => {}), radixIdCount = 0;
+      function useId(deterministicId) {
+        let [id, setId] = idReact.useState(useReactId());
+        STMT_LIST;
+      }
+    bindings:
+      [idReact, layoutEffectReact, useIdLayoutEffect, useReactId, radixIdCount, { local: useId, name: radixUseId }]

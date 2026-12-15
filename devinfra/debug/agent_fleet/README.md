@@ -61,8 +61,8 @@ previous wait-for-the-API behavior.
 
 **Mechanism.** The gateway model slug is not in Claude Code's built-in model table, so it assumes a
 200k window and runs auto-compaction against it. The real serving-path window for the gpt-5.6 Codex
-models is **372k** (measured, not published — `cluster/cdk8s/model_rosters.py`
-`CODEX_CONTEXT_WINDOW`; `openai_utils/probe_context_window.py` binary-searched it: 370,629 accepted
+models is **372k** (measured, not published — `model_catalog/client_budgets.md` keeps the probe
+result; `openai_utils/probe_context_window.py` binary-searched it: 370,629 accepted
 / 372,194 rejected on 2026-07-29). So Claude Code compacts at ~166k (83% of 200k) — clipping more
 than half the usable window and paying for a compaction summarization it did not need. This is
 purely client-side: it does **not** depend on the CLIProxyAPI translation lane, and it hits every
@@ -241,7 +241,7 @@ The lever is the orchestrator/worker token split, not per-token price. `prior_ar
 orchestrator's own file-reading + planning routinely dwarfs the workers' combined output (one
 like-for-like anecdote: ~9M orchestrator tokens vs ~1.2M worker tokens for ~3.5× the worker's code
 output). Moving the read/implement grind to Luna (index ~47 at high effort, ~2¢/task-equivalent —
-`docs/ai_subscription_comparison.md`) while Fable pays only for specs/review/merge is where the
+[the subscription comparison](../../../x/ai_sub_value/subscription_comparison.md)) while Fable pays only for specs/review/merge is where the
 ~$10k splurge compresses. The OpenAI subscription lane is flat-rate and its 5h window rarely binds
 (operator), so marginal worker cost ≈ 0 until the weekly window — making the delegation floor
 (`prior_art.md` §4.4: a worker pays off past ~500k tokens of reading or 3+ warm-cache reuses)

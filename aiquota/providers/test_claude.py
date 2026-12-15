@@ -1,17 +1,25 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+import pytest
 import pytest_bazel
 import respx
-from pydantic import SecretStr
 
-from aiquota.models import FetchSuccess, PrepaidBalanceAvailable, PrepaidBalanceUnavailable
+from aiquota.config import ClaudeSettings
+from aiquota.models import (
+    ClaudeResetGrant,
+    FetchError,
+    FetchSuccess,
+    PrepaidBalanceAvailable,
+    PrepaidBalanceUnavailable,
+)
 from aiquota.providers.claude import (
+    PLAIN_USAGE_URL,
     PROFILE_URL,
     USAGE_URL,
     ClaudeProvider,
-    ClaudeSettings,
     _prepaid_balance_from_body,
     _spend_to_extra_spend,
     _to_success,
@@ -29,11 +37,12 @@ if __name__ == "__main__":
     pytest_bazel.main()
 
 
-def test_spend_shape_drives_extra_spend() -> None:
+@pytest.mark.parametrize("enabled", [True, False, None])
+def test_spend_shape_retains_monthly_totals_independently_of_enabled(enabled: bool | None) -> None:
     usage = UsageResponse.model_validate(
         {
             "spend": {
-                "enabled": True,
+                "enabled": enabled,
                 "limit": {"amount_minor": 250000, "currency": "USD", "exponent": 2},
                 "used": {"amount_minor": 12345, "currency": "USD", "exponent": 2},
                 "percent": 4.94,
@@ -41,15 +50,25 @@ def test_spend_shape_drives_extra_spend() -> None:
             }
         }
     )
-    extra = _spend_to_extra_spend(usage.spend)
+    extra = _to_success(usage).extra_spend
     assert extra is not None
+    assert extra.is_enabled is (enabled is True)
     assert extra.monthly_limit_usd == 2500.0
     assert extra.used_usd == 123.45
     assert extra.utilization == 4.94
 
 
-def test_disabled_spend_does_not_render_extra_spend() -> None:
-    usage = UsageResponse.model_validate({"spend": {"enabled": False, "disabled_reason": "payment_method_required"}})
+@pytest.mark.parametrize(
+    "spend",
+    [
+        None,
+        {"enabled": False, "disabled_reason": "payment_method_required"},
+        {"enabled": True, "used": {"amount_minor": 12345}},
+        {"enabled": False, "limit": {"amount_minor": 250000}},
+    ],
+)
+def test_spend_without_complete_totals_remains_unknown(spend: dict[str, object] | None) -> None:
+    usage = UsageResponse.model_validate({"spend": spend})
     assert _spend_to_extra_spend(usage.spend) is None
 
 
@@ -64,6 +83,40 @@ def test_raw_usage_fixture_preserves_provider_windows() -> None:
     ]
 
 
+def test_observed_reset_inventory_preserves_scope_and_unknown() -> None:
+    # Shape observed from Claude's OAuth usage endpoint, with account IDs replaced.
+    usage = UsageResponse.model_validate_json(
+        (Path(__file__).parent / "fixtures" / "claude_reset_grants.json").read_text()
+    )
+    result = _to_success(usage)
+    assert result.claude_reset_grants == [
+        ClaudeResetGrant(
+            label="Fable resets",
+            remaining=0,
+            original=1,
+            starts_at=datetime(2026, 11, 9, 18, tzinfo=UTC),
+            expires_at=datetime(2027, 3, 9, 7, 59, tzinfo=UTC),
+            usable_now=False,
+        ),
+        ClaudeResetGrant(
+            label="Fable resets",
+            remaining=2,
+            original=2,
+            starts_at=datetime(2026, 11, 9, 18, tzinfo=UTC),
+            expires_at=datetime(2027, 3, 9, 7, 59, tzinfo=UTC),
+            usable_now=True,
+        ),
+    ]
+    for block in (None, {"eligible": False, "grants": []}, {"eligible": True, "grants": [{"resets_left": 1}]}):
+        result = _to_success(UsageResponse.model_validate({"five_hour": {"utilization": 10}, "cedar_ember": block}))
+        assert result.claude_reset_grants is None
+        assert result.windows[0].used_percent == 10
+    assert (
+        _to_success(UsageResponse.model_validate({"cedar_ember": {"eligible": True, "grants": []}})).claude_reset_grants
+        == []
+    )
+
+
 def test_prepaid_credits_uses_exact_nested_minor_units_not_rounded_or_tranche_values() -> None:
     response = Path(__file__).parent / "fixtures" / "claude_prepaid_credits.json"
 
@@ -72,15 +125,18 @@ def test_prepaid_credits_uses_exact_nested_minor_units_not_rounded_or_tranche_va
     assert balance == PrepaidBalanceAvailable(amount_minor=12345, exponent=2, currency="USD")
 
 
-async def test_explicit_token_is_read_only_and_never_refreshed(tmp_path: Path) -> None:
+def _stored_credentials(tmp_path: Path) -> ClaudeSettings:
+    """A Claude Code credential file whose access token has not expired."""
     path = tmp_path / "credentials.json"
-    path.write_text('{"claudeAiOauth":{"accessToken":"expired", "refreshToken":"refresh", "expiresAt":0}}')
-    provider = ClaudeProvider(
-        ClaudeSettings(credentials_path=path, access_token=SecretStr("placeholder")), provider_client()
-    )
+    path.write_text('{"claudeAiOauth":{"accessToken":"placeholder", "expiresAt":4102444800000}}')
+    return ClaudeSettings(credentials_path=path)
+
+
+async def test_unexpired_stored_credentials_authorize_direct_requests_without_refresh(tmp_path: Path) -> None:
+    provider = ClaudeProvider(_stored_credentials(tmp_path), provider_client())
 
     with respx.mock(assert_all_called=False) as mock:
-        post_route = mock.post(TOKEN_URL).mock(side_effect=AssertionError("read-only provider must not refresh"))
+        post_route = mock.post(TOKEN_URL).mock(side_effect=AssertionError("an unexpired token must not refresh"))
         usage_route = mock.get(USAGE_URL).mock(
             return_value=httpx.Response(
                 200, json={"five_hour": {"utilization": 10, "resets_at": "2026-08-20T05:00:00Z"}}
@@ -105,15 +161,15 @@ async def test_explicit_token_is_read_only_and_never_refreshed(tmp_path: Path) -
     assert output.result.prepaid_balance == PrepaidBalanceAvailable(amount_minor=12345, exponent=2, currency="USD")
     assert post_route.call_count == 0
     assert usage_route.calls.last.request.headers["Authorization"] == "Bearer placeholder"
+    assert usage_route.calls.last.request.headers["User-Agent"] == "claude-cli/2.1.292 (external, cli) aiquota/1.0"
     assert profile_route.calls.last.request.headers["Authorization"] == "Bearer placeholder"
     assert balance_route.calls.last.request.headers["Authorization"] == "Bearer placeholder"
     assert balance_route.calls.last.request.headers["anthropic-beta"] == "oauth-2025-04-20"
-    assert "placeholder" not in path.read_text()
 
 
-async def test_management_api_uses_claude_auth_index_and_does_not_use_legacy_token() -> None:
+async def test_management_api_uses_claude_auth_index_and_ignores_stored_credentials(tmp_path: Path) -> None:
     provider = ClaudeProvider(
-        ClaudeSettings(access_token=SecretStr("legacy-placeholder")),
+        _stored_credentials(tmp_path),
         provider_client(),
         CLIProxyAPIManagementClient("http://cliproxy.test/v0/management", "management-key", provider_client()),
     )
@@ -160,15 +216,61 @@ async def test_management_api_uses_claude_auth_index_and_does_not_use_legacy_tok
         "auth_index": "claude-auth",
         "method": "GET",
         "url": USAGE_URL,
-        "header": {"Authorization": "Bearer $TOKEN$", "anthropic-beta": "oauth-2025-04-20"},
+        "header": {
+            "Authorization": "Bearer $TOKEN$",
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "claude-cli/2.1.292 (external, cli) aiquota/1.0",
+        },
     }
-    assert profile_request["header"] == usage_request["header"]
-    assert prepaid_request["header"] == usage_request["header"]
+    assert profile_request["header"] == {"Authorization": "Bearer $TOKEN$", "anthropic-beta": "oauth-2025-04-20"}
+    assert prepaid_request["header"] == profile_request["header"]
     assert legacy_usage.call_count == 0
 
 
-async def test_prepaid_lookup_failure_keeps_successful_usage_and_marks_balance_unavailable() -> None:
-    provider = ClaudeProvider(ClaudeSettings(access_token=SecretStr("placeholder")), provider_client())
+@pytest.mark.parametrize("transport", ["direct", "managed"])
+@pytest.mark.parametrize("status", [400, 404, 403])
+async def test_usage_fallback_only_for_rejected_reset_option(tmp_path: Path, transport: str, status: int) -> None:
+    requested: list[str] = []
+    responses = {
+        USAGE_URL: (status, {}),
+        PLAIN_USAGE_URL: (200, {"seven_day": {"utilization": 42}}),
+        PROFILE_URL: (503, {}),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if transport == "managed":
+            if request.url.path.endswith(MANAGEMENT_AUTH_FILES_PATH):
+                return httpx.Response(200, json={"files": [{"provider": "claude", "auth_index": "claude-auth"}]})
+            assert request.url.path.endswith(MANAGEMENT_API_CALL_PATH)
+            url = json.loads(request.content)["url"]
+        else:
+            url = str(request.url)
+        requested.append(url)
+        upstream_status, body = responses[url]
+        if transport == "managed":
+            return httpx.Response(200, json={"status_code": upstream_status, "body": json.dumps(body)})
+        return httpx.Response(upstream_status, json=body)
+
+    factory = provider_client(transport=httpx.MockTransport(handler))
+    management = (
+        CLIProxyAPIManagementClient("http://cliproxy.test/v0/management", "management-key", factory)
+        if transport == "managed"
+        else None
+    )
+    output = await ClaudeProvider(_stored_credentials(tmp_path), factory, management).fetch()
+
+    if status == 403:
+        assert isinstance(output.result, FetchError)
+        assert requested == [USAGE_URL]
+    else:
+        assert isinstance(output.result, FetchSuccess)
+        assert output.result.windows[0].used_percent == 42
+        assert output.result.claude_reset_grants is None
+        assert requested == [USAGE_URL, PLAIN_USAGE_URL, PROFILE_URL]
+
+
+async def test_prepaid_lookup_failure_keeps_successful_usage_and_marks_balance_unavailable(tmp_path: Path) -> None:
+    provider = ClaudeProvider(_stored_credentials(tmp_path), provider_client())
 
     with respx.mock(assert_all_called=False) as mock:
         mock.get(USAGE_URL).mock(return_value=httpx.Response(200, json={"five_hour": {"utilization": 10}}))

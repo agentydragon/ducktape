@@ -6,6 +6,15 @@ metadata:
   name: haku
   namespace: haku-sandbox
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  annotations:
+    description: "The account haku-ui, haku-anki and haku-jupyter run as. Their SVIDs act as the haku-ui Identity in agentplane-staging: Home Assistant and Grocy reads through the egress proxy, <tool-call> Action requests that wait for the operator, and AnkiWeb sync (agentplane/actions_staging_policies.py). Its grants stay within claude-ai's (haku/ui_egress.py) except AnkiWeb."
+  name: haku-ui
+  namespace: haku-sandbox
+automountServiceAccountToken: false
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

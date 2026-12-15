@@ -1,5 +1,7 @@
 """Tests for CLI functionality."""
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -32,18 +34,11 @@ def test_cli_columns_actually_shows_content(runner, git_repo_with_changes, monke
     """Test that --columns flag actually controls what appears in output."""
     monkeypatch.chdir(git_repo_with_changes)
 
-    # Test with only tree column - should NOT have counts
-    result_tree_only = runner.invoke(main, ["--columns", "tree"], obj={}, catch_exceptions=False)
-    assert result_tree_only.exit_code == 0
-    assert "main.py" in result_tree_only.output
-    # Should not have +/- counts when counts column is disabled
-    assert "+2" not in result_tree_only.output
-
-    # Test with tree and counts - should have counts
-    result_with_counts = runner.invoke(main, ["--columns", "tree,counts"], obj={}, catch_exceptions=False)
-    assert result_with_counts.exit_code == 0
-    assert "main.py" in result_with_counts.output
-    assert "+2" in result_with_counts.output  # Should show addition count
+    for columns, has_counts in [("tree", False), ("tree,counts", True)]:
+        result = runner.invoke(main, ["--columns", columns], obj={}, catch_exceptions=False)
+        assert result.exit_code == 0
+        assert "main.py" in result.output
+        assert ("+2" in result.output) == has_counts
 
 
 def test_cli_sort_actually_changes_order(runner, temp_git_repo, run_git, monkeypatch):
@@ -59,19 +54,32 @@ def test_cli_sort_actually_changes_order(runner, temp_git_repo, run_git, monkeyp
 
     monkeypatch.chdir(temp_git_repo)
 
-    # Sort by size (default) - z_large should come first
-    result_size = runner.invoke(main, ["--sort", "size"])
-    assert result_size.exit_code == 0
-    z_pos = result_size.output.find("z_large")
-    a_pos = result_size.output.find("a_small")
-    assert z_pos < a_pos, "Larger file should appear first when sorted by size"
+    for sort, first, second in [("size", "z_large", "a_small"), ("alpha", "a_small", "z_large")]:
+        result = runner.invoke(main, ["--sort", sort])
+        assert result.exit_code == 0
+        assert 0 <= result.output.find(first) < result.output.find(second)
 
-    # Sort alphabetically - a_small should come first
-    result_alpha = runner.invoke(main, ["--sort", "alpha"])
-    assert result_alpha.exit_code == 0
-    a_pos_alpha = result_alpha.output.find("a_small")
-    z_pos_alpha = result_alpha.output.find("z_large")
-    assert a_pos_alpha < z_pos_alpha, "Files should be alphabetically ordered"
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["file-to-directory", "directory-to-file"])
+def test_cli_reports_both_sides_of_a_file_directory_replacement(runner, temp_git_repo, run_git, monkeypatch, reverse):
+    create_file(temp_git_repo, "topic", "old file\n")
+    git_add_commit(run_git)
+    (temp_git_repo / "topic").unlink()
+    create_file(temp_git_repo, "topic/entry", "first line\nsecond line\n")
+    git_add_commit(run_git)
+    monkeypatch.chdir(temp_git_repo)
+
+    revisions = ["HEAD", "HEAD~1"] if reverse else ["HEAD~1", "HEAD"]
+    result = runner.invoke(main, ["--columns", "tree,counts", *revisions])
+
+    assert result.exit_code == 0, result.output
+    root, *rows = result.output.splitlines()
+    file_count, entry_count = ("+1", "-2") if reverse else ("-1", "+2")
+    assert file_count in root
+    assert entry_count in root
+    assert len(rows) == 2
+    assert any("topic " in row and file_count in row for row in rows)
+    assert any("topic/entry" in row and entry_count in row for row in rows)
 
 
 def test_cli_columns_flag_invalid_column(runner, git_repo_with_changes):
@@ -98,17 +106,74 @@ def test_cli_no_changes(runner, temp_git_repo, run_git, monkeypatch):
 # CLI Integration Tests
 
 
-def test_cli_integration_basic(runner, temp_git_repo, run_git, monkeypatch):
-    create_file(temp_git_repo, "file.py", "line1\n")
+@pytest.mark.parametrize("color", ["never", "always"])
+def test_cli_reads_local_git_diff(runner, temp_git_repo, run_git, monkeypatch, color):
+    run_git("config", "color.diff", color)
+    create_file(temp_git_repo, "added.py", "line1\n")
+    create_file(temp_git_repo, "removed.py", "line1\nline2\n")
     git_add_commit(run_git)
-    create_file(temp_git_repo, "file.py", "line1\nline2\n")
+    create_file(temp_git_repo, "added.py", "line1\nline2\nline3\n")
+    create_file(temp_git_repo, "removed.py", "line1\n")
+    create_file(temp_git_repo, "untracked.py", "ignored by git diff\n")
 
     monkeypatch.chdir(temp_git_repo)
     result = runner.invoke(main, [])
 
+    assert result.exit_code == 0, result.output
+    rows = result.stdout.splitlines()
+    assert any("added.py" in row and "+2" in row for row in rows)
+    assert any("removed.py" in row and "-1" in row for row in rows)
+    assert "untracked.py" not in result.stdout
+
+
+@pytest.fixture
+def staged_and_unstaged_repo(temp_git_repo: Path, run_git) -> Path:
+    for name in ("staged.py", "unstaged.py"):
+        create_file(temp_git_repo, name, "before\n")
+    git_add_commit(run_git)
+    for name in ("staged.py", "unstaged.py"):
+        create_file(temp_git_repo, name, "after\n")
+    run_git("add", "staged.py")
+    return temp_git_repo
+
+
+def test_cli_cached(runner, staged_and_unstaged_repo, monkeypatch):
+    monkeypatch.chdir(staged_and_unstaged_repo)
+    result = runner.invoke(main, ["--cached"])
+
     assert result.exit_code == 0
-    assert "file.py" in result.output
-    assert "+1" in result.output
+    assert "staged.py" in result.output
+    assert "unstaged.py" not in result.output
+
+
+def test_cli_reads_pipe_before_falling_back(staged_and_unstaged_repo, run_git, monkeypatch, capsys):
+    monkeypatch.chdir(staged_and_unstaged_repo)
+    patch = run_git("diff", "--cached", "--color=always")
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd) as pipe, os.fdopen(write_fd, "w") as producer:
+        read = pipe.read
+
+        def feed_pipe_and_read() -> str:
+            # Make the producer deliver its patch only once difftree tries to read.
+            producer.write(patch)
+            producer.close()
+            return read()
+
+        monkeypatch.setattr(pipe, "read", feed_pipe_and_read)
+        monkeypatch.setattr(sys, "stdin", pipe)
+        main.main(args=[], standalone_mode=False)
+
+    output = capsys.readouterr().out
+    assert "staged.py" in output
+    assert "unstaged.py" not in output
+
+
+def test_cli_without_stdin(staged_and_unstaged_repo, monkeypatch, capsys):
+    monkeypatch.chdir(staged_and_unstaged_repo)
+    monkeypatch.setattr(sys, "stdin", None)
+    main.main(args=[], standalone_mode=False)
+
+    assert "unstaged.py" in capsys.readouterr().out
 
 
 def test_cli_integration_with_args(runner, temp_git_repo, run_git, monkeypatch):

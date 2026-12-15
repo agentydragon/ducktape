@@ -28,11 +28,17 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ ducktapePackages.aiquota ];
+    home.packages = lib.mkIf (!config.programs.gnome-shell.enable) [ ducktapePackages.aiquota ];
 
     programs.gnome-shell.extensions = [
       { package = ducktapePackages.aiquota; }
     ];
+
+    dconf.settings."org/gnome/shell/extensions/aiquota" = {
+      panel-show-pace-unit = false;
+      popup-use-exhaustion-icon = true;
+      popup-show-reset-in = false;
+    };
 
     sops.secrets.aiquota_api_bearer = lib.mkIf cfg.remoteApi.enable {
       sopsFile = cfg.remoteApi.sopsFile;

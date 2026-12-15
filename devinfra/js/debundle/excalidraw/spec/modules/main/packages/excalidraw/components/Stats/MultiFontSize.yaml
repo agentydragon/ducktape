@@ -1,0 +1,38 @@
+# Upstream owner: packages/excalidraw/components/Stats/MultiFontSize.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MIN_FONT_SIZE = 4,
+        STEP_SIZE = EXPR,
+        getApplicableTextElements = (elements, elementsMap) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: MIN_FONT_SIZE
+        name: multiFontSizeMIN_FONT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 4,
+        getApplicableTextElements = (elements, elementsMap) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: multiFontSizeSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 4,
+        getApplicableTextElements = (elements, elementsMap) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getApplicableTextElements
+        name: getApplicableTextElements
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handleFontSizeChange = EXPR,
+        MultiFontSize = ({elements:elements,scene:scene,appState:appState,property:property,elementsMap:elementsMap}) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleFontSizeChange
+        name: multiFontSizeHandleFontSizeChange

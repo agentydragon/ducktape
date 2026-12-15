@@ -10,9 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
-
-# -- BindMount --
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_pascal
 
 
 class BindMount(BaseModel, frozen=True):
@@ -25,28 +24,6 @@ class BindMount(BaseModel, frozen=True):
     def to_docker_spec(self) -> str:
         """Convert to Docker bind spec string: 'host:container:mode'."""
         return f"{self.host_path}:{self.container_path}:{self.mode}"
-
-    @classmethod
-    def parse_bind(cls, spec: str) -> BindMount:
-        """Parse a single bind mount spec string (host:container[:mode])."""
-        parts = spec.split(":")
-        if len(parts) < 2 or len(parts) > 3:
-            raise ValueError(f"Invalid bind mount spec '{spec}'. Use host:container[:mode].")
-        host, container = parts[0], parts[1]
-        mode = parts[2] if len(parts) == 3 else "rw"
-        return cls.model_validate({"host_path": Path(host).resolve(), "container_path": Path(container), "mode": mode})
-
-    @classmethod
-    def parse_binds(cls, values: list[str]) -> list[BindMount]:
-        """Parse bind mount specifications (comma-separated) into BindMount objects."""
-        entries = [entry for value in values for entry in value.split(",") if entry]
-        return [cls.parse_bind(entry) for entry in entries]
-
-
-# -- CwdPolicy: controls how the `cwd` field is exposed in the exec tool schema --
-#
-# Discriminated union via Pydantic's tagged union support. JSON-serializable
-# so it can be embedded in ContainerExecServerConfig.
 
 
 class ModelChooses(BaseModel, frozen=True):
@@ -70,9 +47,6 @@ class AlwaysSetTo(BaseModel, frozen=True):
 
 
 CwdPolicy = Annotated[ModelChooses | DefaultValue | AlwaysSetTo, Field(discriminator="type")]
-
-
-# -- ContainerExecServerConfig --
 
 
 class ContainerExecServerConfig(BaseModel):
@@ -116,9 +90,6 @@ class ContainerExecServerConfig(BaseModel):
         }
 
 
-# -- Container info (for MCP resource responses) --
-
-
 class ContainerImageInfo(BaseModel):
     name: str | None = None
     id: str | None = None
@@ -132,12 +103,14 @@ class ContainerImageHistoryEntry(BaseModel):
     normalize to snake_case on our JSON output.
     """
 
-    id: str | None = Field(default=None, alias="Id")
-    created: int | None = Field(default=None, alias="Created")
-    created_by: str | None = Field(default=None, alias="CreatedBy")
-    tags: list[str] | None = Field(default=None, alias="Tags")
-    size: int | None = Field(default=None, alias="Size")
-    comment: str | None = Field(default=None, alias="Comment")
+    model_config = ConfigDict(alias_generator=to_pascal)
+
+    id: str | None = None
+    created: int | None = None
+    created_by: str | None = None
+    tags: list[str] | None = None
+    size: int | None = None
+    comment: str | None = None
 
 
 class ContainerInfo(BaseModel):

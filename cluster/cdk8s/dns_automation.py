@@ -7,7 +7,6 @@ from cdk8s_plus_34 import k8s
 from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 
 from cluster.cdk8s import external_creds
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 
@@ -22,7 +21,9 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     # Consumer-owned identity for reading approved canonical credentials.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=_NAMESPACE)
+        chart,
+        external_creds.READER_NAME,
+        metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=_NAMESPACE),
     )
     ExternalSecret(
         chart,
@@ -37,16 +38,3 @@ def chart(app: App) -> Chart:
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
     )
     return chart
-
-
-def dns_automation(
-    chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        wait=True,
-        depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
-        description="Make Route 53 credentials available to the Crossplane domain delegation Workspace.",
-    )

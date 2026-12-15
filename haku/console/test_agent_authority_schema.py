@@ -7,6 +7,8 @@ schema objects, deferred constraints, triggers, and invalid rows rather than dom
 from __future__ import annotations
 
 import datetime
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -15,8 +17,11 @@ import pytest_bazel
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, ProgrammingError
+from testcontainers.community.postgres import PostgresContainer
 
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from haku.console.database_migrate import apply_migrations
 from haku.console.database_schema import UNMAPPED_COLUMNS_PENDING_DROP, metadata
 from haku.console.identity.agent import (
@@ -28,7 +33,8 @@ from haku.console.identity.agent import (
 )
 from haku.console.identity.operator_identity import OperatorStatus
 from haku.console.tool_calls import ToolCallStatus
-from util.testing.postgres import DatabaseClones, PostgresDatabaseTemplate
+from testing.postgres import PUBLIC_RELATION_IDENTITIES, DatabaseClones, PostgresDatabaseTemplate
+from testing.postgres_fixtures import dump_schema_for_migration_check
 
 _UTC = datetime.UTC
 
@@ -39,6 +45,13 @@ class IdentityIds:
     anchor_id: UUID
     browser_identity_id: UUID
     mcp_identity_id: UUID
+
+
+@dataclass(frozen=True)
+class EnrollmentClient:
+    client_software_id: UUID
+    client_id: str
+    redirect_uri: str
 
 
 @dataclass(frozen=True)
@@ -60,9 +73,20 @@ class StaticAgent:
 
 
 @pytest.fixture
-def db_url(empty_vector_database_template: PostgresDatabaseTemplate, database_clones: DatabaseClones) -> str:
+def db_url(empty_database_template: PostgresDatabaseTemplate, database_clones: DatabaseClones) -> str:
     """Clone the pristine schema with a sync driver for the physical migration checks."""
-    return database_clones.clone(empty_vector_database_template, drivername="postgresql+psycopg")
+    return database_clones.clone(empty_database_template, drivername="postgresql+psycopg")
+
+
+@contextmanager
+def _migrated_engine(db_url: str) -> Iterator[Engine]:
+    """Apply the current schema and dispose its synchronous engine after each acceptance test."""
+    apply_migrations(db_url)
+    engine = create_engine(db_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def _now() -> datetime.datetime:
@@ -123,7 +147,7 @@ def _seed_identity(conn: Connection, label: str) -> IdentityIds:
     return ids
 
 
-def _seed_client(conn: Connection, label: str) -> tuple[UUID, str, str]:
+def _seed_client(conn: Connection, label: str) -> EnrollmentClient:
     client_software_id = uuid4()
     client_id = f"client-{label}-{uuid4()}"
     redirect_uri = f"https://{label}.client.test/oauth/callback"
@@ -150,14 +174,14 @@ def _seed_client(conn: Connection, label: str) -> tuple[UUID, str, str]:
             "now": now,
         },
     )
-    return client_software_id, client_id, redirect_uri
+    return EnrollmentClient(client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri)
 
 
 def _start_interaction(
-    engine: Engine, *, label: str, client_software_id: UUID, client_id: str, redirect_uri: str
+    engine: Engine, client: EnrollmentClient, *, code_challenge: str, created_at: datetime.datetime | None = None
 ) -> UUID:
     interaction_id = uuid4()
-    now = _now()
+    now = created_at if created_at is not None else _now()
     expires_at = now + datetime.timedelta(minutes=10)
     release_after = now + datetime.timedelta(hours=2)
     with engine.begin() as conn:
@@ -179,12 +203,12 @@ def _start_interaction(
             ),
             {
                 "interaction_id": interaction_id,
-                "client_software_id": client_software_id,
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": f"challenge-{label}-{uuid4()}",
+                "client_software_id": client.client_software_id,
+                "client_id": client.client_id,
+                "redirect_uri": client.redirect_uri,
+                "code_challenge": code_challenge,
                 "requested_scopes": ["tools:call", "tools:list"],
-                "upstream_url": f"https://auth.test/authorize/{label}",
+                "upstream_url": f"https://auth.test/authorize/{interaction_id}",
                 "expires_at": expires_at,
                 "release_after": release_after,
                 "browser_nonce": b"browser-nonce",
@@ -431,10 +455,8 @@ def _create_oauth_graph(
 ) -> AgentGraph:
     with engine.begin() as conn:
         identity = _seed_identity(conn, label)
-        client_software_id, client_id, redirect_uri = _seed_client(conn, label)
-    interaction_id = _start_interaction(
-        engine, label=label, client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri
-    )
+        client = _seed_client(conn, label)
+    interaction_id = _start_interaction(engine, client, code_challenge=f"challenge-{label}-{uuid4()}")
     _bind_browser(engine, interaction_id, identity.browser_identity_id)
     reservation_id = _allow_create(
         engine,
@@ -445,7 +467,7 @@ def _create_oauth_graph(
     graph = _exchange_create(
         engine,
         interaction_id=interaction_id,
-        client_software_id=client_software_id,
+        client_software_id=client.client_software_id,
         reservation_id=reservation_id,
         identity=identity,
     )
@@ -574,38 +596,30 @@ def test_fresh_baseline_matches_sqlalchemy_metadata(db_url: str) -> None:
     """Exact in both directions: every name the migrations create is mapped, and every name the ORM
     maps exists. Only the names awaiting their drop are excluded, so a column left behind by a
     half-finished expand/contract fails here rather than living on unmapped."""
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
-        with engine.connect() as conn:
-            context = MigrationContext.configure(
-                conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop}
-            )
-            assert compare_metadata(context, metadata) == []
-    finally:
-        engine.dispose()
+    with _migrated_engine(db_url) as engine, engine.connect() as conn:
+        context = MigrationContext.configure(conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop})
+        assert compare_metadata(context, metadata) == []
 
 
 def test_database_at_head_with_missing_orm_column_fails_validation(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE operators DROP COLUMN updated_at CASCADE"))
 
         with pytest.raises(ProgrammingError, match=r"operators\.updated_at"):
             apply_migrations(db_url)
-    finally:
-        engine.dispose()
 
 
-def test_database_already_at_head_is_unchanged(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    operator_id = uuid4()
-    try:
+def test_database_already_at_head_is_unchanged(postgres_container: PostgresContainer, db_url: str) -> None:
+    with _migrated_engine(db_url) as engine:
+        database = make_url(db_url).database
+        assert database is not None
+        schema_before = dump_schema_for_migration_check(postgres_container, database)
+        (undeclared_outputs_dir() / "haku_console_schema.sql").write_text(schema_before)
+        operator_id = uuid4()
         with engine.connect() as conn:
             head_version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            public_relations = conn.execute(PUBLIC_RELATION_IDENTITIES).all()
 
         with engine.begin() as conn:
             conn.execute(
@@ -619,6 +633,7 @@ def test_database_already_at_head_is_unchanged(db_url: str) -> None:
             )
 
         apply_migrations(db_url)
+        assert dump_schema_for_migration_check(postgres_container, database) == schema_before
 
         with engine.connect() as conn:
             # Re-applying when already at head is a no-op: the stamp is unchanged (asserting a
@@ -632,17 +647,12 @@ def test_database_already_at_head_is_unchanged(db_url: str) -> None:
                 ).scalar_one()
                 == 1
             )
-    finally:
-        engine.dispose()
+            assert conn.execute(PUBLIC_RELATION_IDENTITIES).all() == public_relations
 
 
 def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         baseline_values = _enum_values(engine)
-    finally:
-        engine.dispose()
 
     current_values = {
         "agent_status": tuple(status.value for status in AgentStatus),
@@ -657,9 +667,7 @@ def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
 
 
 def test_agent_names_are_required_globally_unique_and_owned_by_current_agent(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         # NFKC + Unicode casefold need not equal PostgreSQL lower(display_name). The database owns
         # nonempty/global uniqueness and immutability; application naming code owns normalization.
         graph = _create_oauth_graph(engine, "name-owner", display_name="Straße ⑨", display_name_key="strasse 9")
@@ -728,25 +736,16 @@ def test_agent_names_are_required_globally_unique_and_owned_by_current_agent(db_
                 ),
                 {"reservation_id": graph.reservation_id},
             )
-    finally:
-        engine.dispose()
 
 
 def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "interaction")
             other_identity = _seed_identity(conn, "interaction-attacker")
-            client_software_id, client_id, redirect_uri = _seed_client(conn, "interaction")
-        interaction_id = _start_interaction(
-            engine,
-            label="interaction",
-            client_software_id=client_software_id,
-            client_id=client_id,
-            redirect_uri=redirect_uri,
-        )
+            client = _seed_client(conn, "interaction")
+        challenge = f"challenge-{uuid4()}"
+        interaction_id = _start_interaction(engine, client, code_challenge=challenge)
 
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(
@@ -807,136 +806,30 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
                 {"interaction_id": interaction_id},
             )
 
-        duplicate_interaction_id = uuid4()
-        now = _now()
-        with engine.connect() as conn:
-            values = (
-                conn.execute(
-                    text(
-                        """
-                        SELECT client_id, redirect_uri, code_challenge
-                        FROM enrollment_interactions WHERE interaction_id = :interaction_id
-                        """
-                    ),
-                    {"interaction_id": interaction_id},
-                )
-                .mappings()
-                .one()
-            )
-        release_after = now + datetime.timedelta(hours=3)
-
-        def insert_duplicate_tuple() -> None:
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO enrollment_interactions (
-                            interaction_id, client_software_id, client_id, redirect_uri,
-                            code_challenge, requested_scopes, presentation_snapshot,
-                            upstream_authorization_url, phase, expires_at,
-                            correlation_release_after, browser_nonce_digest, created_at, updated_at
-                        ) VALUES (
-                            :new_id, :client_software_id, :client_id, :redirect_uri,
-                            :code_challenge, ARRAY['tools:call'], '{}'::jsonb,
-                            'https://auth.test/duplicate', 'awaiting_browser',
-                            :expires_at, :release_after, 'nonce'::bytea, :now, :now
-                        )
-                        """
-                    ),
-                    {
-                        "new_id": duplicate_interaction_id,
-                        "client_software_id": client_software_id,
-                        "client_id": values["client_id"],
-                        "redirect_uri": values["redirect_uri"],
-                        "code_challenge": values["code_challenge"],
-                        "expires_at": now + datetime.timedelta(minutes=10),
-                        "release_after": release_after,
-                        "now": now,
-                    },
-                )
-                conn.execute(
-                    text(
-                        """
-                        INSERT INTO enrollment_correlation_reservations (
-                            interaction_id, client_id, redirect_uri, code_challenge, release_after
-                        ) VALUES (
-                            :new_id, :client_id, :redirect_uri, :code_challenge, :release_after
-                        )
-                        """
-                    ),
-                    {
-                        "new_id": duplicate_interaction_id,
-                        "client_id": values["client_id"],
-                        "redirect_uri": values["redirect_uri"],
-                        "code_challenge": values["code_challenge"],
-                        "release_after": release_after,
-                    },
-                )
-
         with pytest.raises(IntegrityError):
-            insert_duplicate_tuple()
+            _start_interaction(engine, client, code_challenge=challenge)
 
-        released_interaction_id = uuid4()
+        delete_reservation = text(
+            "DELETE FROM enrollment_correlation_reservations WHERE interaction_id = :interaction_id"
+        )
+        # The interaction has expired, but its reservation must still prevent replay.
+        now = _now()
+        held_challenge = f"held-{uuid4()}"
+        held_id = _start_interaction(
+            engine, client, code_challenge=held_challenge, created_at=now - datetime.timedelta(hours=1)
+        )
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(delete_reservation, {"interaction_id": held_id})
+        with pytest.raises(IntegrityError):
+            _start_interaction(engine, client, code_challenge=held_challenge)
+
         released_challenge = f"released-{uuid4()}"
-        old_created_at = now - datetime.timedelta(hours=4)
-        old_expires_at = now - datetime.timedelta(hours=2)
-        old_release_after = now - datetime.timedelta(hours=1)
+        released_interaction_id = _start_interaction(
+            engine, client, code_challenge=released_challenge, created_at=now - datetime.timedelta(hours=4)
+        )
         with engine.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO enrollment_interactions (
-                        interaction_id, client_software_id, client_id, redirect_uri,
-                        code_challenge, requested_scopes, presentation_snapshot,
-                        upstream_authorization_url, phase, expires_at,
-                        correlation_release_after, browser_nonce_digest, created_at, updated_at
-                    ) VALUES (
-                        :interaction_id, :client_software_id, :client_id, :redirect_uri,
-                        :code_challenge, ARRAY['tools:call'], '{}'::jsonb,
-                        'https://auth.test/released', 'awaiting_browser', :expires_at,
-                        :release_after, 'nonce'::bytea, :created_at, :created_at
-                    )
-                    """
-                ),
-                {
-                    "interaction_id": released_interaction_id,
-                    "client_software_id": client_software_id,
-                    "client_id": values["client_id"],
-                    "redirect_uri": values["redirect_uri"],
-                    "code_challenge": released_challenge,
-                    "expires_at": old_expires_at,
-                    "release_after": old_release_after,
-                    "created_at": old_created_at,
-                },
-            )
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO enrollment_correlation_reservations (
-                        interaction_id, client_id, redirect_uri, code_challenge, release_after
-                    ) VALUES (
-                        :interaction_id, :client_id, :redirect_uri, :code_challenge, :release_after
-                    )
-                    """
-                ),
-                {
-                    "interaction_id": released_interaction_id,
-                    "client_id": values["client_id"],
-                    "redirect_uri": values["redirect_uri"],
-                    "code_challenge": released_challenge,
-                    "release_after": old_release_after,
-                },
-            )
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    """
-                    DELETE FROM enrollment_correlation_reservations
-                    WHERE interaction_id = :interaction_id
-                    """
-                ),
-                {"interaction_id": released_interaction_id},
-            )
+            conn.execute(delete_reservation, {"interaction_id": released_interaction_id})
+        _start_interaction(engine, client, code_challenge=released_challenge)
         with engine.connect() as conn:
             audit_counts = (
                 conn.execute(
@@ -955,21 +848,15 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
                 .one()
             )
             assert audit_counts == {"interactions": 1, "reservations": 0}
-    finally:
-        engine.dispose()
 
 
 def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             owner = _seed_identity(conn, "grant-owner")
             attacker = _seed_identity(conn, "grant-attacker")
-            client_software_id, client_id, redirect_uri = _seed_client(conn, "grant")
-        interaction_id = _start_interaction(
-            engine, label="grant", client_software_id=client_software_id, client_id=client_id, redirect_uri=redirect_uri
-        )
+            client = _seed_client(conn, "grant")
+        interaction_id = _start_interaction(engine, client, code_challenge=f"challenge-grant-{uuid4()}")
         _bind_browser(engine, interaction_id, owner.browser_identity_id)
         reservation_id = _allow_create(
             engine, interaction_id, display_name="Grant Agent", display_name_key="grant agent"
@@ -979,7 +866,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
             _exchange_create(
                 engine,
                 interaction_id=interaction_id,
-                client_software_id=client_software_id,
+                client_software_id=client.client_software_id,
                 reservation_id=reservation_id,
                 identity=attacker,
             )
@@ -987,7 +874,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
             _exchange_create(
                 engine,
                 interaction_id=interaction_id,
-                client_software_id=client_software_id,
+                client_software_id=client.client_software_id,
                 reservation_id=reservation_id,
                 identity=owner,
                 allowed_scopes=["tools:call", "admin:everything"],
@@ -996,7 +883,7 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
         graph = _exchange_create(
             engine,
             interaction_id=interaction_id,
-            client_software_id=client_software_id,
+            client_software_id=client.client_software_id,
             reservation_id=reservation_id,
             identity=owner,
         )
@@ -1036,8 +923,6 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
                 text("UPDATE identity_anchors SET operator_id = :operator_id WHERE anchor_id = :anchor_id"),
                 {"operator_id": attacker.operator_id, "anchor_id": owner.anchor_id},
             )
-    finally:
-        engine.dispose()
 
 
 def _insert_static_replacement(
@@ -1084,9 +969,7 @@ def _insert_static_replacement(
 
 
 def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "binding")
             static_agent = _create_static_agent(conn, identity=identity, label="binding")
@@ -1208,8 +1091,6 @@ def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_ur
                 ),
                 {"binding_id": generation_three, "now": _now()},
             )
-    finally:
-        engine.dispose()
 
 
 def _insert_tool_call(conn: Connection, tool_call_id: str) -> None:
@@ -1231,9 +1112,7 @@ def _insert_tool_call(conn: Connection, tool_call_id: str) -> None:
 
 
 def test_tool_call_principal_is_an_exact_immutable_union_and_events_derive_it(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "principal")
             agent = _create_static_agent(conn, identity=identity, label="principal")
@@ -1308,8 +1187,6 @@ def test_tool_call_principal_is_an_exact_immutable_union_and_events_derive_it(db
                 ),
                 {"operator_id": identity.operator_id},
             )
-    finally:
-        engine.dispose()
 
 
 if __name__ == "__main__":

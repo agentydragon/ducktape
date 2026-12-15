@@ -1,7 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-# === Base modules (no internal deps) ===
-
 py_library(
     name = "otlp_forwarder",
     srcs = ["otlp_forwarder.py"],
@@ -17,17 +15,12 @@ py_library(
     ],
 )
 
-# === Tests ===
-
 py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],
     visibility = ["//visibility:public"],
-    deps = [
-        ":session_paths",
-        "@pypi//pytest",
-    ],
+    deps = ["@pypi//pytest"],
 )
 
 py_test(
@@ -36,25 +29,22 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
-        "//devinfra/claude/claude_api/hooks:common",
+        "//devinfra/claude/claude_api/hooks:hook_base",
         "//devinfra/claude/claude_api/hooks:session_start",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
-# === Transcript permission scanner ===
-
 py_library(
     name = "readonly_commands",
     srcs = ["readonly_commands.py"],
-    imports = ["../.."],
     visibility = ["//visibility:public"],
 )
 
 py_library(
     name = "scan_transcript_permissions",
     srcs = ["scan_transcript_permissions.py"],
-    imports = ["../.."],
     deps = [
         ":readonly_commands",
     ],
@@ -65,5 +55,3 @@ py_binary(
     main_module = "devinfra.claude.scan_transcript_permissions",
     deps = [":scan_transcript_permissions"],
 )
-
-# === Linting ===

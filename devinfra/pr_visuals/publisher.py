@@ -3,297 +3,101 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import html
 import json
-import mimetypes
+import logging
 import os
-import re
-import shutil
 import subprocess
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from collections import defaultdict
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Literal
 
 import boto3
-from botocore.exceptions import ClientError
 from github import Auth, Github
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from more_itertools import one
-from pydantic import BaseModel, Field
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from devinfra.ci.invocation_ids import invocation_id
-from devinfra.pr_visuals.artifacts import ListedArtifact, Runner, list_ci_artifacts
+from devinfra.buildbuddy.ci.invocation_ids import invocation_id
+from devinfra.pr_visuals.artifacts import Runner
+from devinfra.pr_visuals.baseline import BaselineSource, S3BaselineSource, resolve_baseline, write_baseline_pointers
+from devinfra.pr_visuals.bundle import (
+    build_bundle,
+    collect_visual_tests,
+    materialize_visual_tests,
+    required_candidate_pixels,
+    upload_bundle,
+)
 from devinfra.pr_visuals.check_run import upsert_check_run
+from devinfra.pr_visuals.comment_publishing import CommentUpdate, publish_pull_request_comment
+from devinfra.pr_visuals.github_comment import (
+    CommentState,
+    ci_failure_summary,
+    error_comment_body,
+    no_visual_comment_body,
+    success_comment_body,
+)
+from devinfra.pr_visuals.metadata import ReviewTest
 from devinfra.pr_visuals.pull_request import find_reviewable_pull_request
-from util.visual_diff import compare_pngs
-from util.visual_review import MANIFEST_NAME, VisualReviewAsset, VisualReviewManifest
+from devinfra.pr_visuals.render_common import classification_totals
+from devinfra.pr_visuals.targets import list_ci_failures
 
-FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
-COMMENT_MARKER = "<!-- pr-visuals -->"
-COMMENT_BUDGET = 55_000
-COMMENT_OPEN_TARGETS = 2
-INLINE_ASSET_LIMIT = 3
+if TYPE_CHECKING:
+    from types_boto3_s3.client import S3Client
 
-type ImageDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class _Download:
-    listed: ListedArtifact
-    destination: Path
-
-
-@dataclass(frozen=True)
-class _PlannedTest:
-    target_label: str
-    slug: str
-    manifests: list[_Download]
-
-
-@dataclass(frozen=True)
-class DownloadedVisualTest:
-    target_label: str
-    slug: str
-    manifest: VisualReviewManifest
-    directory: Path
-
-
-class BaselineSource(Protocol):
-    """Opaque reader over the published visual-review object store.
-
-    The publisher owns key construction (commit + target + asset); the source is
-    just ``key → bytes`` (``None`` when the object is absent), so a fake in tests
-    is a plain ``dict[str, bytes]``.
-    """
-
-    def fetch(self, key: str) -> bytes | None: ...
-
-
-def _is_not_found(error: ClientError) -> bool:
-    return error.response.get("Error", {}).get("Code") in ("NoSuchKey", "404")
-
-
-@dataclass(frozen=True)
-class S3BaselineSource:
-    client: Any
-    bucket: str
-
-    def fetch(self, key: str) -> bytes | None:
-        try:
-            body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
-        except ClientError as error:
-            if _is_not_found(error):
-                return None
-            raise
-        return cast(bytes, body)
-
-
-def _baseline_key(base_sha: str, slug: str, *parts: str) -> str:
-    """Object key for a baseline artifact at ``commits/<base_sha>/tests/<slug>/...``."""
-    return "/".join(("commits", base_sha, "tests", slug, *parts))
-
-
-def _baseline_pointer_key(slug: str) -> str:
-    """Mutable per-target pointer to the last devel commit that published it.
-
-    Devel-push publishes only contain targets Bazel actually re-executed
-    (cache hits re-expose nothing), so a PR's base commit bundle routinely
-    lacks untouched targets. The pointer bridges those gaps: it names the
-    newest devel commit whose immutable ``reviews/<sha>/…`` bundle carries
-    the target, and PR runs fall back to it when the base bundle misses.
-    """
-    return f"baselines/reviews/{slug}.json"
-
-
-class BaselinePointer(BaseModel):
-    commit_sha: str
-
-
-class ClassificationCounts(BaseModel):
-    modified: int = 0
-    new: int = 0
-    removed: int = 0
-    unchanged: int = 0
-
-
-class ReviewAsset(BaseModel):
-    """A visual-review asset enriched with its baseline comparison result."""
-
-    path: str
-    label: str
-    candidate_sha256: ImageDigest | None = None
-    baseline_sha256: ImageDigest | None = None
-    diff_sha256: ImageDigest | None = None
-    classification: Literal["unchanged", "modified", "new", "removed"] | None = None
-    changed_fraction: float | None = None
-    changed_pixels: int | None = None
-    candidate_dimensions: list[int] | None = None
-    baseline_dimensions: list[int] | None = None
-    dimension_changed: bool | None = None
-    # True on a modified/removed screenshot whose baseline image came from a commit other than the
-    # PR's merge base (see ResolvedBaseline.fallback), so the diff may include devel drift.
-    baseline_stale: bool | None = None
-
-
-class BaselineMetadata(BaseModel):
-    assets: list[ReviewAsset]
-
-
-@dataclass(frozen=True)
-class ResolvedBaseline:
-    commit_sha: str
-    metadata: BaselineMetadata
-    fallback: bool
-
-
-def _review_key(commit_sha: str, slug: str, *parts: str) -> str:
-    return "/".join(("reviews", commit_sha, "tests", slug, *parts))
-
-
-def _resolve_baseline(slug: str, base_sha: str | None, source: BaselineSource) -> ResolvedBaseline | None:
-    def metadata_at(sha: str) -> BaselineMetadata | None:
-        for key in (_review_key(sha, slug, "metadata.json"), _baseline_key(sha, slug, "metadata.json")):
-            if (body := source.fetch(key)) is not None:
-                return BaselineMetadata.model_validate_json(body)
-        return None
-
-    if base_sha is not None and (metadata := metadata_at(base_sha)) is not None:
-        return ResolvedBaseline(commit_sha=base_sha, metadata=metadata, fallback=False)
-    # Old publisher jobs can overlap the new wheel, so their pointers and commit
-    # bundles remain separate until no retained baseline needs the old layout.
-    for key in (_baseline_pointer_key(slug), f"baselines/{slug}.json"):
-        if (body := source.fetch(key)) is None:
-            continue
-        pointer = BaselinePointer.model_validate_json(body)
-        if (metadata := metadata_at(pointer.commit_sha)) is not None:
-            return ResolvedBaseline(commit_sha=pointer.commit_sha, metadata=metadata, fallback=True)
-    return None
-
-
-class ReviewTest(BaseModel):
-    """A test target's review data, serialized to per-test and commit metadata.
-
-    `base_sha` is the commit whose bundle the comparison actually used —
-    the PR's base commit (`merge_base_sha`), or (with `baseline_fallback=True`)
-    the devel-latest pointer's commit when the base bundle lacked this target.
-    """
-
-    target_label: str
-    slug: str
-    title: str
-    assets: list[ReviewAsset]
-    base_sha: str | None = None
-    merge_base_sha: str | None = None
-    baseline_fallback: bool | None = None
-    summary: ClassificationCounts | None = None
-    preview: ReviewAsset | None = None
-
-
-class ReviewBundleMetadata(BaseModel):
+class PublicationConfig:
+    ci_run_id: str
+    ci_run_attempt: str
+    work_dir: Path
+    sha: str
     repository: str
-    commit_sha: str
-    tests: list[ReviewTest]
+    bucket: str
+    public_base_url: str
+    pull_request_head: str | None
+    check_external_id: str | None
+    ci_conclusion: str
+    ci_details_url: str | None
 
 
-BUILDBUDDY_APP = "https://app.buildbuddy.io"
-BUILDBUDDY_RPC = f"{BUILDBUDDY_APP}/rpc/BuildBuddyService"
-REPO_URL = "https://github.com/agentydragon/ducktape"
-
-Fetcher = Callable[[urllib.request.Request], bytes]
-# Measured against BuildBuddy: 40 blobs took 2.3s at this width, so a commit's ~294
-# files land in under 20s. Raising it buys little and is less polite to the service.
-DOWNLOAD_WORKERS = 8
 INVOCATION_WAIT_SECONDS = 300
+
+
 INVOCATION_POLL_SECONDS = 2
-
-
-def search_ci_test_invocations(commit_sha: str, *, api_key: str, fetch: Fetcher) -> list[str]:
-    """The CI test invocations BuildBuddy holds for `commit_sha`, full sweep first.
-
-    A commit has several CI runs with different target sets — a `//...` devel sweep
-    alongside affected-set runs — and only the sweep carries the visual manifests.
-    Asking by commit finds whichever run actually did the testing; asking by the run
-    that triggered this publish finds whichever one happens to have triggered it.
-    """
-    request = urllib.request.Request(
-        f"{BUILDBUDDY_RPC}/SearchInvocation",
-        data=json.dumps(
-            {"query": {"repoUrl": REPO_URL, "commitSha": commit_sha, "command": "test", "role": ["CI"]}, "count": 25}
-        ).encode(),
-        headers={"Content-Type": "application/json", "x-buildbuddy-api-key": api_key},
-    )
-    found = json.loads(fetch(request)).get("invocation", [])
-    sweeps = [i["invocationId"] for i in found if i.get("pattern") == ["//..."]]
-    return sweeps or [i["invocationId"] for i in found]
-
-
-def _is_transient(error: BaseException) -> bool:
-    if isinstance(error, urllib.error.HTTPError):
-        return error.code >= 500
-    return isinstance(error, urllib.error.URLError | TimeoutError)
-
-
-@retry(retry=retry_if_exception(_is_transient), stop=stop_after_attempt(4), wait=wait_exponential(max=8), reraise=True)
-def _read(request: urllib.request.Request) -> bytes:
-    with urllib.request.urlopen(request, timeout=30) as response:
-        body: bytes = response.read()
-    return body
-
-
-def find_test_invocations(*, run_id: str, run_attempt: str, commit_sha: str, api_key: str, fetch: Fetcher) -> list[str]:
-    """Where this commit's test artifacts are, by commit if BuildBuddy knows, else by run.
-
-    The by-run derivation (devinfra/ci/invocation_ids.py) is what makes a *cancelled*
-    run addressable, and it is the only handle on a PR run, which records the merge SHA
-    and so cannot be found by head SHA. It is the fallback rather than the primary
-    because it names the run that triggered this publish, which is frequently not the
-    run that ran the tests.
-
-    The two are not combined: `download_visual_tests` rejects a target whose rosters
-    disagree across invocations, and mixing a sweep with an affected-set run invites
-    exactly that.
-    """
-    if found := search_ci_test_invocations(commit_sha, api_key=api_key, fetch=fetch):
-        return found
-    return [str(invocation_id(run_id=run_id, attempt=run_attempt, role=role)) for role in ("test", "build")]
 
 
 def wait_for_test_invocations(
     invocations: list[str],
     *,
-    api_key: str,
-    workflow_succeeded: bool = False,
+    bbapi: Path = Path("bbapi"),
+    run: Runner = subprocess.run,
+    bazel_job_succeeded: bool = False,
     allow_build_only: bool = False,
     build_invocation_id: str | None = None,
-    fetch: Fetcher = _read,
     monotonic: Callable[[], float] = time.monotonic,
     wait: Callable[[float], object] | None = None,
 ) -> Literal["complete", "absent", "incomplete"]:
     """Wait for BuildBuddy to finish streaming known invocations before listing artifacts.
 
-    A successful workflow can have no Bazel invocation when no targets were
+    A successful Bazel job can have no invocation when no targets were
     affected. A completed build with no test invocation proves Bazel selected no
-    tests. A failed or cancelled workflow alone cannot prove an absent remote
+    tests. A failed job alone cannot prove an absent remote
     invocation will not appear later.
     """
 
     def status(invocation: str) -> str | None:
-        request = urllib.request.Request(
-            f"{BUILDBUDDY_APP}/api/v1/GetInvocation",
-            data=json.dumps({"selector": {"invocationId": invocation}}).encode(),
-            headers={"Content-Type": "application/json", "x-buildbuddy-api-key": api_key},
+        result = run(
+            [bbapi, "--timeout", "30s", "invocation", "status", invocation, "--json"],
+            check=False,
+            text=True,
+            capture_output=True,
         )
-        found = json.loads(fetch(request)).get("invocation") or []
+        if result.returncode != 0:
+            raise RuntimeError(f"bbapi invocation status for {invocation} failed: {result.stderr.strip()}")
+        found = json.loads(result.stdout).get("invocation") or []
         return found[0].get("invocationStatus") if found else None
 
     wait = wait or Event().wait
@@ -302,905 +106,18 @@ def wait_for_test_invocations(
         observed = [status(invocation) for invocation in invocations]
         if all(item == "COMPLETE_INVOCATION_STATUS" for item in observed):
             return "complete"
-        if all(item is None for item in observed) and (workflow_succeeded or allow_build_only):
+        if all(item is None for item in observed) and (bazel_job_succeeded or allow_build_only):
             # bazel_ci.py skips `bazel test` when no tests are selected, then runs
             # the build. It can also skip both commands when nothing is affected.
             build_status = status(build_invocation_id) if build_invocation_id else None
             if (allow_build_only and build_status == "COMPLETE_INVOCATION_STATUS") or (
-                workflow_succeeded and build_status is None
+                bazel_job_succeeded and build_status is None
             ):
                 return "absent"
         remaining = deadline - monotonic()
         if remaining <= 0:
             return "incomplete"
         wait(min(INVOCATION_POLL_SECONDS, remaining))
-
-
-def list_ci_failures(invocations: list[str], *, bbapi: Path = Path("bbapi"), run: Runner = subprocess.run) -> list[str]:
-    """Return failed Bazel target labels, best-effort, from linked invocations.
-
-    A failed ``bazel test`` still uploads the artifacts for targets that completed
-    before the failure.  BuildBuddy's target summaries are the durable source for
-    identifying the targets that did not complete successfully; individual linked
-    invocations may disappear before the publisher gets to them, so an unavailable
-    query is intentionally not fatal to visual publication.
-    """
-    failures: set[str] = set()
-    for invocation in invocations:
-        result = run([bbapi, "target", invocation, "--json"], check=False, text=True, capture_output=True)
-        if result.returncode != 0:
-            continue
-        try:
-            payload = json.loads(result.stdout)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(payload, dict):
-            continue
-        for group in payload.get("targetGroups") or []:
-            if not isinstance(group, dict):
-                continue
-            for target in group.get("targets") or []:
-                if not isinstance(target, dict):
-                    continue
-                if target.get("status") == "FAILED":
-                    metadata = target.get("metadata")
-                    label = metadata.get("label") if isinstance(metadata, dict) else None
-                    if isinstance(label, str):
-                        failures.add(label)
-    return sorted(failures)
-
-
-def target_slug(label: str) -> str:
-    readable = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
-    if not readable:
-        raise ValueError(f"cannot create URL slug for Bazel target {label!r}")
-    digest = hashlib.sha256(label.encode()).hexdigest()[:10]
-    return f"{readable[:80]}-{digest}"
-
-
-def _download_artifact(download: _Download, *, api_key: str, fetch: Fetcher) -> None:
-    """Read one artifact's blob straight from the CAS, by the URI the listing gave.
-
-    Deviation from `bbapi artifact download`, which resolves a `label/name` pattern
-    against the invocation's whole build event stream and so pays for that stream per
-    file — README.md § Gotcha: artifacts come from the CAS.
-    """
-    download.destination.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(
-        f"{BUILDBUDDY_APP}/file/download?bytestream_url={urllib.parse.quote(download.listed.artifact.uri, safe='')}",
-        headers={"x-buildbuddy-api-key": api_key},
-    )
-    download.destination.write_bytes(fetch(request))
-
-
-def _download_all(downloads: list[_Download], *, api_key: str, fetch: Fetcher) -> None:
-    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        pending = [pool.submit(_download_artifact, download, api_key=api_key, fetch=fetch) for download in downloads]
-    for download in pending:
-        download.result()
-
-
-def _merge_manifests(
-    target_label: str, downloads: list[_Download], parsed: list[VisualReviewManifest]
-) -> tuple[VisualReviewManifest, dict[str, str]]:
-    """One review per target, from however many results published a manifest.
-
-    Two different things produce several manifests for one label, and they reconcile differently.
-    WITHIN an invocation, a sharded test publishes one manifest per shard, each naming only the
-    scenes that shard rendered: those union into that invocation's roster.  ACROSS invocations --
-    a retry, or a child invocation discovered after the primary one -- each publishes a whole
-    roster, so they must agree.  Unioning there would paper over the case find_test_invocations
-    exists to avoid: a full sweep and an affected-set run at one commit publish different rosters
-    for the same target, and their union is a review that looks complete while taking each shot
-    from whichever run happened to be listed first.
-
-    Returns the merged manifest and, per asset path, the invocation whose result declared it.
-    """
-    titles = {manifest.title for manifest in parsed}
-    if len(titles) != 1:
-        raise ValueError(f"{target_label} exposed conflicting visual-review titles: {sorted(titles)}")
-
-    rosters: dict[str, dict[str, VisualReviewAsset]] = {}
-    for download, manifest in zip(downloads, parsed, strict=True):
-        roster = rosters.setdefault(download.listed.invocation_id, {})
-        for asset in manifest.assets:
-            if (previous := roster.get(asset.path)) is not None and previous != asset:
-                raise ValueError(f"{target_label} exposed conflicting visual-review entries for {asset.path}")
-            roster.setdefault(asset.path, asset)
-
-    canonical_id = min(rosters)
-    canonical = rosters[canonical_id]
-    for other_id, roster in sorted(rosters.items()):
-        if roster != canonical:
-            differing = sorted(set(canonical) ^ set(roster))
-            detail = f"paths {differing}" if differing else "the same paths labelled differently"
-            raise ValueError(
-                f"{target_label} published different visual-review rosters in invocations "
-                f"{canonical_id} and {other_id} ({detail}); a full sweep and an affected-set "
-                f"run at one commit do this, and there is no honest way to combine them"
-            )
-    return (
-        VisualReviewManifest(title=one(titles), assets=list(canonical.values())),
-        dict.fromkeys(canonical, canonical_id),
-    )
-
-
-def download_visual_tests(
-    invocations: list[str],
-    destination: Path,
-    *,
-    api_key: str,
-    fetch: Fetcher = _read,
-    bbapi: Path = Path("bbapi"),
-    run: Runner = subprocess.run,
-) -> list[DownloadedVisualTest]:
-    artifacts = list_ci_artifacts(invocations, bbapi=bbapi, run=run)
-    by_target: defaultdict[str, list[ListedArtifact]] = defaultdict(list)
-    for listed in artifacts:
-        by_target[listed.artifact.label].append(listed)
-
-    # One target can publish several manifests: a sharded test publishes one per shard, and a bb
-    # remote script can expose one result through more than one linked invocation (a retry, or a
-    # child invocation discovered after the primary one).  _merge_manifests reconciles them; the
-    # sort keeps the merge order stable across runs of the same artifact set.
-    planned: list[_PlannedTest] = []
-    used_slugs: dict[str, str] = {}
-    for target_label, target_artifacts in sorted(by_target.items()):
-        manifests = sorted(
-            (artifact for artifact in target_artifacts if artifact.artifact.name == f"test.outputs/{MANIFEST_NAME}"),
-            key=lambda listed: (listed.invocation_id, listed.artifact.uri),
-        )
-        if not manifests:
-            continue
-        slug = target_slug(target_label)
-        if previous := used_slugs.get(slug):
-            raise ValueError(f"Bazel target URL slug collision: {previous} and {target_label}")
-        used_slugs[slug] = target_label
-        candidate_dir = destination / ".manifests" / slug
-        planned.append(
-            _PlannedTest(
-                target_label,
-                slug,
-                [_Download(listed, candidate_dir / f"{index}.json") for index, listed in enumerate(manifests)],
-            )
-        )
-
-    # Two waves rather than one, because the manifests are what name the assets: every
-    # manifest has to land before any asset can be asked for.
-    _download_all([download for test in planned for download in test.manifests], api_key=api_key, fetch=fetch)
-
-    tests: list[DownloadedVisualTest] = []
-    asset_downloads: list[_Download] = []
-    for plan in planned:
-        parsed = [
-            VisualReviewManifest.model_validate_json(download.destination.read_text()) for download in plan.manifests
-        ]
-        manifest, declared_by = _merge_manifests(plan.target_label, plan.manifests, parsed)
-        test_dir = destination / plan.slug
-        test_dir.mkdir(parents=True, exist_ok=True)
-
-        listings: defaultdict[str, list[ListedArtifact]] = defaultdict(list)
-        for artifact in by_target[plan.target_label]:
-            listings[artifact.artifact.name].append(artifact)
-        for asset in manifest.assets:
-            candidates = listings.get(f"test.outputs/{asset.path}")
-            if candidates is None:
-                raise ValueError(f"{plan.target_label} visual manifest references missing artifact {asset.path}")
-            # A retried target lists one asset name from several invocations: take the shot from
-            # the result whose manifest named it, so image and manifest come from the same run.
-            declaring = declared_by[asset.path]
-            asset_downloads.append(
-                _Download(min(candidates, key=lambda item: item.invocation_id != declaring), test_dir / asset.path)
-            )
-        tests.append(DownloadedVisualTest(plan.target_label, plan.slug, manifest, test_dir))
-    _download_all(asset_downloads, api_key=api_key, fetch=fetch)
-    return tests
-
-
-def _templates() -> Environment:
-    return Environment(
-        loader=FileSystemLoader(Path(__file__).parent),
-        autoescape=select_autoescape(["html", "j2"]),
-        keep_trailing_newline=True,
-    )
-
-
-def _asset_summary(assets: list[ReviewAsset]) -> ClassificationCounts:
-    summary = ClassificationCounts()
-    for asset in assets:
-        match asset.classification:
-            case "modified":
-                summary.modified += 1
-            case "new":
-                summary.new += 1
-            case "removed":
-                summary.removed += 1
-            case "unchanged":
-                summary.unchanged += 1
-    return summary
-
-
-def _ordered_assets(assets: list[ReviewAsset]) -> list[ReviewAsset]:
-    """Put changed screenshots first and sort each class by review impact."""
-    classification_order = {"modified": 0, "new": 1, "removed": 2, "unchanged": 3, None: 4}
-    return sorted(
-        assets,
-        key=lambda asset: (
-            classification_order[asset.classification],
-            -(asset.changed_fraction or 0.0),
-            asset.label.casefold(),
-            asset.path,
-        ),
-    )
-
-
-def _image_key(digest: str) -> str:
-    return f"assets/{digest}.png"
-
-
-def _asset_url(
-    asset_base: str, asset: ReviewAsset, variant: Literal["candidate", "baseline", "diff"], *, shared_asset_base: str
-) -> str:
-    digest = {"candidate": asset.candidate_sha256, "baseline": asset.baseline_sha256, "diff": asset.diff_sha256}[
-        variant
-    ]
-    if digest is not None:
-        return f"{shared_asset_base}{_image_key(digest)}"
-    prefix = {"candidate": "", "baseline": "baseline/", "diff": "diff/"}[variant]
-    return f"{asset_base}{prefix}{urllib.parse.quote(asset.path, safe='/')}"
-
-
-def _asset_page_data(asset: ReviewAsset, *, asset_base: str, page_url: str, shared_asset_base: str) -> dict[str, Any]:
-    path = urllib.parse.quote(asset.path, safe="/")
-    return {
-        **asset.model_dump(exclude_none=True),
-        "candidate_url": _asset_url(asset_base, asset, "candidate", shared_asset_base=shared_asset_base),
-        "baseline_url": _asset_url(asset_base, asset, "baseline", shared_asset_base=shared_asset_base),
-        "diff_url": _asset_url(asset_base, asset, "diff", shared_asset_base=shared_asset_base),
-        "anchor_url": f"{page_url}#{path}",
-    }
-
-
-def _review_test_page_data(
-    test: ReviewTest, *, asset_base: str, page_url: str, shared_asset_base: str
-) -> dict[str, Any]:
-    page = test.model_dump(exclude_none=True)
-    page["assets"] = [
-        _asset_page_data(asset, asset_base=asset_base, page_url=page_url, shared_asset_base=shared_asset_base)
-        for asset in _ordered_assets(test.assets)
-    ]
-    impact_key = _test_impact_key(test)
-    page["sort_changed_count"] = -impact_key[1]
-    page["sort_largest_change"] = -impact_key[0]
-    if test.preview is not None:
-        page["preview"] = _asset_page_data(
-            test.preview, asset_base=asset_base, page_url=page_url, shared_asset_base=shared_asset_base
-        )
-    return page
-
-
-def _pick_preview(assets: list[ReviewAsset]) -> ReviewAsset | None:
-    """The one asset shown as a test's thumbnail on the aggregate index page.
-
-    Prefers a `modified` asset (there's a diff to draw attention to); falls back to a `new` one
-    (a target whose assets are all new — e.g. its first publish, or a PR that only adds fixtures
-    to an existing target — otherwise gets no thumbnail at all).
-    """
-    ordered = _ordered_assets(assets)
-    return next(
-        (asset for asset in ordered if asset.classification == "modified"),
-        next((asset for asset in ordered if asset.classification == "new"), None),
-    )
-
-
-def _classify_test_assets(
-    test: DownloadedVisualTest, baseline: ResolvedBaseline, baseline_source: BaselineSource, target_dir: Path
-) -> list[ReviewAsset]:
-    """Classify a test's candidate assets against its resolved baseline.
-
-    Writes ``baseline/<path>`` (modified + removed) and ``diff/<path>``
-    (modified) PNGs into ``target_dir``. Candidate assets absent from the
-    baseline are ``new``; baseline assets absent from the candidate are
-    ``removed``; the rest are compared by :func:`compare_pngs`.
-    """
-    baseline_by_path = {asset.path: asset for asset in baseline.metadata.assets}
-    baseline_dir = target_dir / "baseline"
-    diff_dir = target_dir / "diff"
-    enriched: list[ReviewAsset] = []
-    stale = True if baseline.fallback else None
-
-    def materialize_baseline(path: str) -> Path | None:
-        asset = baseline_by_path[path]
-        key = (
-            _image_key(asset.candidate_sha256)
-            if asset.candidate_sha256 is not None
-            else _baseline_key(baseline.commit_sha, test.slug, path)
-        )
-        body = baseline_source.fetch(key)
-        if body is None:
-            return None
-        baseline_dir.mkdir(parents=True, exist_ok=True)
-        destination = baseline_dir / path
-        destination.write_bytes(body)
-        return destination
-
-    for asset in test.manifest.assets:
-        if asset.path not in baseline_by_path:
-            enriched.append(ReviewAsset(path=asset.path, label=asset.label, classification="new"))
-            continue
-        baseline_png = materialize_baseline(asset.path)
-        if baseline_png is None:
-            enriched.append(ReviewAsset(path=asset.path, label=asset.label, classification="new"))
-            continue
-        comparison = compare_pngs(test.directory / asset.path, baseline_png)
-        if comparison.classification == "unchanged":
-            baseline_png.unlink()
-            enriched.append(ReviewAsset(path=asset.path, label=asset.label, classification="unchanged"))
-            continue
-        if comparison.diff_overlay is not None:
-            diff_dir.mkdir(parents=True, exist_ok=True)
-            comparison.diff_overlay.save(diff_dir / asset.path)
-        enriched.append(
-            ReviewAsset(
-                path=asset.path,
-                label=asset.label,
-                classification="modified",
-                changed_fraction=comparison.changed_fraction,
-                changed_pixels=comparison.changed_pixels,
-                candidate_dimensions=list(comparison.actual_size),
-                baseline_dimensions=list(comparison.baseline_size),
-                dimension_changed=comparison.dimension_changed,
-                baseline_stale=stale,
-            )
-        )
-    candidate_paths = {asset.path for asset in test.manifest.assets}
-    for path, baseline_asset in baseline_by_path.items():
-        if path in candidate_paths:
-            continue
-        if materialize_baseline(path) is not None:
-            enriched.append(
-                ReviewAsset(path=path, label=baseline_asset.label, classification="removed", baseline_stale=stale)
-            )
-    return enriched
-
-
-def _share_png(image: Path, output_root: Path) -> str | None:
-    if not image.is_file():
-        return None
-    digest = hashlib.sha256(image.read_bytes()).hexdigest()
-    destination = output_root / _image_key(digest)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        image.unlink()
-    else:
-        image.replace(destination)
-    return digest
-
-
-def build_bundle(
-    tests: list[DownloadedVisualTest],
-    output_root: Path,
-    *,
-    commit_sha: str,
-    repository: str,
-    base_sha: str | None = None,
-    baseline_source: BaselineSource | None = None,
-) -> Path:
-    if not FULL_SHA.fullmatch(commit_sha):
-        raise ValueError("commit SHA must be the full 40-character lowercase SHA-1")
-    if not tests:
-        raise ValueError("cannot build a visual-review bundle without tests")
-
-    bundle = output_root / "reviews" / commit_sha
-    environment = _templates()
-    bundle.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(Path(__file__).with_name("gallery.css"), bundle / "gallery.css")
-    shutil.copyfile(Path(__file__).with_name("gallery_sort.js"), bundle / "gallery_sort.js")
-    shutil.copyfile(Path(__file__).with_name("gallery_slider.css"), bundle / "gallery_slider.css")
-    shutil.copyfile(Path(__file__).with_name("gallery_slider.js"), bundle / "gallery_slider.js")
-    review_tests: list[ReviewTest] = []
-    for test in tests:
-        target_dir = bundle / "tests" / test.slug
-        target_dir.mkdir(parents=True, exist_ok=True)
-        for asset in test.manifest.assets:
-            shutil.copyfile(test.directory / asset.path, target_dir / asset.path)
-        baseline: ResolvedBaseline | None = None
-        if base_sha and baseline_source is not None:
-            baseline = _resolve_baseline(test.slug, base_sha, baseline_source)
-            if baseline is None:
-                # No bundle carries this target yet — everything is new.
-                assets = [
-                    ReviewAsset(path=asset.path, label=asset.label, classification="new")
-                    for asset in test.manifest.assets
-                ]
-            else:
-                assets = _classify_test_assets(test, baseline, baseline_source, target_dir)
-        else:
-            assets = [ReviewAsset(path=asset.path, label=asset.label) for asset in test.manifest.assets]
-        for review_asset in assets:
-            review_asset.candidate_sha256 = _share_png(target_dir / review_asset.path, output_root)
-            review_asset.baseline_sha256 = _share_png(target_dir / "baseline" / review_asset.path, output_root)
-            review_asset.diff_sha256 = _share_png(target_dir / "diff" / review_asset.path, output_root)
-        review_test = ReviewTest(
-            target_label=test.target_label,
-            slug=test.slug,
-            title=test.manifest.title,
-            assets=assets,
-            base_sha=baseline.commit_sha if baseline is not None else base_sha,
-            merge_base_sha=base_sha,
-            baseline_fallback=baseline.fallback if baseline is not None else None,
-            summary=_asset_summary(assets) if base_sha else None,
-            preview=_pick_preview(assets) if base_sha else None,
-        )
-        (target_dir / "metadata.json").write_text(review_test.model_dump_json(indent=2, exclude_none=True) + "\n")
-        page = _review_test_page_data(review_test, asset_base="", page_url="", shared_asset_base="../../../../")
-        (target_dir / "index.html").write_text(
-            environment.get_template("pr_visual_test.html.j2").render(
-                repository=repository,
-                commit_sha=commit_sha,
-                gallery_stylesheet="../../gallery.css",
-                gallery_slider_stylesheet="../../gallery_slider.css",
-                gallery_slider_script="../../gallery_slider.js",
-                **page,
-            )
-        )
-        review_tests.append(review_test)
-
-    metadata = ReviewBundleMetadata(repository=repository, commit_sha=commit_sha, tests=review_tests)
-    (bundle / "metadata.json").write_text(metadata.model_dump_json(indent=2, exclude_none=True) + "\n")
-    page_tests = [
-        _review_test_page_data(
-            test, asset_base=f"tests/{test.slug}/", page_url=f"tests/{test.slug}/index.html", shared_asset_base="../../"
-        )
-        for test in sorted(review_tests, key=_test_impact_key)
-    ]
-    (bundle / "index.html").write_text(
-        environment.get_template("pr_visuals.html.j2").render(
-            repository=repository, commit_sha=commit_sha, gallery_stylesheet="gallery.css", tests=page_tests
-        )
-    )
-    return bundle
-
-
-def upload_bundle(bundle: Path, *, endpoint: str, bucket: str, key: str, client: Any | None = None) -> None:
-    s3 = client or boto3.client("s3", endpoint_url=endpoint)
-    prefix = key.strip("/")
-    cache_control = "public,max-age=31536000,immutable"
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    digests = {
-        digest
-        for test in metadata.tests
-        for asset in test.assets
-        for digest in (asset.candidate_sha256, asset.baseline_sha256, asset.diff_sha256)
-        if digest is not None
-    }
-    for digest in sorted(digests):
-        image_key = _image_key(digest)
-        try:
-            s3.head_object(Bucket=bucket, Key=image_key)
-            continue
-        except ClientError as error:
-            if not _is_not_found(error):
-                raise
-        try:
-            s3.put_object(
-                Bucket=bucket,
-                Key=image_key,
-                Body=(bundle.parent.parent / image_key).read_bytes(),
-                ContentType="image/png",
-                CacheControl=cache_control,
-                IfNoneMatch="*",
-            )
-        except ClientError as error:
-            if error.response.get("Error", {}).get("Code") != "PreconditionFailed":
-                raise
-    paths = sorted(
-        bundle.rglob("*"), key=lambda path: (path.name == "index.html", path == bundle / "index.html", path.as_posix())
-    )
-    for path in paths:
-        if not path.is_file():
-            continue
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        relative = path.relative_to(bundle).as_posix()
-        s3.upload_file(
-            path, bucket, f"{prefix}/{relative}", ExtraArgs={"CacheControl": cache_control, "ContentType": content_type}
-        )
-
-
-def write_baseline_pointers(slugs: list[str], *, commit_sha: str, bucket: str, client: Any) -> None:
-    """Point ``baselines/reviews/<slug>.json`` at this commit for every published target.
-
-    Runs on devel pushes after the immutable bundle upload succeeds, so PR runs
-    can fall back to the newest devel bundle carrying each target (see
-    :func:`_baseline_pointer_key`). Pointers are the bucket's only mutable
-    objects — the commit bundles they reference stay immutable.
-    """
-    for slug in slugs:
-        client.put_object(
-            Bucket=bucket,
-            Key=_baseline_pointer_key(slug),
-            Body=BaselinePointer(commit_sha=commit_sha).model_dump_json().encode(),
-            CacheControl="no-cache",
-            ContentType="application/json",
-        )
-
-
-def _totals(review_tests: list[ReviewTest]) -> ClassificationCounts:
-    totals = ClassificationCounts()
-    for test in review_tests:
-        if test.summary is not None:
-            totals.modified += test.summary.modified
-            totals.new += test.summary.new
-            totals.removed += test.summary.removed
-            totals.unchanged += test.summary.unchanged
-    return totals
-
-
-def _preview_img(url: str, alt: str) -> str:
-    escaped_url = html.escape(url, quote=True)
-    escaped_alt = html.escape(alt, quote=True)
-    return f'<a href="{escaped_url}"><img src="{escaped_url}" width="260" alt="{escaped_alt}"></a>'
-
-
-def stale_baseline_note(test: ReviewTest) -> str:
-    """Where a stale baseline came from relative to the merge base, in one phrase."""
-    baseline = f"`{test.base_sha[:8]}`" if test.base_sha else "an unavailable commit"
-    merge_base = f"`{test.merge_base_sha[:8]}`" if test.merge_base_sha else "the merge base"
-    return f"{baseline}, not merge base {merge_base}"
-
-
-def _asset_comment_lines(
-    asset: ReviewAsset, *, asset_base: str, gallery_url: str, test: ReviewTest, include_heading: bool = True
-) -> list[str]:
-    urls = _asset_page_data(
-        asset,
-        asset_base=asset_base,
-        page_url=gallery_url,
-        shared_asset_base=urllib.parse.urljoin(asset_base, "../../../../"),
-    )
-    anchor = html.escape(f"{gallery_url}#{urllib.parse.quote(asset.path, safe='/')}", quote=True)
-    label = f'<a href="{anchor}">{html.escape(asset.label)}</a>'
-    stale = f" · ⚠️ stale baseline ({stale_baseline_note(test)})" if asset.baseline_stale else ""
-    stale_heading = [f"<p>⚠️ stale baseline ({stale_baseline_note(test)})</p>", ""] if asset.baseline_stale else []
-    if asset.classification == "modified":
-        fraction = asset.changed_fraction or 0.0
-        diff = (
-            "_(dimensions changed)_"
-            if asset.dimension_changed
-            else _preview_img(urls["diff_url"], f"{asset.label} diff")
-        )
-        heading = (
-            [f"<p><strong>{label}</strong> · {fraction:.1%} changed{stale}</p>", ""]
-            if include_heading
-            else stale_heading
-        )
-        return [
-            *heading,
-            "| Before | After | Diff |",
-            "| --- | --- | --- |",
-            f"| {_preview_img(urls['baseline_url'], f'{asset.label} baseline')} "
-            f"| {_preview_img(urls['candidate_url'], f'{asset.label} candidate')} "
-            f"| {diff} |",
-        ]
-    if asset.classification == "new":
-        heading = [f"<p><strong>{label}</strong> · new</p>", ""] if include_heading else stale_heading
-        return [*heading, _preview_img(urls["candidate_url"], asset.label)]
-    if asset.classification == "removed":
-        heading = [f"<p><strong>{label}</strong> · removed{stale}</p>", ""] if include_heading else stale_heading
-        return [*heading, _preview_img(urls["baseline_url"], f"{asset.label} baseline")]
-    return []
-
-
-def _test_impact_key(test: ReviewTest) -> tuple[float, int, str]:
-    changed = [asset for asset in test.assets if asset.classification in {"modified", "new", "removed"}]
-    largest_change = max(
-        (asset.changed_fraction or 0.0 for asset in changed if asset.classification == "modified"), default=0.0
-    )
-    return (-largest_change, -len(changed), test.target_label)
-
-
-def _is_unchanged(test: ReviewTest) -> bool:
-    return test.summary is not None and test.summary.modified == test.summary.new == test.summary.removed == 0
-
-
-def _target_section(test: ReviewTest, *, url: str, open_section: bool, ci_details_url: str | None) -> list[str]:
-    counts = test.summary or ClassificationCounts()
-    assets = [asset for asset in _ordered_assets(test.assets) if asset.classification in {"modified", "new", "removed"}]
-    largest_change = max(
-        (asset.changed_fraction or 0.0 for asset in assets if asset.classification == "modified"), default=None
-    )
-    impact = f" · largest change {largest_change:.1%}" if largest_change is not None else ""
-    details = "<details open>" if open_section else "<details>"
-    gallery_url = f"{url}tests/{test.slug}/index.html"
-    asset_base = f"{url}tests/{test.slug}/"
-    gallery_link = f'<a href="{html.escape(gallery_url, quote=True)}">link</a>'
-    rerun_link = f' · <a href="{html.escape(ci_details_url, quote=True)}">request rerun</a>' if ci_details_url else ""
-    lines = [
-        details,
-        f"<summary><code>{html.escape(test.target_label)}</code> — {_format_test_counts(counts)}{impact} · "
-        f"{html.escape(test.title)} · {gallery_link}{rerun_link}</summary>",
-        "",
-    ]
-    for index, asset in enumerate(assets):
-        if len(assets) <= INLINE_ASSET_LIMIT:
-            content = _asset_comment_lines(asset, asset_base=asset_base, gallery_url=gallery_url, test=test)
-            lines.extend([*content, ""])
-            continue
-        asset_title = html.escape(asset.label)
-        if asset.classification == "modified" and asset.changed_fraction is not None:
-            asset_title += f" — {asset.changed_fraction:.1%} changed"
-        elif asset.classification is not None:
-            asset_title += f" — {asset.classification}"
-        if asset.baseline_stale:
-            asset_title += " — ⚠️ stale baseline"
-        asset_anchor = html.escape(f"{gallery_url}#{urllib.parse.quote(asset.path, safe='/')}", quote=True)
-        # Only a short link: clicking elsewhere in the summary toggles the disclosure.
-        asset_title += f' · <a href="{asset_anchor}">link</a>'
-        content = _asset_comment_lines(
-            asset, asset_base=asset_base, gallery_url=gallery_url, test=test, include_heading=False
-        )
-        asset_open = open_section and index == 0
-        lines += [
-            "<details open>" if asset_open else "<details>",
-            f"<summary>{asset_title}</summary>",
-            "",
-            *content,
-            "",
-            "</details>",
-            "",
-        ]
-    lines.append("</details>")
-    return lines
-
-
-def _unchanged_section(review_tests: list[ReviewTest], *, url: str) -> list[str]:
-    unchanged = [test for test in review_tests if _is_unchanged(test)]
-    if not unchanged:
-        return []
-    plural = "" if len(unchanged) == 1 else "s"
-    return [
-        "<details>",
-        f"<summary>{len(unchanged)} unchanged target{plural}</summary>",
-        "",
-        *(f"- [`{test.target_label}`]({url}tests/{test.slug}/index.html)" for test in unchanged),
-        "",
-        "</details>",
-    ]
-
-
-def _with_target_sections(
-    head: list[str], review_tests: list[ReviewTest], url: str, *, ci_details_url: str | None
-) -> str:
-    changed = [test for test in review_tests if test.summary and not _is_unchanged(test)]
-    changed.sort(key=_test_impact_key)
-    unchanged = _unchanged_section(review_tests, url=url)
-    lines = [*head, "### Changed tests", ""]
-    omitted = 0
-    included = 0
-    for test in changed:
-        section = _target_section(
-            test, url=url, open_section=included < COMMENT_OPEN_TARGETS, ci_details_url=ci_details_url
-        )
-        candidate = "\n".join([*lines, *section])
-        if len(candidate) + 160 > COMMENT_BUDGET:
-            omitted += 1
-            continue
-        lines.extend(section)
-        included += 1
-
-    if unchanged:
-        candidate = "\n".join([*lines, *unchanged])
-        if len(candidate) + (160 if omitted else 0) <= COMMENT_BUDGET:
-            lines.extend(unchanged)
-        else:
-            unchanged_count = sum(1 for test in review_tests if _is_unchanged(test))
-            lines += ["", f"{unchanged_count} unchanged targets; see the full gallery."]
-
-    if omitted:
-        lines += [
-            "",
-            f"{omitted} changed test section{'' if omitted == 1 else 's'} omitted for length. "
-            f"[Full gallery]({url}index.html).",
-        ]
-    return "\n".join(lines)
-
-
-def _format_test_counts(counts: ClassificationCounts) -> str:
-    """`"4 modified, 12 new"` — only the non-zero buckets, so an untouched target's bullet line
-    doesn't read `"0 modified, 0 new, 0 removed"`. `"unchanged"` when every bucket is zero."""
-    parts = [
-        f"{count} {label}"
-        for count, label in ((counts.modified, "modified"), (counts.new, "new"), (counts.removed, "removed"))
-        if count
-    ]
-    return ", ".join(parts) if parts else "unchanged"
-
-
-def _ci_failure_notice(ci_conclusion: str, ci_failures: list[str]) -> list[str]:
-    if ci_conclusion == "success":
-        return []
-    lines = ["> [!WARNING]", f"> Bazel CI concluded `{ci_conclusion}`; showing the visual artifacts that arrived."]
-    if ci_failures:
-        lines += [">", "> Failed Bazel targets:"]
-        displayed = ci_failures[:20]
-        lines.extend(f"> - `{target}`" for target in displayed)
-        if len(ci_failures) > len(displayed):
-            lines.append(f"> - … and {len(ci_failures) - len(displayed)} more")
-    else:
-        lines.append("> Failed target labels unavailable from BuildBuddy.")
-    return lines
-
-
-def _ci_failure_summary(ci_conclusion: str, ci_failures: list[str]) -> str:
-    if ci_conclusion == "success":
-        return ""
-    if ci_failures:
-        return f" Bazel CI concluded {ci_conclusion}; {len(ci_failures)} target(s) failed."
-    return f" Bazel CI concluded {ci_conclusion}; failed target details were unavailable."
-
-
-def _fallback_baseline_notice(review_tests: list[ReviewTest]) -> list[str]:
-    """Explain when a PR comparison could not use its exact base commit.
-
-    A per-target devel pointer is useful for showing a newly introduced visual
-    target, but it can lag the PR base.  Its differences must not be presented
-    as changes attributable solely to the PR.
-    """
-    fallbacks = [test for test in review_tests if test.baseline_fallback]
-    if not fallbacks:
-        return []
-    baselines = sorted({test.base_sha[:8] for test in fallbacks if test.base_sha})
-    target_count = len(fallbacks)
-    target_word = "target" if target_count == 1 else "targets"
-    baseline_word = "baseline" if len(baselines) == 1 else "baselines"
-    baseline_list = ", ".join(f"`{baseline}`" for baseline in baselines) or "an unavailable commit"
-    return [
-        "> [!WARNING]",
-        f"> {target_count} {target_word} used the latest devel {baseline_word} ({baseline_list}) because the "
-        "PR base published none. Diffs there may include devel drift, not just this PR's changes.",
-    ]
-
-
-def _ci_rerun_notice(details_url: str | None) -> list[str]:
-    if details_url is None:
-        return []
-    return [f"Request a manual rerun from the [CI run page]({details_url})."]
-
-
-def success_comment_body(
-    *,
-    repository: str,
-    commit_sha: str,
-    url: str,
-    review_tests: list[ReviewTest],
-    base_sha: str | None = None,
-    ci_conclusion: str = "success",
-    ci_failures: list[str] | None = None,
-    ci_details_url: str | None = None,
-) -> str:
-    ci_failures = ci_failures or []
-    commit_url = f"https://github.com/{repository}/commit/{commit_sha}"
-    page_url = f"{url}index.html"
-    target_count = len(review_tests)
-    plural = "" if target_count == 1 else "s"
-    lines = [COMMENT_MARKER, f"## Visual review for [`{commit_sha[:8]}`]({commit_url})", ""]
-    if notice := _ci_rerun_notice(ci_details_url):
-        lines += [*notice, ""]
-    if notice := _ci_failure_notice(ci_conclusion, ci_failures):
-        lines += [*notice, ""]
-    if notice := _fallback_baseline_notice(review_tests):
-        lines += [*notice, ""]
-    if base_sha is None:
-        lines += [
-            f"{target_count} Bazel test target{plural} produced visual artifacts. [Open visual review]({page_url}).",
-            "",
-        ]
-        lines.extend(
-            f"- [`{test.target_label}`]({url}tests/{test.slug}/index.html): {len(test.assets)} assets"
-            for test in review_tests
-        )
-        return "\n".join(lines)
-
-    totals = _totals(review_tests)
-    if totals.modified == totals.new == totals.removed == 0:
-        lines.append(
-            f"No visual changes among the {target_count} affected Bazel test target{plural}. "
-            f"[Open visual review]({page_url})."
-        )
-        return "\n".join(lines)
-
-    lines += [
-        f"{target_count} Bazel test target{plural} produced visual artifacts · "
-        f"**{totals.modified} modified**, {totals.new} new, {totals.removed} removed, "
-        f"{totals.unchanged} unchanged. [Open visual review]({page_url}).",
-        "",
-    ]
-    return _with_target_sections(lines, review_tests, url, ci_details_url=ci_details_url)
-
-
-def no_visual_comment_body(
-    *, repository: str, commit_sha: str, ci_conclusion: str, ci_failures: list[str], details_url: str | None
-) -> str:
-    commit_url = f"https://github.com/{repository}/commit/{commit_sha}"
-    lines = [COMMENT_MARKER, f"## Visual review for [`{commit_sha[:8]}`]({commit_url})", ""]
-    if notice := _ci_failure_notice(ci_conclusion, ci_failures):
-        lines += [*notice, ""]
-    lines.append("No visual artifacts were available from the Bazel CI run.")
-    if details_url:
-        lines.append(f"[Open the CI run]({details_url}) for the complete test results or to request a manual rerun.")
-    return "\n".join(lines)
-
-
-def error_comment_body(
-    *,
-    repository: str,
-    commit_sha: str,
-    error: Exception,
-    ci_conclusion: str = "success",
-    ci_failures: list[str] | None = None,
-    ci_details_url: str | None = None,
-) -> str:
-    commit_url = f"https://github.com/{repository}/commit/{commit_sha}"
-    message = str(error).replace("```", "'''")[:2000]
-    lines = [COMMENT_MARKER, f"## Visual review failed for [`{commit_sha[:8]}`]({commit_url})", ""]
-    if notice := _ci_rerun_notice(ci_details_url):
-        lines += [*notice, ""]
-    if notice := _ci_failure_notice(ci_conclusion, ci_failures or []):
-        lines += [*notice, ""]
-    lines += [
-        "> [!CAUTION]",
-        "> The visual-review publisher failed while processing this Bazel CI run.",
-        "",
-        "```text",
-        message,
-        "```",
-    ]
-    return "\n".join(lines)
-
-
-def _is_current_success_comment(*, body: str, repository: str, commit_sha: str) -> bool:
-    commit_url = f"https://github.com/{repository}/commit/{commit_sha}"
-    return f"## Visual review for [`{commit_sha[:8]}`]({commit_url})" in body and "[Open visual review](" in body
-
-
-def _find_pull_request_comment(issue: Any) -> Any | None:
-    return next(
-        (
-            comment
-            for comment in issue.get_comments()
-            if comment.user is not None and comment.user.type == "Bot" and COMMENT_MARKER in (comment.body or "")
-        ),
-        None,
-    )
-
-
-def upsert_pull_request_comment(*, repository: str, pull_request: int, body: str, token: str) -> None:
-    with Github(auth=Auth.Token(token)) as github:
-        issue = github.get_repo(repository).get_issue(pull_request)
-        existing = _find_pull_request_comment(issue)
-        if existing is None:
-            issue.create_comment(body)
-        else:
-            existing.edit(body)
-
-
-def refresh_stale_pull_request_comment(
-    *, repository: str, pull_request: int, commit_sha: str, body: str, token: str
-) -> None:
-    """Refresh a singleton comment after a successful run exposed no visual artifacts.
-
-    A cache-hit rerun has no manifest to republish.  Preserve a useful successful
-    review already published for this exact SHA, but do not leave a failure or a
-    previous head's result attached to the PR.  With no existing singleton there
-    is nothing stale to correct, so the no-artifact run remains comment-free.
-    """
-    with Github(auth=Auth.Token(token)) as github:
-        issue = github.get_repo(repository).get_issue(pull_request)
-        existing = _find_pull_request_comment(issue)
-        if existing is not None and not _is_current_success_comment(
-            body=existing.body or "", repository=repository, commit_sha=commit_sha
-        ):
-            existing.edit(body)
 
 
 def diff_check(review_tests: list[ReviewTest]) -> tuple[Literal["success", "neutral"], str] | None:
@@ -1211,15 +128,25 @@ def diff_check(review_tests: list[ReviewTest]) -> tuple[Literal["success", "neut
     Visual changes conclude ``neutral``, never ``failure``: the check is a
     review pointer, not a merge gate.
     """
-    compared = [test for test in review_tests if test.summary is not None]
+    compared = [test for test in review_tests if test.merge_base_sha]
     if not compared:
         return None
-    totals = _totals(review_tests)
-    summary = f"{totals.modified} modified, {totals.new} new, {totals.removed} removed, {totals.unchanged} unchanged."
+    totals = classification_totals(review_tests)
+    summary = (
+        f"{totals.modified} modified, {totals.new} new, {totals.removed} removed, "
+        f"{totals.unchanged} unchanged, {totals.unstable} unstable."
+    )
+    if incomplete := sum(1 for test in compared if test.issues):
+        summary += f" {incomplete} target(s) have incomplete results."
     if fallbacks := sum(1 for test in compared if test.baseline_fallback):
         plural = "s" if fallbacks != 1 else ""
         summary += f" {fallbacks} target{plural} compared against the devel-latest fallback baseline."
-    return ("neutral" if totals.modified + totals.removed else "success", summary)
+    return (
+        "neutral"
+        if totals.modified + totals.removed + totals.unstable or any(t.issues for t in compared)
+        else "success",
+        summary,
+    )
 
 
 def current_workflow_url() -> str | None:
@@ -1252,238 +179,340 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
-def _buildbuddy_api_key() -> str:
-    key = os.environ.get("BUILDBUDDY_API_KEY")
-    if not key:
-        raise ValueError("BUILDBUDDY_API_KEY is required to read this commit's test artifacts from BuildBuddy")
-    return key
-
-
-def _invocations_for(args: argparse.Namespace, *, api_key: str) -> list[str]:
-    return find_test_invocations(
-        run_id=args.ci_run_id, run_attempt=args.ci_run_attempt, commit_sha=args.sha, api_key=api_key, fetch=_read
+def _parse_cli(argv: Sequence[str] | None = None) -> tuple[PublicationConfig, str]:
+    args = parser().parse_args(argv)
+    return (
+        PublicationConfig(
+            ci_run_id=args.ci_run_id,
+            ci_run_attempt=args.ci_run_attempt,
+            work_dir=args.work_dir,
+            sha=args.sha,
+            repository=args.repository,
+            bucket=args.bucket,
+            public_base_url=args.public_base_url,
+            pull_request_head=args.pull_request_head,
+            check_external_id=args.check_external_id,
+            ci_conclusion=args.ci_conclusion,
+            ci_details_url=args.ci_details_url,
+        ),
+        args.endpoint,
     )
 
 
-def publish_only(args: argparse.Namespace, *, github_token: str, api_key: str, details_url: str | None) -> None:
-    """Upload a superseded run's commit bundle, saying nothing about it.
+@dataclass(frozen=True)
+class BazelJob:
+    attempt: str
+    conclusion: str
 
-    Deliberately does not call :func:`write_baseline_pointers`. Pointers are the
-    bucket's only mutable objects, `put_object` has no ordering guard, and the
-    publish workflow's concurrency group is keyed on `head_sha` — so a superseded
-    run and the run that superseded it do not serialize against each other, and a
-    slow superseded publish could walk a pointer backwards onto an older commit.
-    The immutable bundle is what makes an exact-baseline lookup succeed; the
-    superseding run advances the pointer moments later.
-    """
-    # Before publishing, not after: this terminates the check the `announce` job left
-    # `in_progress`, and a publish that then fails must not strand it there.
-    upsert_check_run(
-        repository=args.repository,
-        commit_sha=args.sha,
-        status="completed",
-        conclusion="neutral",
-        summary="Superseded by a newer commit before Bazel CI finished.",
-        details_url=details_url,
-        external_id=args.check_external_id,
-        token=github_token,
+
+def bazel_job_for_attempt(config: PublicationConfig, *, github: Github) -> BazelJob:
+    run = github.get_repo(config.repository).get_workflow_run(int(config.ci_run_id))
+    name = "bazel-ci / Test & Build"
+    jobs = [job for job in run.jobs(_filter="all") if job.name == name]
+    attempt = int(config.ci_run_attempt)
+    current = one(
+        (job for job in jobs if job.run_attempt == attempt),
+        too_short=ValueError(f"CI run {config.ci_run_id} attempt {attempt} has no {name} job"),
     )
-    invocations = _invocations_for(args, api_key=api_key)
-    test_id = str(invocation_id(run_id=args.ci_run_id, attempt=args.ci_run_attempt, role="test"))
-    readiness = wait_for_test_invocations(
-        [test_id] if test_id in invocations else invocations, api_key=api_key, fetch=_read
+    if current.conclusion is None:
+        raise ValueError(f"{name} has no conclusion for CI run {config.ci_run_id} attempt {attempt}")
+    # Rerunning failed jobs copies successful jobs with new IDs and attempt numbers.
+    # Their execution timestamps survive. Find the execution in this run's history.
+    producer = min(
+        job.run_attempt
+        for job in jobs
+        if job.run_attempt <= attempt
+        and job.started_at == current.started_at
+        and job.completed_at == current.completed_at
+        and job.conclusion == current.conclusion
     )
-    if readiness != "complete":
-        print("Superseded invocation did not finish before publication; publishing available artifacts only.")
-    tests = download_visual_tests(invocations, args.work_dir / "tests", api_key=api_key)
-    if tests:
-        s3 = boto3.client("s3", endpoint_url=args.endpoint)
-        bundle = build_bundle(
-            tests, args.work_dir / "site", commit_sha=args.sha, repository=args.repository, base_sha=None
+    return BazelJob(str(producer), current.conclusion)
+
+
+@dataclass
+class PublicationResult:
+    summary: str = "No tests executed by Bazel CI exposed screenshot output records."
+    conclusion: Literal["success", "failure", "neutral", "skipped"] = "neutral"
+    comment: CommentUpdate | None = None
+    details_url: str | None = None
+    ci_failures: list[str] = field(default_factory=list)
+    bazel_conclusion: str | None = None
+    pull_request: int | None = None
+    diff: tuple[Literal["success", "neutral"], str] | None = None
+
+
+def _publish(
+    config: PublicationConfig,
+    *,
+    github: Github,
+    workflow_url: str | None,
+    result: PublicationResult,
+    run: Runner,
+    client: S3Client,
+) -> None:
+    base_sha: str | None = None
+    if config.pull_request_head:
+        logger.info("Resolving pull request")
+        found = find_reviewable_pull_request(
+            github=github, repository=config.repository, head=config.pull_request_head, head_sha=config.sha
         )
-        upload_bundle(bundle, endpoint=args.endpoint, bucket=args.bucket, key=f"reviews/{args.sha}", client=s3)
-        print(f"Superseded run on {args.sha}: published {len(tests)} visual target(s); pointers left alone.")
-    else:
-        print(f"Superseded run on {args.sha}: no visual artifacts had arrived; nothing to publish.")
-
-
-def main() -> None:
-    args = parser().parse_args()
-    github_token = os.environ.get("GITHUB_TOKEN")
-    if not github_token:
-        raise ValueError("GITHUB_TOKEN is required to publish the visual-review check run")
-    api_key = _buildbuddy_api_key()
-    workflow_url = current_workflow_url()
-
-    conclusion: Literal["success", "failure", "neutral"] = "neutral"
-    summary = "No tests executed by Bazel CI exposed visual-review.json."
-    comment_body: str | None = None
-    refresh_stale_comment_body: str | None = None
-    details_url: str | None = args.ci_details_url or workflow_url
-    ci_failures: list[str] = []
-
-    if args.ci_conclusion == "cancelled":
-        # `bazel-ci.yml` cancels a superseded run the instant a newer commit lands on
-        # the branch. Such a run still has nothing true to *say* — the comment is a
-        # singleton, so letting it speak would overwrite the previous run's real review
-        # with a warning about a build nobody wants, and the run that superseded it is
-        # already on its way with the answer.
-        #
-        # It does, however, often have artifacts. Cancellation kills the workflow, not
-        # the Bazel invocation, which frequently completed with a full set of manifests
-        # already streamed to BuildBuddy. Those are published: the commit bundle is
-        # immutable and additive, and it is what lets a PR based on this commit resolve
-        # an exact baseline instead of falling back to a pointer.
-        publish_only(args, github_token=github_token, api_key=api_key, details_url=details_url)
+        if found is None:
+            result.summary = "No open or merged pull request has this head commit; nothing to review."
+            print(result.summary)
+            return
+        result.pull_request, base_sha = found.number, found.base_sha
+    bazel_job = bazel_job_for_attempt(config, github=github)
+    result.bazel_conclusion = bazel_job.conclusion
+    test_id = str(invocation_id(run_id=config.ci_run_id, attempt=bazel_job.attempt, role="test"))
+    build_id = str(invocation_id(run_id=config.ci_run_id, attempt=bazel_job.attempt, role="build"))
+    logger.info("Waiting for test invocation %s", test_id)
+    readiness = wait_for_test_invocations(
+        [test_id],
+        bazel_job_succeeded=bazel_job.conclusion == "success",
+        allow_build_only=bazel_job.conclusion in ("success", "failure"),
+        build_invocation_id=build_id,
+        run=run,
+    )
+    logger.info("Test invocation readiness: %s", readiness)
+    if readiness == "incomplete":
+        raise RuntimeError("Bazel test invocation did not complete before visual publication")
+    if bazel_job.conclusion != "success":
+        result.ci_failures = list_ci_failures([test_id, build_id], run=run)
+    tests = (
+        collect_visual_tests([test_id], config.work_dir / "tests", repository=config.repository, run=run)
+        if readiness == "complete"
+        else []
+    )
+    github_output = os.environ.get("GITHUB_OUTPUT")
+    if github_output:
+        with Path(github_output).open("a") as output:
+            output.write(f"found={'true' if tests else 'false'}\n")
+    if not tests:
+        result.summary += ci_failure_summary(bazel_job.conclusion, result.ci_failures)
+        comment_state = CommentState(commit_sha=config.sha, kind="no_visual", ci_conclusion=bazel_job.conclusion)
+        no_visual_body = no_visual_comment_body(
+            repository=config.repository,
+            commit_sha=comment_state.commit_sha,
+            ci_conclusion=comment_state.ci_conclusion,
+            ci_failures=result.ci_failures,
+            details_url=config.ci_details_url or workflow_url,
+        )
+        result.comment = CommentUpdate(body=no_visual_body, state=comment_state)
+        print(f"{result.summary} Skipping publication.")
         return
 
-    pull_request: int | None = None
-    base_sha: str | None = None
-    try:
-        if args.pull_request_head:
-            found = find_reviewable_pull_request(
-                repository=args.repository, head=args.pull_request_head, head_sha=args.sha, token=github_token
-            )
-            if found is None:
-                summary = "No open or merged pull request has this head commit; nothing to review."
-                print(summary)
-                return
-            pull_request, base_sha = found.number, found.base_sha
-        invocations = _invocations_for(args, api_key=api_key)
-        test_id = str(invocation_id(run_id=args.ci_run_id, attempt=args.ci_run_attempt, role="test"))
-        readiness = wait_for_test_invocations(
-            [test_id] if test_id in invocations else invocations,
-            api_key=api_key,
-            workflow_succeeded=args.ci_conclusion == "success" and test_id in invocations,
-            allow_build_only=args.ci_conclusion in ("success", "failure") and test_id in invocations,
-            build_invocation_id=str(invocation_id(run_id=args.ci_run_id, attempt=args.ci_run_attempt, role="build")),
-            fetch=_read,
+    baseline_source: BaselineSource | None = None
+    if base_sha:
+        baseline_source = S3BaselineSource(client=client, bucket=config.bucket)
+    resolved_baselines = (
+        {test.slug: resolve_baseline(test.slug, base_sha, baseline_source) for test in tests}
+        if base_sha and baseline_source is not None
+        else None
+    )
+    image_materialization = materialize_visual_tests(
+        tests, run=run, required_pixel_digests=required_candidate_pixels(tests, resolved_baselines)
+    )
+    logger.info("Building review for %d targets; baseline comparison: %s", len(tests), bool(base_sha))
+    bundle = build_bundle(
+        tests,
+        config.work_dir / "site",
+        commit_sha=config.sha,
+        repository=config.repository,
+        base_sha=base_sha,
+        baseline_source=baseline_source,
+        resolved_baselines=resolved_baselines,
+        image_materialization=image_materialization,
+    )
+    upload_bundle(bundle, bucket=config.bucket, client=client, run=run)
+    review_tests = bundle.metadata.tests
+    if not base_sha:
+        # Devel push: advance the mutable per-target fallback pointers now
+        # that this commit's immutable bundle is fully uploaded and the
+        # invocation is confirmed complete.
+        slugs = [test.slug for test in review_tests if test.baseline_eligible]
+        logger.info("Updating %d baseline pointers", len(slugs))
+        write_baseline_pointers(slugs, commit_sha=config.sha, bucket=config.bucket, client=client)
+    public_url = f"{config.public_base_url.rstrip('/')}/{bundle.key}/"
+    if base_sha:
+        totals = classification_totals(review_tests)
+        result.summary = (
+            f"{len(tests)} target{'s' if len(tests) != 1 else ''} · {totals.modified} modified, "
+            f"{totals.new} new, {totals.removed} removed, {totals.unchanged} unchanged, "
+            f"{totals.unstable} unstable."
         )
-        if readiness == "incomplete":
-            raise RuntimeError("Bazel test invocation did not complete before visual publication")
-        if args.ci_conclusion != "success":
-            ci_failures = list_ci_failures(invocations)
-        tests = (
-            download_visual_tests(invocations, args.work_dir / "tests", api_key=api_key)
-            if readiness == "complete"
-            else []
-        )
-        github_output = os.environ.get("GITHUB_OUTPUT")
-        if github_output:
-            with Path(github_output).open("a") as output:
-                output.write(f"found={'true' if tests else 'false'}\n")
-        if not tests:
-            summary += _ci_failure_summary(args.ci_conclusion, ci_failures)
-            no_visual_body = no_visual_comment_body(
-                repository=args.repository,
-                commit_sha=args.sha,
-                ci_conclusion=args.ci_conclusion,
-                ci_failures=ci_failures,
-                details_url=args.ci_details_url or workflow_url,
-            )
-            if args.ci_conclusion == "success":
-                refresh_stale_comment_body = no_visual_body
-            else:
-                comment_body = no_visual_body
-            print(f"{summary} Skipping publication.")
-            return
-
-        s3 = boto3.client("s3", endpoint_url=args.endpoint)
-        baseline_source: BaselineSource | None = None
-        if base_sha:
-            baseline_source = S3BaselineSource(client=s3, bucket=args.bucket)
-        bundle = build_bundle(
-            tests,
-            args.work_dir / "site",
-            commit_sha=args.sha,
-            repository=args.repository,
-            base_sha=base_sha,
-            baseline_source=baseline_source,
-        )
-        upload_bundle(bundle, endpoint=args.endpoint, bucket=args.bucket, key=f"reviews/{args.sha}", client=s3)
-        if not base_sha:
-            # Devel push: advance the mutable per-target fallback pointers now
-            # that this commit's immutable bundle is fully uploaded and the
-            # invocation is confirmed complete.
-            write_baseline_pointers([test.slug for test in tests], commit_sha=args.sha, bucket=args.bucket, client=s3)
-        public_url = f"{args.public_base_url.rstrip('/')}/reviews/{args.sha}/"
-        review_tests = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests
-        if base_sha:
-            totals = _totals(review_tests)
-            summary = (
-                f"{len(tests)} target{'s' if len(tests) != 1 else ''} · {totals.modified} modified, "
-                f"{totals.new} new, {totals.removed} removed, {totals.unchanged} unchanged."
-            )
-        else:
-            summary = f"{len(tests)} Bazel test target{'s' if len(tests) != 1 else ''} produced visual artifacts."
-        comment_body = success_comment_body(
-            repository=args.repository,
-            commit_sha=args.sha,
+    else:
+        result.summary = f"{len(tests)} Bazel test target{'s' if len(tests) != 1 else ''} produced visual artifacts."
+    comment_state = CommentState(commit_sha=config.sha, kind="published", ci_conclusion=bazel_job.conclusion)
+    result.comment = CommentUpdate(
+        body=success_comment_body(
+            repository=config.repository,
+            commit_sha=comment_state.commit_sha,
             url=public_url,
             review_tests=review_tests,
             base_sha=base_sha,
-            ci_conclusion=args.ci_conclusion,
-            ci_failures=ci_failures,
-            ci_details_url=args.ci_details_url or workflow_url,
-        )
-        summary += _ci_failure_summary(args.ci_conclusion, ci_failures)
-        conclusion, details_url = "success", f"{public_url}index.html"
-        if (diff := diff_check(review_tests)) is not None:
-            diff_conclusion, diff_summary = diff
+            ci_conclusion=comment_state.ci_conclusion,
+            ci_failures=result.ci_failures,
+            ci_details_url=config.ci_details_url or workflow_url,
+        ),
+        state=comment_state,
+    )
+    result.summary += ci_failure_summary(bazel_job.conclusion, result.ci_failures)
+    if incomplete := sum(1 for test in review_tests if test.issues):
+        result.summary += f" {incomplete} target(s) have incomplete or non-comparable results."
+    result.conclusion = "neutral" if any(test.issues for test in review_tests) else "success"
+    result.details_url = f"{public_url}index.html"
+    result.diff = diff_check(review_tests)
+
+
+def superseding_attempt(config: PublicationConfig, *, github: Github) -> int | None:
+    """The CI run's current attempt, when a rerun has replaced the one being published."""
+    current = github.get_repo(config.repository).get_workflow_run(int(config.ci_run_id)).run_attempt
+    return current if current > int(config.ci_run_attempt) else None
+
+
+def _report(config: PublicationConfig, *, github: Github, result: PublicationResult) -> list[Exception]:
+    errors: list[Exception] = []
+    # A failed attempt's publication waits out its abandoned invocation, so it often
+    # finishes after a rerun has already reported this head. Its stale verdict must not
+    # replace the rerun's comment or diff check.
+    try:
+        newer = superseding_attempt(config, github=github)
+    except Exception:
+        # Reporting this attempt's own verdict is the pre-rerun behavior; keep it.
+        logger.exception("Could not read the CI run's current attempt")
+        newer = None
+    if newer is not None:
+        logger.info("CI attempt %s superseded attempt %s", newer, config.ci_run_attempt)
+        result.conclusion = "skipped"
+        result.summary = f"Superseded by CI attempt {newer}, which reports this head's visual review."
+        result.diff = None
+        result.comment = None
+    logger.info("Updating review comment and check")
+    if result.diff is not None:
+        diff_conclusion, diff_summary = result.diff
+        try:
             upsert_check_run(
-                repository=args.repository,
-                commit_sha=args.sha,
+                github=github,
+                repository=config.repository,
+                commit_sha=config.sha,
                 status="completed",
                 conclusion=diff_conclusion,
                 summary=diff_summary,
-                details_url=details_url,
-                token=github_token,
+                details_url=result.details_url,
                 name="PR visual diffs",
             )
-    except Exception as error:
-        comment_body = error_comment_body(
-            repository=args.repository,
-            commit_sha=args.sha,
-            error=error,
-            ci_conclusion=args.ci_conclusion,
-            ci_failures=ci_failures,
-            ci_details_url=args.ci_details_url or workflow_url,
-        )
-        summary = str(error) + _ci_failure_summary(args.ci_conclusion, ci_failures)
-        conclusion = "failure"
-        raise
-    finally:
-        if pull_request is not None and (comment_body is not None or refresh_stale_comment_body is not None):
-            # Rendering/uploading may outlast another push or PR closure. Recheck
-            # before replacing the singleton comment; immutable bundles stay useful.
+        except Exception as error:
+            logger.exception("Could not update the visual diff check")
+            errors.append(error)
+    comment_pr = result.pull_request
+    if comment_pr is not None and result.comment is not None and config.pull_request_head is not None:
+        # Rendering/uploading may outlast another push or PR closure. Recheck
+        # before updating the singleton comment; immutable bundles stay useful.
+        try:
             current = find_reviewable_pull_request(
-                repository=args.repository, head=args.pull_request_head, head_sha=args.sha, token=github_token
+                github=github, repository=config.repository, head=config.pull_request_head, head_sha=config.sha
             )
-            if current is None or current.number != pull_request:
-                pull_request = None
-        if comment_body is not None and pull_request is not None:
-            upsert_pull_request_comment(
-                repository=args.repository, pull_request=pull_request, body=comment_body, token=github_token
+        except Exception as error:
+            logger.exception("Could not recheck the pull request before commenting")
+            errors.append(error)
+            comment_pr = None
+        else:
+            if current is None or current.number != comment_pr:
+                comment_pr = None
+    if comment_pr is not None and result.comment is not None and config.pull_request_head is not None:
+        try:
+            publish_pull_request_comment(
+                github=github, repository=config.repository, pull_request=comment_pr, update=result.comment
             )
-        elif refresh_stale_comment_body is not None and pull_request is not None:
-            refresh_stale_pull_request_comment(
-                repository=args.repository,
-                pull_request=pull_request,
-                commit_sha=args.sha,
-                body=refresh_stale_comment_body,
-                token=github_token,
-            )
+        except Exception as error:
+            logger.exception("Could not update the pull request comment")
+            errors.append(error)
+    if errors:
+        result.conclusion = "failure"
+        result.summary += " Pull request review reporting failed."
+    try:
         upsert_check_run(
-            repository=args.repository,
-            commit_sha=args.sha,
+            github=github,
+            repository=config.repository,
+            commit_sha=config.sha,
             status="completed",
-            conclusion=conclusion,
-            summary=summary,
-            details_url=details_url,
-            external_id=args.check_external_id,
-            token=github_token,
+            conclusion=result.conclusion,
+            summary=result.summary,
+            details_url=result.details_url,
+            external_id=config.check_external_id,
         )
+    except Exception as error:
+        logger.exception("Could not complete the visual review check")
+        errors.append(error)
+    logger.info("Visual publication finished: %s", result.conclusion)
+    return errors
 
 
-if __name__ == "__main__":
-    main()
+def publish_visual_review(
+    config: PublicationConfig, *, run: Runner, client: S3Client, github: Github, workflow_url: str | None
+) -> None:
+    result = PublicationResult(details_url=config.ci_details_url or workflow_url)
+
+    try:
+        _publish(config, github=github, workflow_url=workflow_url, result=result, run=run, client=client)
+    except Exception as error:
+        result.summary = str(error)
+        result.conclusion = "failure"
+        reporting_errors: list[Exception] = []
+        if result.bazel_conclusion is not None:
+            result.summary += ci_failure_summary(result.bazel_conclusion, result.ci_failures)
+            try:
+                comment_state = CommentState(
+                    commit_sha=config.sha, kind="failure", ci_conclusion=result.bazel_conclusion
+                )
+                result.comment = CommentUpdate(
+                    body=error_comment_body(
+                        repository=config.repository,
+                        commit_sha=comment_state.commit_sha,
+                        error=error,
+                        ci_conclusion=comment_state.ci_conclusion,
+                        ci_failures=result.ci_failures,
+                        ci_details_url=config.ci_details_url or workflow_url,
+                    ),
+                    state=comment_state,
+                )
+            except Exception as rendering_error:
+                logger.exception("Could not render the failure comment")
+                reporting_errors.append(rendering_error)
+        reporting_errors.extend(_report(config, github=github, result=result))
+        if reporting_errors:
+            raise error from ExceptionGroup("Visual review reporting failed", reporting_errors)
+        raise
+    reporting_errors = _report(config, github=github, result=result)
+    if reporting_errors:
+        raise ExceptionGroup("Visual review reporting failed", reporting_errors)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
+    config, endpoint = _parse_cli()
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise ValueError("GITHUB_TOKEN is required to publish the visual-review check run")
+    workflow_url = current_workflow_url()
+    with Github(auth=Auth.Token(token)) as github:
+        if config.ci_conclusion == "cancelled":
+            # Close an announced check without reading BuildBuddy or constructing an S3 client.
+            upsert_check_run(
+                github=github,
+                repository=config.repository,
+                commit_sha=config.sha,
+                status="completed",
+                conclusion="cancelled",
+                summary="Bazel CI was cancelled; visual publication stopped.",
+                details_url=config.ci_details_url or workflow_url,
+                external_id=config.check_external_id,
+            )
+            return
+        publish_visual_review(
+            config,
+            run=subprocess.run,
+            client=boto3.client("s3", endpoint_url=endpoint),
+            github=github,
+            workflow_url=workflow_url,
+        )

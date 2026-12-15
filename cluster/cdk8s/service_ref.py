@@ -1,6 +1,6 @@
 """Identity-only references to a Service, its ports and the Pods behind it, declared once by the
 module that builds them and projected into each dialect by methods: container and Service ports,
-the client's address, and the Cilium rules on either side of a connection.
+the client's address, ServiceMonitor specs, and the Cilium rules on either side of a connection.
 
 A reference holds names and the addresses derived from them, never spec.
 """
@@ -11,8 +11,14 @@ from dataclasses import dataclass
 
 from cdk8s_plus_34 import ContainerPort, Protocol, ServicePort, k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress, CiliumNetworkPolicySpecIngress
+from prometheus_operator_crds.com.coreos.monitoring import (
+    ServiceMonitorSpec,
+    ServiceMonitorSpecEndpoints,
+    ServiceMonitorSpecSelector,
+)
 
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule
+from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 
 
 @dataclass(frozen=True)
@@ -32,9 +38,12 @@ class Port:
     def k8s_container_port(self) -> k8s.ContainerPort:
         return k8s.ContainerPort(name=self.name, container_port=self.number, protocol="TCP")
 
-    def k8s_service_port(self) -> k8s.ServicePort:
+    def k8s_service_port(self, *, target_port: int | None = None) -> k8s.ServicePort:
         return k8s.ServicePort(
-            name=self.name, port=self.number, target_port=k8s.IntOrString.from_number(self.number), protocol="TCP"
+            name=self.name,
+            port=self.number,
+            target_port=k8s.IntOrString.from_number(self.number if target_port is None else target_port),
+            protocol="TCP",
         )
 
 
@@ -45,14 +54,22 @@ class Pods:
     namespace: str
     labels: tuple[tuple[str, str], ...]
 
+    @staticmethod
+    def for_app(*, namespace: str, name: str) -> Pods:
+        return Pods(namespace=namespace, labels=(("app.kubernetes.io/name", name),))
+
     @property
     def selector(self) -> dict[str, str]:
         return dict(self.labels)
 
     @property
+    def cilium_namespace(self) -> dict[str, str]:
+        return {"k8s:io.kubernetes.pod.namespace": self.namespace}
+
+    @property
     def cilium(self) -> dict[str, str]:
         """The endpoint labels a Cilium rule matches these Pods by."""
-        return {"k8s:io.kubernetes.pod.namespace": self.namespace, **self.selector}
+        return self.cilium_namespace | self.selector
 
     def admit(self, *ports: int) -> CiliumNetworkPolicySpecIngress:
         """The server-side rule letting these Pods in; the server passes its own `pod_port`."""
@@ -70,6 +87,16 @@ class _Service:
         """The Service's own labels; a ServiceMonitor selects on these."""
         return self.pods.selector
 
+    def service_monitor_spec(self, *endpoints: ServiceMonitorSpecEndpoints) -> ServiceMonitorSpec:
+        """Select this Service's labels. Our default is one plain `/metrics` endpoint on this
+        named port; supplied typed endpoints keep their authentication and scrape options.
+        The caller supplies the ServiceMonitor's metadata and namespace.
+        """
+        return ServiceMonitorSpec(
+            selector=ServiceMonitorSpecSelector(match_labels=self.labels),
+            endpoints=list(endpoints) or [Endpoint.plain(port=self.port.name)],
+        )
+
     @property
     def host(self) -> str:
         return f"{self.name}.{self.pods.namespace}.svc"
@@ -79,6 +106,11 @@ class _Service:
         """For a host compared as a string, and for a client in a hostNetwork Pod, which does not
         get the cluster search path."""
         return f"{self.host}.cluster.local"
+
+    @property
+    def authority(self) -> str:
+        """Fully qualified host and Service port for clients and proxy route matching."""
+        return f"{self.fqdn}:{self.port.number}"
 
     @property
     def url(self) -> str:
@@ -92,6 +124,13 @@ class ServiceRef(_Service):
 
     target_port: int | None = None  # the Pods' port where it differs from `port` (a Helm chart's 80 -> 8080)
 
+    @staticmethod
+    def for_app(*, namespace: str, name: str, port: Port, target_port: int | None = None) -> ServiceRef:
+        """The Service name is also the Pods' app.kubernetes.io/name."""
+        return ServiceRef(
+            name=name, port=port, pods=Pods.for_app(namespace=namespace, name=name), target_port=target_port
+        )
+
     @property
     def pod_port(self) -> int:
         return self.port.number if self.target_port is None else self.target_port
@@ -99,13 +138,28 @@ class ServiceRef(_Service):
     def container_port(self) -> ContainerPort:
         return Port(name=self.port.name, number=self.pod_port).container_port()
 
+    def k8s_container_port(self) -> k8s.ContainerPort:
+        return Port(name=self.port.name, number=self.pod_port).k8s_container_port()
+
     def service_port(self) -> ServicePort:
         """This port on the Service, targeting the Pods' port."""
         return ServicePort(name=self.port.name, port=self.port.number, target_port=self.pod_port, protocol=Protocol.TCP)
 
+    def k8s_service_port(self) -> k8s.ServicePort:
+        """`service_port` as a `k8s.ServicePort`."""
+        return self.port.k8s_service_port(target_port=self.pod_port)
+
     def egress(self) -> CiliumNetworkPolicySpecEgress:
         """The client's rule. Cilium matches after socket-LB translation, so it names the Pods' port."""
         return EgressRule.to_endpoints(self.pods.cilium, self.pod_port)
+
+    def k8s_egress(self, *, same_namespace: bool = False) -> CiliumNetworkPolicySpecEgress:
+        """Restrict Cilium's label source to Kubernetes. Omit the namespace selector
+        only when a namespaced policy already scopes the peer to its own namespace."""
+        labels = {f"k8s:{key}": value for key, value in self.pods.labels}
+        if not same_namespace:
+            labels = self.pods.cilium_namespace | labels
+        return EgressRule.to_endpoints(labels, self.pod_port)
 
 
 @dataclass(frozen=True)

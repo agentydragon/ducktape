@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
+	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// ownedActions is an Action Service whose requests were each submitted by the Identity that owners names,
+// and whose log holds a pending decision and then a denial.
+type ownedActions struct {
+	actionpb.UnimplementedActionServiceServer
+	owners map[string]string
+}
+
+func (a ownedActions) GetActionRequest(_ context.Context, request *actionpb.GetActionRequestRequest) (*actionpb.GetActionRequestResponse, error) {
+	owner, known := a.owners[request.GetRequestId()]
+	if !known {
+		return nil, status.Error(codes.NotFound, "test-action-not-found")
+	}
+	if acceptanceWorkloads == nil {
+		return nil, status.Error(codes.NotFound, "test Identity workload is not configured")
+	}
+	var identity auth.Identity
+	switch owner {
+	case sandboxName:
+		identity = acceptanceWorkloads.sandbox.Identity
+	case otherName:
+		identity = acceptanceWorkloads.other.Identity
+	default:
+		return nil, status.Error(codes.NotFound, "test Identity workload is not configured")
+	}
+	return &actionpb.GetActionRequestResponse{ActionRequest: &actionpb.ActionRequest{
+		CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)},
+	}}, nil
+}
+
+func (a ownedActions) ListActionRequestEvents(_ context.Context, request *actionpb.ListActionRequestEventsRequest) (*actionpb.ListActionRequestEventsResponse, error) {
+	if _, known := a.owners[request.GetRequestId()]; !known {
+		return nil, status.Error(codes.NotFound, "test-action-not-found")
+	}
+	response := &actionpb.ListActionRequestEventsResponse{}
+	for sequence, state := range []actionpb.ActionState{
+		actionpb.ActionState_ACTION_STATE_DECISION_PENDING,
+		actionpb.ActionState_ACTION_STATE_DENIED,
+	} {
+		sequence++
+		if int32(sequence) > request.GetAfterSequence() && int32(len(response.Events)) < request.GetLimit() {
+			response.Events = append(response.Events, &actionpb.ActionEvent{
+				Sequence: int32(sequence), State: state, At: timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+			})
+		}
+	}
+	return response, nil
+}
+
+type mailboxDispatcher struct {
+	openingDispatcher
+	mailbox mailboxtesting.Fake
+}
+
+func (d *mailboxDispatcher) AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
+	return d.mailbox.AppendMailboxEvent(ctx, in)
+}
+
+type openingDispatcher struct {
+	dispatcherpb.UnimplementedSessionDispatcherServer
+}
+
+func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
+	if request.GetSessionId() != testSession {
+		return nil, status.Error(codes.NotFound, "opening not found")
+	}
+	return &dispatcherpb.GetSessionResponse{Session: &dispatcherpb.Session{
+		SessionId: testSession,
+		Identity: &identitypb.Identity{
+			Name: acceptanceWorkloads.sandbox.Identity.Name, Uid: string(acceptanceWorkloads.sandbox.Identity.UID),
+		},
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}}}},
+	}}, nil
+}
+
+// agentGRPC calls a workload RPC as the given Identity and returns the protobuf JSON view used by the CLI.
+func agentGRPC(t *testing.T, caller string, call func(context.Context) (proto.Message, error)) (codes.Code, map[string]any) {
+	t.Helper()
+	response, err := call(asCaller(t, caller))
+	if err != nil {
+		return status.Code(err), nil
+	}
+	encoded, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	return codes.OK, decoded
+}
+
+// at follows object keys and list indexes into decoded JSON.
+func at(t *testing.T, document any, path ...any) any {
+	t.Helper()
+	for _, step := range path {
+		switch step := step.(type) {
+		case string:
+			object, _ := document.(map[string]any)
+			value, present := object[step]
+			if !present {
+				t.Fatalf("no key %q on the way to %v in %v", step, path, document)
+			}
+			document = value
+		case int:
+			list, ok := document.([]any)
+			if !ok || step >= len(list) {
+				t.Fatalf("no element %d on the way to %v in %v", step, path, document)
+			}
+			document = list[step]
+		}
+	}
+	return document
+}
+
+// wake makes the subscriptions due now, as the passing of their retry delay does. A subscription a worker holds stays
+// its own until it releases it.
+func wake(t *testing.T, service running) {
+	t.Helper()
+	for _, query := range []string{
+		`UPDATE subscription SET next_attempt = now()`,
+		`SELECT pg_notify('agentplane_notification_work', '')`,
+	} {
+		if _, err := service.db.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An agent follows an Action through gRPC: the service appends the request's events to the Session's mailbox in the
+// Dispatcher, and only the owner's request is followed.
+func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
+	mine, theirs := uuid.NewString(), uuid.NewString()
+	actionService := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
+	})
+	dispatcher := &mailboxDispatcher{}
+	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
+	service := start(t, func(c *config) {
+		c.Actions.URL = "http://" + actionService
+		c.SessionDispatcher.Target = dispatcherAddress
+	})
+
+	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {
+		return &notificationspb.CreateSubscriptionRequest{
+			SessionId: testSession, IdempotencyKey: "listen",
+			Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: request}}},
+		}
+	}
+	// The Sandbox is the owner's alone, and so is the Action request, though the service can read every request.
+	if code, _ := agentGRPC(t, otherName, func(ctx context.Context) (proto.Message, error) {
+		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
+	}); code != codes.NotFound {
+		t.Errorf("another account subscribing to the Sandbox = %s, want NOT_FOUND", code)
+	}
+	if code, _ := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
+		return service.notifications.CreateSubscription(ctx, subscribeTo(theirs))
+	}); code != codes.PermissionDenied {
+		t.Errorf("subscribing to another account's Action request = %s, want PERMISSION_DENIED", code)
+	}
+	code, created := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
+		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
+	})
+	if code != codes.OK {
+		t.Fatalf("subscribe = %s %v", code, created)
+	}
+	subscription := at(t, created, "subscription").(map[string]any)
+	if subscription["idempotencyKey"] != "listen" || at(t, subscription, "source", "actions", "requestId") != mine ||
+		at(t, subscription, "source", "actions", "afterSequence") != float64(0) {
+		t.Errorf("subscription = %v", subscription)
+	}
+	// A subscription without GitHub observations says so, rather than leaving the key out.
+	if github, present := subscription["github"]; !present || github != nil {
+		t.Errorf("github = %v, present %v; want null", github, present)
+	}
+	_, replayed := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
+		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
+	})
+	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "sessionId") != subscription["sessionId"] {
+		t.Errorf("an identical retry = %v, want the subscription %v", replayed, subscription)
+	}
+
+	eventually.Eventually(t, "both events to reach the mailbox", func() bool {
+		wake(t, service)
+		return len(dispatcher.mailbox.Requests()) >= 2
+	})
+	var states []any
+	for i, appended := range dispatcher.mailbox.Requests() {
+		event := appended.GetEvent()
+		if appended.GetSessionId() != testSession || event.GetProvider() != "actions" ||
+			event.GetSourceEventKey() != mine+":"+strconv.Itoa(i+1) ||
+			!reflect.DeepEqual(event.GetSubscriptionIds(), []string{subscription["id"].(string)}) {
+			t.Errorf("appended %d = %v, want event %d of request %s for subscription %v", i, appended, i+1, mine, subscription["id"])
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(event.GetPayload(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		states = append(states, payload["state"])
+	}
+	if !reflect.DeepEqual(states, []any{"decision_pending", "denied"}) {
+		t.Errorf("event states = %v, want the Action's two states", states)
+	}
+}

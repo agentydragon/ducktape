@@ -1,5 +1,5 @@
 """Generates agentplane-staging's `app-config` ConfigMap's `config.yaml`
-content -- agentplane/app/settings.py's `AppSettingsConfig`, mounted by the Deployment. See
+content -- agentplane/app/settings.py's complete static `Settings`, mounted by the Deployment. See
 model_catalog/catalog.py for the model-name scheme.
 """
 
@@ -12,27 +12,26 @@ from pydantic import AnyHttpUrl
 from agentplane.app.action_federation_settings import ActionFederationSettings
 from agentplane.app.presets import SandboxPreset, ThreadPreset
 from agentplane.app.sandbox_models import NewSandboxDefaults
-from agentplane.app.settings import AppSettingsConfig, FrontendConfig, LangfuseSearchSettings, TraceSearchSettings
-from agentplane.runner.harness import Harness
+from agentplane.app.settings import FrontendConfig, LangfuseSearchSettings, Settings, TraceSearchSettings
+from agentplane.env.runtime.harness import Harness
+from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s import agent_access_profiles
+from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (
+    ASSIGNABLE_EGRESS_RULES,
     COMMON_GITHUB_READ_SET,
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
     GITHUB_IDENTITY_READS_SET,
-    GITHUB_READS_SET,
-    GMAIL_READS_SET,
-    GOOGLE_CALENDAR_READS_SET,
-    GROCY_SF_READS_SET,
-    HOME_ASSISTANT_READS_SET,
-    KUBERNETES_INSPECTION_READS_SET,
+    HAKU_SHARED_ACTION_SETS,
+    HAKU_SHARED_CORE_POLICIES,
+    HAKU_SHARED_GITHUB_POLICIES,
     SANDBOX_SELF_SET,
     SSH_READS_SET,
-    TANA_READS_SET,
+    identity_egress_set_name,
 )
 from cluster.cdk8s.agentplane.app_settings import DUCKTAPE_PR_INSTRUCTIONS, settings
 from cluster.cdk8s.agentplane.egress import (
-    BASIC_POLICY,
     BUILDBUDDY_POLICY,
     DEFAULT_POLICIES,
     GITHUB_ACTIONS_LOGS_POLICY,
@@ -41,16 +40,14 @@ from cluster.cdk8s.agentplane.egress import (
     PACKAGES_POLICY,
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
-    ACTIVITYWATCH_READ_POLICY,
     AIQUOTA_READ_POLICY,
-    FORGEJO_FINANCE_AGENT_POLICY,
-    FORGEJO_HAKU_POLICY,
-    GOOGLE_READONLY_POLICY,
-    HAKU_MAILBOX_POLICY,
+    FINANCE_AGENT_POLICY,
+    GAFFER_CONTRIBUTE_POLICY,
+    PLAID_POSTGRES_READ_POLICY,
+    POSTSCANMAIL_READ_POLICY,
 )
-from cluster.cdk8s.model_selections import HarnessRoutes
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
-from model_catalog.catalog import GPT6_LUNA_RESPONSES, OLLAMA_QWEN_IQ4XS_256K
+from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
 from util.urls import HttpEndpointUrl
 
 _THREAD_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
@@ -64,29 +61,11 @@ _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
     ]
 )
 _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_setup.sh").read_text(encoding="utf-8")
-# What the Haku preset binds: the reviewed read-only bundle the haku-agent and claude-ai
-# bindings name (GitHub, Home Assistant, Gmail, Google Calendar, Tana, Grocy SF, SSH, Kubernetes
-# inspection) plus sandbox use and the GitHub identity read, and Haku's one write: rerunning failed
-# jobs on a ducktape CI run. Nothing here is a new grant -- each set's own auto-approval rule was
-# reviewed for the connector principals, and every other write stays on the human path.
-HAKU_ACTION_POLICY_SETS = (
-    GITHUB_READS_SET,
-    GITHUB_IDENTITY_READS_SET,
-    SANDBOX_SELF_SET,
-    HOME_ASSISTANT_READS_SET,
-    GMAIL_READS_SET,
-    GOOGLE_CALENDAR_READS_SET,
-    TANA_READS_SET,
-    GROCY_SF_READS_SET,
-    SSH_READS_SET,
-    KUBERNETES_INSPECTION_READS_SET,
-    DUCKTAPE_PR_FAILED_JOBS_SET,
-)
 
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape"),
+    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"),
     "haku": ("haku",),
     "finance-agent": ("finance-agent",),
 }
@@ -97,31 +76,49 @@ def send_to(group: str) -> str:
     return f"send-to-{group}"
 
 
+def _launch_sets(preset: str, *, namespace: str) -> list[str]:
+    """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
+    sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
+    return [
+        *(identity_egress_set_name(name) for name in sets if name in ASSIGNABLE_EGRESS_RULES),
+        kubernetes_account_ref.account(namespace, preset).credential_name,
+    ]
+
+
 def config(
     *,
     namespace: str,
     sandbox_template: str,
-    models: HarnessRoutes,
+    ssd_sandbox_template: str,
+    firecracker_template: str,
     action_federation: ActionFederationSettings,
     connection_service_url: HttpEndpointUrl,
-) -> AppSettingsConfig:
+    runtime: Catalog,
+    app_origin: str,
+    oidc_issuer: str,
+    electric_url: HttpEndpointUrl,
+) -> Settings:
     cfg = settings(
         namespace=namespace,
         sandbox_template=sandbox_template,
-        models=models,
+        runtime_catalog=runtime,
         thread_preset_codex_model=GPT6_LUNA_RESPONSES,
         action_federation=action_federation,
         connection_service_url=connection_service_url,
+        app_origin=app_origin,
+        oidc_issuer=oidc_issuer,
+        electric_url=electric_url,
         public_coder_policy_sets=[
+            GAFFER_CONTRIBUTE_POLICY,
             COMMON_GITHUB_READ_SET,
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
-            # Its boxes run as the Sandbox's own ServiceAccount, so they hold its egress, the write-capable
-            # agentydragon-agent GitHub token included, and nothing more (operator, 2026-10-24).
+            gaffer_archive.NAME,
+            # This preset explicitly grants its Sandbox Identity the reviewed egress and Action sets,
+            # including the write-capable agentydragon-agent GitHub token (operator, 2026-10-24).
             SANDBOX_SELF_SET,
-            *agent_access_profiles.covering_policy_sets(agent_access_profiles.MANAGED_GRANTS["public-coder"]),
+            *_launch_sets("public-coder", namespace=namespace),
         ],
-        default_policy_sets=set(DEFAULT_POLICIES),
         frontend_config=FrontendConfig(
             trace_search=TraceSearchSettings(
                 grafana_base_url=AnyHttpUrl(GRAFANA_BASE_URL),
@@ -131,27 +128,32 @@ def config(
             langfuse_search=LangfuseSearchSettings(
                 base_url=AnyHttpUrl("https://langfuse.allegedly.works"),
                 project_id="langfuse-litellm-project",
+                # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
                 sandbox_namespace_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace",
                 sandbox_service_account_metadata_key=(
                     "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+                ),
+                sandbox_identity_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+                sandbox_identity_uid_metadata_key=(
+                    "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
                 ),
             ),
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-mailbox; finance-agent: forgejo-finance-agent, plaid-pgweb). Preset order
-    # here is the launch form's order.
+    # haku-gitlab, haku-mailbox; finance-agent:
+    # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
-    # Haku launches on the local Qwen3.8 route with the wider 256K window the runner is
-    # configured for; the OpenAI-compatible wire is the one that carries reasoning effort.
-    # Agentplane's Codex picker offers only the wider 256K Qwen route.
+    # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
+    # configured for the runner; the OpenAI-compatible wire carries reasoning effort.
+    # Agentplane offers Qwen through the central sampler with standard Responses and JSON exec.
     # TODO(#9121): consider switching Haku back to a Claude default after validating the
-    # Antigravity routes and their quotas in Agentplane. Existing Haku Threads stay on Codex
-    # either way: a Thread cannot move to a model with a different configured context window.
+    # Antigravity routes and their quotas in Agentplane. Existing Haku Threads retain
+    # their existing harness; this preset affects new sessions only.
     cfg.thread_presets[_THREAD_PRESET_HAKU_CODEX] = ThreadPreset(
         title="Haku",
-        harness=Harness.CODEX,
-        model=OLLAMA_QWEN_IQ4XS_256K.openai.id,
+        harness=Harness.CENTRAL_SAMPLER,
+        model=TABBYAPI_QWEN_STOCK.id,
         cwd="/state/workspaces/{session_id}/haku-state",
         reasoning_effort="medium",
         # Keep Haku's identity and run-procedure pointer aligned with its other runtimes.
@@ -165,36 +167,33 @@ def config(
             "into haku-state. Commit and push every persistent change to the "
             "owning repository's upstream or authorized fork as you go. A new "
             "Thread starts from fresh checkouts. Git auth is already in place. "
+            "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
+            "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
+            "beside haku-state when needed. "
+            "For your GitLab account, glab is configured; before scripts that need "
+            "HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. "
             "haku-state also holds who "
             "you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then "
             "your run procedure at memory/procedures/run.md. Read those, then "
             "execute the run procedure end to end."
         ),
-        # The Forgejo egress policy substitutes the inert password placeholder
-        # in the setup script with Haku's credential.
+        # The haku-gitlab egress policy substitutes the inert password placeholder in the
+        # setup script with haku-agent's GitLab token.
         setup_script=_HAKU_THREAD_SETUP,
     )
     cfg.sandbox_presets["haku"] = SandboxPreset(
         title="Haku",
         template=sandbox_template,
         # These policies are what a *launch* is granted, independent of which
-        # caller/ServiceAccount stamps it.
+        # Identity launches it.
         policy_sets=[
-            BASIC_POLICY,
-            FORGEJO_HAKU_POLICY,
-            PACKAGES_POLICY,
-            GOOGLE_READONLY_POLICY,
-            ACTIVITYWATCH_READ_POLICY,
-            AIQUOTA_READ_POLICY,
-            HAKU_MAILBOX_POLICY,
-            GITHUB_CLONE_POLICY,
-            GITHUB_AGENTYDRAGON_AGENT_POLICY,
-            GITHUB_ACTIONS_LOGS_POLICY,
-            # Bound at launch rather than by a static account: a managed runner Pod runs as its own
-            # per-Sandbox ServiceAccount, so the `haku-agent` binding never reaches it
-            # and the preset is the only thing that decides what this Haku may do without the operator.
-            *HAKU_ACTION_POLICY_SETS,
-            *agent_access_profiles.covering_policy_sets(agent_access_profiles.MANAGED_GRANTS["haku"]),
+            *HAKU_SHARED_CORE_POLICIES,
+            POSTSCANMAIL_READ_POLICY,
+            *HAKU_SHARED_GITHUB_POLICIES,
+            *HAKU_SHARED_ACTION_SETS,
+            # Only the launched Sandbox gets to rerun failed ducktape CI jobs.
+            DUCKTAPE_PR_FAILED_JOBS_SET,
+            *_launch_sets("haku", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_HAKU_CODEX,
         # Each new Thread gets its own haku-state and ducktape checkout.
@@ -206,17 +205,17 @@ def config(
         cwd="/state/workspaces/{session_id}/finance-agent",
         reasoning_effort="medium",
         instructions=_FINANCE_AGENT_INSTRUCTIONS,
-        # The egress policy substitutes the inert Forgejo password placeholder in this script.
+        # The egress policy substitutes the inert GitLab password placeholder in this script.
         setup_script=_FINANCE_AGENT_THREAD_SETUP,
     )
     cfg.sandbox_presets["finance-agent"] = SandboxPreset(
         title="Finance agent",
         template=sandbox_template,
         policy_sets=[
-            BASIC_POLICY,
             PACKAGES_POLICY,
             AIQUOTA_READ_POLICY,
-            FORGEJO_FINANCE_AGENT_POLICY,
+            FINANCE_AGENT_POLICY,
+            PLAID_POSTGRES_READ_POLICY,
             GITHUB_AGENTYDRAGON_AGENT_POLICY,
             GITHUB_CLONE_POLICY,
             GITHUB_ACTIONS_LOGS_POLICY,
@@ -228,7 +227,7 @@ def config(
             GITHUB_IDENTITY_READS_SET,
             SSH_READS_SET,
             GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
-            *agent_access_profiles.covering_policy_sets(agent_access_profiles.MANAGED_GRANTS["finance-agent"]),
+            *_launch_sets("finance-agent", namespace=namespace),
         ],
         thread_preset=_THREAD_PRESET_FINANCE_AGENT_CODEX,
     )
@@ -244,10 +243,25 @@ def config(
     sandbox.title = "Public coder / ducktape"
     sandbox.thread_preset = "public-coder-ducktape-codex"
     cfg.sandbox_presets["public-coder-ducktape"] = sandbox
+    ssd_sandbox = sandbox.model_copy(deep=True)
+    ssd_sandbox.title = "Public coder / ducktape / SSD"
+    ssd_sandbox.template = ssd_sandbox_template
+    cfg.sandbox_presets["public-coder-ducktape-ssd"] = ssd_sandbox
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
             cfg.sandbox_presets[name].inbox_tags = [group]
             cfg.sandbox_presets[name].policy_sets += [send_to(group)]
+    cfg.thread_presets["firecracker-codex"] = ThreadPreset(
+        title="Firecracker / Codex", harness=Harness.CODEX, model=GPT6_LUNA_RESPONSES.id, reasoning_effort="medium"
+    )
+    cfg.sandbox_presets["firecracker"] = SandboxPreset(
+        title="Firecracker", template=firecracker_template, thread_preset="firecracker-codex"
+    )
+    # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
+    # baseline sets and the shared diagnostics account (operator, 2026-11-12).
+    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
+    for sandbox_preset in cfg.sandbox_presets.values():
+        sandbox_preset.policy_sets = list(dict.fromkeys([*defaults, *sandbox_preset.policy_sets]))
     # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_sandbox_defaults = NewSandboxDefaults(wake_on_send=True, idle_suspend_after_seconds=15 * 60)
     return cfg

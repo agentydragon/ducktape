@@ -1,3 +1,5 @@
+Frontend contract: [`SPEC.md`](SPEC.md); update it when it changes.
+
 ## Verifying a visual change
 
 Visual tests (`--test_tag_filters=visual`) have no pixel baselines; passing only means every scene
@@ -31,10 +33,9 @@ async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
 ```
 
 - Python owns readiness, clicks, scrolls, assertions and capture. Pass geometry explicitly from
-  `util/testing/viewports.py` and crop locators to `view.capture()`.
-- Load both `util.testing.visual_fixtures` and `agentplane.app.frontend.testing.visual_fixtures`
-  plugins. `view` owns browser cleanup; the app plugin provides `app` and the default desktop
-  viewport.
+  `testing/frontend_visual/viewports.py` and crop locators to `view.capture()`.
+- `agentplane_visual_test` loads both fixture plugins. `view` owns browser cleanup. The app plugin
+  provides `app` and the default desktop viewport.
 - Screenshot names default to the pytest case ID and never select behavior; pass explicit names
   only for extra checkpoints.
 - Each `visual_*` target owns one Python test file; BUILD names the module, not scenes. No
@@ -53,3 +54,18 @@ async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
   estimates. For repeatable scrolled screenshots, establish the same measured content before scene
   interactions. Cover unmeasured-row and delayed-content behavior separately; never hide scroll
   drift by masking screenshots or weakening reader-position assertions.
+
+## Live status and reconnects
+
+Keep the observed value separate from whether its source is current. In every live status UI:
+
+- Before the first observation, use a neutral placeholder. A current source explicitly reporting
+  an unknown state is a different fact and may warrant an item-level warning.
+- On disconnect or partial replay, retain the last complete observation for the same identity and
+  target. Dim it, stop activity animations, and label it “Last seen” in accessible text and details.
+  Report shared connection trouble once through the topbar stream registry.
+- Apply replacements, removals, and recoveries only on an authoritative read or the watch's
+  checkpoint. A socket opening and the spinner's grace period are not evidence of freshness.
+  Never reuse prior data across caller or target changes.
+- Gate controls on current evidence, independently of what is retained for display. Test the
+  disconnect → partial replay → caught-up transition, including an actual change while offline.

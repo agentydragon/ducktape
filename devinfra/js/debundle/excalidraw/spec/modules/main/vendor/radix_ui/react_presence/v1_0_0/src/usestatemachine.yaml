@@ -1,0 +1,11 @@
+source_matches:
+  - match: |
+      function useStateMachine(initialState, machine) {
+        return (0, tabsPresenceReact.useReducer)((state, event) => {
+          let nextState = machine[state][event];
+          return nextState ?? state;
+        }, initialState);
+      }
+    bindings:
+      - local: useStateMachine
+        name: useTabsPresenceStateMachine

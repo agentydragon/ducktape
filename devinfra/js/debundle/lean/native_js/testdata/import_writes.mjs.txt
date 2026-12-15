@@ -1,0 +1,10 @@
+import { count as seed, step, record, shadowed } from "./provider.mjs";
+
+export function update(values) {
+  for (step of values) {}
+  ({ seed } = record);
+  return () => seed++;
+}
+
+export const local = (shadowed) => shadowed += 1;
+record.count++;

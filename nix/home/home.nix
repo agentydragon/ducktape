@@ -12,12 +12,14 @@
 }:
 let
   toTOML = (pkgs.formats.toml { }).generate;
+  codexTempDir = "/tmp/codex-${config.home.username}";
+  claudeTempDir = "/tmp/claude-${config.home.username}";
 
   ducktapePackages = import ../packages {
     inherit lib pkgs pkgsUnstable;
     artifacts = ducktape-artifacts;
   };
-  # The nixos-26.05 channel still packages the October 2025 Pop Shell snapshot,
+  # The nixos-26.05 channel packaged the October 2025 Pop Shell snapshot,
   # which only declares support through GNOME 49. The already-pinned unstable
   # package carries upstream's GNOME 50 support; keep release packages on older
   # GNOME hosts so this compatibility override is no broader than necessary.
@@ -60,11 +62,14 @@ let
       }
     ]
   );
+  gatewayWrappers = config.ducktape.claudeGatewayWrappers;
+  gatewayEnabled = name: lib.elem name gatewayWrappers;
 in
 {
   _module.args.ducktapePackages = ducktapePackages;
 
   imports = [
+    ./modules/ducktape-clone.nix
     ./codex
     ./crush
     ./modules/neovim.nix
@@ -76,7 +81,7 @@ in
     # TODO(gemini-cli): Gemini CLI integration disabled (unused). home-manager
     # 26.05 renamed `programs.gemini-cli` → `programs.antigravity-cli` (Google
     # rebrand) via mkRenamedOptionModule, and `antigravity-cli` is only in
-    # nixpkgs-unstable, not the nixos-26.05 release wyrm2 pins — so setting
+    # nixpkgs-unstable rather than the former nixos-26.05 release — so setting
     # programs.gemini-cli forces `pkgs.antigravity-cli` and fails eval. Never used
     # it. Later: either migrate the custom module + personal integration to
     # programs.antigravity-cli (once the package is in a release) or delete them.
@@ -85,10 +90,10 @@ in
     # ./gemini_cli.nix
     ./shell/oh-my-posh.nix
     ./modules/gnome-custom-keybindings.nix
+    ./modules/claude-gateway-wrappers.nix
     ./modules/attic.nix
     ./modules/atuin.nix
     ./modules/buildbuddy.nix
-    ./modules/github-api-proxy.nix
     ./modules/sops-env.nix
     ./services/activitywatch.nix
     ./services/session-backup.nix
@@ -98,8 +103,37 @@ in
     ./modules/aiquota.nix
     ./modules/plaid-spend.nix
   ];
-  # Workstations use the local (gpt-oss) Codex model profiles.
-  ducktape.codex.localModels.enable = true;
+  ducktape.codex.temporaryDirectory = codexTempDir;
+  programs.claude-code.settings.env = {
+    CLAUDE_CODE_TMPDIR = claudeTempDir;
+    TMPDIR = claudeTempDir;
+  };
+
+  systemd.user.tmpfiles.rules = [
+    "d ${codexTempDir} 0700 - - -"
+    "d ${claudeTempDir} 0700 - - -"
+  ];
+  # System tmpfiles may otherwise remove an idle /tmp parent after 14 days,
+  # leaving agent settings pointed at a missing directory. Keep the parents
+  # fresh without changing the timestamps of their contents.
+  systemd.user.services.agent-temp-roots = {
+    Unit.Description = "Keep agent temporary directory roots available";
+    Service = {
+      Type = "oneshot";
+      ExecStart = pkgs.writeShellScript "agent-temp-roots" ''
+        set -euo pipefail
+        ${pkgs.systemd}/bin/systemd-tmpfiles --user --create --prefix=${codexTempDir} --prefix=${claudeTempDir}
+        ${pkgs.coreutils}/bin/touch -a -- ${codexTempDir} ${claudeTempDir}
+        ${pkgs.bash}/bin/bash ${../nixos/modules/tmp-leak-reaper.sh} \
+          ${codexTempDir} ${claudeTempDir} ${claudeTempDir}/claude-"$(${pkgs.coreutils}/bin/id -u)"
+      '';
+    };
+  };
+  systemd.user.timers.agent-temp-roots = {
+    Unit.Description = "Refresh agent temporary directory roots";
+    Timer.OnCalendar = "daily";
+    Install.WantedBy = [ "timers.target" ];
+  };
   ducktape.sopsEnv = {
     HF_TOKEN = {
       sopsFile = ../../secrets/shared/huggingface.yaml;
@@ -119,10 +153,8 @@ in
     };
   };
 
-  # Claude gateway wrappers are paused: do not install codex-claude, tana-claude,
-  # gemini-claude, antigravity-claude, or litellm-claude in home.packages. Their
-  # renderers in ./claude_code/ and key declarations below remain for re-enabling.
-  # Direct Claude Code and Codex installations are unaffected.
+  # Gateway wrappers are paused by default. Enable each wrapper through
+  # ducktape.claudeGatewayWrappers so its package and key are installed together.
   #
   # LiteLLM virtual keys for the Claude Code gateway wrappers. Declared as plain secrets
   # rather than through ducktape.sopsEnv because each wrapper cats its own file at exec
@@ -130,28 +162,37 @@ in
   # shell and everything a shell spawns. The upstream credentials each key stands in for
   # -- the cli-proxy client key, GEMINI_API_KEY, the Claude OAuth session -- stay
   # in-cluster and never reach the laptop.
-  sops.secrets = {
-    litellm_tana_key = {
-      sopsFile = ../../tf/gitops/litellm-keys/litellm-tana-clients-key.yaml;
-      key = "litellm_tana_key";
+  sops.secrets =
+    lib.optionalAttrs (gatewayEnabled "tana-claude") {
+      litellm_tana_key = {
+        sopsFile = ../../secrets/litellm-tana-clients-key.yaml;
+        key = "litellm_tana_key";
+      };
+    }
+    // lib.optionalAttrs (gatewayEnabled "codex-claude") {
+      litellm_codex_key = {
+        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-codex-clients-key.sops.yaml;
+        key = "stringData/api-key";
+      };
+    }
+    // lib.optionalAttrs (gatewayEnabled "gemini-claude") {
+      litellm_gemini_key = {
+        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-gemini-clients-key.sops.yaml;
+        key = "stringData/api-key";
+      };
+    }
+    // lib.optionalAttrs (gatewayEnabled "antigravity-claude") {
+      litellm_antigravity_key = {
+        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-antigravity-clients-key.sops.yaml;
+        key = "stringData/api-key";
+      };
+    }
+    // lib.optionalAttrs (gatewayEnabled "litellm-claude") {
+      litellm_claude_subscription_key = {
+        sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-claude-subscription-clients-key.sops.yaml;
+        key = "stringData/api-key";
+      };
     };
-    litellm_codex_key = {
-      sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-codex-clients-key.sops.yaml;
-      key = "stringData/api-key";
-    };
-    litellm_gemini_key = {
-      sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-gemini-clients-key.sops.yaml;
-      key = "stringData/api-key";
-    };
-    litellm_antigravity_key = {
-      sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-antigravity-clients-key.sops.yaml;
-      key = "stringData/api-key";
-    };
-    litellm_claude_subscription_key = {
-      sopsFile = ../../cluster/k8s/litellm/crossplane-keys/litellm-claude-subscription-clients-key.sops.yaml;
-      key = "stringData/api-key";
-    };
-  };
 
   home.username = "agentydragon";
   home.homeDirectory = "/home/agentydragon";
@@ -178,7 +219,9 @@ in
     text = lib.concatStringsSep "\n" gtkFileChooserBookmarks + "\n";
   };
 
-  nix.package = lib.mkDefault pkgs.nix;
+  # Same Nix as NixOS hosts (base.nix): >= 2.35 avoids copying local flakes to the store.
+  # CLEANUP(added 2026-11-26): back to `pkgs.nix` once the pinned channel's is >= 2.35.
+  nix.package = lib.mkDefault pkgs.nixVersions.latest;
 
   nix.gc = {
     automatic = true;
@@ -210,10 +253,7 @@ in
 
   programs.git = {
     enable = true;
-    package = (pkgs.git.override { withLibsecret = true; }).overrideAttrs {
-      doCheck = false;
-      doInstallCheck = false;
-    };
+    package = pkgs.git.override { withLibsecret = true; };
     lfs.enable = true;
 
     ignores = [
@@ -287,7 +327,7 @@ in
     enable = true;
     defaultCacheTtl = 28800;
     maxCacheTtl = 86400;
-    pinentry.package = pkgs.pinentry-gtk2;
+    pinentry.package = pkgs.pinentry-gnome3;
   };
 
   services.ssh-agent.enable = true;
@@ -457,7 +497,8 @@ in
 
       gnome-tweaks
       dconf-editor
-    ];
+    ]
+    ++ map (name: import (./claude_code + "/${name}.nix") { inherit config pkgs; }) gatewayWrappers;
 
   targets.genericLinux.enable = !isNixOS;
 
@@ -540,6 +581,29 @@ in
         sleep-inactive-ac-type = "nothing";
       };
 
+      "org/gnome/shell/extensions/plaid-spend" = lib.mkIf config.ducktape.plaidSpend.enable {
+        panel-order = [
+          "status"
+          "balance"
+          "pace-window"
+          "pace"
+          "sparkline"
+        ];
+        panel-visible = [
+          "status"
+          "pace"
+          "sparkline"
+        ];
+        # CLEANUP(added 2026-11-22): Remove after the Plaid Spend extension artifact
+        # pin includes the removal of its panel-pace-window migration.
+        panel-pace-window-migrated = true;
+        pace-window = "7d";
+        sparkline-anchor-zero = true;
+        sparkline-show-leash = true;
+        sparkline-leash-color = "";
+        sparkline-history-days = "30";
+      };
+
       "org/gnome/shell/extensions/panel-date-format" = {
         format = "%a %Y-%m-%d %H:%M";
       };
@@ -577,13 +641,7 @@ in
       { package = pkgs.gnomeExtensions.gsconnect; }
       { package = pkgsUnstable.gnomeExtensions.just-perfection; }
       { package = pkgs.gnomeExtensions.user-themes; }
-    ]
-    # display-scale-switcher was removed from nixpkgs after 25.11 (absent in
-    # 26.05 and unstable). Keep it only where it still exists (25.11 hosts); it
-    # drops out on 26.05. TODO(nixpkgs-bump): revisit at the wholesale bump.
-    ++ lib.optional (pkgs.gnomeExtensions ? display-scale-switcher) {
-      package = pkgs.gnomeExtensions.display-scale-switcher;
-    };
+    ];
   };
 
   home.file.".cargo/config.toml".source = toTOML "cargo-config.toml" { };

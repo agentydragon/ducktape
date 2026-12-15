@@ -1,0 +1,5 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: git.allegedly.works/ducktape-ci/tabbyapi
+    newTag: devel-20261204112402-d5e9b06 # {"$imagepolicy": "flux-system:tabbyapi:tag"}

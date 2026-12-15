@@ -2,7 +2,6 @@
 #
 # Manual setup steps:
 # - SSH keygen and copy to GitHub
-# - Transfer over Ansible Vault password into libwallet
 #
 # TODO: Consider moving some packages from home-manager to system level (zsh, compilers like rustc/go/gcc)
 # TODO: Improved OSK extension - waiting for GNOME 49 support (currently only 43-44)
@@ -28,7 +27,6 @@ in
     ./hardware-configuration.nix
     ../../modules/claude-desktop.nix
     ../../modules/k8s-workstation.nix
-    ../../modules/github-api-recorder.nix
     ./ipu7-camera.nix
     ./foxconn-wwan.nix
     ./nebula-underlay-refresh.nix
@@ -55,15 +53,11 @@ in
     nodeLabels = {
       "topology.kubernetes.io/region" = "roaming";
       "node.kubernetes.io/role" = "roaming";
-      # Scopes the journal-only promtail DaemonSet to systemd/journald nodes
-      # (the promtail-journal HelmRelease in cluster/cdk8s/monitoring/loki.py).
-      "node-vendor" = "nixos";
+      # Kubelet applies this only at registration; the live node was labelled by hand.
+      "storage.allegedly.works/piraeus-ready" = "true";
     };
     nodeTaints = [ "node-role.kubernetes.io/roaming=true:NoSchedule" ];
   };
-
-  # Attribution for the GitHub GraphQL quota drain; see the module header.
-  ducktape.githubApiRecorder.enable = true;
 
   # IPU7 webcam (Intel Lunar Lake, OV08X40 sensor)
   ducktape.ipu7Camera.enable = true;
@@ -142,7 +136,7 @@ in
 
   # High-volume IIO debugging is useful only during an active auto-rotate
   # investigation. Leaving it enabled during normal use flooded journald and
-  # caused periodic desktop stalls. See nix/debug/rugged/stalls/report.md.
+  # caused periodic desktop stalls. See nix/debug/rugged/stalls/README.md.
   ducktape.iioDebug.enable = false;
 
   # The Intel RAPL counters exist but are root-only on this Lunar Lake host.
@@ -154,7 +148,7 @@ in
 
   # Add Plasma as a parallel Wayland session for tablet/OSK testing while
   # keeping the existing GNOME session and GDM display manager intact.
-  # See nix/debug/rugged/osk_window_avoidance/report.md for the OSK investigation
+  # See nix/debug/rugged/osk/README.md for the OSK investigation
   # that motivates this temporary KDE probe.
   services.desktopManager.plasma6.enable = true;
   services.displayManager.defaultSession = "gnome";
@@ -209,13 +203,6 @@ in
         # disable-quic: Google Fi carrier blocks UDP, causing QUIC handshake timeouts before TCP fallback
         commandLineArgs = "--enable-features=WebRtcPipeWireCamera --disable-quic";
       };
-
-      # Host-local Mutter patch for the auto-rotate startup race on this tablet.
-      mutter = prev.mutter.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./mutter-auto-rotate-startup-race.patch
-        ];
-      });
     })
   ];
 

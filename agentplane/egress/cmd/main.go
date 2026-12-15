@@ -8,31 +8,36 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/admin"
-	"github.com/agentydragon/ducktape/agentplane/egress/docs"
-	"github.com/agentydragon/ducktape/agentplane/egress/history"
-	"github.com/agentydragon/ducktape/agentplane/egress/identity"
-	"github.com/agentydragon/ducktape/agentplane/egress/informer"
-	"github.com/agentydragon/ducktape/agentplane/egress/policy"
-	"github.com/agentydragon/ducktape/agentplane/egress/proxy"
-	"github.com/agentydragon/ducktape/agentplane/egress/upstream"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	historymigrations "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgcancel"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
+	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
+	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/go/auth"
-	"github.com/agentydragon/ducktape/util/netlistener"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"golang.org/x/sync/errgroup"
-	authenticationv1 "k8s.io/client-go/kubernetes/typed/authentication/v1"
+	"google.golang.org/grpc"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
 const (
@@ -42,30 +47,40 @@ const (
 	// decisionFlushTimeout bounds how long shutdown waits for queued decisions to be written.
 	decisionFlushTimeout = 5 * time.Second
 	// changesHeartbeat is how often an idle decision change stream proves it is alive.
-	changesHeartbeat  = 15 * time.Second
-	readHeaderTimeout = 30 * time.Second
+	changesHeartbeat = 15 * time.Second
 )
 
 func main() {
-	c, err := loadConfig()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if handled, err := migrate.RunOnly(ctx, os.Args[1:], databaseURLEnv, historymigrations.Up); handled {
+		if err != nil {
+			slog.Error("Egress migration failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	c, inference, err := loadRuntimeSettings()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
 	}
-	level, err := logLevel(c.LogLevels["root"])
+	var logLevels map[string]string
+	if c != nil {
+		logLevels = c.LogLevels
+	}
+	level, err := logLevel(logLevels["root"])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	shutdownTracing, err := observability.Init(ctx, "egress-proxy")
 	if err != nil {
 		slog.Error("egress-proxy tracing setup failed", "error", err)
 		os.Exit(1)
 	}
-	err = run(ctx, c)
+	err = run(ctx, c, inference)
 	shutdownTracing()
 	if err != nil {
 		slog.Error("egress-proxy stopped", "error", err)
@@ -89,38 +104,25 @@ func logLevel(name string) (slog.Level, error) {
 }
 
 func kubernetesConfig(kubeconfig string) (*rest.Config, error) {
-	var base *rest.Config
-	var err error
-	if kubeconfig != "" {
-		base, err = clientcmd.BuildConfigFromFlags("", kubeconfig)
-	} else {
-		base, err = rest.InClusterConfig()
-	}
+	base, err := kubeclient.Config(kubeconfig)
 	if err != nil {
 		return nil, fmt.Errorf("load Kubernetes client configuration: %w", err)
 	}
-	base.WrapTransport = observability.WrapHTTPTransport(base.WrapTransport)
 	base.ContentType, base.AcceptContentTypes = "application/json", "application/json"
-	// Every proxied request is a TokenReview; client-go's default of 5 requests per second (burst 10)
-	// would queue admissions client-side. API Priority and Fairness bounds the load on the server.
+	// Keep API Priority and Fairness as the limiter for the Secret informer.
 	base.QPS = -1
 	return base, nil
 }
 
-// workloadIdentity reviews the hop bearer for the proxy's own audience and each projected token for
-// its audience, accepting only ServiceAccounts of the allowed namespaces.
-func workloadIdentity(reviews auth.TokenReviews, c config) (*identity.Verifier, error) {
-	hop, err := auth.NewResolver(reviews, c.TokenAudience, c.AllowedServiceAccountNamespaces)
-	if err != nil {
-		return nil, err
-	}
-	projected := make(map[string]*auth.Resolver, len(c.ProjectedTokenAudiences))
-	for _, audience := range c.ProjectedTokenAudiences {
-		if projected[audience], err = auth.NewResolver(reviews, audience, c.AllowedServiceAccountNamespaces); err != nil {
-			return nil, err
+// tokenFile reads a kubelet-rotated token file each time it is called.
+func tokenFile(path string) func() (string, error) {
+	return func() (string, error) {
+		token, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("local_api_server.token_file: %w", err)
 		}
+		return strings.TrimSpace(string(token)), nil
 	}
-	return identity.NewVerifier(hop, projected), nil
 }
 
 // upstreamRoots is the bundle destinations are verified against: the file when given, else the
@@ -151,43 +153,111 @@ func openListener(name, address string) (net.Listener, error) {
 
 // serving treats a server shut down on purpose as done and anything else as the failure it is.
 func serving(name string, err error) error {
-	if errors.Is(err, http.ErrServerClosed) {
+	if err == nil || errors.Is(err, http.ErrServerClosed) || errors.Is(err, grpc.ErrServerStopped) {
 		return nil
 	}
 	return fmt.Errorf("%s listener: %w", name, err)
 }
 
-func run(ctx context.Context, c config) error {
-	proxyListener, err := openListener("proxy", c.ListenAddress)
+func loadRuntimeSettings() (*config, *llmingress.Service, error) {
+	_, egressConfigured := os.LookupEnv(configFileEnv)
+	inference, err := llmingress.LoadIfConfigured()
+	if err != nil {
+		return nil, nil, fmt.Errorf("load LLM ingress settings: %w", err)
+	}
+	if !egressConfigured && inference == nil {
+		return nil, nil, fmt.Errorf("either %s or AGENTPLANE_LLM_INGRESS_CONFIG_FILE is required", configFileEnv)
+	}
+	if !egressConfigured {
+		return nil, inference, nil
+	}
+	c, err := loadConfig()
+	if err != nil {
+		return nil, nil, fmt.Errorf("load egress settings: %w", err)
+	}
+	return &c, inference, nil
+}
+
+func run(ctx context.Context, c *config, inference *llmingress.Service) error {
+	if c == nil {
+		if inference == nil {
+			return errors.New("no egress or inference settings loaded")
+		}
+		return serveInferenceOnly(ctx, inference)
+	}
+	if err := migrate.Run(ctx, c.DatabaseURL, historymigrations.Up); err != nil {
+		return err
+	}
+	proxyListener, err := openListener("proxy", c.Forward.ListenAddress)
 	if err != nil {
 		return err
 	}
 	defer proxyListener.Close()
-	agentAPIListener, err := openListener("agent API", c.AgentAPIListenAddress)
+	proxyTLS, err := c.Forward.TLSConfig(peertls.EgressProxyURI)
 	if err != nil {
-		return err
+		return fmt.Errorf("proxy listener TLS configuration: %w", err)
 	}
-	defer agentAPIListener.Close()
+	if proxyTLS != nil {
+		proxyListener = tls.NewListener(proxyListener, proxyTLS)
+	}
 	adminListener, err := openListener("admin", c.AdminListenAddress)
 	if err != nil {
 		return err
 	}
 	defer adminListener.Close()
-	return serve(ctx, c, proxyListener, agentAPIListener, adminListener)
+	return serve(ctx, *c, proxyListener, adminListener, inference)
 }
 
-func serve(ctx context.Context, c config, proxyListener, agentAPIListener, adminListener net.Listener) error {
+func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) error {
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, inference.PolicyService(), identitycache.StandardGrace)
+	if err != nil {
+		return fmt.Errorf("start PolicyService Identity view: %w", err)
+	}
+	defer stopIdentities()
+	return inference.Serve(ctx, policyClient, identities, identities.WaitCurrent, drainTimeout)
+}
+
+func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener, inference *llmingress.Service) error {
 	base, err := kubernetesConfig(c.Kubeconfig)
 	if err != nil {
 		return err
 	}
-	reviews, err := authenticationv1.NewForConfig(base)
+
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
-		return err
+		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
-	verifier, err := workloadIdentity(reviews.TokenReviews(), c)
+	defer stopIdentities()
+	var inferenceListener net.Listener
+	var inferenceServer *http.Server
+	var inferenceGRPCServer *grpc.Server
+	var closeInferenceTransport func()
+	inferenceServed := false
+	defer func() {
+		if inferenceServer != nil && !inferenceServed {
+			shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			_ = inference.Shutdown(shutdownContext, inferenceServer, inferenceGRPCServer)
+		}
+	}()
+	if inference != nil {
+		inferenceListener, err = net.Listen("tcp", inference.ListenAddress())
+		if err != nil {
+			return fmt.Errorf("inference listener: %w", err)
+		}
+		defer inferenceListener.Close()
+		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(policyClient, identities)
+		if err != nil {
+			return err
+		}
+		defer closeInferenceTransport()
+		if err := inference.GateIdentityReadiness(ctx, identities.WaitCurrent); err != nil {
+			return err
+		}
+	}
+	records, err := policyservice.Records(policyClient, c.AllowedServiceAccountNamespaces)
 	if err != nil {
-		return err
+		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
 	}
 	ca, err := tls.LoadX509KeyPair(c.CACert, c.CAKey)
 	if err != nil {
@@ -198,17 +268,19 @@ func serve(ctx context.Context, c config, proxyListener, agentAPIListener, admin
 		return err
 	}
 
-	watchPeriod := time.Duration(c.ResyncSeconds) * time.Second
-	index := policy.NewIndex(reader.StaleAfterCycles * watchPeriod)
+	index := policy.NewIndex()
+	if server := c.LocalAPIServer; server != nil {
+		index.LocalAPIServer = &policy.APIServer{Host: server.Host, Port: server.Port, Token: tokenFile(server.TokenFile)}
+	}
 	watcher, err := informer.New(base, informer.Config{
 		Index: index, RulesNamespace: c.RulesNamespace, CredentialsNamespace: c.CredentialsNamespace,
-		WatchPeriod: watchPeriod,
+		Identities: identities, PolicyService: policyClient,
 	})
 	if err != nil {
 		return err
 	}
 
-	db, err := history.Open(c.DatabaseURL)
+	db, err := database.Open(c.DatabaseURL, "agentplane-egress-decision-history")
 	if err != nil {
 		return err
 	}
@@ -224,66 +296,94 @@ func serve(ctx context.Context, c config, proxyListener, agentAPIListener, admin
 		return err
 	}
 	defer decisions.Close()
+	var postgresCancels *pgcancel.Bus
+	if c.Postgres != nil {
+		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, time.Duration(c.Postgres.SetupTimeoutSeconds)*time.Second)
+		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.DatabaseURL, ca.PrivateKey, c.Postgres.CancelCapacity, c.Postgres.CancelWorkers,
+			time.Duration(c.Postgres.CancelTimeoutSeconds)*time.Second)
+		cancelListenerStartup()
+		if err != nil {
+			return err
+		}
+		defer postgresCancels.Close()
+	}
 	changes, err := history.NewChanges(c.DatabaseURL, changesHeartbeat)
 	if err != nil {
 		return err
 	}
 
-	egress, err := proxy.New(proxy.Options{
-		CA: ca, UpstreamRoots: roots, Identity: verifier, Policy: index,
-		Upstream: upstream.NewResolver(c.ExemptNetworks), Record: decisions.Record,
-	})
+	authentication, err := identity.NewAuthenticator(c.Forward, records)
 	if err != nil {
 		return err
 	}
-	agentDocs, err := fs.Sub(docs.Agents, "agents")
+	proxyOptions := proxy.Options{
+		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
+		Upstream: upstream.NewResolver(c.ExemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
+		TLSPassthroughTargets:          c.TLSPassthroughTargets,
+		FeatureGates:                   c.FeatureGates,
+		GitHubAuthorTimeout:            time.Duration(c.GitHubAuthorTimeoutSeconds) * time.Second,
+		GitHubStackPRLookupParallelism: c.GitHubStackPRLookupParallelism,
+		IdleTimeout:                    time.Duration(c.IdleTimeoutSeconds) * time.Second,
+		ReadHeaderTimeout:              time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
+	}
+	if c.Postgres != nil {
+		proxyOptions.PostgresCancels = postgresCancels
+		proxyOptions.PostgresSetupTimeout = time.Duration(c.Postgres.SetupTimeoutSeconds) * time.Second
+		proxyOptions.PostgresDrainGrace = time.Duration(c.Postgres.DrainGraceSeconds) * time.Second
+	}
+	egress, err := proxy.New(proxyOptions)
 	if err != nil {
 		return err
 	}
-
-	// The facade outlives the termination signal so that reads admitted before it finish while draining.
-	facadeContext, stopFacade := context.WithCancel(context.WithoutCancel(ctx))
-	defer stopFacade()
-	agentAPIServer, err := newAgentAPI(facadeContext, agentAPIListener.Addr().String(), verifier, index, agentDocs, docs.OpenAPI)
-	if err != nil {
-		return err
-	}
-	adminServer := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: readHeaderTimeout}
-	adminShutdown, err := mountAdminGRPC(adminServer, c, reviews.TokenReviews(), admin.ServiceOptions{
-		Decisions: store, Changes: changes, HistoryHealth: decisions, Index: index.Freshness, Clock: time.Now,
-	})
+	adminServer, err := newAdminServer(c, admin.ServiceOptions{
+		Decisions: store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
+	}, authentication, index)
 	if err != nil {
 		return err
 	}
 
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { watcher.Run(ctx); return nil })
+	group.Go(func() error { decisions.RunWriteProbes(ctx, store.ProbeWrite); return nil })
 	group.Go(func() error { return serving("proxy", egress.Serve(proxyListener)) })
-	group.Go(func() error { return serving("agent API", agentAPIServer.Serve(agentAPIListener)) })
 	// The admin listener is the readiness probe and readiness gates every Service this Pod backs, so
 	// it starts accepting last: the readiness check answering means the listeners above are serving.
 	group.Go(func() error { return serving("admin", adminServer.Serve(adminListener)) })
+	if inferenceServer != nil {
+		group.Go(func() error { return serving("inference", inferenceServer.ServeTLS(inferenceListener, "", "")) })
+	}
 	group.Go(func() error {
 		<-ctx.Done()
-		return drain(egress, index, agentAPIServer, adminShutdown)
+		return drain(egress, index, adminServer, inference, inferenceServer, inferenceGRPCServer)
 	})
-	return group.Wait()
-}
-
-// shutdowner is a server that stops accepting and lets admitted requests finish until ctx ends.
-type shutdowner interface {
-	Shutdown(ctx context.Context) error
+	err = group.Wait()
+	inferenceServed = true
+	return err
 }
 
 // drain marks the proxy unready, lets admitted requests finish, then stops the other listeners. The
 // admin listener outlives the proxy's drain so the kubelet can see the Pod go unready.
-func drain(egress *proxy.Proxy, index *policy.Index, agentAPIServer, adminServer shutdowner) error {
+func drain(
+	egress *proxy.Proxy,
+	index *policy.Index,
+	adminServer *adminServer,
+	inference *llmingress.Service,
+	inferenceServer *http.Server,
+	inferenceGRPCServer *grpc.Server,
+) error {
 	slog.Info("draining")
-	index.Freshness.MarkDraining()
+	index.Health.MarkDraining()
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()
-	if err := egress.Drain(ctx); err != nil {
+	egressDrained := make(chan error, 1)
+	go func() { egressDrained <- egress.Drain(ctx) }()
+	var inferenceErr error
+	if inferenceServer != nil {
+		inferenceErr = inference.Shutdown(ctx, inferenceServer, inferenceGRPCServer)
+	}
+	if err := <-egressDrained; err != nil {
 		slog.Warn("drain deadline reached; closing remaining connections", "error", err)
 	}
-	return errors.Join(agentAPIServer.Shutdown(ctx), adminServer.Shutdown(ctx))
+	err := adminServer.Shutdown(ctx)
+	return errors.Join(inferenceErr, err)
 }

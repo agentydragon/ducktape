@@ -1,20 +1,13 @@
-import { z } from "zod";
+import { actionArguments } from "../../presentation";
 
-import type { ActionRequestView } from "../../types";
+import type { ActionRequest } from "../../../../../action_service/api/contracts/action_service_pb";
 import type { ActionNotificationParts } from "../types";
 
+import { resourcesDeleteArguments } from "../../schemas/kubernetes_admin/arguments";
 import { kubernetesTarget } from "../../schemas/kubernetes_admin/target";
 
-const resourcesDeleteNotificationArguments = z.strictObject({
-  apiVersion: z.string().min(1),
-  kind: z.string().min(1),
-  name: z.string().min(1),
-  namespace: z.string().min(1).optional(),
-  gracePeriodSeconds: z.int().nonnegative().optional(),
-});
-
-export function resourcesDeleteNotification(request: ActionRequestView): ActionNotificationParts | null {
-  const parsed = resourcesDeleteNotificationArguments.safeParse(request.arguments);
+export function resourcesDeleteNotification(request: ActionRequest): ActionNotificationParts | null {
+  const parsed = resourcesDeleteArguments.safeParse(actionArguments(request));
   if (!parsed.success) return null;
 
   return {

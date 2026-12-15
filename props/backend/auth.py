@@ -18,7 +18,7 @@ This module provides:
 - Credential validation with access level determination
 - Request identity resolution with DB lookup for agent types
 - FastAPI dependency for per-request auth (get_request_identity)
-- Dependency functions for ACL enforcement (require_admin_access, etc.)
+- Dependency functions for critic-run and evaluator-or-admin access
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 from uuid import UUID
 
@@ -39,9 +39,6 @@ from props.db.database import Database
 from props.db.models import AgentRun, AgentType
 
 logger = logging.getLogger(__name__)
-
-
-# --- Role markers (the varying part of each identity) ---
 
 
 @dataclass(frozen=True)
@@ -65,9 +62,6 @@ class AgentRole:
 Role = AdminRole | EvaluatorRole | AgentRole
 
 
-# --- Request identity ---
-
-
 @dataclass(frozen=True)
 class AnonymousIdentity:
     """Unauthenticated request."""
@@ -82,7 +76,7 @@ class AuthenticatedIdentity:
     """
 
     username: str
-    password: str
+    password: str = field(repr=False)
     role: Role
 
 
@@ -111,9 +105,9 @@ def is_admin_or_evaluator(identity: RequestIdentity) -> bool:
     return isinstance(identity, AuthenticatedIdentity) and isinstance(identity.role, (AdminRole, EvaluatorRole))
 
 
-def is_critic_dev_agent(identity: RequestIdentity) -> bool:
-    """Critic_dev agent (optimize or improve) — can push/pull registry and run critics."""
-    return (
+def has_critic_dev_access(identity: RequestIdentity) -> bool:
+    """Can run critics, pull images and push by digest. Tag pushes require admin or evaluator."""
+    return is_admin_or_evaluator(identity) or (
         isinstance(identity, AuthenticatedIdentity)
         and isinstance(identity.role, AgentRole)
         and identity.role.agent_type in _CRITIC_DEV_TYPES
@@ -158,31 +152,37 @@ def validate_postgres_credentials(username: str, password: str, db_config: Datab
     return agent_run_id
 
 
-def parse_credentials(authorization: str | None) -> tuple[str, str] | None:
-    """Parse Bearer or Basic token containing base64-encoded username:password.
-
-    Both schemes carry the same payload (base64 of username:password):
-    - Bearer: used by OpenAI SDK and agent containers
-    - Basic: OCI/crane tooling does not support token auth (Bearer), so we
-      accept Basic for Docker/crane clients (crane push/pull, docker push/pull)
-    """
-    if not authorization:
-        return None
-    if authorization.startswith("Bearer "):
-        token = authorization.removeprefix("Bearer ")
-    elif authorization.startswith("Basic "):
-        token = authorization.removeprefix("Basic ")
-    else:
-        return None
+async def validate_postgres_credentials_async(username: str, password: str, db_config: DatabaseConfig) -> UUID | None:
+    """Validate caller credentials without blocking an async request handler."""
+    agent_run_id = extract_agent_run_id_from_username(username)
 
     try:
-        decoded = base64.b64decode(token).decode("utf-8")
-        if ":" not in decoded:
-            return None
-        username, password = decoded.split(":", 1)
-        return (username, password)
-    except ValueError, UnicodeDecodeError:
-        return None
+        async with await psycopg.AsyncConnection.connect(
+            host=db_config.host,
+            port=db_config.port,
+            dbname=db_config.database,
+            user=username,
+            password=password,
+            connect_timeout=5,
+        ):
+            pass
+    except psycopg.OperationalError as e:
+        logger.warning(f"Postgres auth failed for user {username}: {e}")
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    return agent_run_id
+
+
+def parse_credentials(authorization: str) -> tuple[str, str]:
+    """Decode a supplied Basic or Bearer header. Each service handles missing headers separately."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme in ("Basic", "Bearer"):
+        try:
+            username, password = base64.b64decode(token).decode("utf-8").split(":", 1)
+            return username, password
+        except ValueError:
+            pass  # Invalid base64, UTF-8 or missing separator.
+    raise HTTPException(status_code=401, detail="Invalid authorization format")
 
 
 def get_request_identity(request: Request, admin_db: AdminDb) -> RequestIdentity:
@@ -209,11 +209,7 @@ def get_request_identity(request: Request, admin_db: AdminDb) -> RequestIdentity
             request.session.pop("user", None)
         return AnonymousIdentity()
 
-    parsed = parse_credentials(authorization)
-    if not parsed:
-        raise HTTPException(status_code=401, detail="Invalid authorization format")
-
-    username, password = parsed
+    username, password = parse_credentials(authorization)
     agent_run_id = validate_postgres_credentials(username, password, admin_db.config)
 
     if agent_run_id is None:
@@ -240,24 +236,14 @@ Auth = Annotated[RequestIdentity, Depends(get_request_identity)]
 
 def require_critic_run_access(auth: Auth) -> RequestIdentity:
     """FastAPI dependency requiring critic run access. Raises HTTPException 403 if not allowed."""
-    if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-        raise HTTPException(status_code=403, detail=f"{auth} not allowed to run critics")
+    if not has_critic_dev_access(auth):
+        raise HTTPException(status_code=403, detail="Not allowed to run critics")
     return auth
-
-
-def require_admin_access(auth: Auth) -> None:
-    """FastAPI dependency requiring admin access. Raises HTTPException 403 if not admin."""
-    if isinstance(auth, SessionIdentity):
-        return  # SSO grants admin
-    if not (isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, AdminRole)):
-        raise HTTPException(status_code=403, detail="Admin access required")
 
 
 def require_evaluator_or_admin_access(auth: Auth) -> None:
     """FastAPI dependency allowing admin or evaluator access."""
-    if isinstance(auth, SessionIdentity):
-        return  # SSO grants admin
-    if not (isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, (AdminRole, EvaluatorRole))):
+    if not is_admin_or_evaluator(auth):
         raise HTTPException(status_code=403, detail="Admin or evaluator access required")
 
 

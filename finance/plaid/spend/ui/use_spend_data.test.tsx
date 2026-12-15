@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { deferred } from "../../../../util/frontend/testing/deferred";
 import type { SpendTransactionsView, SpendView } from "./schema";
 import { useSpendData } from "./use_spend_data";
 import type { SpendTab, TransactionPeriodId } from "./types";
@@ -68,19 +69,6 @@ function Probe({ activeTab, transactionPeriodId }: ProbeProps) {
   );
 }
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
-
 function transactionView(periodId: TransactionPeriodId): SpendTransactionsView {
   return {
     generated_at: "2026-01-01T00:00:00Z",
@@ -96,7 +84,7 @@ function transactionView(periodId: TransactionPeriodId): SpendTransactionsView {
       unmatched_charge_count: 0,
       unmatched_charge_minor_units: 0,
     },
-    allowance: null,
+    spending: { status: "unconfigured" },
     rows: [],
   } satisfies SpendTransactionsView;
 }
@@ -109,6 +97,7 @@ function spendView(): SpendView {
   return {
     generated_at: "2026-01-01T00:00:00Z",
     cards: [],
+    spending: { status: "unconfigured" },
   } satisfies SpendView;
 }
 
@@ -176,13 +165,13 @@ it("aborts and ignores transaction data for a period that was replaced", async (
 
   await mount("transactions", "rolling_30d");
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/v1/transactions?period=rolling_30d");
+  expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/v2/transactions?period=rolling_30d");
   const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
 
   await rerender("transactions", "credit_cycle");
   expect(oldSignal?.aborted).toBe(true);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  expect(String(fetchMock.mock.calls[1]?.[0])).toBe("/api/v1/transactions?period=credit_cycle");
+  expect(String(fetchMock.mock.calls[1]?.[0])).toBe("/api/v2/transactions?period=credit_cycle");
 
   await act(async () => {
     oldResponse.resolve(transactionResponse("rolling_30d"));

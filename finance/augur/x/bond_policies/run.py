@@ -29,7 +29,7 @@ from finance.augur.sim.fixed_point import (
     quantity_to_quanta,
     rate_to_ppb,
 )
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME, InterestIncome, Taxable
 from finance.augur.sim.market_path import MarketPath, Series
 from finance.augur.sim.money import USD
@@ -47,7 +47,6 @@ from finance.augur.x.bond_policies.construction import (
 QUANTUM = Decimal("0.01")
 HOUSEHOLD = AgentId("example_household")
 WORLD = AgentId("example_world")
-CHECKING = AccountId("checking")
 BROKERAGE = AccountId("brokerage")
 STRATEGY = SecuritySymbol("EXAMPLE_BOND_STRATEGY")
 INITIAL_WEALTH = Decimal(100_000)
@@ -145,16 +144,13 @@ def execute(
     case: Situation, *, rollout_ids: Sequence[int], capture: Literal["summary", "dense", "forensic"] = "summary"
 ) -> list[Rollout]:
     """Run the monthly batch policy on selected original paths, without reinvestment."""
-    session = ActionSession({id_: compose(case, id_) for id_ in rollout_ids}, HOUSEHOLD, capture=capture)
-    try:
+    with ActionSession({id_: compose(case, id_) for id_ in rollout_ids}, HOUSEHOLD, capture=capture) as session:
         batch = session.start()
         while not isinstance(batch, Finished):
             batch = session.advance(
                 fund_claims(batch, targets={(BROKERAGE, AssetId(STRATEGY)): 1}, cash_account_id=CHECKING)
             )
         return batch.rollouts
-    finally:
-        session.close()
 
 
 class Measurements(Record):

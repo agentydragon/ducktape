@@ -2,7 +2,9 @@
 
 Authorization Code + PKCE against a confidential client. The browser keeps only a signed cookie with identity and
 expiry, never Authentik tokens. `install_login` adds the session, the `/auth` routes and the middleware that sends
-a browser without a session to the login and refuses an API call without one. Authentik's application policy
+a browser without a session to the login and refuses an API call without one.
+`install_login_routes` installs the same flow/session without the global guard for applications
+such as Study Casino that own HTTP and WebSocket admission. Authentik's application policy
 decides who may sign in; `LoginConfig.allowed_subject` narrows that to one `sub` for an app with a single owner.
 
 Other Authentik logins stay out, each held there by something this flow would have to change to admit it:
@@ -16,7 +18,7 @@ Other Authentik logins stay out, each held there by something this flow would ha
 - `haku/console/identity/operator_{auth,login_flow}.py` keeps each pending login in a Postgres row with its own
   binding cookie and `return_to` continuation, requests no PKCE, and trusts the session only after
   `PostgresOperatorIdentityStore` re-resolves the identity on every request.
-- `agentplane/app/{oidc,auth_routes}.py` requests `offline_access` and keeps the login tokens in Postgres-backed
+- `agentplane/app/internal/auth/` requests `offline_access` and keeps the login tokens in Postgres-backed
   sessions, and pins a single audience where `valid_claims` also admits several audiences whose `azp` is this client.
 """
 
@@ -24,7 +26,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Set
+from collections.abc import Callable, Set
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -37,6 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from starlette import status
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import HTTPConnection
 from starlette.responses import Response
 
 # SessionMiddleware imports itsdangerous lazily; Gazelle cannot see the runtime dependency.
@@ -136,7 +139,11 @@ def _sign_in_failed(message: str) -> HTMLResponse:
     return HTMLResponse(f'<main><p>{message}</p><a href="/auth/login">Try again</a></main>', status_code=401)
 
 
-def _login_router(config: LoginConfig) -> APIRouter:
+type SessionStarted = Callable[[Request, Response, LoginSession], None]
+type SessionEnded = Callable[[Request, Response], None]
+
+
+def _login_router(config: LoginConfig, on_login: SessionStarted | None, on_logout: SessionEnded | None) -> APIRouter:
     router = APIRouter(prefix="/auth", tags=["auth"], include_in_schema=False)
 
     def client(request: Request) -> Any:
@@ -166,22 +173,30 @@ def _login_router(config: LoginConfig) -> APIRouter:
 
         request.session.clear()
         # Keep only the identity and expiry; never store Authentik tokens in the browser cookie.
-        request.session["user"] = LoginSession(
+        identity = LoginSession(
             issuer=config.issuer,
             subject=claims["sub"],
             username=claims["preferred_username"],
             expires_at=min(time.time() + config.session_seconds, float(claims["exp"])),
-        ).model_dump()
+        )
+        response = RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if on_login is None:
+            request.session["user"] = identity.model_dump()
+        else:
+            on_login(request, response, identity)
         if config.session_created_log is not None:
             logger.info(config.session_created_log)
-        return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        return response
 
     @router.post("/logout")
     async def logout(request: Request) -> RedirectResponse:
         if request.headers.get("origin") != config.public_base_url:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Logout requires a same-origin request")
         request.session.clear()
-        return RedirectResponse(url="/auth/signed-out", status_code=status.HTTP_303_SEE_OTHER)
+        response = RedirectResponse(url="/auth/signed-out", status_code=status.HTTP_303_SEE_OTHER)
+        if on_logout is not None:
+            on_logout(request, response)
+        return response
 
     @router.get("/signed-out", response_class=HTMLResponse)
     async def signed_out() -> str:
@@ -190,23 +205,23 @@ def _login_router(config: LoginConfig) -> APIRouter:
     return router
 
 
-def current_session_is_valid(request: Request, config: LoginConfig) -> bool:
+def current_session(request: HTTPConnection, config: LoginConfig) -> LoginSession | None:
     payload = request.session.get("user")
     if payload is None:
-        return False
+        return None
     try:
         session = LoginSession.model_validate(payload)
     except ValidationError:
         request.session.clear()
-        return False
+        return None
     if (
         session.issuer != config.issuer
         or (config.allowed_subject is not None and session.subject != config.allowed_subject)
         or session.expires_at <= time.time()
     ):
         request.session.clear()
-        return False
-    return True
+        return None
+    return session
 
 
 class RequireLoginMiddleware(BaseHTTPMiddleware):
@@ -227,7 +242,7 @@ class RequireLoginMiddleware(BaseHTTPMiddleware):
             return JSONResponse({"detail": "Request origin is not allowed"}, status_code=status.HTTP_403_FORBIDDEN)
         if request.url.path in self.config.auth_handled_paths:
             return await call_next(request)
-        if current_session_is_valid(request, self.config):
+        if current_session(request, self.config) is not None:
             return await call_next(request)
         if request.url.path.startswith("/api/") or request.method not in {"GET", "HEAD"}:
             return JSONResponse({"detail": "Not authenticated"}, status_code=status.HTTP_401_UNAUTHORIZED)
@@ -236,10 +251,17 @@ class RequireLoginMiddleware(BaseHTTPMiddleware):
 
 def install_login(app: FastAPI, config: LoginConfig) -> None:
     """Install signed sessions outside the login check and register the login routes."""
-    app.state.oauth = build_oauth(issuer=config.issuer, client_id=config.client_id, client_secret=config.client_secret)
     # Starlette puts the most recently added middleware outermost, so SessionMiddleware goes on after the
     # login check and decodes the cookie first.
     app.add_middleware(RequireLoginMiddleware, config=config)
+    install_login_routes(app, config)
+
+
+def install_login_routes(
+    app: FastAPI, config: LoginConfig, *, on_login: SessionStarted | None = None, on_logout: SessionEnded | None = None
+) -> None:
+    """Install login and signed sessions for an app that owns its per-route guards."""
+    app.state.oauth = build_oauth(issuer=config.issuer, client_id=config.client_id, client_secret=config.client_secret)
     app.add_middleware(
         SessionMiddleware,
         secret_key=config.session_secret.get_secret_value(),
@@ -249,4 +271,4 @@ def install_login(app: FastAPI, config: LoginConfig) -> None:
         https_only=config.https,
         path="/",
     )
-    app.include_router(_login_router(config))
+    app.include_router(_login_router(config, on_login, on_logout))

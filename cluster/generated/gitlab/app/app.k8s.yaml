@@ -1,0 +1,378 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  interval: 24h
+  url: https://charts.gitlab.io
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  chart:
+    spec:
+      chart: gitlab
+      sourceRef:
+        kind: HelmRepository
+        name: gitlab
+        namespace: gitlab
+      version: 10.6.3
+  install:
+    remediation:
+      retries: -1
+  interval: 15m
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-webservice-default
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-webservice-default
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: gitlab-sidekiq-all-in-1-v2
+              spec:
+                progressDeadlineSeconds: 1800
+            target:
+              kind: Deployment
+              name: gitlab-sidekiq-all-in-1-v2
+  timeout: 30m
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    gitlab:
+      gitaly:
+        affinity:
+          podAntiAffinity:
+            topologyKey: kubernetes.io/hostname
+        antiAffinity: hard
+        cgroups:
+          enabled: false
+        nodeSelector:
+          node-role.kubernetes.io/control-plane: ""
+          topology.kubernetes.io/zone: hil-ovh
+        persistence:
+          accessMode: ReadWriteOnce
+          enabled: true
+          size: 50Gi
+          storageClass: piraeus-ssd-local
+        tolerations:
+          - effect: NoSchedule
+            key: node-role.kubernetes.io/control-plane
+            operator: Exists
+      gitlab-exporter:
+        deployment:
+          annotations:
+            goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"gitlab-exporter","controlledValues":"RequestsOnly","controlledResources":["cpu","memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
+            goldilocks.fairwinds.com/vpa-update-mode: initial
+      gitlab-shell:
+        deployment:
+          annotations:
+            goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"gitlab-shell","controlledValues":"RequestsOnly","minAllowed":{"cpu":"23m"},"maxAllowed":{"cpu":"23m"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
+            goldilocks.fairwinds.com/vpa-update-mode: auto
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+            type: RollingUpdate
+        maxReplicas: 1
+        minReplicas: 1
+        resources:
+          requests:
+            cpu: 23m
+      praefect:
+        affinity:
+          podAntiAffinity:
+            topologyKey: kubernetes.io/hostname
+        antiAffinity: hard
+        replicas: 3
+      sidekiq:
+        concurrency: 10
+        deployment:
+          annotations:
+            goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"sidekiq","controlledValues":"RequestsOnly","minAllowed":{"cpu":"25m","memory":"3Gi"},"maxAllowed":{"memory":"4Gi"},"controlledResources":["cpu","memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
+            goldilocks.fairwinds.com/vpa-update-mode: auto
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+            type: RollingUpdate
+        livenessProbe:
+          initialDelaySeconds: 900
+        maxReplicas: 1
+        minReplicas: 1
+      toolbox:
+        backups:
+          cron:
+            concurrencyPolicy: Forbid
+            enabled: true
+            extraArgs: --maximum-backups 30
+            schedule: 17 5 * * *
+            timeZone: Etc/UTC
+          objectStorage:
+            backend: s3
+            config:
+              key: config
+              secret: gitlab-backups-s3cfg
+        extraVolumeMounts: |
+          - name: gitlab-bootstrap
+            mountPath: /opt/gitlab-bootstrap
+            readOnly: true
+          - name: gitlab-token
+            mountPath: /opt/gitlab-token
+            readOnly: true
+        extraVolumes: |
+          - name: gitlab-bootstrap
+            configMap:
+              name: gitlab-bootstrap
+          - name: gitlab-token
+            secret:
+              secretName: gitlab-bootstrap-token
+      webservice:
+        deployment:
+          startupProbe:
+            failureThreshold: 180
+            httpGet:
+              path: /-/liveness
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 5
+          strategy:
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+            type: RollingUpdate
+        maxReplicas: 1
+        minReplicas: 1
+        workerProcesses: 1
+    gitlab-runner:
+      install: false
+    global:
+      appConfig:
+        artifacts:
+          bucket: gitlab-artifacts
+          connection:
+            key: connection
+            secret: gitlab-artifacts-connection
+          enabled: true
+        backups:
+          bucket: gitlab-backups
+          objectStorage:
+            backend: s3
+          tmpBucket: gitlab-backup-tmp
+        initialDefaults:
+          signupEnabled: false
+        lfs:
+          bucket: gitlab-lfs
+          connection:
+            key: connection
+            secret: gitlab-lfs-connection
+          enabled: true
+        object_store:
+          enabled: false
+        omniauth:
+          allowSingleSignOn: false
+          blockAutoCreatedUsers: true
+          enabled: true
+          providers:
+            - key: provider
+              secret: gitlab-oidc
+        packages:
+          bucket: gitlab-packages
+          connection:
+            key: connection
+            secret: gitlab-packages-connection
+          enabled: true
+        uploads:
+          bucket: gitlab-uploads
+          connection:
+            key: connection
+            secret: gitlab-uploads-connection
+          enabled: true
+      gatewayApi:
+        configureCertmanager: false
+        configureEnvoy: false
+        enabled: false
+        installEnvoy: false
+      hosts:
+        domain: allegedly.works
+        gitlab:
+          name: gitlab.allegedly.works
+        registry:
+          name: registry-gitlab.allegedly.works
+        ssh: gitlab.allegedly.works
+      ingress:
+        configureCertmanager: false
+        enabled: false
+      initialRootPassword:
+        key: password
+        secret: gitlab-root-password
+      kas:
+        enabled: false
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      praefect:
+        dbSecret:
+          key: password
+          secret: praefect-db-credentials
+        enabled: true
+        psql:
+          dbName: praefect
+          host: gitlab-db-rw.gitlab.svc
+          port: 5432
+          sslMode: disable
+          user: praefect
+        replaceInternalGitaly: true
+        virtualStorages:
+          - defaultReplicationFactor: 3
+            gitalyReplicas: 3
+            name: default
+      psql:
+        database: gitlabhq_production
+        host: gitlab-db-rw.gitlab.svc
+        password:
+          key: password
+          secret: gitlab-db-app
+        port: 5432
+        username: gitlabhq_production
+      redis:
+        auth:
+          enabled: false
+        host: gitlab-valkey-master.gitlab.svc
+        port: 6379
+      registry:
+        bucket: gitlab-registry
+      shell:
+        port: 2223
+    installCertmanager: false
+    prometheus:
+      install: false
+    registry:
+      deployment:
+        annotations:
+          goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"registry","controlledValues":"RequestsOnly","minAllowed":{"cpu":"50m","memory":"96Mi"},"maxAllowed":{"cpu":"50m","memory":"128Mi"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
+          goldilocks.fairwinds.com/vpa-update-mode: auto
+        strategy:
+          rollingUpdate:
+            maxSurge: 1
+            maxUnavailable: 0
+          type: RollingUpdate
+      hpa:
+        maxReplicas: 1
+        minReplicas: 1
+      storage:
+        key: config
+        secret: gitlab-registry-connection
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app: registry
+              release: gitlab
+          matchLabelKeys:
+            - pod-template-hash
+          maxSkew: 1
+          nodeTaintsPolicy: Honor
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  hostnames:
+    - gitlab.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+  rules:
+    - backendRefs:
+        - name: gitlab-webservice-default
+          port: 8181
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+      timeouts:
+        backendRequest: 900s
+        request: 900s
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gitlab-registry
+  namespace: gitlab
+spec:
+  hostnames:
+    - registry-gitlab.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+  rules:
+    - backendRefs:
+        - name: gitlab-registry
+          port: 5000
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+      timeouts:
+        backendRequest: 900s
+        request: 900s
+---
+apiVersion: cilium.io/v2
+kind: CiliumEnvoyConfig
+metadata:
+  annotations:
+    cec.cilium.io/use-original-source-address: "false"
+  name: gitlab-gitlab-shell
+  namespace: gitlab
+spec:
+  backendServices:
+    - name: gitlab-gitlab-shell
+      namespace: gitlab
+      number:
+        - "2223"
+  nodeSelector:
+    matchLabels:
+      topology.kubernetes.io/region: hil
+  resources:
+    - "@type": type.googleapis.com/envoy.config.listener.v3.Listener
+      address:
+        socketAddress:
+          address: 0.0.0.0
+          portValue: 2223
+      filterChains:
+        - filters:
+            - name: envoy.filters.network.tcp_proxy
+              typedConfig:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy
+                cluster: gitlab:gitlab-gitlab-shell:2223
+                idleTimeout: 3600s
+                statPrefix: gitlab-gitlab-shell
+      name: gitlab-gitlab-shell
+    - "@type": type.googleapis.com/envoy.config.cluster.v3.Cluster
+      edsClusterConfig:
+        serviceName: gitlab/gitlab-gitlab-shell:2223
+      name: gitlab:gitlab-gitlab-shell:2223
+      outlierDetection:
+        splitExternalLocalOriginErrors: true
+      type: EDS

@@ -1,0 +1,16 @@
+logical_modules:
+  static/app:
+    helpers:
+      source_matches:
+        - match: |-
+            function generateUniqueId() {
+              return idGenerator.nextUniqueId();
+            }
+          bindings: [generateUniqueId]
+    registry:
+      members:
+        - { name: idGenerator, selector: { binding: { name: gen } } }
+import_order:
+  static/app: [registry, helpers]
+unassigned_mode:
+  static/app: { kind: catchall_file }

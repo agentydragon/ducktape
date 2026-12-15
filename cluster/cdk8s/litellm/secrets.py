@@ -7,6 +7,7 @@ Hand-written beside the generated output: `litellm-master-key.sops.yaml` and
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart
@@ -17,18 +18,36 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetTemplateEngineVersion,
 )
 
+from cluster.cdk8s import external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.flux import kustomize_kustomization
-from cluster.cdk8s.generation import write_charts, write_yaml
+from cluster.cdk8s.flux import write_kustomization
+from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.litellm.endpoint import NAMESPACE
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
+from cluster.cdk8s.secret_ref import SecretRef
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/secrets"
 _NAME = "litellm-secrets"
-_NAMESPACE = "litellm"
-_EXTERNAL_CREDS_STORE = "kubernetes-external-creds-secret-store"
+ANTHROPIC_API_KEY = SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
 _SOPS_FILES = ("litellm-master-key.sops.yaml", "litellm-salt-key.sops.yaml", "rugged-local-llm-bearer-token.sops.yaml")
 _TANA_REFRESH_TOKEN = "tana-firebase-refresh-token"
+# ESO template for LiteLLM's EXPORTERS: the Langfuse OTLP exporter, owned by `langfuse_otel` so
+# LITELLM_OTEL_LANGFUSE_SPAN_SCOPE applies to it (cluster/cdk8s/litellm/docs/langfuse_tracing.md).
+# The Go template uses a raw-string printf argument so the JSON needs no escaped quotes.
+LANGFUSE_EXPORTERS_TEMPLATE = json.dumps(
+    [
+        {
+            "kind": "otlp_http",
+            "endpoint": "http://langfuse-web.langfuse.svc.cluster.local:3000/api/public/otel",
+            "headers": (
+                "Authorization=Basic {{ printf `%s:%s` .public_key .secret_key | b64enc }},"
+                "x-langfuse-ingestion-version=4"
+            ),
+            "owner": "langfuse_otel",
+        }
+    ]
+)
 
 
 def _external_secret(
@@ -46,7 +65,7 @@ def _external_secret(
     return ExternalSecret(
         chart,
         id,
-        metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE, annotations=annotations),
+        metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE, annotations=annotations),
         refresh_interval="1h",
         secret_store_ref=SecretStoreRef.cluster(store),
         data=[remote_data(source, source_property, secret_key=secret_key)],
@@ -61,8 +80,8 @@ def _chart(app: App) -> Chart:
     # source-side RoleBindings in external-creds, and for the Tana copy below.
     reader = ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name="external-creds-reader", namespace=_NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
         automount_token=False,
     )
     langfuse_store = single_secret_store(
@@ -71,15 +90,14 @@ def _chart(app: App) -> Chart:
         reader=reader,
         source_namespace="langfuse",
         source_secret="langfuse-secrets",
-        consumer_namespace=_NAMESPACE,
     )
     ExternalSecret(
         chart,
         "langfuse-otel-config",
         metadata=ApiObjectMetadata(
             name="litellm-langfuse-otel-config",
-            namespace=_NAMESPACE,
-            annotations={"description": "Langfuse OTLP endpoint and headers for LiteLLM."},
+            namespace=NAMESPACE,
+            annotations={"description": "LiteLLM EXPORTERS entry for the Langfuse OTLP endpoint."},
         ),
         refresh_interval="1h",
         secret_store_ref=SecretStoreRef.cluster(langfuse_store),
@@ -90,31 +108,23 @@ def _chart(app: App) -> Chart:
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         template=ExternalSecretSpecTargetTemplate(
             engine_version=ExternalSecretSpecTargetTemplateEngineVersion.V2,
-            data={
-                "OTEL_EXPORTER_OTLP_ENDPOINT": "http://langfuse-web.langfuse.svc.cluster.local:3000/api/public/otel",
-                "OTEL_EXPORTER_OTLP_HEADERS": (
-                    'Authorization=Basic {{ printf "%s:%s" .public_key .secret_key | b64enc }},'
-                    "x-langfuse-ingestion-version=4"
-                ),
-            },
+            data={"EXPORTERS": LANGFUSE_EXPORTERS_TEMPLATE},
         ),
     )
-    # Anthropic API key for LiteLLM's anthropic-api/ant-messages/* exposed models. Its dedicated
-    # SecretStore can read only ducktape-flux/llm-anthropic-haku.
+    # The shared store uses this namespace's reader to fetch the Anthropic key.
     _external_secret(
         chart,
         "anthropic",
-        name="litellm-anthropic-key",
-        target="litellm-anthropic-key",
-        store=_EXTERNAL_CREDS_STORE,
-        secret_key="api-key",
+        name=ANTHROPIC_API_KEY.secret.name,
+        target=ANTHROPIC_API_KEY.secret.name,
+        store=external_creds.STORE_NAME,
+        secret_key=ANTHROPIC_API_KEY.key,
         source="llm-anthropic-haku",
         source_property="api-key",
     )
     # Mirrors the CLIProxyAPI client key (SSOT: cli-proxy-api/cli-proxy-api-client-key) into the
     # litellm namespace so the main LiteLLM proxy can authenticate the codex-* upstream models
-    # via CLIPROXY_CLIENT_KEY. ESO mirror -- we do not widen the declarative reflector
-    # annotations on the source Secret.
+    # via CLIPROXY_CLIENT_KEY.
     _external_secret(
         chart,
         "cliproxy",
@@ -132,6 +142,7 @@ def _chart(app: App) -> Chart:
         },
     )
     for provider, env, source in (
+        ("openai", "OPENAI_API_KEY", "llm-openai"),
         ("groq", "GROQ_API_KEY", "llm-groq"),
         ("gemini", "GEMINI_API_KEY", "llm-gemini"),
         # The canonical Mistral credential lives in ducktape-flux.
@@ -142,7 +153,7 @@ def _chart(app: App) -> Chart:
             provider,
             name=f"litellm-{provider}-key",
             target=f"litellm-{provider}-key",
-            store=_EXTERNAL_CREDS_STORE,
+            store=external_creds.STORE_NAME,
             secret_key=env,
             source=source,
             source_property="api-key",
@@ -152,7 +163,7 @@ def _chart(app: App) -> Chart:
     ExternalSecret(
         chart,
         "tana",
-        metadata=ApiObjectMetadata(name=_TANA_REFRESH_TOKEN, namespace=_NAMESPACE),
+        metadata=ApiObjectMetadata(name=_TANA_REFRESH_TOKEN, namespace=NAMESPACE),
         refresh_interval="10m",
         secret_store_ref=SecretStoreRef.cluster(
             single_secret_store(
@@ -161,7 +172,6 @@ def _chart(app: App) -> Chart:
                 reader=reader,
                 source_namespace="tana-mcp",
                 source_secret=_TANA_REFRESH_TOKEN,
-                consumer_namespace=_NAMESPACE,
             )
         ),
         data=[remote_data(_TANA_REFRESH_TOKEN, "refresh_token")],
@@ -171,7 +181,4 @@ def _chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
-    write_yaml(
-        root / OUTPUT_DIR / "kustomization.yaml",
-        kustomize_kustomization(resources=[*_SOPS_FILES, write_charts(root, OUTPUT_DIR, _chart)]),
-    )
+    write_kustomization(root / OUTPUT_DIR, resources=[*_SOPS_FILES, write_charts(root, OUTPUT_DIR, _chart)])

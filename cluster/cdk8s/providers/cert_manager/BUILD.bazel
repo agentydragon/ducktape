@@ -15,7 +15,7 @@ cdk8s_import(
     jsii_module_path = "io/cert-manager",
     module_name = "cert_manager_crds",
     module_path = "io/cert_manager",
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = ["//cluster/cdk8s:deployment_consumers"],
 )
 
 cdk8s_import(
@@ -24,7 +24,7 @@ cdk8s_import(
     jsii_module_path = "io/cert-manager/trust",
     module_name = "trust_manager_crds",
     module_path = "io/cert_manager/trust",
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = ["//cluster/cdk8s:deployment_consumers"],
 )
 
 cdk8s_import(
@@ -33,7 +33,7 @@ cdk8s_import(
     jsii_module_path = "io/cert-manager",
     module_name = "cert_manager_clusterissuer_crds",
     module_path = "io/cert_manager",
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = ["//cluster/cdk8s:deployment_consumers"],
 )
 
 cdk8s_import(
@@ -46,34 +46,8 @@ cdk8s_import(
 )
 
 py_library(
-    name = "cert_manager_certificate",
+    name = "certificate_private_key",
     srcs = ["certificate.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":certificate",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "cluster_issuer",
-    srcs = ["cluster_issuer.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":clusterissuer",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "cert_manager_bundle",
-    srcs = ["bundle.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":bundle",
-        "@pypi//cdk8s",
-        "@pypi//constructs",
-    ],
+    visibility = ["//cluster/cdk8s:deployment_consumers"],
+    deps = [":certificate"],
 )

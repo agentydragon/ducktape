@@ -2,17 +2,16 @@
 #
 # To apply: sudo nixos-rebuild switch --flake ~/code/ducktape#iguana
 {
-  config,
-  pkgs,
-  lib,
   ducktapePackages,
   ...
 }:
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
+    ../modules/karere.nix
     ../modules/kubeconfig.nix
     ../modules/talosconfig.nix
   ];
@@ -23,6 +22,8 @@
     enable = true;
     host = "iguana";
   };
+
+  ducktape.atlasInference.machine = "iguana";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/iguana-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/iguana-github.sops.key;
@@ -41,11 +42,7 @@
   # shared dual-recipient write token the cluster write-proxy checks.
   ducktape.activitywatch.sync = {
     enable = true;
-    dest = {
-      url = "https://activitywatch-write.allegedly.works";
-      device = "iguana";
-      tokenSopsFile = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
-    };
+    dest.device = "iguana";
   };
 
   home.stateVersion = "24.11";

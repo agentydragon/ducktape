@@ -1,6 +1,6 @@
 """The cluster's shared Gateway API `Gateway` -- every generated `HttpRoute` in this
 repo attaches to it -- with its `gateway-system` Namespace, the plaintext listener's
-redirect to HTTPS, and the directory's Flux Kustomization.
+redirect to HTTPS.
 """
 
 from __future__ import annotations
@@ -8,8 +8,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s_plus_34 import k8s
 from constructs import Construct
 from gateway_api_crds.io.k8s.networking.gateway import (
+    HttpRoute,
+    HttpRouteSpec,
     HttpRouteSpecParentRefs,
     HttpRouteSpecRules,
     HttpRouteSpecRulesBackendRefs,
@@ -20,6 +23,8 @@ from gateway_api_crds.io.k8s.networking.gateway import (
     HttpRouteSpecRulesTimeouts,
 )
 from gateway_api_gateway_crds.io.k8s.networking.gateway import (
+    Gateway,
+    GatewaySpec,
     GatewaySpecListenersAllowedRoutes,
     GatewaySpecListenersAllowedRoutesNamespaces,
     GatewaySpecListenersAllowedRoutesNamespacesFrom,
@@ -27,11 +32,9 @@ from gateway_api_gateway_crds.io.k8s.networking.gateway import (
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.providers.gateway_api.gateway import Gateway
-from cluster.cdk8s.providers.gateway_api.http_route import HttpRoute, RouteFilter, RouteMatch
+from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMatch
 from cluster.cdk8s.providers.gateway_api.listener import Listener, ListenerTls
 from cluster.cdk8s.service_ref import HostNetworkServiceRef, ServiceRef
 from cluster.scripts import nebula_mesh
@@ -90,33 +93,77 @@ def https_route(
         scope,
         id,
         metadata=metadata,
-        parent_refs=[cluster_gateway_parent_ref(section_name=listener)],
-        hostnames=hostnames,
-        rules=[
-            HttpRouteSpecRules(
-                matches=matches or None,
-                filters=filters or None,
-                backend_refs=[HttpRouteSpecRulesBackendRefs(name=backend.name, port=backend.port.number)],
-                timeouts=HttpRouteSpecRulesTimeouts(request=timeout, backend_request=timeout) if timeout else None,
-            )
-        ],
+        spec=HttpRouteSpec(
+            parent_refs=[cluster_gateway_parent_ref(section_name=listener)],
+            hostnames=hostnames,
+            rules=[
+                HttpRouteSpecRules(
+                    matches=matches or None,
+                    filters=filters or None,
+                    backend_refs=[HttpRouteSpecRulesBackendRefs(name=backend.name, port=backend.port.number)],
+                    timeouts=HttpRouteSpecRulesTimeouts(request=timeout, backend_request=timeout) if timeout else None,
+                )
+            ],
+        ),
+    )
+
+
+def add_agent_gateway_admission(scope: Construct) -> None:
+    """Keep Gateway API writes in agent sandboxes off the shared public gateway."""
+    name = "restrict-agent-gateway-routes"
+    k8s.KubeValidatingAdmissionPolicy(
+        scope,
+        "agent-gateway-admission",
+        metadata=k8s.ObjectMeta(name=name),
+        spec=k8s.ValidatingAdmissionPolicySpec(
+            failure_policy="Fail",
+            match_constraints=k8s.MatchResources(
+                resource_rules=[
+                    k8s.NamedRuleWithOperations(
+                        api_groups=["gateway.networking.k8s.io"],
+                        api_versions=["*"],
+                        operations=["CREATE", "UPDATE"],
+                        resources=["gateways", "grpcroutes", "httproutes", "tcproutes", "tlsroutes", "udproutes"],
+                        scope="Namespaced",
+                    )
+                ]
+            ),
+            match_conditions=[
+                k8s.MatchCondition(
+                    name="agent-sandbox", expression="request.namespace in ['claude-sandbox', 'haku-sandbox']"
+                )
+            ],
+            validations=[
+                k8s.Validation(
+                    expression="false",
+                    message=(
+                        "Gateway API routes and Gateways may not be written in agent sandbox namespaces. "
+                        "Public ingress is operator-owned through the Authentik proxy."
+                    ),
+                )
+            ],
+        ),
+    )
+    k8s.KubeValidatingAdmissionPolicyBinding(
+        scope,
+        "agent-gateway-admission-binding",
+        metadata=k8s.ObjectMeta(name=name),
+        spec=k8s.ValidatingAdmissionPolicyBindingSpec(policy_name=name, validation_actions=["Deny"]),
     )
 
 
 def chart(app: App, mesh: nebula_mesh.Mesh) -> Chart:
     chart = Chart(app, "gateway-system", disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=_NAMESPACE, vpa=Vpa.RECOMMEND)
-    public_gateway_ips = sorted(
-        ip for host in mesh.public_kubernetes_nodes().values() if (ip := host.public_ip) is not None
-    )
+    add_agent_gateway_admission(chart)
+    public_gateway_ips = nebula_mesh.public_dns_targets(mesh.public_kubernetes_nodes())
     if not public_gateway_ips:
         raise ValueError("cluster Gateway needs at least one public node for ExternalDNS")
     # Every listener admits routes from all namespaces. Per-listener Selector restriction is
     # avoided because Cilium bug #42159 makes listener-scoped allowedRoutes config bleed
-    # across listeners (see cluster/docs/plan.md). The fence against agents publishing
-    # public routes that bypass Authentik is instead the Kyverno ClusterPolicy
-    # `restrict-agent-gateway-routes`, which denies route creation in the agent sandbox
-    # namespaces.
+    # across listeners (see cluster/k8s/TODO.md). The fence against agents publishing
+    # public routes that bypass Authentik is the `restrict-agent-gateway-routes`
+    # admission policy, which denies Gateway API writes in the agent sandbox namespaces.
     all_namespaces = GatewaySpecListenersAllowedRoutes(
         namespaces=GatewaySpecListenersAllowedRoutesNamespaces(
             from_=GatewaySpecListenersAllowedRoutesNamespacesFrom.ALL
@@ -134,57 +181,55 @@ def chart(app: App, mesh: nebula_mesh.Mesh) -> Chart:
                 "external-dns.kubernetes.io/target": ",".join(public_gateway_ips),
             },
         ),
-        gateway_class_name=GATEWAY_CLASS,
-        listeners=[
-            Listener.https(
-                name=HTTPS_LISTENER,
-                hostname="*.allegedly.works",
-                port=443,
-                tls=ListenerTls.terminate("wildcard-allegedly-works-tls"),
-                allowed_routes=all_namespaces,
-            ),
-            Listener.https(
-                name="https-apex",
-                hostname="allegedly.works",
-                port=443,
-                tls=ListenerTls.terminate("apex-allegedly-works-tls"),
-                allowed_routes=all_namespaces,
-            ),
-            # The homepage's own domains; each pair of listeners shares one certificate.
-            *(
+        spec=GatewaySpec(
+            gateway_class_name=GATEWAY_CLASS,
+            listeners=[
                 Listener.https(
-                    name=f"https-{hostname.replace('.', '-')}",
-                    hostname=hostname,
+                    name=HTTPS_LISTENER,
+                    hostname="*.allegedly.works",
                     port=443,
-                    tls=ListenerTls.terminate(f"{domain.replace('.', '-')}-tls"),
+                    tls=ListenerTls.terminate("wildcard-allegedly-works-tls"),
                     allowed_routes=all_namespaces,
-                )
-                for domain in ("agentydragon.com", "adgn.link")
-                for hostname in (domain, f"www.{domain}")
-            ),
-            Listener.http(name=_HTTP_LISTENER, port=80, allowed_routes=all_namespaces),
-        ],
+                ),
+                Listener.https(
+                    name="https-apex",
+                    hostname="allegedly.works",
+                    port=443,
+                    tls=ListenerTls.terminate("apex-allegedly-works-tls"),
+                    allowed_routes=all_namespaces,
+                ),
+                # The homepage's own domains; each pair of listeners shares one certificate.
+                *(
+                    Listener.https(
+                        name=f"https-{hostname.replace('.', '-')}",
+                        hostname=hostname,
+                        port=443,
+                        tls=ListenerTls.terminate(f"{domain.replace('.', '-')}-tls"),
+                        allowed_routes=all_namespaces,
+                    )
+                    for domain in ("agentydragon.com", "adgn.link")
+                    for hostname in (domain, f"www.{domain}")
+                ),
+                Listener.http(name=_HTTP_LISTENER, port=80, allowed_routes=all_namespaces),
+            ],
+        ),
     )
     HttpRoute(
         chart,
         "http-redirect",
         metadata=ApiObjectMetadata(name="http-to-https-redirect", namespace=_NAMESPACE),
-        parent_refs=[HttpRouteSpecParentRefs(name=_NAME, section_name=_HTTP_LISTENER)],
-        rules=[
-            HttpRouteSpecRules(
-                filters=[
-                    RouteFilter.request_redirect(
-                        scheme=HttpRouteSpecRulesFiltersRequestRedirectScheme.HTTPS,
-                        status_code=HttpRouteSpecRulesFiltersRequestRedirectStatusCode.VALUE_301,
-                    )
-                ]
-            )
-        ],
+        spec=HttpRouteSpec(
+            parent_refs=[HttpRouteSpecParentRefs(name=_NAME, section_name=_HTTP_LISTENER)],
+            rules=[
+                HttpRouteSpecRules(
+                    filters=[
+                        RouteFilter.request_redirect(
+                            scheme=HttpRouteSpecRulesFiltersRequestRedirectScheme.HTTPS,
+                            status_code=HttpRouteSpecRulesFiltersRequestRedirectStatusCode.VALUE_301,
+                        )
+                    ]
+                )
+            ],
+        ),
     )
     return chart
-
-
-def gateway(chart: Chart, directory: RenderedDirectory, kyverno: Kustomization) -> Kustomization:
-    return flux_kustomization(
-        chart, "gateway", directory, timeout="5m", depends_on=flux_kustomization_depends_on_many(kyverno)
-    )

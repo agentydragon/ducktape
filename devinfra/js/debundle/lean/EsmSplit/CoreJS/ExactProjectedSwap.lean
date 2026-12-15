@@ -1,0 +1,1461 @@
+module
+
+public import EsmSplit.CoreJS.CaughtAllocation
+public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.ConstantCallSwap
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.IndepSwap
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.StringAppendSwap
+
+public section
+
+/-! Exact adjacent exchanges of primitive and function initializers. Prefix
+projection can prove that a linked read has the same bounded behavior as a
+closed expression. No projection or swap evaluates a retained operation. -/
+
+namespace CoreJS.ExactProjectedSwap
+
+open LinkedBehavior
+
+abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
+  ∀ w display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
+
+private structure Closed (expr : Expr) where
+  value : Val
+  result : ∀ (w : World) fuel env,
+    (evalExpr (W := w) fuel env expr = outOfFuel) ∨
+      evalExpr (W := w) fuel env expr = pure value
+
+private def checkClosed : (expr : Expr) → Option (Closed expr)
+  | .undef => some ⟨.undef, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .null => some ⟨.null, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .host h => some ⟨.host h, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .bool b => some ⟨.bool b, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .num n => some ⟨.num n, fun _ f _ => by cases f; exact .inl rfl; exact .inr rfl⟩
+  | .str s => some ⟨.str s, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
+  | .binary op x y => do
+    guard op.numberArithmetic
+    let a ← checkClosed x
+    let b ← checkClosed y
+    match convert : objectAddition op a.value b.value, opResult : binop op a.value b.value with
+    | false, .ok (.num v) =>
+      return ⟨.num v, by
+        intro w fuel env
+        cases fuel with
+        | zero => exact .inl rfl
+        | succ fuel =>
+          rw [evalExpr]
+          rcases a.result w fuel env with exhausted | value
+          · rw [exhausted]; exact .inl rfl
+          rw [value, pure_bind]
+          rcases b.result w fuel env with exhausted | value
+          · rw [exhausted]; exact .inl rfl
+          rw [value, pure_bind, applyBinary, convert, if_neg (by decide), binop_numericResult opResult w.hostObject]
+          exact .inr rfl⟩
+    | _, _ => none
+  -- A projected own read `.seq .undef literal`.
+  | .seq x y => do
+    let a ← checkClosed x
+    let b ← checkClosed y
+    return ⟨b.value, by
+      intro w fuel env
+      cases fuel with
+      | zero => exact .inl rfl
+      | succ fuel =>
+        rw [evalExpr]
+        rcases a.result w fuel env with exhausted | value
+        · rw [exhausted]; exact .inl rfl
+        rw [value, pure_bind]
+        exact b.result w fuel env⟩
+  | _ => none
+
+private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
+    {env : Env} {kind : DeclKind} {name : Name} {cell : Addr}
+    (linked : env.vars.lookup name = some cell) (fuel id : Nat) :
+    ((runUnit (W := w) fuel env id (.decl kind name expr)) = outOfFuel) ∨
+      ∀ s : State w, (kind = .var → Writable s cell) →
+        runUnit fuel env id (.decl kind name expr) s =
+          .ok .normal { s.assign cell closed.value with region := 0 } := by
+  cases fuel with
+  | zero => exact .inl rfl
+  | succ fuel =>
+    rcases closed.result w fuel env with exhausted | value
+    · left
+      funext s
+      cases kind <;> simp only [runUnit, inRegion, execStmt, exhausted, M.bind_apply] <;> rfl
+    · right
+      intro s writable
+      cases kind with
+      | let_
+      | «const» =>
+        simp only [runUnit, inRegion, execStmt, value, pure_bind, initVar, linked]
+        rfl
+      | var =>
+        obtain ⟨old, found⟩ := writable rfl
+        have active : ({ s with region := id + 1 } : State w).cellAt cell =
+            some { value := some old, mutable := true } := found
+        simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
+          M.bind_apply, getState, active]
+        rfl
+
+private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
+    (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
+  apply Array.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    simp [Array.getElem?_modify, found, same]
+  · simp [Array.getElem?_modify, h]
+
+private theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
+    (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
+    s.assign a value = s := by
+  obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found
+  let updateBinding : Binding → Binding := fun b => { b with value := some value }
+  have rowSame : row.modify a.index updateBinding = row :=
+    arrayModifyAt_eq_self cellFound (f := updateBinding) same
+  have cellsSame := arrayModifyAt_eq_self rowFound
+    (f := fun cells => cells.modify a.index updateBinding) rowSame
+  dsimp [updateBinding] at cellsSame
+  cases s
+  simp only [State.assign, cellsSame]
+
+/-- An initialized mutable `var` declaration whose initializer is `undefined`
+is a state identity. This lets the schedule checker move this precise
+initializer across a framed call, including calls that throw. -/
+private theorem runVarUndefined {w : World} {id : Nat} {name : Name} {env : Env}
+    {cell : Addr} {s : State w} (linked : env.vars.lookup name = some cell)
+    (initialized : s.cellAt cell = some ⟨some .undef, true⟩) (root : s.region = 0)
+    (fuel : Nat) :
+    runUnit fuel env id (.decl .var name .undef) s =
+      if fuel < 2 then .fuel else .ok .normal s := by
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    cases fuel with
+    | zero => rfl
+    | succ fuel =>
+      have active : ({ s with region := id + 1 } : State w).cellAt cell =
+          some ⟨some .undef, true⟩ := by simpa [State.cellAt] using initialized
+      have unchanged :
+          ({ s with region := id + 1 } : State w).assign cell .undef =
+            { s with region := id + 1 } :=
+        assign_same active (by rfl)
+      have value : evalExpr (W := w) (fuel + 1) env .undef = (pure .undef : M w Val) :=
+        by cases fuel <;> rfl
+      simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
+        M.bind_apply, getState, active, setCell]
+      change Res.ok (W := w) Flow.normal
+        ({ ({ s with region := id + 1 } : State w).assign cell .undef with region := 0 }) =
+        Res.ok (W := w) Flow.normal s
+      rw [unchanged]
+      have rootState : ({ s with region := 0 } : State w) = s := by
+        cases s
+        simp_all
+      exact congrArg (Res.ok Flow.normal) rootState
+
+private theorem runCallInitializerSmallFuel {w : World} {fuel : Nat} {env : Env}
+    {id : Nat} {kind : DeclKind} {name : Name} {callee : Expr} {args : List Expr}
+    (small : fuel < 2) (s : State w) :
+    runUnit fuel env id (.decl kind name (.call callee args)) s = .fuel := by
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    cases fuel with
+    | zero => cases kind <;>
+        simp [runUnit, inRegion, execStmt, evalExpr, M.bind_apply, modifyState, outOfFuel]
+    | succ fuel => omega
+
+private theorem swapFuelUnits {w : World} {fuel : Nat} {pivot call : LinkedUnit}
+    {tail : List LinkedUnit} {s : State w}
+    (pivotFuel : unitStep fuel pivot s = .fuel) (callFuel : unitStep fuel call s = .fuel) :
+    runUnits fuel (pivot :: call :: tail) s = runUnits fuel (call :: pivot :: tail) s := by
+  simp only [runUnits_cons_apply, pivotFuel, callFuel]
+
+private theorem runUnits_rootRegion {w : World} {fuel : Nat} {units : List LinkedUnit}
+    {s t : State w} (root : s.region = 0) (run : runUnits fuel units s = .ok () t) :
+    t.region = 0 := by
+  induction units generalizing s with
+  | nil => cases run; exact root
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, middle, step, rest⟩ := bind_ok run
+    have middleRoot : middle.region = 0 := by
+      simpa using congrArg State.region (runUnit_region_zero step)
+    exact ih middleRoot rest
+
+private theorem isolatedUnits_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
+    {fuel : Nat} {units : List LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
+    (safe : ∀ u ∈ units, IsolatedUnit q u) (access : Access [] (Outside q) s)
+    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
+    (run : runUnits fuel units s = .ok () t) :
+    Access [] (Outside q) t ∧ t.cellAt cell = some binding := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact ⟨access, initialized⟩
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, middle, step, rest⟩ := bind_ok run
+    have kept := isolated_rows nonzero (safe (id, stmt, env) List.mem_cons_self) access step
+    have cellSame : middle.cellAt cell = s.cellAt cell := by
+      simp only [State.cellAt, cellRegion, kept.2.2]
+    exact ih (fun u hu => safe u (List.mem_cons_of_mem _ hu)) kept.1
+      (cellSame.trans initialized) rest
+
+private theorem isolatedUnit_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
+    {fuel : Nat} {unit : LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
+    (safe : IsolatedUnit q unit) (access : Access [] (Outside q) s)
+    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
+    {flow : Flow} (run : runUnit fuel unit.env unit.id unit.stmt s = .ok flow t) :
+    t.cellAt cell = some binding := by
+  have kept := isolated_rows nonzero safe access run
+  have cellSame : t.cellAt cell = s.cellAt cell := by
+    simp only [State.cellAt, cellRegion, kept.2.2]
+  exact cellSame.trans initialized
+
+/-- Equal runs for a specific local exchange: a linked `var x = undefined`
+binding that still contains its link-time `undefined` moves across one direct
+call initializer. The checked frame excludes `x` from the call and every
+earlier unit, including objects that can reenter through callbacks. Thus the
+call may have arbitrary host effects or throw; on success its actual suffix is
+unchanged. Non-idempotent initializers are deliberately outside this rule. -/
+theorem swapVarUndefinedAcrossCall {ready : State World.probe} {pre : List LinkedUnit}
+    {id : Nat} {name : Name} {env : Env} {cell : Addr}
+    {callId : Nat} {callKind : DeclKind} {callName : Name} {callEnv : Env}
+    {callee : Expr} {args : List Expr}
+    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
+    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+    (safe : ∀ u ∈ pre ++ [(callId, .decl callKind callName (.call callee args), callEnv)],
+      IsolatedUnit (id + 1) u) :
+    EqualRuns ready
+      (pre ++ [(id, .decl .var name .undef, env), (callId, .decl callKind callName (.call callee args), callEnv)])
+      (pre ++ [(callId, .decl callKind callName (.call callee args), callEnv),
+        (id, .decl .var name .undef, env)]) := by
+  intro w display fuel
+  let start := linkState w display ready
+  have startAccess : Access [] (Outside (id + 1)) start :=
+    CoreJS.LinkedBehavior.Access.linkState access
+  have startCell : start.cellAt cell = some ⟨some .undef, true⟩ := by
+    simpa [start, linkState, State.cellAt] using initialized
+  have startRoot : start.region = 0 := by simpa [start, linkState] using root
+  have prefixSafe : ∀ u ∈ pre, IsolatedUnit (id + 1) u := by
+    intro u member
+    exact safe u (List.mem_append_left _ member)
+  have safeCall : IsolatedUnit (id + 1)
+      (callId, .decl callKind callName (.call callee args), callEnv) :=
+    safe _ (by simp)
+  simp only [runUnits_append, M.bind_apply]
+  cases prefixRun : runUnits fuel pre start with
+  | throw | unknown | fuel | violated => rfl
+  | ok _ state =>
+    have prefixState : Access [] (Outside (id + 1)) state ∧
+        state.cellAt cell = some ⟨some .undef, true⟩ :=
+      isolatedUnits_keepCell (by omega) prefixSafe startAccess cellRegion startCell prefixRun
+    have stateRoot := runUnits_rootRegion startRoot prefixRun
+    cases fuel with
+    | zero =>
+      have pivotFuel :
+          unitStep 0 (id, .decl .var name .undef, env) state = .fuel := by
+        change runUnit 0 env id (.decl .var name .undef) state = .fuel
+        rw [runVarUndefined linked prefixState.2 stateRoot]
+        rfl
+      have callFuel : unitStep 0
+          (callId, .decl callKind callName (.call callee args), callEnv) state = .fuel := by
+        change runUnit 0 callEnv callId (.decl callKind callName (.call callee args)) state = .fuel
+        exact runCallInitializerSmallFuel (by omega) state
+      exact swapFuelUnits pivotFuel callFuel
+    | succ fuel =>
+      cases fuel with
+      | zero =>
+        have pivotFuel :
+            unitStep 1 (id, .decl .var name .undef, env) state = .fuel := by
+          change runUnit 1 env id (.decl .var name .undef) state = .fuel
+          rw [runVarUndefined linked prefixState.2 stateRoot]
+          rfl
+        have callFuel : unitStep 1
+            (callId, .decl callKind callName (.call callee args), callEnv) state = .fuel := by
+          change runUnit 1 callEnv callId (.decl callKind callName (.call callee args)) state = .fuel
+          exact runCallInitializerSmallFuel (by omega) state
+        exact swapFuelUnits pivotFuel callFuel
+      | succ fuel =>
+        have pivotRun :
+            runUnit (fuel + 2) env id (.decl .var name .undef) state = .ok .normal state := by
+          rw [runVarUndefined linked prefixState.2 stateRoot]
+          split
+          · omega
+          · rfl
+        cases callRun : runUnit (fuel + 2) callEnv callId
+            (.decl callKind callName (.call callee args)) state with
+        | ok flow after =>
+          have cellAfter := isolatedUnit_keepCell (by omega) safeCall prefixState.1 cellRegion
+            prefixState.2 callRun
+          have afterRoot : after.region = 0 := by
+            simpa using congrArg State.region (runUnit_region_zero callRun)
+          have pivotAfter :
+              runUnit (fuel + 2) env id (.decl .var name .undef) after = .ok .normal after := by
+            rw [runVarUndefined linked cellAfter afterRoot]
+            split
+            · omega
+            · rfl
+          simp [runUnits_cons_apply, unitStep, pivotRun, callRun, pivotAfter]
+        | throw value after => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
+        | unknown why after => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
+        | fuel => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
+        | violated promise => simp [runUnits_cons_apply, unitStep, pivotRun, callRun]
+
+/-- A direct call initializer has no extra structural promise here: its
+effects and abrupt completion remain arbitrary. -/
+@[expose] def IsDirectCallInitializer (unit : LinkedUnit) : Prop :=
+  ∃ callId callKind callName callEnv callee args,
+    unit = (callId, .decl callKind callName (.call callee args), callEnv)
+
+private theorem equalRuns_appendSuffix {ready : State World.probe} {before after suffix : List LinkedUnit}
+    (runs : EqualRuns ready before after) :
+    EqualRuns ready (before ++ suffix) (after ++ suffix) := by
+  intro w display fuel
+  simp only [runUnits_append, M.bind_apply]
+  rw [runs w display fuel]
+
+/-- Move one linked `var x = undefined` initializer across a consecutive list
+of independent direct-call initializers. The ordinary prefix is included in
+the frame check, and the arbitrary suffix runs only after the same successful
+state. A call may throw or exhaust its bound; both schedules retain that early
+completion. The theorem quantifies over every fuel bound, including bounds too
+small to execute either initializer. -/
+theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffix : List LinkedUnit}
+    {id : Nat} {name : Name} {env : Env} {cell : Addr}
+    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
+    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+    (direct : ∀ call ∈ calls, IsDirectCallInitializer call)
+    (safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit) :
+    EqualRuns ready
+      (pre ++ [(id, .decl .var name .undef, env)] ++ calls ++ suffix)
+      (pre ++ calls ++ [(id, .decl .var name .undef, env)] ++ suffix) := by
+  induction calls generalizing pre with
+  | nil =>
+    intro w display fuel
+    simp [List.append_assoc]
+  | cons call calls ih =>
+    rcases direct call (List.mem_cons_self ..) with
+      ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+    let callUnit : LinkedUnit :=
+      (callId, .decl callKind callName (.call callee args), callEnv)
+    have safePair : ∀ unit ∈ pre ++ [callUnit], IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | current
+      · exact safe unit (List.mem_append_left _ before)
+      · simp only [List.mem_singleton] at current
+        subst unit
+        exact safe callUnit (List.mem_append_right _ (List.mem_cons_self ..))
+    have directRest : ∀ unit ∈ calls, IsDirectCallInitializer unit := by
+      intro unit member
+      exact direct unit (List.mem_cons_of_mem callUnit member)
+    have safeRest : ∀ unit ∈ (pre ++ [callUnit]) ++ calls, IsolatedUnit (id + 1) unit := by
+      intro unit member
+      rcases List.mem_append.mp member with before | after
+      · exact safePair unit before
+      · exact safe unit (List.mem_append_right pre (List.mem_cons_of_mem callUnit after))
+    have first := swapVarUndefinedAcrossCall linked cellRegion initialized root access safePair
+    have firstWithTail := equalRuns_appendSuffix (suffix := calls ++ suffix) first
+    have rest := ih directRest safeRest
+    intro w display fuel
+    let pivot : LinkedUnit := (id, .decl .var name .undef, env)
+    have firstStep :
+        runUnits fuel (pre ++ [pivot, callUnit] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using firstWithTail w display fuel
+    have restStep :
+        runUnits fuel (pre ++ [callUnit, pivot] ++ calls ++ suffix) (linkState w display ready) =
+          runUnits fuel (pre ++ [callUnit] ++ calls ++ [pivot] ++ suffix) (linkState w display ready) := by
+      simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
+    simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
+
+/-- Recognize the deliberately narrow idempotent-var/call exchange. The
+whole pre-prefix and call must be isolated from the binding in the actual
+linked state, so callback reentry cannot observe it. -/
+private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
+    : (a b : LinkedUnit) →
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+  | (id, .decl .var name .undef, env),
+      (callId, .decl callKind callName (.call callee args), callEnv) => do
+    let call := (callId, .decl callKind callName (.call callee args), callEnv)
+    if root : ready.region = 0 then
+      match linked : env.vars.lookup name with
+      | none => none
+      | some cell => do
+        if cellRegion : cell.region = id + 1 then
+          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
+            let prepared := PreparedUnit.ofUnits (pre ++ [call])
+            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
+            let ⟨_, access, isolated⟩ := isolation
+            have units : prepared.map PreparedUnit.unit = pre ++ [call] :=
+              PreparedUnit.ofUnits_units (pre ++ [call])
+            have safe : ∀ u ∈ pre ++ [call], IsolatedUnit (id + 1) u := by
+              intro u member
+              have preparedMember : u ∈ prepared.map PreparedUnit.unit := by
+                rw [units]
+                exact member
+              exact isolated u preparedMember
+            have directCalls : ∀ u ∈ [call], IsDirectCallInitializer u := by
+              intro u member
+              simp only [List.mem_singleton] at member
+              subst u
+              exact ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
+            have exchanged := swapVarUndefinedAcrossCalls linked cellRegion initialized root access
+              directCalls safe
+            return ⟨by simpa using exchanged⟩
+          else none
+        else none
+    else none
+  | _, _ => none
+
+private structure GroupedVarCallExchange (ready : State World.probe)
+    (units : List LinkedUnit) (indices : List Nat) where
+  remaining : List Nat
+  out : List LinkedUnit
+  shorter : remaining.length < indices.length
+  runs : EqualRuns ready units out
+
+/-- Count only adjacent direct calls crossed by this pivot. An insertion
+script can continue in the same direction across unrelated initializers.
+Stop at that boundary before preparing or checking the isolation frame. -/
+private def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
+  | index :: rest, (_, .decl _ _ (.call ..), _) :: calls =>
+    if index != expected then 0
+    else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
+  | _, _ => 0
+
+private def directCallInitializer? (unit : LinkedUnit) :
+    Option (PLift (IsDirectCallInitializer unit)) :=
+  match unit with
+  | (callId, .decl callKind callName (.call callee args), callEnv) =>
+    some ⟨⟨callId, callKind, callName, callEnv, callee, args, rfl⟩⟩
+  | _ => none
+
+private def directCallInitializers? : (calls : List LinkedUnit) →
+    Option (PLift (∀ call ∈ calls, IsDirectCallInitializer call))
+  | [] => some ⟨by simp⟩
+  | call :: calls => do
+    let ⟨callProof⟩ ← directCallInitializer? call
+    let ⟨restProof⟩ ← directCallInitializers? calls
+    return ⟨by
+      intro unit member
+      simp only [List.mem_cons] at member
+      rcases member with same | member
+      · cases same
+        exact callProof
+      · exact restProof unit member⟩
+
+/-- Apply the list theorem only to a contiguous direct-call run whose full
+prefix and calls stay outside the moving binding's frame. -/
+private def checkVarUndefinedCallGroup (ready : State World.probe)
+    (pre calls suffix : List LinkedUnit) (pivot : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [pivot] ++ calls ++ suffix)
+      (pre ++ calls ++ [pivot] ++ suffix))) := do
+  match pivotEq : pivot with
+  | (id, .decl .var name .undef, env) =>
+    if root : ready.region = 0 then
+      match linked : env.vars.lookup name with
+      | none => none
+      | some cell => do
+        if cellRegion : cell.region = id + 1 then
+          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
+            let prepared := PreparedUnit.ofUnits (pre ++ calls)
+            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
+            let ⟨_, access, isolated⟩ := isolation
+            have preparedUnits : prepared.map PreparedUnit.unit = pre ++ calls :=
+              PreparedUnit.ofUnits_units (pre ++ calls)
+            have safe : ∀ unit ∈ pre ++ calls, IsolatedUnit (id + 1) unit := by
+              intro unit member
+              have preparedMember : unit ∈ prepared.map PreparedUnit.unit := by
+                rw [preparedUnits]
+                exact member
+              exact isolated unit preparedMember
+            let some ⟨directCalls⟩ := directCallInitializers? calls | none
+            let exchanged := swapVarUndefinedAcrossCalls (pre := pre) (calls := calls)
+              (suffix := suffix) linked cellRegion initialized root access directCalls safe
+            return ⟨by simpa [pivotEq] using exchanged⟩
+          else none
+        else none
+    else none
+  | _ => none
+
+private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl .var _ .undef, _) :: following := units.drop first | none
+  let count := callRun true first indices following
+  if countEnough : 2 ≤ count then
+    let pre := units.take first
+    match dropEq : units.drop first with
+    | pivot :: afterPivot => do
+      let calls := afterPivot.take count
+      if callsLength : calls.length = count then
+        let suffix := afterPivot.drop count
+        let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+        have sourceSplit : units = pre ++ [pivot] ++ calls ++ suffix := by
+          have callsSplit := (List.take_append_drop count afterPivot).symm
+          calc
+          units = pre ++ units.drop first := by simp [pre]
+            _ = pre ++ pivot :: afterPivot := by rw [dropEq]
+            _ = pre ++ pivot :: (calls ++ suffix) := by rw [callsSplit]
+            _ = pre ++ [pivot] ++ calls ++ suffix := by simp [List.append_assoc]
+        have shorter : (indices.drop count).length < indices.length := by
+          simp only [List.length_drop]
+          have positive : 0 < indices.length := by simp [indices]
+          omega
+        return {
+          remaining := indices.drop count
+          out := pre ++ calls ++ [pivot] ++ suffix
+          shorter
+          runs := by
+            intro w display fuel
+            rw [sourceSplit]
+            exact groupRuns w display fuel
+        }
+      else none
+    | [] => none
+  else none
+
+private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ := units.drop first | none
+  let count := callRun false first indices (units.take (first + 1)).reverse
+  if countEnough : 2 ≤ count then
+    let start := first + 1 - count
+    if endpoint : start + count = first + 1 then
+      let pre := units.take start
+      let segment := units.drop start
+      let calls := segment.take count
+      let tail := segment.drop count
+      if callsLength : calls.length = count then
+        match tailEq : tail with
+        | pivot :: suffix => do
+          let some ⟨groupRuns⟩ := checkVarUndefinedCallGroup ready pre calls suffix pivot | none
+          have segmentSplit : segment = calls ++ pivot :: suffix := by
+            calc
+              segment = segment.take count ++ segment.drop count :=
+                (List.take_append_drop count segment).symm
+              _ = calls ++ pivot :: suffix := by
+                have tailValue : segment.drop count = pivot :: suffix := by simpa [tail] using tailEq
+                exact congrArg (fun rest => segment.take count ++ rest) tailValue
+          have sourceSplit : units = pre ++ calls ++ [pivot] ++ suffix := by
+            calc
+              units = pre ++ units.drop start := by simp [pre]
+              _ = pre ++ segment := by simp [segment]
+              _ = pre ++ calls ++ pivot :: suffix := by rw [segmentSplit]; simp [List.append_assoc]
+              _ = pre ++ calls ++ [pivot] ++ suffix := by simp [List.append_assoc]
+          have shorter : (indices.drop count).length < indices.length := by
+            simp only [List.length_drop]
+            have positive : 0 < indices.length := by simp [indices]
+            omega
+          return {
+            remaining := indices.drop count
+            out := pre ++ [pivot] ++ calls ++ suffix
+            shorter
+            runs := by
+              intro w display fuel
+              rw [sourceSplit]
+              exact (groupRuns w display fuel).symm
+          }
+        | [] => none
+      else none
+    else none
+  else none
+
+private def groupedVarCallExchange? (ready : State World.probe) (units : List LinkedUnit)
+    (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) :=
+  match indices with
+  | first :: second :: rest =>
+    if second == first + 1 then groupedVarCallForward? ready units first (second :: rest)
+    else if first == second + 1 then groupedVarCallBackward? ready units first (second :: rest)
+    else none
+  | _ => none
+
+/-- The common prefix can end abruptly. When the swap is reached, each
+initializer either exhausts its bound or writes its own distinct cell. If
+either exhausts, CoreJS returns the same state-free `Res.fuel`. Otherwise
+the suffix receives the same complete state in both schedules. -/
+private theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
+    {kindX kindY : DeclKind} {cx cy : Addr} (first : Closed e) (second : Closed f)
+    (hx : envX.vars.lookup x = some cx) (hy : envY.vars.lookup y = some cy) (distinct : cx ≠ cy)
+    (i j fuel : Nat) (pre tail : List LinkedUnit) {s : State w}
+    (wx : kindX = .var → Writable s cx) (wy : kindY = .var → Writable s cy) :
+    runUnits fuel (pre ++ (i, .decl kindX x e, envX) :: (j, .decl kindY y f, envY) :: tail) s =
+      runUnits fuel (pre ++ (j, .decl kindY y f, envY) :: (i, .decl kindX x e, envX) :: tail) s := by
+  simp only [runUnits_append, M.bind_apply]
+  cases ranPrefix : runUnits fuel pre s with
+  | throw | unknown | fuel | violated => rfl
+  | ok done state =>
+    cases done
+    have xWritable (hv : kindX = .var) := runUnits_preservesWritable ranPrefix (wx hv)
+    have yWritable (hv : kindY = .var) := runUnits_preservesWritable ranPrefix (wy hv)
+    simp only [runUnits, M.bind_apply]
+    rcases runDecl (w := w) (kind := kindX) first hx fuel i with stopX | runX <;>
+      rcases runDecl (w := w) (kind := kindY) second hy fuel j with stopY | runY
+    · rw [stopX, stopY]
+    · rw [stopX, runY state yWritable]; rfl
+    · rw [stopY, runX state xWritable]; rfl
+    · let afterX := { state.assign cx first.value with region := 0 }
+      let afterY := { state.assign cy second.value with region := 0 }
+      have yAfterX (hv : kindY = .var) : Writable afterX cy :=
+        State.assign_writable state cx first.value cy (yWritable hv)
+      have xAfterY (hv : kindX = .var) : Writable afterY cx :=
+        State.assign_writable state cy second.value cx (xWritable hv)
+      have nextX := runX afterY xAfterY
+      have nextY := runY afterX yAfterX
+      dsimp only [afterY] at nextX
+      dsimp only [afterX] at nextY
+      simp only [runX state xWritable, runY state yWritable, nextX, nextY]
+      have same := congrArg (fun t : State w => { t with region := 0 })
+        (State.assign_comm state cx cy first.value second.value distinct)
+      exact congrArg (runUnits fuel tail) same
+
+/-- At execution time a taken assignment has the same effect as a var
+initializer. The two sequences account for the depth of the conditional
+and the assignment expression, including exhaustion at small bounds.
+This comparison is on linked units only: it introduces no declaration. -/
+private theorem runTrueWrite {w : World} (fuel id : Nat) (env : Env)
+    (x : Name) (rhs : Expr) (other : Stmt) :
+    runUnit (W := w) fuel env id (.ite (.bool true) (.expr (.assign (.var x) rhs)) other) =
+      runUnit fuel env id (.decl .var x (.seq .undef (.seq .undef rhs))) := by
+  match fuel with
+  | 0 | 1 | 2 | 3 => rfl
+  | n + 4 =>
+    change inRegion id ((evalExpr (W := w) (n + 1) env rhs >>= fun v =>
+      writeVar env x v >>= fun _ => pure v) >>= fun _ => pure Flow.normal) =
+        inRegion id (evalExpr (n + 1) env rhs >>= fun v => writeVar env x v >>= fun _ => pure .normal)
+    simp only [bind_assoc, pure_bind]
+
+/-- A leading mutable lexical initializer establishes the write capability
+that a linked var already has. Any successful intervening prefix preserves it. -/
+private def trueWriteSwap? (ready : State World.probe) :
+    (pre : List LinkedUnit) → (a b : LinkedUnit) →
+      Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+  | (p, .decl .let_ z init, envZ) :: rest,
+    (i, .ite (.bool true) (.expr (.assign (.var x) rhs)) other, envX),
+    (j, .decl .const y value, envY) => do
+    let initial ← checkClosed init
+    let write ← checkClosed (.seq .undef (.seq .undef rhs))
+    let moved ← checkClosed value
+    match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
+    | some cx, some cy =>
+      if valid : cx ≠ cy ∧ envZ.vars.lookup z = some cx ∧ ready.cellAt cx = some ⟨none, true⟩ then
+        return ⟨by
+          intro w display n
+          let start := linkState w display ready
+          simp only [List.cons_append, runUnits_cons_apply, unitStep]
+          rcases runDecl (w := w) (kind := .let_) initial valid.2.1 n p with stopped | done
+          · rw [stopped]; rfl
+          rw [done start nofun]
+          let state := { start.assign cx initial.value with region := 0 }
+          have live : Writable state cx := by
+            refine ⟨initial.value, ?_⟩
+            change (start.assign cx initial.value).cellAt cx = _
+            have pending : start.cellAt cx = some ⟨none, true⟩ := valid.2.2
+            rw [State.cellAt_assign_self, pending]
+            rfl
+          have swap := commute (kindX := .var) (kindY := .const) write moved hx hy valid.1
+            i j n rest [] (s := state) (fun _ => live) nofun
+          simp only [runUnits_append, runUnits, runTrueWrite] at swap ⊢
+          exact swap⟩
+      else none
+    | _, _ => none
+  | _, _, _ => none
+
+/-- Lexical declarations initialize their own cell. A `var` initializer is
+an assignment, so it also needs an initialized, mutable target from linking. -/
+private def declWritable? (kind : DeclKind) (ready : State World.probe) (cell : Addr) :
+    Option (PLift (kind = .var → Writable ready cell)) :=
+  if isVar : kind = .var then
+    if writable : writableAt ready cell then some ⟨fun _ => writable_of_writableAt writable⟩
+    else none
+  else some ⟨fun h => (isVar h).elim⟩
+
+private def checkSwap (ready : State World.probe) (before after : List LinkedUnit) :
+    Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
+      runUnits n after (linkState w display ready))) := do
+  let index ← (before.zip after).findIdx? fun (u, v) => u.id != v.id
+  let pre := before.take index
+  match rest : before.drop index with
+  | (i, .decl kindX x e, envX) :: (j, .decl kindY y f, envY) :: tail =>
+    let a ← checkClosed e
+    let b ← checkClosed f
+    match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
+    | some cx, some cy =>
+      if distinct : cx ≠ cy then
+        let ⟨writableX⟩ ← declWritable? kindX ready cx
+        let ⟨writableY⟩ ← declWritable? kindY ready cy
+        let ⟨same⟩ ← sameUnits?
+          (pre ++ (j, .decl kindY y f, envY) :: (i, .decl kindX x e, envX) :: tail) after
+        return ⟨by
+          intro w display fuel
+          have split := List.take_append_drop index before
+          rw [rest] at split
+          have wx : kindX = .var → Writable (linkState w display ready) cx := writableX
+          have wy : kindY = .var → Writable (linkState w display ready) cy := writableY
+          rw [← split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
+      else none
+    | _, _ => none
+  | _ => none
+
+/-- Check the actual linked schedules after proof-only projection, then
+transport equality back to the original units, including the opaque suffix. -/
+def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after : List LinkedUnit) :
+    Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
+      runUnits n after (linkState w display ready))) := do
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact pivots ready before
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact pivots ready after
+  let ⟨swap⟩ ← checkSwap ready left right
+  return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
+
+/-- Insertion into the requested order. Each inversion contributes exactly
+one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
+private def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
+  | [] => if remaining.isEmpty then some [] else none
+  | id :: ids => do
+    let width ← remaining.findIdx? (· == id)
+    let more ← exchanges (remaining.erase id) (start + 1) ids
+    return ((List.range width).reverse.map (start + ·)) ++ more
+
+/-- Why a schedule was refused, and the units it names. -/
+structure ExchangeRefusal where
+  reason : String
+  units : List Nat := []
+  scheduleDifference : Option LinkedScheduleDifference := none
+
+instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
+
+/-- At a given bound the unit exhausts fuel in every state, or completes after
+every successful linked prefix. The prefix may already have run the other unit. -/
+private def Uniform (ready : State World.probe) (u : LinkedUnit) :=
+  ∀ w n,
+    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
+      unitStep n u s = .fuel) ∨
+    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
+      ∃ f t, unitStep n u s = .ok f t)
+
+private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
+    (heap : r + 1 < ready.heap.size) (cells : r + 1 < ready.cells.size) {s : State w}
+    (run : runUnits n pre (linkState w display ready) = .ok () s) :
+    Sized { s with region := r + 1 } := by
+  obtain ⟨hh, hc⟩ := runUnits_preservesRegionCounts run
+  exact ⟨by change (s.heap[r + 1]?).isSome; simp [hh, heap, linkState],
+    by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
+
+/-- A record field holds a primitive literal or a minified boolean. -/
+private inductive LiteralFieldValue : Expr → Prop where
+  | primitive {e} : e.isLiteral = true → LiteralFieldValue e
+  | notNumber (n : Float) : LiteralFieldValue (.unary .not (.num n))
+
+private def literalFieldValue? : (e : Expr) → Option (PLift (LiteralFieldValue e))
+  | .unary .not (.num n) => some ⟨.notNumber n⟩
+  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
+
+private theorem LiteralFieldValue.allocOnly {e} (checked : LiteralFieldValue e) : e.allocOnly = true := by
+  cases checked with
+  | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
+  | notNumber => rfl
+
+private theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
+  cases checked with
+  | primitive literal =>
+    cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+    all_goals exact ⟨_, by cases fuel <;> rfl⟩
+  | notNumber n =>
+    refine ⟨.bool (!(!(n == 0.0 || n.isNaN))), ?_⟩
+    cases fuel with
+    | zero => rfl
+    | succ remaining => cases remaining <;> rfl
+
+/-- The fields of a record with static string keys and local values. -/
+private inductive LiteralFields : List PropDef → List String → Prop where
+  | nil : LiteralFields [] []
+  | cons {key value name props names} : key.toString? = some name →
+      LiteralFieldValue value → LiteralFields props names →
+      LiteralFields (.init (.str key) value :: props) (name :: names)
+
+private def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
+  | [] => some ⟨[], .nil⟩
+  | .init (.str key) value :: props => do
+    match decoded : key.toString? with
+    | none => none
+    | some name => do
+      let ⟨field⟩ ← literalFieldValue? value
+      let ⟨names, checked⟩ ← literalFields? props
+      return ⟨name :: names, .cons decoded field checked⟩
+  | _ => none
+
+private theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
+    (Expr.obj props).allocOnly = true := by
+  induction checked with
+  | nil => rfl
+  | @cons key value name props names decoded field _ ih =>
+    simpa [Expr.allocOnly, allocOnlyProps, Expr.propertyKey, field.allocOnly] using ih
+
+/-- The exact bound accounts for both the value of each field and its position. -/
+private theorem LiteralFields.evaluate {w : World} {props names}
+    (checked : LiteralFields props names) (distinct : names.Nodup)
+    (env : Env) (a : Addr) (fuel : Nat) (s : State w) (sized : Sized s)
+    (fresh : Fresh s a names) :
+    if fuel < needProps props then evalProps fuel env a props s = .fuel
+    else ∃ t, evalProps fuel env a props s = .ok () t ∧ Sized t := by
+  induction checked generalizing fuel s with
+  | nil =>
+    cases fuel with
+    | zero => rfl
+    | succ n => exact ⟨s, rfl, sized⟩
+  | @cons key value name props names decoded field _ ih =>
+    match fuel with
+    | 0 => rfl
+    | 1 =>
+      have insufficient : 1 < needProps (.init (.str key) value :: props) := by
+        simp only [needProps, Expr.need]
+        omega
+      rw [ite_eq_left insufficient]
+      rfl
+    | n + 2 =>
+      have compare : n + 2 < needProps (.init (.str key) value :: props) ↔
+          n + 1 < value.need ∨ n + 1 < needProps props := by
+        simp only [needProps, Expr.need]
+        omega
+      obtain ⟨v, valueRun⟩ := field.evaluate w (n + 1) env
+      have withKey : evalProps (n + 2) env a (.init (.str key) value :: props) s =
+          (evalExpr (n + 1) env value >>= fun v =>
+            createData a (.str name) v >>= fun _ => evalProps (n + 1) env a props) s := by
+        simp only [evalProps, M.bind_apply]
+        change (toKey (.str key) >>= fun k =>
+          evalExpr (n + 1) env value >>= fun v =>
+            createData a k v >>= fun _ => evalProps (n + 1) env a props) s = _
+        rw [M.bind_apply, toKey_literal decoded]
+        rfl
+      by_cases exhausted : n + 1 < value.need
+      · rw [ite_eq_left (compare.mpr (.inl exhausted)), withKey, valueRun, ite_eq_left exhausted]
+        rfl
+      · obtain ⟨t, wrote, sizedT, _, _, freshT⟩ :=
+          createData_fresh (v := v) fresh (List.nodup_cons.mp distinct).1 sized
+        have step : evalProps (n + 2) env a (.init (.str key) value :: props) s =
+            evalProps (n + 1) env a props t := by
+          rw [withKey, valueRun, ite_eq_right exhausted, pure_bind, M.bind_apply, wrote]
+        simpa only [compare, exhausted, false_or, step] using
+          ih (List.nodup_cons.mp distinct).2 (n + 1) t sizedT freshT
+
+private theorem LiteralFields.evalRecord {w : World} {props names}
+    (checked : LiteralFields props names) (distinct : names.Nodup)
+    (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
+    if fuel ≤ needProps props then evalExpr fuel env (.obj props) s = .fuel
+    else ∃ v t, evalExpr fuel env (.obj props) s = .ok v t ∧ Sized t := by
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    obtain ⟨a, t, allocated, sizedT, _⟩ :=
+      total_alloc (W := w) { proto := some objectProto, props := [] } s sized
+    have fresh : Fresh t a names :=
+      ⟨_, alloc_objAt allocated, rfl, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
+    have fields := checked.evaluate distinct env a n t sizedT fresh
+    by_cases h : n < needProps props
+    · have insufficient : n + 1 ≤ needProps props := by omega
+      simp only [h, ite_true] at fields
+      simp only [insufficient, ite_true, evalExpr, M.bind_apply, allocated, fields]
+    · have completes : ¬ n + 1 ≤ needProps props := by omega
+      simp only [h, ite_false] at fields
+      obtain ⟨u, run, sizedU⟩ := fields
+      simp only [completes, ite_false, evalExpr, M.bind_apply, allocated, run]
+      exact ⟨.obj a, u, rfl, sizedU⟩
+
+/-- Dense arrays of primitive literals, including the unary minus retained by lowering. -/
+private inductive LiteralElement : Expr → Prop where
+  | primitive {e} : e.isLiteral = true → LiteralElement e
+  | neg (n : Float) : LiteralElement (.unary .neg (.num n))
+
+private inductive LiteralElements : List Expr → Prop where
+  | nil : LiteralElements []
+  | cons {e es} : LiteralElement e → LiteralElements es → LiteralElements (e :: es)
+
+private def literalElement? : (e : Expr) → Option (PLift (LiteralElement e))
+  | .unary .neg (.num n) => some ⟨.neg n⟩
+  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
+
+private def literalElements? : (es : List Expr) → Option (PLift (LiteralElements es))
+  | [] => some ⟨.nil⟩
+  | e :: es => do
+    let ⟨element⟩ ← literalElement? e
+    let ⟨rest⟩ ← literalElements? es
+    return ⟨.cons element rest⟩
+
+private theorem LiteralElement.allocOnly {e} (checked : LiteralElement e) : e.allocOnly = true := by
+  cases checked with
+  | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
+  | neg => rfl
+
+private theorem LiteralElements.allocOnly {es} (checked : LiteralElements es) :
+    (Expr.arr es).allocOnly = true := by
+  induction checked with
+  | nil => rfl
+  | cons element _ rest => simpa [Expr.allocOnly, allocOnlyAll, element.allocOnly] using rest
+
+/-- The bound is exact on primitive literals and their numeric negations. -/
+private theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
+  cases checked with
+  | primitive literal =>
+    cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at literal
+    all_goals exact ⟨_, by cases fuel <;> rfl⟩
+  | neg n =>
+    refine ⟨.num (-n), ?_⟩
+    cases fuel with
+    | zero => rfl
+    | succ remaining => cases remaining <;> rfl
+
+/-- The argument evaluator does not invoke an iterator on any admitted element.
+It consumes one level of fuel for each cons and the empty tail. -/
+private theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
+    (w : World) (fuel : Nat) (env : Env) :
+    ∃ vs, evalArgs (W := w) fuel env es = if fuel < needAll es then outOfFuel else pure vs := by
+  induction checked generalizing fuel with
+  | nil => exact ⟨[], by cases fuel <;> rfl⟩
+  | @cons e es element _ ih =>
+    cases fuel with
+    | zero => exact ⟨[], by simp [evalArgs, needAll]⟩
+    | succ fuel =>
+      obtain ⟨v, first⟩ := element.evaluate w fuel env
+      obtain ⟨vs, rest⟩ := ih fuel
+      refine ⟨v :: vs, ?_⟩
+      have compare : fuel < max e.need (needAll es) ↔ fuel < e.need ∨ fuel < needAll es := by omega
+      simp only [evalArgs, Expr.argument_of_allocOnly element.allocOnly, Bool.false_eq_true,
+        ↓reduceIte, first, rest, needAll, Nat.succ_lt_succ_iff, compare]
+      by_cases headFuel : fuel < e.need <;> by_cases tailFuel : fuel < needAll es <;>
+        simp [headFuel, tailFuel] <;> rfl
+
+private theorem LiteralElements.evalArray {w : World} {es}
+    (checked : LiteralElements es) (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
+    if fuel ≤ needAll es then evalExpr fuel env (.arr es) s = .fuel
+    else ∃ v t, evalExpr fuel env (.arr es) s = .ok v t ∧ Sized t := by
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    obtain ⟨vs, evaluated⟩ := checked.evaluate w fuel env
+    by_cases insufficient : fuel < needAll es
+    · have stopped : fuel + 1 ≤ needAll es := insufficient
+      simp only [stopped, ite_true, evalExpr, evaluated, insufficient, M.bind_apply]
+      rfl
+    · have completes : ¬ fuel + 1 ≤ needAll es := insufficient
+      obtain ⟨a, t, allocated, sizedT, _⟩ := total_alloc (arrayObject vs) s sized
+      simp only [completes, ite_false]
+      refine ⟨.obj a, t, ?_, sizedT⟩
+      simp only [evalExpr, evaluated, insufficient, ite_false]
+      rw [pure_bind, M.bind_apply, allocated]
+      rfl
+
+private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (allocOnly : e.allocOnly = true) (bound : Nat)
+    (evaluate : ∀ (w : World) fuel (s : State w), Sized s →
+      if fuel ≤ bound then evalExpr fuel env e s = .fuel
+      else ∃ v t, evalExpr fuel env e s = .ok v t ∧ Sized t) :
+    Uniform ready (id, .decl kind name e, env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | n + 1 =>
+    by_cases h : n ≤ bound
+    · left
+      intro display pre s run
+      have eval := evaluate w n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [h, ite_true] at eval
+      change runUnit (W := w) (n + 1) env id (.decl kind name e) s = _
+      rw [runUnit, inRegion_result]
+      cases kind <;> simp only [execStmt, M.bind_apply, eval]
+    · right
+      intro display pre s run
+      have eval := evaluate w n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [h, ite_false] at eval
+      obtain ⟨v, t, evaluated, sizedT⟩ := eval
+      let active : State w := { s with region := id + 1 }
+      have keep := (allocOnly_keeps n).1 env e active active
+        allocOnly (Extends.refl active)
+      rw [evaluated] at keep
+      have initial : kind = .var → Writable (linkState w display ready) cell := writable
+      have own : DeclReady env kind name { s with region := id + 1 } :=
+        ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+      obtain ⟨f, u, finished, _⟩ := decl_finish evaluated sizedT keep own
+      exact ⟨f, _, runUnit_of finished⟩
+
+/-- An allocating initializer with a one-step bound and no immediate reads
+either exhausts its bound before evaluating, or completes in its local region. -/
+private theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (total : e.total = true) (allocOnly : e.allocOnly = true) (need : e.need = 1)
+    (reads : e.readsNow = []) (keys : e.keyReads = []) :
+    Uniform ready (id, .decl kind name e, env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
+  | n + 2 =>
+    right
+    intro display pre s run
+    have initial : kind = .var → Writable (linkState w display ready) cell := writable
+    have own : DeclReady env kind name { s with region := id + 1 } :=
+      ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+    obtain ⟨f, t, h, _⟩ := decl_completes total allocOnly (n := n + 2) (by rw [need]; omega) env _
+      (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
+    exact ⟨f, _, runUnit_of h⟩
+
+private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
+  | (id, .decl kind name e, env) => do
+    match linked : env.vars.lookup name with
+    | none => none
+    | some c =>
+      let ⟨writable⟩ ← declWritable? kind ready c
+      match shape : e with
+      | .func _ | .regexp _ =>
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            exact uniformFresh linked writable rows rfl rfl rfl rfl rfl⟩
+        else none
+      | .obj props => do
+        let ⟨names, checked⟩ ← literalFields? props
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          if distinct : names.Nodup then
+            return ⟨by
+              subst e
+              exact uniformAlloc linked writable rows checked.allocOnly (needProps props)
+                (fun _ => checked.evalRecord distinct env)⟩
+          else none
+        else none
+      | .arr elems => do
+        let ⟨checked⟩ ← literalElements? elems
+        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+          return ⟨by
+            subst e
+            exact uniformAlloc linked writable rows checked.allocOnly (needAll elems)
+              (fun _ => checked.evalArray env)⟩
+        else none
+      | _ =>
+        let closed ← checkClosed e
+        return ⟨by
+          intro w n
+          rcases runDecl (w := w) (kind := kind) closed linked n id with stop | done
+          · exact .inl (fun _ _ s _ => congrFun stop s)
+          · right
+            intro display pre s run
+            have initial : kind = .var → Writable (linkState w display ready) c := writable
+            exact ⟨_, _, done s fun hk => runUnits_preservesWritable run (initial hk)⟩⟩
+  | _ => none
+
+private def closureUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.func _) => true
+  | _ => false
+
+/-- A bounded local exchange agrees on exhaustion as well as on successful
+runs. Read and write independence is proved separately by the caller. -/
+private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
+    (pre : List LinkedUnit) (first : Uniform ready a) (second : Uniform ready b)
+    (commutes : ∀ w n, Commute (unitStep (W := w) n a) (unitStep n b)) :
+    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
+  intro w display n
+  simp only [runUnits_append, M.bind_apply]
+  cases run : runUnits n pre (linkState w display ready) with
+  | throw | unknown | fuel | violated => rfl
+  | ok _ s =>
+    change runUnits n [a, b] s = runUnits n [b, a] s
+    rw [runUnits_cons_apply n a [b] s, runUnits_cons_apply n b [a] s]
+    rcases first w n with stopA | okA <;> rcases second w n with stopB | okB
+    · rw [stopA display pre s run, stopB display pre s run]
+    · obtain ⟨f, t, step⟩ := okB display pre s run
+      have afterB : runUnits n (pre ++ [b]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+        rfl
+      rw [stopA display pre s run, step]
+      change (.fuel : Res w Unit) = runUnits n [a] t
+      rw [runUnits_cons_apply, stopA display _ t afterB]
+    · obtain ⟨f, t, step⟩ := okA display pre s run
+      have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, step]
+        rfl
+      rw [stopB display pre s run, step]
+      change runUnits n [b] t = (.fuel : Res w Unit)
+      rw [runUnits_cons_apply, stopB display _ t afterA]
+    · obtain ⟨f, t, stepA⟩ := okA display pre s run
+      have afterA : runUnits n (pre ++ [a]) (linkState w display ready) = .ok () t := by
+        simp only [runUnits_append, M.bind_apply, run, runUnits_cons_apply, stepA]
+        rfl
+      obtain ⟨g, final, stepB⟩ := okB display _ t afterA
+      obtain ⟨t', stepB', stepA'⟩ := commutes w n s t final f g stepA stepB
+      simp only [runUnits_cons_apply, stepA, stepB, stepB', stepA']
+
+private def literalAllocationUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _) => true
+  | _ => false
+
+/-- If either side allocates, try the local proof even when its partner is a
+scalar. Both units still need independent regions and uniform bounded runs.
+Capturing a live cell does not read it. -/
+private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  guard (closureUnit a || closureUnit b || literalAllocationUnit a || literalAllocationUnit b)
+  if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
+    let ⟨first⟩ ← uniform? ready a
+    let ⟨second⟩ ← uniform? ready b
+    return ⟨swapUniform pre first second fun _ n =>
+      local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
+        (localPivotOk_sound valid.2.2 n) nofun nofun⟩
+  else none
+
+/-- States a successful linked prefix reaches at bound `n`. -/
+private def Reached (ready : State World.probe) (w : World) (n : Nat) (s : State w) : Prop :=
+  ∃ display pre, runUnits n pre (linkState w display ready) = .ok () s
+
+private theorem reached_keeps {ready : State World.probe} {w : World} {n : Nat} (u : LinkedUnit) :
+    IndepSwap.Keeps (Reached ready w n) (unitStep n u : M w Flow) := by
+  rintro s f t ⟨display, pre, run⟩ step
+  refine ⟨display, pre ++ [u], ?_⟩
+  rw [runUnits_append, M.bind_apply, run]
+  show runUnits n [u] s = _
+  rw [runUnits_cons_apply, step]
+  rfl
+
+/-- After every successful linked prefix the unit completes or exhausts its bound:
+it never throws or stops, so it exchanges with an independent unit in every outcome. -/
+private def Settles (ready : State World.probe) (u : LinkedUnit) : Prop :=
+  ∀ w n, IndepSwap.OkOrFuel (Reached ready w n) (unitStep n u : M w Flow)
+
+private theorem Uniform.settles {ready : State World.probe} {u : LinkedUnit} (h : Uniform ready u) :
+    Settles ready u := by
+  intro w n s ⟨display, pre, run⟩
+  rcases h w n with stop | done
+  · exact .inr (stop display pre s run)
+  · exact .inl (done display pre s run)
+
+private theorem unitStep_le {w : World} {n m : Nat} (le : n ≤ m) (u : LinkedUnit) :
+    M.le (unitStep n u : M w Flow) (unitStep m u) := by
+  unfold unitStep runUnit inRegion
+  exact M.le_bind (M.le_refl _) fun _ =>
+    M.le_bind ((mono n m le).stmt _ _) fun _ =>
+      M.le_bind (M.le_refl _) fun _ => M.le_refl _
+
+/-- A total allocating declaration that reads no binding completes above its
+syntactic bound; below it, fuel monotonicity leaves only exhaustion. -/
+private theorem settlesTotal {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
+    (total : e.total = true) (allocOnly : e.allocOnly = true)
+    (reads : e.readsNow = []) (keys : e.keyReads = []) :
+    Settles ready (id, .decl kind name e, env) := by
+  intro w n s ⟨display, pre, run⟩
+  have initial : kind = .var → Writable (linkState w display ready) cell := writable
+  have own : DeclReady env kind name { s with region := id + 1 } :=
+    ⟨cell, linked, fun hk => (show Writable s cell from runUnits_preservesWritable run (initial hk))⟩
+  obtain ⟨f, t, h, _⟩ := decl_completes total allocOnly (n := max n (e.need + 1)) (by omega) env _
+    (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
+  have big : (unitStep (max n (e.need + 1)) (id, .decl kind name e, env) : M w Flow) s =
+      .ok f { t with region := 0 } := runUnit_of h
+  rcases unitStep_le (Nat.le_max_left n (e.need + 1)) (id, .decl kind name e, env) s with stop | same
+  · exact .inr stop
+  · exact .inl ⟨f, _, same.trans big⟩
+
+private def settles? (ready : State World.probe) (u : LinkedUnit) : Option (PLift (Settles ready u)) :=
+  ((uniform? ready u).map fun ⟨h⟩ => ⟨h.settles⟩) <|>
+    match u with
+    | (id, .decl kind name e, env) =>
+      match linked : env.vars.lookup name with
+      | none => none
+      | some c => do
+        let ⟨writable⟩ ← declWritable? kind ready c
+        if valid : (id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) ∧ e.total = true ∧
+            e.allocOnly = true ∧ e.readsNow = [] ∧ e.keyReads = [] then
+          return ⟨settlesTotal linked writable valid.1 valid.2.1 valid.2.2.1 valid.2.2.2.1 valid.2.2.2.2⟩
+        else none
+    | _ => none
+
+/-- Two local units that each settle after every linked prefix are independent
+(`IndepSwap.Indep`), so they exchange in every outcome. -/
+private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
+    let ⟨first⟩ ← settles? ready a
+    let ⟨second⟩ ← settles? ready b
+    return ⟨by
+      intro w display n
+      simp only [runUnits_append, M.bind_apply]
+      cases run : runUnits n pre (linkState w display ready) with
+      | throw | unknown | fuel | violated => rfl
+      | ok _ s =>
+        change runUnits n [a, b] s = runUnits n [b, a] s
+        have indep : IndepSwap.Indep (Reached ready w n) n a b :=
+          { uv := fun t _ => local_units_commute valid.1 (localPivotOk_sound valid.2.1 n)
+              (localPivotOk_sound valid.2.2 n) nofun nofun t
+            vu := fun t _ => local_units_commute (Ne.symm valid.1) (localPivotOk_sound valid.2.2 n)
+              (localPivotOk_sound valid.2.1 n) nofun nofun t
+            uTotal := first w n
+            vTotal := second w n
+            uKeeps := reached_keeps a
+            vKeeps := reached_keeps b }
+        exact indep.swap [] s ⟨display, pre, run⟩⟩
+  else none
+
+/-- A numeric supplier may be in another unit. Prove its reads against
+both actual prefixes; only exchange the resulting identical literal arrays.
+The prefix and the unprojected suffix are never evaluated by this check. -/
+def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array scalar : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [array, scalar]) (pre ++ [scalar, array]))) := do
+  let .decl .const _ (.num _) := scalar.stmt | none
+  let .decl .const _ (.arr es) := array.stmt | none
+  guard (es.any fun e => e matches .var _)
+  let ⟨left, ⟨before⟩⟩ ← PrefixProjection.scalarArrayAfter? ready pre scalar.id array
+  let ⟨right, ⟨after⟩⟩ ← PrefixProjection.scalarArrayAfter? ready (pre ++ [scalar]) scalar.id array
+  let ⟨same⟩ ← sameUnits? [left] [right]
+  let ⟨swapped⟩ ← checkLocalSwap ready pre left scalar
+  return ⟨by
+    have first : EqualRuns ready (pre ++ [array, scalar]) (pre ++ [left, scalar]) := by
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using
+        equalRuns_appendSuffix (suffix := [scalar]) before
+    intro w display n
+    refine (first w display n).trans ((swapped w display n).trans ?_)
+    rw [show pre ++ [scalar, left] = (pre ++ [scalar]) ++ [left] by simp,
+        show pre ++ [scalar, array] = (pre ++ [scalar]) ++ [array] by simp, after w display n]
+    simp only [runUnits_append, M.bind_apply, runUnits_same n same]⟩
+
+private structure Alias (ready : State World.probe) (u : LinkedUnit) where
+  source : Addr
+  uniform : Uniform ready u
+  frames : ∀ w n, Local (u.id + 1) (fun c => c = source) (execStmt n u.env u.stmt : M w Flow)
+
+private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {env : Env} {name input : Name} {target source : Addr}
+    (targetLinked : env.vars.lookup name = some target)
+    (sourceLinked : env.vars.lookup input = some source)
+    (targetWritable : kind = .var → Writable ready target) (sourceWritable : Writable ready source)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
+    Uniform ready (id, .decl kind name (.var input), env) := by
+  intro w n
+  match n with
+  | 0 => exact .inl (fun _ _ _ _ => rfl)
+  | 1 => exact .inl (fun _ _ _ _ => by cases kind <;> rfl)
+  | n + 2 =>
+    right
+    intro display pre s run
+    have beforeWrite : kind = .var → Writable (linkState w display ready) target := targetWritable
+    have initial : Writable (linkState w display ready) source := sourceWritable
+    obtain ⟨value, found⟩ := runUnits_preservesWritable run initial
+    let active : State w := { s with region := id + 1 }
+    have own : DeclReady env kind name active :=
+      ⟨target, targetLinked, fun hk => (show Writable s target from runUnits_preservesWritable run (beforeWrite hk))⟩
+    have initialized : Initialized active env [input] := by
+      intro x member
+      have eq : x = input := by simpa [Expr.readsNow] using member
+      subst x
+      exact ⟨source, ⟨some value, true⟩, value, sourceLinked, found, rfl⟩
+    obtain ⟨flow, state, finished, _⟩ := decl_completes (e := .var input) rfl rfl
+      (n := n + 2) (by change 1 + 1 ≤ n + 2; omega) env active
+      (sizedAfterPrefix rows.1 rows.2 run) initialized (by simp [Keyed, Expr.keyReads]) own
+    exact ⟨flow, _, runUnit_of finished⟩
+
+/-- Read a binding already known to contain a value at link time. Its value
+may change in the prefix, so the proof retains the cell as a read dependency. -/
+private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias ready u)
+  | (id, .decl kind name (.var input), env) =>
+    match targetLinked : env.vars.lookup name, sourceLinked : env.vars.lookup input with
+    | some target, some source => do
+      let ⟨targetWritable⟩ ← declWritable? kind ready target
+      if valid : target.region = id + 1 ∧ writableAt ready source = true ∧
+          id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+        return {
+          source
+          uniform := uniformAlias targetLinked sourceLinked targetWritable (writable_of_writableAt valid.2.1) valid.2.2
+          frames := fun w n =>
+            decl_local (W := w) (r := id + 1) (R := fun c => c = source) (e := .var input) rfl n env kind name
+              (by
+                intro x member c lookup
+                have eq : x = input := by simpa [Expr.readsNow] using member
+                subst x
+                exact Or.inl (Option.some.inj (lookup.symm.trans sourceLinked)))
+              (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans targetLinked))).trans valid.1) }
+      else none
+    | _, _ => none
+  | _ => none
+
+private def literalOrRecordUnit (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) => true
+  | .decl _ _ e => e.isLiteral
+  | _ => false
+
+/-- An initialized alias can cross a local initializer whose region cannot write the alias source. -/
+private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  guard (literalOrRecordUnit b || closureUnit b)
+  let alias ← alias? ready a
+  if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true then
+    let ⟨other⟩ ← uniform? ready b
+    return ⟨swapUniform pre alias.uniform other fun w n =>
+      local_units_commute valid.1 (alias.frames w n) (localPivotOk_sound valid.2.2 n)
+        (fun _ equal => equal ▸ valid.2.1) nofun⟩
+  else none
+
+/-- A computed record may cross a literal write if the suppliers give
+the same projected keys on both sides. The independent-unit check still
+requires disjoint regions, writable targets and completion or exhaustion. -/
+private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl _ _ value := a.stmt | none
+  let .decl _ _ (.obj ps) := b.stmt | none
+  guard (value.isLiteral && ps.any fun | .init (.var _) _ => true | _ => false)
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [a, b])
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [b, a])
+  let start := left.take pre.length
+  let [x, y] := left.drop pre.length | none
+  let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
+  let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
+  let ⟨swap⟩ ← checkIndepSwap ready start x y
+  return ⟨by
+    intro w display n
+    rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
+      runUnits_same n after]⟩
+
+/-- The exact projection pass preserves the outer form of these initializers.
+Skip the scalar fallback when it cannot produce a closed primitive. -/
+private def mayProjectClosed (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.func _) | .decl _ _ (.regexp _)
+  | .decl _ _ (.new ..) | .decl _ _ (.call ..) | .decl _ _ (.var _) => false
+  | .decl .. => true
+  | _ => false
+
+/-- Project both linked orders independently. An array of own reads can
+cross a literal array only if projection leaves a common prefix and the
+same two independent initializers, including the padding for each read. -/
+private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl .const _ (.arr xs) := a.stmt | none
+  let .decl .const _ (.arr ys) := b.stmt | none
+  guard ((xs.all Expr.isLiteral && ys.any PrefixProjection.memberRead) ||
+         (ys.all Expr.isLiteral && xs.any PrefixProjection.memberRead))
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [a, b])
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [b, a])
+  let start := left.take pre.length
+  let [x, y] := left.drop pre.length | none
+  let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
+  let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
+  let ⟨swap⟩ ← checkIndepSwap ready start x y
+  return ⟨by
+    intro w display n
+    rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
+      runUnits_same n after]⟩
+
+private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
+  checkLocalSwap ready pre a b <|>
+    checkIndepSwap ready pre a b <|>
+    checkMemberArrays ready pre a b <|>
+    ConstantCallSwap.check? ready pre a b <|>
+    ((ConstantCallSwap.check? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    checkScalarArray ready pre a b <|>
+    ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    trueWriteSwap? ready pre a b <|>
+    StringAppendSwap.check? ready pre (checkLocalSwap ready pre) a b <|>
+    CaughtAllocation.check? ready pre a b <|>
+    varUndefinedCallSwap? ready pre a b <|>
+    ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    checkAliasSwap ready pre a b <|>
+    ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
+    checkKeyedWrite ready pre a b <|>
+    (do
+      guard (mayProjectClosed a && mayProjectClosed b)
+      check {} ready (pre ++ [a, b]) (pre ++ [b, a]))
+
+/-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
+The result supplies no proof about the requested schedule. -/
+def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUnit) :
+    Option (Nat × Array (Nat × Nat)) := do
+  let script ← exchanges (before.map (·.id)) 0 (after.map (·.id))
+  let mut current := before.toArray
+  let mut failures := #[]
+  for index in script do
+    let a ← current[index]?
+    let b ← current[index + 1]?
+    let pre := (current.extract 0 index).toList
+    if (checkExchange ready pre a b).isNone then
+      failures := failures.push (a.id, b.id)
+    current := (current.set! index b).set! (index + 1) a
+  return (script.length, failures)
+
+/-- Prove each step in its current prefix. Its untouched suffix receives the
+same bounded result, even if the prefix throws or exhausts fuel. -/
+private def replay (ready : State World.probe) (units : List LinkedUnit) :
+    List Nat →
+    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (EqualRuns ready units out))
+  | [] => .ok ⟨units, 0, ⟨fun _ _ _ => rfl⟩⟩
+  | index :: rest => do
+    match groupedVarCallExchange? ready units (index :: rest) with
+    | some grouped => do
+      let ⟨out, steps, ⟨more⟩⟩ ← replay ready grouped.out grouped.remaining
+      return ⟨out, steps + 1, ⟨by
+        intro w display n
+        exact (grouped.runs w display n).trans (more w display n)⟩⟩
+    | none => do
+      match restEq : units.drop index with
+      | a :: b :: tail =>
+        let pre := units.take index
+        match checkExchange ready pre a b with
+        | some ⟨step⟩ => do
+          let next := pre ++ b :: a :: tail
+          let ⟨out, steps, ⟨more⟩⟩ ← replay ready next rest
+          return ⟨out, steps + 1, ⟨by
+            intro w display n
+            refine Eq.trans ?_ (more w display n)
+            have h := List.take_append_drop index units
+            -- Expose the common suffix so the checked prefix equality rewrites the bind.
+            rw [restEq] at h
+            have split : units = (pre ++ [a, b]) ++ tail := by simpa [pre] using h.symm
+            have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
+            rw [split, moved]
+            rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
+            simp only [M.bind_apply, step w display n]⟩⟩
+        | none =>
+          throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+                  units := [a.id, b.id] }
+      | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
+termination_by indices => indices.length
+decreasing_by
+  · exact grouped.shorter
+  · simp_wf
+
+/-- Check the complete requested schedule and its final lexical captures.
+The step count distinguishes a grouped proof from singleton fallback.
+Projected expressions are discarded after each proof. -/
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
+  let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
+    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
+  let ⟨out, steps, ⟨runs⟩⟩ ← replay ready before script
+  let some ⟨same⟩ := sameUnits? out after |
+    throw ("move changes executable source order or captures" : ExchangeRefusal)
+  return (steps, ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩)
+
+def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
+  (checkScheduleSteps ready before after).map Prod.snd
+
+end CoreJS.ExactProjectedSwap

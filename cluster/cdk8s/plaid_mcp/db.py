@@ -8,11 +8,10 @@ Hand-written beside the generated output: `readonly-role.sql`, which the root
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ServiceAccount, k8s
 from cnpg_cluster_crds.io.cnpg.postgresql import (
+    ClusterSpecCertificates,
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
@@ -23,20 +22,20 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from cluster.cdk8s import cilium, cnpg, cnpg_backup, node_scheduling
-from cluster.cdk8s.external_secrets.minted_secret import mint_db_role_secret
+from cluster.cdk8s import cilium, node_scheduling
+from cluster.cdk8s.cnpg import backup, cluster
+from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
+from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.generation import write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import DataFrom, ExternalSecret, SecretStoreRef
 from cluster.cdk8s.secret_ref import SecretRef
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
 NAMESPACE = "plaid-mcp"
-POSTGRES = cnpg.PostgresRef.generated(name="plaid-mcp-db", namespace=NAMESPACE)
-_DATABASE = "plaidmcp"
-_READONLY_ROLE = "plaid_ro"
+POSTGRES = cluster.PostgresRef.generated(name="plaid-mcp-db", namespace=NAMESPACE)
+DATABASE = "plaidmcp"
+SERVER_CA_SECRET = f"{POSTGRES.name}-ca"
+READONLY_ROLE = "plaid_ro"
 READONLY = SecretRef(namespace=NAMESPACE, name="plaid-mcp-db-readonly")
 FINANCE_DIAGNOSTICS_READER = "plaid-finance-diagnostics-reader"
 _SPEND_ROLE = "plaid_spend"
@@ -46,12 +45,12 @@ SPEND = SecretRef(namespace=NAMESPACE, name="plaid-mcp-db-spend")
 _READONLY_CONSUMER = "haku-sandbox"
 _READONLY_READER = "plaid-mcp-db-readonly-reader"
 _PROVISIONER_LABELS = {"app": "plaid-mcp-db-readonly-provisioner"}
-_SQL_CONFIG_MAP = "plaid-mcp-db-readonly-sql"
-_SQL_FILE = "readonly-role.sql"
+SQL_CONFIG_MAP = "plaid-mcp-db-readonly-sql"
+SQL_FILE = "readonly-role.sql"
 
 
 def _cluster(chart: Chart) -> None:
-    cnpg.cluster(
+    cluster.cluster(
         chart,
         "cluster",
         ref=POSTGRES,
@@ -60,13 +59,14 @@ def _cluster(chart: Chart) -> None:
                 "CNPG Postgres mirror for Plaid link metadata, webhook queue state, and Plaid-shaped financial data."
             )
         },
-        profile=cnpg.OVH_PIRAEUS_SSD,
+        profile=cluster.OVH_PIRAEUS_SSD,
         size="5Gi",
         resize_in_use_volumes=False,
+        certificates=ClusterSpecCertificates(server_alt_dns_names=[POSTGRES.rw.fqdn]),
         managed=ClusterSpecManaged(
             roles=[
                 ClusterSpecManagedRoles(
-                    name=_READONLY_ROLE,
+                    name=READONLY_ROLE,
                     ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                     login=True,
                     password_secret=ClusterSpecManagedRolesPasswordSecret(name=READONLY.name),
@@ -84,10 +84,10 @@ def _cluster(chart: Chart) -> None:
                 ),
             ]
         ),
-        initdb=cnpg.same_owner_initdb(_DATABASE),
+        initdb=cluster.same_owner_initdb(DATABASE),
         wal_archive=True,
     )
-    cnpg_backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
+    backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
 
 
 def _readonly_credentials(chart: Chart) -> None:
@@ -97,11 +97,9 @@ def _readonly_credentials(chart: Chart) -> None:
         chart,
         "readonly-external-secret",
         name=READONLY.name,
-        namespace=NAMESPACE,
-        role=_READONLY_ROLE,
-        host=POSTGRES.rw.host,
-        port=POSTGRES.rw.port.number,
-        database=_DATABASE,
+        cluster=POSTGRES,
+        role=READONLY_ROLE,
+        database=DATABASE,
         secret_type=None,
     )
 
@@ -112,11 +110,9 @@ def _spend_credentials(chart: Chart) -> None:
         chart,
         "spend-external-secret",
         name=SPEND.name,
-        namespace=NAMESPACE,
+        cluster=POSTGRES,
         role=_SPEND_ROLE,
-        host=POSTGRES.rw.host,
-        port=POSTGRES.rw.port.number,
-        database=_DATABASE,
+        database=DATABASE,
         secret_type=None,
     )
 
@@ -137,7 +133,6 @@ def _readonly_copy(chart: Chart) -> None:
         reader=reader,
         source_namespace=NAMESPACE,
         source_secret=READONLY.name,
-        consumer_namespace=_READONLY_CONSUMER,
     )
     ExternalSecret(
         chart,
@@ -166,7 +161,7 @@ def _readonly_provisioner(chart: Chart) -> None:
         ),
         endpoint_selector=_PROVISIONER_LABELS,
         # Cilium exposes Kubernetes pod labels with the k8s: prefix.
-        egress=[cilium.dns_egress(), EgressRule.to_endpoints({"k8s:cnpg.io/cluster": POSTGRES.name}, 5432)],
+        egress=[cilium.dns_egress(), POSTGRES.rw.k8s_egress(same_namespace=True)],
     )
     k8s.KubeJob(
         chart,
@@ -197,14 +192,8 @@ def _readonly_provisioner(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name="psql",
-                            image="ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie",
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("10m"),
-                                    "memory": k8s.Quantity.from_string("32Mi"),
-                                },
-                                limits={"memory": k8s.Quantity.from_string("128Mi")},
-                            ),
+                            image="ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie",
+                            resources=container_resources(cpu="10m", memory="32Mi", memory_limit="128Mi"),
                             command=["/bin/bash", "-c"],
                             args=[
                                 "set -euo pipefail\n"
@@ -216,19 +205,19 @@ def _readonly_provisioner(chart: Chart) -> None:
                                 " exit 1; fi\n"
                                 "  sleep 2\n"
                                 "done\n"
-                                f"exec psql --set=ON_ERROR_STOP=1 -f /sql/{_SQL_FILE}\n"
+                                f"exec psql --set=ON_ERROR_STOP=1 -f /sql/{SQL_FILE}\n"
                             ],
                             termination_message_policy="FallbackToLogsOnError",
                             env=[
                                 POSTGRES.app_secret.key("username").env_var("PGUSER"),
                                 POSTGRES.app_secret.key("password").env_var("PGPASSWORD"),
                                 k8s.EnvVar(name="PGHOST", value=POSTGRES.rw.host),
-                                k8s.EnvVar(name="PGDATABASE", value=_DATABASE),
+                                k8s.EnvVar(name="PGDATABASE", value=DATABASE),
                             ],
                             volume_mounts=[k8s.VolumeMount(name="sql", mount_path="/sql", read_only=True)],
                         )
                     ],
-                    volumes=[k8s.Volume(name="sql", config_map=k8s.ConfigMapVolumeSource(name=_SQL_CONFIG_MAP))],
+                    volumes=[k8s.Volume(name="sql", config_map=k8s.ConfigMapVolumeSource(name=SQL_CONFIG_MAP))],
                 ),
             ),
         ),
@@ -262,7 +251,3 @@ def chart(app: App) -> Chart:
     _cluster(chart)
     _readonly_provisioner(chart)
     return chart
-
-
-def write_manifests(root: Path) -> None:
-    write_charts(root, OUTPUT_DIR, chart, manifest_name="db.k8s.yaml")

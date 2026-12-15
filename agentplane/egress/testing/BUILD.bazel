@@ -1,3 +1,5 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -8,13 +10,19 @@ package(
 py_library(
     name = "sidecar_process",
     srcs = ["sidecar_process.py"],
+    visibility = [
+        "//agentplane/egress:__pkg__",
+        "//agentplane/history_service/testing:__pkg__",
+        "//agentplane/sampler:__pkg__",
+    ],
     deps = [
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
+        "//agentplane/testing:go_process",
+        "//devinfra/testing:undeclared_outputs",
         "//util:net",
-        "//util/bazel:runfiles",
-        "@pypi//aiohttp",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -23,9 +31,26 @@ py_library(
     srcs = ["go_replica.py"],
     deps = [
         "//agentplane/egress:settings",
+        "//agentplane/identity/auth:listener",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:postgres_url",
         "//util:net",
-        "//util/bazel:runfiles",
-        "@pypi//sqlalchemy",
+        "@pypi//grpcio",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "policy_service",
+    srcs = ["policy_service.py"],
+    deps = [
+        "//agentplane/environments/testing:environment_service_endpoint",
+        "//agentplane/environments/testing:environment_service_process",
+        "//agentplane/environments/testing:sandbox_records",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:postgres_url",
+        "//testing:postgres",
     ],
 )

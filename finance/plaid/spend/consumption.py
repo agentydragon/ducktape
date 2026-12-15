@@ -11,13 +11,12 @@ from finance.plaid.spend.allowance import (
     AllowancePolicy,
     CreditTreatment,
     Disposition,
-    Kind,
-    Rule,
     Transaction,
     accounting_disposition,
     prepare_accounting,
 )
 from finance.plaid.spend.reconciliation import ReconciliationReport
+from finance.plaid.spend.rules import Kind, Rule
 
 
 class ConsumptionMode(StrEnum):

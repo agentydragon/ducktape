@@ -8,12 +8,6 @@ py_library(
     deps = ["@pypi//aiohttp"],
 )
 
-py_library(
-    name = "local_proxy",
-    srcs = ["local_proxy.py"],
-    deps = ["@pypi//cryptography"],
-)
-
 py_test(
     name = "test_interop",
     size = "medium",
@@ -24,18 +18,19 @@ py_test(
         "@platforms//os:linux",  # keep: native CLI platform
     ],
     deps = [
-        ":local_proxy",
         ":server",
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/claude:conftest",
         "//agentplane/native/claude/testing:anthropic_sse",
         "//agentplane/native/claude/testing:messages",
-        "//util/bazel:runfiles",
-        "//util/testing:undeclared_outputs",
+        "//agentplane/testing:connect_proxy",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
         "@pypi//aiohttp",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -52,15 +47,14 @@ py_test(
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/claude:conftest",
-        "//agentplane/native/claude:wire",
         "//agentplane/native/claude/testing:anthropic_sse",
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
-        "//util/bazel:runfiles",
-        "//util/testing:undeclared_outputs",
+        "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 

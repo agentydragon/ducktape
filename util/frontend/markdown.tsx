@@ -28,7 +28,7 @@ const marked = new Marked({
       const code = `${text.replace(/\n$/, "")}\n`;
       const language = lang?.match(/^\S*/)?.[0];
       const languageClass = language !== undefined && isRegisteredLanguage(language) ? ` language-${language}` : "";
-      return `<pre><code class="agentplane-code-fence${languageClass}">${escapeHtml(code)}</code></pre>`;
+      return `<pre><code class="ui-code-fence${languageClass}">${escapeHtml(code)}</code></pre>`;
     },
   },
 });
@@ -63,13 +63,13 @@ const ALLOWED_TAGS = [
   // keep-sorted end
 ];
 
-const STREAMING_CURSOR_MARKER = "data-agentplane-streaming-cursor";
-const STREAMING_CURSOR_KEY = "agentplane-streaming-cursor";
-const MARKDOWN_TABLE_SCROLL_CLASS = "agentplane-markdown-table-scroll";
+const STREAMING_CURSOR_MARKER = "data-ui-streaming-cursor";
+const STREAMING_CURSOR_KEY = "ui-streaming-cursor";
+const MARKDOWN_TABLE_SCROLL_CLASS = "ui-markdown-table-scroll";
 
 function appendStreamingCursor(content: DocumentFragment): void {
   const cursor = document.createElement("span");
-  cursor.className = "agentplane-streaming-cursor";
+  cursor.className = "ui-streaming-cursor";
   cursor.setAttribute("role", "img");
   cursor.setAttribute("aria-label", "Streaming");
   cursor.setAttribute("data-character", STREAMING_CURSOR);
@@ -85,7 +85,7 @@ function appendStreamingCursor(content: DocumentFragment): void {
   const isFencedCode = (element: Element): boolean =>
     element.tagName === "CODE" &&
     element.parentElement?.tagName === "PRE" &&
-    element.classList.contains("agentplane-code-fence");
+    element.classList.contains("ui-code-fence");
   let parent: ParentNode = content;
   let last = lastContentChild(content);
   while (
@@ -120,7 +120,7 @@ const INLINE_CODE_PREVIEW_CHARACTERS = 600;
 function codeFence(node: Element, key: string, singleLine: boolean): ReactNode | null {
   if (node.tagName !== "PRE") return null;
   const code = node.firstElementChild;
-  if (code?.tagName !== "CODE" || !code.classList.contains("agentplane-code-fence")) return null;
+  if (code?.tagName !== "CODE" || !code.classList.contains("ui-code-fence")) return null;
 
   const languageClass = Array.from(code.classList).find((name) => name.startsWith("language-"));
   const language = languageClass?.slice("language-".length);
@@ -160,7 +160,7 @@ function codeFence(node: Element, key: string, singleLine: boolean): ReactNode |
   });
 }
 
-function toReactNode(node: ChildNode, key: string, singleLine: boolean): ReactNode {
+function toReactNode(node: ChildNode, key: string, singleLine: boolean, openLinksInNewTab: boolean): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
   if (!(node instanceof Element)) return null;
   if (singleLine && (node.tagName === "BR" || node.tagName === "HR")) return " ";
@@ -174,7 +174,9 @@ function toReactNode(node: ChildNode, key: string, singleLine: boolean): ReactNo
       .filter((attribute) => attribute.name !== STREAMING_CURSOR_MARKER)
       .map((attribute) => [attribute.name === "class" ? "className" : attribute.name, attribute.value])
   );
-  const children = [...node.childNodes].map((child, index) => toReactNode(child, `${key}.${index}`, singleLine));
+  const children = [...node.childNodes].map((child, index) =>
+    toReactNode(child, `${key}.${index}`, singleLine, openLinksInNewTab)
+  );
   if (singleLine && node.tagName === "BLOCKQUOTE") return createElement("span", { key }, "> ", ...children);
   if (singleLine && node.tagName === "LI") {
     const list = node.parentElement;
@@ -204,6 +206,10 @@ function toReactNode(node: ChildNode, key: string, singleLine: boolean): ReactNo
   // The one-line form is shown inside a disclosure button. Keep link text, but do not nest a
   // navigable anchor in that button; the expanded Markdown still renders the real link.
   if (singleLine && node.tagName === "A") return createElement("span", { key }, ...children);
+  if (node.tagName === "A" && node.hasAttribute("href") && openLinksInNewTab) {
+    props.target = "_blank";
+    props.rel = "noopener noreferrer";
+  }
   // This key stays fixed as text changes, so React reuses the cursor DOM node through streaming.
   const renderedNode = createElement(
     node.tagName.toLowerCase(),
@@ -229,11 +235,13 @@ export function Markdown({
   source,
   streaming = false,
   singleLine = false,
+  openLinksInNewTab = false,
   size = "md",
 }: {
   source: string;
   streaming?: boolean;
   singleLine?: boolean;
+  openLinksInNewTab?: boolean;
   size?: TextProps["size"];
 }): JSX.Element {
   const content = useMemo(() => {
@@ -250,14 +258,12 @@ export function Markdown({
     const template = document.createElement("template");
     template.innerHTML = sanitized;
     if (streaming) appendStreamingCursor(template.content);
-    return [...template.content.childNodes].map((node, index) => toReactNode(node, String(index), singleLine));
-  }, [source, singleLine, streaming]);
+    return [...template.content.childNodes].map((node, index) =>
+      toReactNode(node, String(index), singleLine, openLinksInNewTab)
+    );
+  }, [source, singleLine, streaming, openLinksInNewTab]);
   return (
-    <Text
-      component="div"
-      size={size}
-      className={`agentplane-markdown${singleLine ? " agentplane-markdown--single-line" : ""}`}
-    >
+    <Text component="div" size={size} className={`ui-markdown${singleLine ? " ui-markdown--single-line" : ""}`}>
       {content}
     </Text>
   );

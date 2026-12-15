@@ -7,7 +7,7 @@ a real LLM proxy, which forwards to this fake upstream.
 Requests are routed by the `model` field in the request body to the
 corresponding mock in the dict.
 
-Serve `create_app()` with `util.testing.asgi.bind_http_server()` and call
+Serve `create_app()` with `testing.asgi.bind_http_server()` and call
 `check_errors()` after the serving context exits so mock exceptions fail the test
 after server cleanup.
 """
@@ -30,10 +30,10 @@ from openai.types.responses.response_reasoning_item import ResponseReasoningItem
 from pydantic import ValidationError
 
 from openai_utils.model import (
-    AssistantMessageOut,
+    AssistantMessage,
     FunctionCallItem,
     InputTokensDetails,
-    OpenAIModelProto,
+    Model,
     OutputTokensDetails,
     ReasoningItem,
     ResponseOutItem,
@@ -41,7 +41,7 @@ from openai_utils.model import (
     ResponsesResult,
     ResponseUsage,
 )
-from props.testing.constants import DEFAULT_TEST_MODEL
+from props.testing.models import DEFAULT_TEST_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
 
     FunctionCallItem and ReasoningItem fields match the SDK closely, so
     model_dump() + model_validate() works with minimal fixups.
-    AssistantMessageOut uses different field names and needs explicit construction.
+    Assistant messages need an output status and an annotations list on each part.
     """
     if isinstance(item, FunctionCallItem):
         return ResponseFunctionToolCall.model_validate(
@@ -62,7 +62,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
         )
     if isinstance(item, ReasoningItem):
         return ResponseReasoningItem.model_validate(item.model_dump() | {"id": item.id or "rs_test"})
-    if isinstance(item, AssistantMessageOut):
+    if isinstance(item, AssistantMessage):
         return ResponseOutputMessage(
             type="message",
             role="assistant",
@@ -72,7 +72,7 @@ def _to_sdk_output_item(item: ResponseOutItem) -> _SDKOutputItem:
                 ResponseOutputText.model_validate(
                     {"type": "output_text", "text": part.text, "annotations": part.annotations or []}
                 )
-                for part in item.content
+                for part in item.content or []
             ],
         )
     raise ValueError(f"Unexpected output item type: {type(item)}")
@@ -113,7 +113,7 @@ class FakeOpenAIServer:
     and re-raised when the caller invokes `check_errors()` after server cleanup.
     """
 
-    def __init__(self, mocks: dict[str, OpenAIModelProto]) -> None:
+    def __init__(self, mocks: dict[str, Model]) -> None:
         self._mocks = mocks
         self._captured_error: BaseException | None = None
 
@@ -127,7 +127,7 @@ class FakeOpenAIServer:
         if self._captured_error is not None:
             raise self._captured_error
 
-    def _resolve_mock(self, body: dict[str, Any]) -> OpenAIModelProto:
+    def _resolve_mock(self, body: dict[str, Any]) -> Model:
         """Resolve the mock for a request body by model name."""
         model = body.get("model")
         if not model:
@@ -157,7 +157,7 @@ class FakeOpenAIServer:
                 raise HTTPException(status_code=400, detail=f"Invalid request: {e}")
 
             try:
-                result = await mock.responses_create(req)
+                result = await mock.sample(mock.prepare(req))
             except Exception as e:
                 logger.exception("Mock raised exception")
                 self._capture_error(e)

@@ -1,0 +1,26 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "migrations",
+    srcs = ["migrations.go"],
+    embedsrcs = [
+        "schema/0047_baseline.sql",
+        "schema/0048_http_body.sql",
+        "schema/0049_compressed_http_body.sql",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
+    visibility = [
+        "//agentplane/history_service/internal/ingress:__pkg__",  # sampler export integration test
+        "//agentplane/sampler:__subpackages__",
+    ],
+    deps = ["//agentplane/postgres/migrate"],
+)
+
+go_test(
+    name = "migrations_test",
+    size = "medium",
+    srcs = ["baseline_integration_test.go"],
+    embed = [":migrations"],
+    tags = ["requires_docker"],
+    deps = ["//agentplane/testing/postgres"],
+)

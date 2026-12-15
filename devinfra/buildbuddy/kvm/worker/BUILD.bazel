@@ -1,0 +1,5 @@
+filegroup(
+    name = "config",
+    srcs = ["executor.yaml"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+)

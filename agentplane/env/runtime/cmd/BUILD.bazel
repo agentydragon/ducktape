@@ -1,0 +1,70 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+go_binary(
+    name = "agentplane-environment-runtime",
+    srcs = [
+        "main.go",
+        "new_runtime.go",
+    ],
+    pure = "on",
+    deps = [
+        "//agentplane/env/configuration",
+        "//agentplane/env/runtime/internal/coordinator",
+        "//agentplane/env/runtime/internal/workspace",
+        "//agentplane/observability",
+        "@io_opentelemetry_go_otel//attribute",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zapcore",
+    ],
+)
+
+# The admission gate is compiled into this system-test binary only.
+go_binary(
+    name = "deletion-test-environment-runtime",
+    testonly = True,
+    srcs = [
+        "deletion_test_runtime.go",
+        "main.go",
+    ],
+    pure = "on",
+    deps = [
+        "//agentplane/env/configuration",
+        "//agentplane/env/runtime/internal/coordinator",
+        "//agentplane/env/runtime/internal/workspace",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/observability",
+        "@io_opentelemetry_go_otel//attribute",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zapcore",
+    ],
+)
+
+# A focused native contract observes a real SubmitInput admission and discards its reply once.
+go_binary(
+    name = "admission-reply-loss-test-environment-runtime",
+    testonly = True,
+    srcs = [
+        "admission_reply_loss_test_runtime.go",
+        "main.go",
+    ],
+    pure = "on",
+    deps = [
+        "//agentplane/env/configuration",
+        "//agentplane/env/runtime/internal/coordinator",
+        "//agentplane/env/runtime/internal/workspace",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/observability",
+        "@io_opentelemetry_go_otel//attribute",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_uber_go_zap//:zap",
+        "@org_uber_go_zap//zapcore",
+    ],
+)

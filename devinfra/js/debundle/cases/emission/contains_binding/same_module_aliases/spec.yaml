@@ -1,0 +1,19 @@
+logical_modules:
+  static/app:
+    exports:
+      source_matches:
+        - match: 'class $a { m1() { return "a1"; } }'
+          bindings:
+            - { local: "$a", name: FirstAccessor }
+        - match: 'class $a { m2() { return "a2"; } }'
+          bindings:
+            - { local: "$a", name: SecondAccessor }
+        # Anchored on entities settled earlier in the same module.
+        - match: "const FirstAccessorExport = AST_CONTAINS_BINDING(FirstAccessor);"
+          bindings: [FirstAccessorExport]
+        - match: "const SecondAccessorExport = AST_CONTAINS_BINDING(SecondAccessor);"
+          bindings: [SecondAccessorExport]
+import_order:
+  static/app: [exports]
+unassigned_mode:
+  static/app: { kind: catchall_file }

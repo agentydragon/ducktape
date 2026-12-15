@@ -27,17 +27,6 @@ py_library(
 )
 
 py_library(
-    name = "facade",
-    srcs = ["facade.py"],
-    deps = [
-        ":driver",
-        ":wire",
-        "//agentplane/native:transport",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
     name = "wire",
     srcs = ["wire.py"],
     deps = [
@@ -64,23 +53,6 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_facade",
-    srcs = ["test_facade.py"],
-    data = ["//agentplane/native/claude/testing:control_reply_peer"],
-    deps = [
-        ":conftest",
-        ":facade",
-        ":wire",
-        "//:conftest",
-        "//agentplane/native:conftest",
-        "//agentplane/native/testing:async_process",
-        "//util/bazel:runfiles",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_library(
     name = "conftest",
     testonly = True,
@@ -88,8 +60,19 @@ py_library(
     deps = [
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
-        "//util/bazel:runfiles",
         "@pypi//pytest",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# Only tests that drive the CLI inherit its platform requirements.
+filegroup(
+    name = "pinned_cli",
+    testonly = True,
+    srcs = ["@claude_code_cli_linux_x64//:claude"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
     ],
 )
 
@@ -97,11 +80,7 @@ py_test(
     name = "test_active_turn",
     size = "medium",
     srcs = ["test_active_turn.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":wire",
@@ -120,11 +99,7 @@ py_test(
     name = "test_compaction",
     size = "medium",
     srcs = ["test_compaction.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":scenarios",
@@ -142,11 +117,7 @@ py_test(
     name = "test_connection_loss",
     size = "medium",
     srcs = ["test_connection_loss.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":scenarios",
@@ -158,6 +129,7 @@ py_test(
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
         "//agentplane/native/testing:model_endpoint",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -166,11 +138,7 @@ py_test(
     name = "test_driver_tools",
     size = "medium",
     srcs = ["test_driver_tools.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         "//:conftest",
@@ -190,14 +158,11 @@ py_test(
     name = "test_hooks",
     size = "medium",
     srcs = ["test_hooks.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":scenarios",
+        ":wire",
         "//:conftest",
         "//agentplane/native:conftest",
         "//agentplane/native/claude/testing:anthropic_sse",
@@ -205,6 +170,7 @@ py_test(
         "//agentplane/native/claude/testing:harness",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/native/claude/testing:model",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -213,11 +179,7 @@ py_test(
     name = "test_root_identity",
     size = "medium",
     srcs = ["test_root_identity.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         "//:conftest",
@@ -235,11 +197,7 @@ py_test(
     name = "test_multiplexing",
     size = "medium",
     srcs = ["test_multiplexing.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":wire",
@@ -258,11 +216,7 @@ py_test(
     name = "test_tools",
     size = "medium",
     srcs = ["test_tools.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         ":scenarios",
@@ -283,11 +237,7 @@ py_test(
     name = "test_turns",
     size = "medium",
     srcs = ["test_turns.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":blocks",
         ":conftest",
@@ -313,11 +263,7 @@ py_test(
     name = "test_environment",
     size = "medium",
     srcs = ["test_environment.py"],
-    data = ["@claude_code_cli_linux_x64//:claude"],  # keep: the pinned native harness the test drives
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
     deps = [
         ":conftest",
         "//:conftest",

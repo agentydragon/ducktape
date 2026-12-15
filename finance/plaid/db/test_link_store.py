@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -14,22 +14,34 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage, SyncAlreadyRunningError, SyncLeaseLostError
+from finance.plaid.db.errors import (
+    AccountDeletionPreviewChangedError,
+    AccountNotDetachedError,
+    ItemSyncQueuedError,
+    SyncAlreadyRunningError,
+    SyncLeaseLostError,
+)
+from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
 from finance.plaid.db.models import ItemSyncQueueRow
-from finance.plaid.db.testing import ensure_test_sync_run
+from finance.plaid.db.testing import ensure_test_sync_run, record_holdings_event
 from util.db_url import render_postgresql_url
 
 
-async def _record_holdings_event(storage: PlaidLinkStorage, item_id: str) -> int:
-    return await storage.record_api_event(
-        ApiEvent(
-            endpoint="investments/holdings/get",
-            item_id=item_id,
-            status="ok",
-            request_json={},
-            response_json={"accounts": [], "securities": [], "holdings": []},
-        )
+async def test_concurrent_completed_updates_accumulate_plaid_products(
+    storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]
+) -> None:
+    await add_link("item-investments")
+
+    await asyncio.gather(
+        storage.mark_link_update_succeeded(item_id="item-investments", products=["investments", "transactions"]),
+        storage.mark_link_update_succeeded(item_id="item-investments", products=["liabilities", "liabilities"]),
     )
+
+    link = await storage.get_link("item-investments")
+    assert link is not None
+    assert link.products_requested[0] == "investments"
+    assert sorted(link.products_requested) == ["investments", "liabilities", "transactions"]
+    assert link.products_authorized == link.products_requested
 
 
 async def test_successful_sync_run_marks_investment_only_link_synced(
@@ -110,7 +122,7 @@ async def test_spend_changed_notifies_after_commit_and_on_link_removal(
             captured_at=datetime.now(UTC),
         )
         assert await asyncio.wait_for(notifications.get(), timeout=5) == ("plaid_spend_changed", "")
-        event_id = await _record_holdings_event(storage, "item-investments")
+        event_id = await record_holdings_event(storage, "item-investments")
         await storage.apply_holdings(
             run_id=await ensure_test_sync_run(storage, item_id="item-investments"),
             item_id="item-investments",
@@ -279,7 +291,7 @@ async def test_apply_holdings_records_empty_capture_and_covered_empty_account(
     captured_at = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     await add_link("item-empty-holdings")
     await add_link("item-covered-holdings")
-    empty_event_id = await _record_holdings_event(storage, "item-empty-holdings")
+    empty_event_id = await record_holdings_event(storage, "item-empty-holdings")
     await storage.apply_holdings(
         run_id=await ensure_test_sync_run(storage, item_id="item-empty-holdings"),
         item_id="item-empty-holdings",
@@ -304,7 +316,7 @@ async def test_apply_holdings_records_empty_capture_and_covered_empty_account(
         ],
         captured_at=captured_at,
     )
-    covered_event_id = await _record_holdings_event(storage, "item-covered-holdings")
+    covered_event_id = await record_holdings_event(storage, "item-covered-holdings")
     await storage.apply_holdings(
         run_id=await ensure_test_sync_run(storage, item_id="item-covered-holdings"),
         item_id="item-covered-holdings",
@@ -360,7 +372,7 @@ async def test_apply_holdings_rolls_back_if_a_snapshot_row_is_invalid(
         accounts=[{"account_id": "account-invalid-holdings", "name": "Brokerage", "type": "investment"}],
         captured_at=captured_at,
     )
-    event_id = await _record_holdings_event(storage, "item-invalid-holdings")
+    event_id = await record_holdings_event(storage, "item-invalid-holdings")
 
     with pytest.raises(IntegrityError):
         await storage.apply_holdings(
@@ -393,6 +405,97 @@ async def test_apply_holdings_rolls_back_if_a_snapshot_row_is_invalid(
         ).scalar_one() == 0
 
 
+async def test_deletion_preview_shows_the_listed_account_and_counts_all_balance_records(
+    storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]
+) -> None:
+    item_id = "brokerage"
+    await add_link(item_id)
+    run_id = await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
+    captured_at = datetime(2026, 6, 1, tzinfo=UTC)
+    account = {"account_id": "old", "name": "Brokerage", "type": "investment", "mask": "1234"}
+    for current in ("10.25", "11.50"):
+        await storage.apply_accounts(
+            run_id=run_id,
+            item_id=item_id,
+            accounts=[{**account, "balances": {"current": current, "iso_currency_code": "USD"}}],
+            captured_at=captured_at,
+        )
+    await storage.apply_transaction_delta(
+        run_id=run_id,
+        item_id=item_id,
+        added=[
+            {
+                "transaction_id": "fee",
+                "account_id": "old",
+                "date": "2026-05-01",
+                "amount": 5,
+                "name": "Fee",
+                "pending": False,
+            }
+        ],
+        modified=[],
+        removed=[{"transaction_id": "fee"}],
+        next_cursor="next",
+        captured_at=captured_at,
+    )
+    await storage.upsert_investment_transactions(
+        run_id=run_id,
+        item_id=item_id,
+        transactions=[{"investment_transaction_id": "buy", "account_id": "old", "date": "2026-05-31"}],
+        captured_at=captured_at,
+    )
+    detached_at = captured_at + timedelta(days=1)
+    await storage.apply_accounts(run_id=run_id, item_id=item_id, accounts=[], captured_at=detached_at)
+
+    await storage.finish_sync_run(run_id, status="succeeded")
+    (item,) = await storage.list_account_inventory()
+    (listed,) = item.accounts
+    assert listed.balance_current == Decimal("11.50")
+    assert listed.balance_captured_at == listed.last_seen_at == captured_at
+    assert listed.detached_at == detached_at
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    assert preview.account == listed
+    assert preview.balance_snapshot_records == 2
+    assert preview.transaction_records == preview.investment_transaction_records == 1
+    assert listed.transaction_count == 0
+    assert listed.investment_transaction_count == 1
+    assert preview.earliest_history_date == date(2026, 5, 1)
+    assert listed.earliest_transaction_date == preview.latest_history_date == date(2026, 5, 31)
+
+
+@pytest.mark.parametrize("running", [False, True], ids=["queued", "running"])
+async def test_deletion_rechecks_sync_state_after_preview(
+    running: bool, storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]]
+) -> None:
+    item_id = "sync-after-preview"
+    await add_link(item_id)
+    run_id = await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
+    seen = datetime(2026, 6, 1, tzinfo=UTC)
+    await storage.apply_accounts(
+        run_id=run_id,
+        item_id=item_id,
+        accounts=[{"account_id": "old", "name": "Old", "type": "credit"}],
+        captured_at=seen,
+    )
+    await storage.finish_sync_run(run_id, status="succeeded")
+    with pytest.raises(AccountNotDetachedError):
+        await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    run_id = await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
+    await storage.apply_accounts(run_id=run_id, item_id=item_id, accounts=[], captured_at=seen + timedelta(days=1))
+    await storage.finish_sync_run(run_id, status="succeeded")
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+
+    if running:
+        await storage.begin_sync_run(trigger="manual", item_id=item_id, configured_windows={})
+    else:
+        await storage.enqueue_item_sync(item_id)
+    error = SyncAlreadyRunningError if running else ItemSyncQueuedError
+    with pytest.raises(error):
+        await storage.get_account_deletion_preview(item_id=item_id, account_id="old")
+    with pytest.raises(error):
+        await storage.delete_detached_account(item_id=item_id, account_id="old", expected_preview=preview)
+
+
 async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_provenance(
     storage: PlaidLinkStorage, add_link: Callable[[str], Awaitable[None]], engine: AsyncEngine
 ) -> None:
@@ -400,19 +503,15 @@ async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_p
     later_observation = datetime(2026, 6, 2, 12, 0, tzinfo=UTC)
     item_id = "item-detached-capture"
     await add_link(item_id)
+    run_id = await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
     first_accounts = [
         {"account_id": "account-detached", "name": "Old Brokerage", "type": "investment"},
         {"account_id": "account-retained", "name": "Current Brokerage", "type": "investment"},
     ]
-    await storage.apply_accounts(
-        run_id=await ensure_test_sync_run(storage, item_id=item_id),
-        item_id=item_id,
-        accounts=first_accounts,
-        captured_at=first_observation,
-    )
-    event_id = await _record_holdings_event(storage, item_id)
+    await storage.apply_accounts(run_id=run_id, item_id=item_id, accounts=first_accounts, captured_at=first_observation)
+    event_id = await record_holdings_event(storage, item_id)
     await storage.apply_holdings(
-        run_id=await ensure_test_sync_run(storage, item_id=item_id),
+        run_id=run_id,
         item_id=item_id,
         api_event_id=event_id,
         accounts=first_accounts,
@@ -427,13 +526,26 @@ async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_p
         captured_at=first_observation,
     )
     await storage.apply_accounts(
-        run_id=await ensure_test_sync_run(storage, item_id=item_id),
+        run_id=run_id, item_id=item_id, accounts=[first_accounts[1]], captured_at=later_observation
+    )
+    await storage.finish_sync_run(run_id, status="succeeded")
+    preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="account-detached")
+
+    assert preview.holding_snapshot_records == 1
+    assert preview.liability_snapshot_records == 0
+    run_id = await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
+    await storage.append_liability_snapshots(
+        run_id=run_id,
         item_id=item_id,
-        accounts=[first_accounts[1]],
+        liabilities={kind: [{"account_id": "account-detached"}] for kind in ("credit", "mortgage", "student")},
         captured_at=later_observation,
     )
-    await storage.finish_sync_run(await ensure_test_sync_run(storage, item_id=item_id), status="succeeded")
+    await storage.finish_sync_run(run_id, status="succeeded")
+    with pytest.raises(AccountDeletionPreviewChangedError):
+        await storage.delete_detached_account(item_id=item_id, account_id="account-detached", expected_preview=preview)
     preview = await storage.get_account_deletion_preview(item_id=item_id, account_id="account-detached")
+    assert preview.liability_snapshot_records == 3
+    assert preview.holding_snapshot_records == 1
 
     await storage.delete_detached_account(item_id=item_id, account_id="account-detached", expected_preview=preview)
 
@@ -769,7 +881,7 @@ async def test_purge_link_data_removes_mirrored_rows_but_keeps_audit_history(
         next_cursor="cursor-purge",
         captured_at=captured_at,
     )
-    purge_holding_event_id = await _record_holdings_event(storage, "item-purge")
+    purge_holding_event_id = await record_holdings_event(storage, "item-purge")
     await storage.apply_holdings(
         run_id=await ensure_test_sync_run(storage, item_id="item-purge"),
         item_id="item-purge",
@@ -792,7 +904,7 @@ async def test_purge_link_data_removes_mirrored_rows_but_keeps_audit_history(
         ],
         captured_at=captured_at,
     )
-    keep_holding_event_id = await _record_holdings_event(storage, "item-keep")
+    keep_holding_event_id = await record_holdings_event(storage, "item-keep")
     await storage.apply_holdings(
         run_id=await ensure_test_sync_run(storage, item_id="item-keep"),
         item_id="item-keep",

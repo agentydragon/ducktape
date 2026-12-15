@@ -11,14 +11,16 @@ from uuid import uuid4
 import pytest
 import pytest_bazel
 from aiohttp import web
+from python.runfiles import Runfiles
 
 from agentplane.native.claude.testing import anthropic_sse
 from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.claude.x.remote_io.local_proxy import HOST, local_proxy, make_tls
 from agentplane.native.claude.x.remote_io.server import SESSION_PATH, TEST_TOKEN, RemoteIOServer
-from util.bazel.runfiles import get_required_path
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from agentplane.testing.connect_proxy import loopback_connect
+from agentplane.testing.tls import issue_leaf, make_ca, server_tls_context
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
+HOST = "api.anthropic.com"
 MODEL = "agentplane-test/claude-haiku-4-5-20251001"
 
 
@@ -100,14 +102,19 @@ async def drive_child(
 
 
 @pytest.mark.parametrize("scenario", ["single", "child", "reconnect", "completed-child-crash", "active-child-crash"])
-async def test_remote_io_round_trip(tmp_path: Path, scenario: str) -> None:
+async def test_remote_io_round_trip(runfiles: Runfiles, tmp_path: Path, scenario: str) -> None:
     subagent = scenario in {"child", "completed-child-crash", "active-child-crash"}
     active_crash = scenario == "active-child-crash"
     reconnect = scenario == "reconnect"
     logs = undeclared_outputs_dir() / f"remote-io-{scenario}"
     logs.mkdir()
     peer = RemoteIOServer(logs / "http.jsonl")
-    tls, certificate = make_tls(tmp_path)
+    ca = make_ca("RemoteIO fixture CA")
+    certificate = tmp_path / "fixture-ca.pem"
+    certificate.write_bytes(ca.cert_pem)
+    cert_path, key_path = issue_leaf(ca, HOST, tmp_path)
+    key_path.chmod(0o600)
+    tls = server_tls_context(cert_path, key_path)
     runner = web.AppRunner(peer.app, shutdown_timeout=1)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=tls)
@@ -117,7 +124,8 @@ async def test_remote_io_round_trip(tmp_path: Path, scenario: str) -> None:
     home.mkdir()
     session_id = str(uuid4())
     try:
-        async with local_proxy(address[1]) as proxy, AnthropicMessages() as model:
+        async with loopback_connect(f"{HOST}:443", port=address[1]) as proxy_address, AnthropicMessages() as model:
+            proxy = f"http://{proxy_address}"
             environment = {
                 "HOME": str(home),
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -134,7 +142,7 @@ async def test_remote_io_round_trip(tmp_path: Path, scenario: str) -> None:
                 "CLAUDE_CODE_WORKER_EPOCH": "1",
             }
             command = [
-                str(get_required_path("claude_remote_io_cli_linux_x64/claude")),
+                str(runfiles.root() / "claude_remote_io_cli_linux_x64/claude"),
                 "--sdk-url",
                 f"https://{HOST}{SESSION_PATH}",
                 "--session-id",

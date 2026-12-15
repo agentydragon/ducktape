@@ -1,0 +1,19 @@
+# Upstream: path-data-parser@0.1.0/lib/absolutize.js.
+source_matches:
+  - match: |
+      function absolutize(segments) {
+        let cx = 0,
+          cy = 0,
+          subx = 0,
+          suby = 0,
+          out = [];
+        for (let { key, data } of segments)
+          switch (key) {
+            case "M":
+              (out.push({ key: "M", data: [...data] }), ([cx, cy] = data), ([subx, suby] = data));
+              break;
+            case CASE_REST:
+          }
+        return out;
+      }
+    bindings: [absolutize]

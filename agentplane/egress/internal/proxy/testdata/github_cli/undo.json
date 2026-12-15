@@ -1,0 +1,8 @@
+{
+  "query": "mutation ConvertPullRequestToDraft($input:ConvertPullRequestToDraftInput!){convertPullRequestToDraft(input: $input){pullRequest{id}}}",
+  "variables": {
+    "input": {
+      "pullRequestId": "PR_fixture"
+    }
+  }
+}

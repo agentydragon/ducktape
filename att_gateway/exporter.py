@@ -23,7 +23,7 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily, Metri
 from prometheus_client.registry import Collector
 from pydantic import SecretStr
 
-from att_gateway.login import log_in
+from att_gateway.login import read_page
 from att_gateway.pages import (
     Broadband,
     Direction,
@@ -75,10 +75,6 @@ def _gauge(name: str, documentation: str, value: float, labels: dict[str, str] |
     return family
 
 
-def _counter(name: str, documentation: str, value: float) -> CounterMetricFamily:
-    return CounterMetricFamily(name, documentation, value=value)
-
-
 def _sysinfo_metrics(sysinfo: SysInfo) -> Iterator[Metric]:
     yield _gauge(
         "att_gateway_info",
@@ -118,10 +114,18 @@ def _broadband_metrics(broadband: Broadband) -> Iterator[Metric]:
             counters.transmit_errors,
         ),
     ):
-        yield _counter(f"att_gateway_wan_{direction}_packets", f"WAN IPv4 packets, {direction}, since boot.", packets)
-        yield _counter(f"att_gateway_wan_{direction}_bytes", f"WAN IPv4 bytes, {direction}, since boot.", octets)
-        yield _counter(f"att_gateway_wan_{direction}_drops", f"WAN IPv4 drops, {direction}, since boot.", drops)
-        yield _counter(f"att_gateway_wan_{direction}_errors", f"WAN IPv4 errors, {direction}, since boot.", errors)
+        yield CounterMetricFamily(
+            f"att_gateway_wan_{direction}_packets", f"WAN IPv4 packets, {direction}, since boot.", value=packets
+        )
+        yield CounterMetricFamily(
+            f"att_gateway_wan_{direction}_bytes", f"WAN IPv4 bytes, {direction}, since boot.", value=octets
+        )
+        yield CounterMetricFamily(
+            f"att_gateway_wan_{direction}_drops", f"WAN IPv4 drops, {direction}, since boot.", value=drops
+        )
+        yield CounterMetricFamily(
+            f"att_gateway_wan_{direction}_errors", f"WAN IPv4 errors, {direction}, since boot.", value=errors
+        )
     yield _gauge(
         "att_gateway_pon_state",
         "ITU-T G.984/G.9807 ONU state number; 5 (O5, Operation) is the only one carrying traffic.",
@@ -279,12 +283,6 @@ class GatewayCollector(Collector):
                     pass
 
 
-async def _fetch_parsed(client: httpx.AsyncClient, page: Page) -> Parsed:
-    response = await client.get(f"/cgi-bin/{page}.ha")
-    response.raise_for_status()
-    return _PARSERS[page](response.text)
-
-
 async def fetch_page(
     client: httpx.AsyncClient, page: Page, access_code: SecretStr | None, page_gap_seconds: float
 ) -> PageResult:
@@ -294,13 +292,7 @@ async def fetch_page(
     started = time.monotonic()
     parsed: Parsed | None
     try:
-        try:
-            parsed = await _fetch_parsed(client, page)
-        except ValueError:
-            if access_code is None:
-                raise
-            await log_in(client, access_code, page_gap_seconds)
-            parsed = await _fetch_parsed(client, page)
+        parsed = await read_page(client, page, _PARSERS[page], access_code, page_gap_seconds)
     except httpx.HTTPError, ValueError:
         logger.warning("fetching %s failed", page, exc_info=True)
         parsed = None

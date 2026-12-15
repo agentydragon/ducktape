@@ -1,0 +1,4 @@
+[
+  { "source": "entry.mjs", "target": "values.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "functions.mjs", "units": [1, 4, 5, 6], "importOrder": ["values.mjs"] }
+]

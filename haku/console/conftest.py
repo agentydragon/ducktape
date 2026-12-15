@@ -14,18 +14,12 @@ uses none of these fixtures should leave the dep off (see `tools/BUILD.bazel`).
 
 from __future__ import annotations
 
-import base64
-import json
-import textwrap
-import time
-from collections.abc import AsyncGenerator, Callable, Generator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-import itsdangerous
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -33,19 +27,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from haku.console.app import create_app
 from haku.console.config import OperatorIdentityConfig, OperatorOidcConfig
 from haku.console.database_migrate import apply_migrations
-from haku.console.identity.operator_auth import OPERATOR_SESSION_MAX_AGE_SECONDS, SESSION_USER_KEY, OperatorActor
-from haku.console.identity.operator_identity import (
-    OperatorIdentityTrust,
-    ResolvedOperatorIdentity,
-    VerifiedExternalIdentity,
-)
-from haku.console.identity.operator_identity_store import PostgresOperatorIdentityStore
+from haku.console.identity import operator_auth
 from haku.console.settings import Settings
-from third_party.containers import pgvector_pg18
-from util.oci import OciImage
-from util.testing.postgres import DatabaseClones, PostgresDatabaseTemplate
-from util.testing.postgres_fixtures import database_clones, database_names, postgres_admin_url, postgres_container
-from util.testing.sqlalchemy_engines import managed_async_engine
+from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
+from testing.postgres_fixtures import (
+    database_clones,
+    database_names,
+    postgres_admin_url,
+    postgres_container,
+    postgres_image,
+)
+from testing.sqlalchemy_engines import managed_async_engine
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
@@ -55,145 +47,65 @@ from util.testing.sqlalchemy_engines import managed_async_engine
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//psycopg
 
-# The one access profile `make_client`'s default config defines.
-DEFAULT_ACCESS_PROFILE_ID = "no_auto_approval"
-
-# App-owned operator auth for tests. A dummy `operator_oidc` (no live IdP needed) activates
-# SessionMiddleware + the router guards exactly as production does; tests inject the operator session
-# cookie directly rather than walking the full Authentik login (that end-to-end path is covered by
-# test_operator_auth). The retired forward-auth `x-authentik-*` headers are no longer trusted, so a
-# session is the only way to present operator identity.
-_TEST_SESSION_SECRET = "test-operator-session-secret"
-_TEST_PUBLIC_BASE_URL = "https://haku.test"
 TEST_OPERATOR_OIDC = OperatorOidcConfig(
     issuer="https://auth.test/application/o/haku-console/",
     client_id="console",
     client_secret=SecretStr("client-secret"),
-    session_secret=SecretStr(_TEST_SESSION_SECRET),
+    session_secret=SecretStr("test-operator-session-secret"),
 )
 TEST_OPERATOR_IDENTITY = OperatorIdentityConfig(trust_domain="auth.test/authentik-user-id/v1")
 
 
-def operator_session_cookie(
-    *,
-    operator_id: str,
-    identity_id: str,
-    username: str,
-    expires_at: int | None = None,
-    browser_session_id: str = "test-browser-session-id",
-) -> str:
-    """A Starlette SessionMiddleware `session` cookie for a logged-in operator, mirroring its own
-    sign format (`TimestampSigner` over base64-JSON) so a TestClient can present operator identity
-    without walking the live OIDC login."""
-    operator_session: dict[str, object] = {
-        "operator_id": operator_id,
-        "identity_id": identity_id,
-        "username": username,
-        "browser_session_id": browser_session_id,
-        "expires_at": expires_at if expires_at is not None else int(time.time()) + OPERATOR_SESSION_MAX_AGE_SECONDS,
-    }
-    session: dict[str, object] = {SESSION_USER_KEY: operator_session}
-    data = base64.b64encode(json.dumps(session).encode())
-    return itsdangerous.TimestampSigner(_TEST_SESSION_SECRET).sign(data).decode()
+class StubOAuth:
+    """The authlib registry at `/auth/callback`, doubling as its Authentik client: the code exchange
+    returns the given claims as `userinfo`, or raises the given `OAuthError`."""
 
+    def __init__(self, outcome: dict[str, str] | operator_auth.OAuthError) -> None:
+        self._outcome = outcome
 
-def write_config(path: Path, config: dict[str, Any]) -> Path:
-    """Dump a console config dict to `path` as YAML (the deploy-time config-file format)."""
-    path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    return path
+    def create_client(self, _name: str) -> StubOAuth:
+        return self
 
-
-def _empty_config_file(tmp_path: Path) -> Path:
-    """Return a real empty YAML file for tests that supply every setting as an init override."""
-    path = tmp_path / "empty.yaml"
-    path.write_text("{}\n", encoding="utf-8")
-    return path
+    async def authorize_access_token(self, _request: object) -> dict[str, object]:
+        if isinstance(self._outcome, operator_auth.OAuthError):
+            raise self._outcome
+        return {"userinfo": self._outcome}
 
 
 def console_settings(migrated_db_url: str, tmp_path: Path, **overrides: Any) -> Settings:
-    """The console `Settings` tests need — required `haku_ui_url`/`database_url` defaulted, per-test
-    `overrides` spread last. Shared by `make_client` and by the tests that serve `create_app` over a
-    real socket (so they can't go through `make_client`'s `TestClient`)."""
-    has_catalog = "config_file" in overrides
-    catalog_defaults: dict[str, Any] = {}
-    if not has_catalog:
-        catalog_defaults = {
-            "access_profiles": [{"id": DEFAULT_ACCESS_PROFILE_ID}],
-            "default_access_profile_id": DEFAULT_ACCESS_PROFILE_ID,
-        }
+    """Load the same profile catalog for TestClient and real HTTP server tests."""
+    config = tmp_path / "console_default.yaml"
+    config.write_text("access_profiles: [{id: no_auto_approval}]\ndefault_access_profile_id: no_auto_approval\n")
     defaults: dict[str, Any] = {
+        "config_file": config,
         "haku_ui_url": "https://haku-ui.test",
         "auth_origin": "https://auth.test",
         "database_url": SecretStr(migrated_db_url),
         "public_base_url": "https://haku.test",
         "operator_oidc": TEST_OPERATOR_OIDC,
         "operator_identity": TEST_OPERATOR_IDENTITY,
-        # Unit tests that construct Settings directly still exercise the YAML source;
-        # app-composition tests override this with their real temporary catalog.
-        **catalog_defaults,
     }
-    if "config_file" not in overrides:
-        defaults["config_file"] = _empty_config_file(tmp_path)
     defaults.update(overrides)
     return Settings(**defaults)
 
 
-def operator_identity_store(sessions: async_sessionmaker[AsyncSession]) -> PostgresOperatorIdentityStore:
-    """The `PostgresOperatorIdentityStore` tests need, trusting the app-owned test OIDC issuer."""
-    return PostgresOperatorIdentityStore(
-        sessions,
-        OperatorIdentityTrust(
-            trust_domain=TEST_OPERATOR_IDENTITY.trust_domain, trusted_issuers=frozenset({TEST_OPERATOR_OIDC.issuer})
-        ),
-    )
-
-
-async def _resolve_operator_identity(app: Any, external_user_key: str) -> ResolvedOperatorIdentity:
-    """Create the same issuer-scoped browser identity that the OIDC callback would persist."""
-    return cast(
-        ResolvedOperatorIdentity,
-        await app.state.operator_identity_store.resolve_verified_identity(
-            VerifiedExternalIdentity(issuer=app.state.settings.operator_oidc.issuer, subject=external_user_key)
-        ),
-    )
-
-
-async def resolve_operator_identity(
-    sessions: async_sessionmaker[AsyncSession], *, issuer: str, subject: str
-) -> ResolvedOperatorIdentity:
-    """Resolve a test OIDC identity using the caller's async sessionmaker."""
-    store = PostgresOperatorIdentityStore(
-        sessions,
-        OperatorIdentityTrust(trust_domain=TEST_OPERATOR_IDENTITY.trust_domain, trusted_issuers=frozenset({issuer})),
-    )
-    return await store.resolve_verified_identity(VerifiedExternalIdentity(issuer=issuer, subject=subject))
-
-
 @pytest.fixture(scope="session")
-def postgres_image() -> OciImage:
-    """Migrations create `vector` columns, so use the same pgvector capability as production."""
-    return pgvector_pg18.IMAGE
-
-
-@pytest.fixture(scope="session")
-def empty_vector_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseTemplate]:
-    """Install pgvector once as superuser; migration tests clone this pristine empty database."""
-    with PostgresDatabaseTemplate(
-        postgres_admin_url, "haku_console_empty_vector_template", extensions=("vector",)
-    ) as template:
+def empty_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseTemplate]:
+    """Migration tests clone this pristine empty database."""
+    with PostgresDatabaseTemplate(postgres_admin_url, "haku_console_empty_template") as template:
         yield template
 
 
 @pytest.fixture
-def db_url(empty_vector_database_template: PostgresDatabaseTemplate, database_clones: DatabaseClones) -> str:
+def db_url(empty_database_template: PostgresDatabaseTemplate, database_clones: DatabaseClones) -> str:
     """A pristine, empty per-test database (no migrations)."""
-    return database_clones.clone(empty_vector_database_template, drivername="postgresql+asyncpg")
+    return database_clones.clone(empty_database_template, drivername="postgresql+asyncpg")
 
 
 @pytest.fixture(scope="session")
 def migrated_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseTemplate]:
-    """Install vector and migrate once, then provide isolated clones to runtime tests."""
-    with PostgresDatabaseTemplate(postgres_admin_url, "haku_console_template", extensions=("vector",)) as template:
+    """Migrate once, then provide isolated clones to runtime tests."""
+    with PostgresDatabaseTemplate(postgres_admin_url, "haku_console_template") as template:
         apply_migrations(template.url)
         yield template
 
@@ -222,68 +134,16 @@ def migrated_sessions(migrated_engine: AsyncEngine) -> async_sessionmaker[AsyncS
 
 
 @pytest.fixture
-def migrated_identity_store(migrated_sessions: async_sessionmaker[AsyncSession]) -> PostgresOperatorIdentityStore:
-    """Operator identity store bound to the shared migrated test engine."""
-    return PostgresOperatorIdentityStore(
-        migrated_sessions,
-        OperatorIdentityTrust(
-            trust_domain=TEST_OPERATOR_IDENTITY.trust_domain, trusted_issuers=frozenset({TEST_OPERATOR_OIDC.issuer})
-        ),
-    )
+def make_client(migrated_db_url: str, tmp_path: Path) -> Callable[..., TestClient]:
+    """Build a TestClient with a migrated database and optional Settings overrides."""
 
-
-@pytest.fixture
-def make_client(migrated_db_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
-    """Factory: a TestClient over the console app on a fresh migrated database, with optional
-    ``Settings`` overrides (e.g. ``config_file=...``)."""
-    default_config = write_config(
-        tmp_path / "console_default.yaml",
-        {
-            "access_profiles": [{"id": DEFAULT_ACCESS_PROFILE_ID}],
-            "default_access_profile_id": DEFAULT_ACCESS_PROFILE_ID,
-        },
-    )
-
-    @contextmanager
-    def _make(
-        *,
-        config_file: Path | None = None,
-        operator: bool = False,
-        operator_external_user_key: str = "operator-sub",
-        operator_username: str = "operator@example.com",
-        operator_session_expires_at: int | None = None,
-        **settings_overrides: Any,
-    ) -> Iterator[TestClient]:
-        # Every app uses production-shaped OIDC settings. `operator=True` presents an authenticated
-        # signed session; false leaves the client anonymous for authorization-boundary tests.
-        # config_file defaults to the profile-only config; a test can override it. haku_ui_url +
-        # database_url come from console_settings.
-        settings = console_settings(
-            migrated_db_url,
-            tmp_path,
-            config_file=config_file if config_file is not None else default_config,
-            **settings_overrides,
-        )
+    def _make(**settings_overrides: Any) -> TestClient:
+        settings = console_settings(migrated_db_url, tmp_path, **settings_overrides)
         app = create_app(settings)
         # When the session cookie is Secure (https public_base_url → https_only), drive the client
         # over https so the middleware's re-signed cookie is retained and resent across requests.
         https = settings.public_base_url.startswith("https://")
-        with TestClient(app, base_url="https://testserver" if https else "http://testserver") as c:
-            if operator:
-                assert c.portal is not None
-                operator_identity = c.portal.call(_resolve_operator_identity, app, operator_external_user_key)
-                app.state.test_operator_actor = OperatorActor(operator_id=operator_identity.operator_id)
-                c.headers["Origin"] = settings.public_base_url.rstrip("/")
-                c.cookies.set(
-                    "session",
-                    operator_session_cookie(
-                        operator_id=str(operator_identity.operator_id),
-                        identity_id=str(operator_identity.identity_id),
-                        username=operator_username,
-                        expires_at=operator_session_expires_at,
-                    ),
-                )
-            yield c
+        return TestClient(app, base_url="https://testserver" if https else "http://testserver")
 
     return _make
 
@@ -296,15 +156,22 @@ def client(make_operator_client: Callable[..., Any]) -> Iterator[TestClient]:
 
 @pytest.fixture
 def make_operator_client(make_client: Callable[..., Any]) -> Callable[..., Any]:
-    """`make_client` with `operator=True` baked in: the app runs in the production app-owned-auth
-    mode (SessionMiddleware + active router guards) and the client carries an authenticated operator
-    session. A stable public-origin default is supplied; pass the same `Settings` overrides
-    you would to `make_client` when a test needs different values."""
+    """Let the callback resolve the identity and issue the session. Only stub the code exchange."""
 
     @contextmanager
     def _make(**settings_overrides: Any) -> Iterator[TestClient]:
-        settings_overrides.setdefault("public_base_url", _TEST_PUBLIC_BASE_URL)
-        with make_client(operator=True, **settings_overrides) as c:
+        with make_client(**settings_overrides) as c:
+            settings = c.app.state.settings
+            claims = {
+                "iss": settings.operator_oidc.issuer,
+                "sub": "operator-sub",
+                "preferred_username": "operator@example.com",
+            }
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(c.app.state, "operator_oauth", StubOAuth(claims))
+                response = c.get("/auth/callback", follow_redirects=False)
+                assert response.status_code == 303, response.text
+            c.headers["Origin"] = settings.public_base_url.rstrip("/")
             yield c
 
     return _make

@@ -1,7 +1,7 @@
 diff --git a/aw-server/src/endpoints/mod.rs b/aw-server/src/endpoints/mod.rs
 --- a/aw-server/src/endpoints/mod.rs
 +++ b/aw-server/src/endpoints/mod.rs
-@@ -107,6 +107,11 @@ fn root_manifest(state: &State<ServerState>) -> Option<(ContentType, Vec<u8>)> {
+@@ -212,6 +212,11 @@
      get_file("manifest.json".into(), state)
  }
  
@@ -12,8 +12,8 @@ diff --git a/aw-server/src/endpoints/mod.rs b/aw-server/src/endpoints/mod.rs
 +
  #[get("/")]
  fn server_info(config: &State<AWConfig>, state: &State<ServerState>) -> Json<Info> {
-     #[allow(clippy::or_fun_call)]
-@@ -167,7 +172,8 @@ pub fn build_rocket(server_state: ServerState, config: AWConfig) -> rocket::Rock
+     Json(Info {
+@@ -268,7 +273,8 @@
                  // custom static files
                  root_dark,
                  root_logo,

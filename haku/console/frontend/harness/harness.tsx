@@ -1,7 +1,11 @@
 // Full-page screenshot harness for Haku Console. The shell is rendered with mocked API data;
 // the test's request fence answers the real iframe request with a striped Haku UI document.
-import "./mock_api";
+import { api } from "../client";
+import { createHarnessApi } from "./mock_api";
 
+import { QueryClientProvider } from "@tanstack/react-query";
+
+import { createConsoleQueryClient } from "../query";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { useEffect } from "react";
@@ -11,6 +15,8 @@ import { HakuUiEmbed } from "../haku_ui_embed";
 import type { ConsoleNavigationView, ConsoleView } from "../routing";
 import { ShellChrome, type ShellChromeProps } from "../shell_chrome";
 import { hakuTheme } from "../theme";
+
+api.use(createHarnessApi());
 
 const noop = () => {};
 const noopNavigate = (_view: ConsoleNavigationView) => {};
@@ -52,6 +58,12 @@ function CapabilityRequestFixture() {
           data: { type: "requestGeolocation", id: "visual-geolocation", options: { enableHighAccuracy: true } },
         })
       );
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: UI_ORIGIN,
+          data: { type: "requestScreenshot", id: "visual-screenshot" },
+        })
+      );
     }, 0);
     return () => window.clearTimeout(timeout);
   }, []);
@@ -90,9 +102,10 @@ if (!fixture) throw new Error("Missing Haku fixture");
 const colorScheme = (window as unknown as { __COLOR_SCHEME__?: "light" | "dark" }).__COLOR_SCHEME__ ?? "light";
 const container = document.getElementById("app");
 if (!container) throw new Error("missing #app");
+const client = createConsoleQueryClient();
 createRoot(container).render(
   <MantineProvider forceColorScheme={colorScheme} theme={hakuTheme}>
     <Notifications position="top-right" />
-    {fixtureElement(fixture)}
+    <QueryClientProvider client={client}>{fixtureElement(fixture)}</QueryClientProvider>
   </MantineProvider>
 );

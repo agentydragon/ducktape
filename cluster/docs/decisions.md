@@ -17,16 +17,14 @@ Public-critical services run on distributed services (SeaweedFS, CNPG
 Postgres) backed by OVH storage; storage-heavy services that tolerate home
 downtime use Proxmox storage.
 
-| Location | Services                                                               | Rationale                                         |
-| -------- | ---------------------------------------------------------------------- | ------------------------------------------------- |
-| OVH      | Authentik, Grafana, Gateway, DNS automation, cert-mgr                  | Always-on, critical path                          |
-| Home     | Ollama                                                                 | Storage-heavy, tolerates downtime                 |
-| OVH      | SeaweedFS, attic-db, Forgejo, Nix cache chunks + Loki/Mimir/Tempo (S3) | Replicated across the OVH nodes (HDD ×3, NVMe ×3) |
+| Location | Services                                                  | Rationale                                          |
+| -------- | --------------------------------------------------------- | -------------------------------------------------- |
+| OVH      | Authentik, Grafana, Gateway, DNS automation, cert-mgr     | Always-on, critical path                           |
+| Home     | Ollama                                                    | Storage-heavy, tolerates downtime                  |
+| OVH      | SeaweedFS, attic-db, Forgejo, Nix cache, Loki/Mimir/Tempo | Storage and replication vary by service; see below |
 
-CNPG: individual clusters per app. Two sanctioned profiles: OVH-HA (2 instances
-pinned `zone: hil-ovh`, on `local-path-ovh` or `local-path-ovh-ssd`) and
-Proxmox-single (1 instance, `local-path`). See <cnpg_conventions.md>. Known
-deviation: `study-casino-db` runs 3 instances across OVH nodes.
+CNPG uses individual clusters per app. Allowed placement, instance counts, and
+Piraeus storage classes are maintained in <cnpg_conventions.md>.
 
 ## Control-plane scheduling
 
@@ -53,9 +51,13 @@ An overflow exception must satisfy all of these rules:
   review any generated child pod template as part of the same change.
 
 This is a scheduling fallback, not a general invitation to place application
-workloads on control planes. The Langfuse web/worker pods, Paperless app,
+workloads on control planes. The Authentik server/worker, Langfuse web/worker pods,
 cli-proxy-api, Gatus, study-casino, and grocy-mcp-server are explicit exceptions
 because their manifests use no local-path, hostPath, or emptyDir storage.
+
+**Deviation: Authentik server/worker and Langfuse web/worker use control planes as
+ordinary candidates.** Their stateless pods use external storage; allowing placement
+on any eligible OVH node also relieves pressure on worker capacity.
 
 **Deviation: cli-proxy-api skips the soft non-control-plane node-affinity
 preference.** Its footprint (100m-1 CPU, 128Mi-512Mi memory, proxy-only network
@@ -79,11 +81,11 @@ workloads.
 | DNS       | OK     | OVH CNPG (domain)  | Route 53 records reconciled by stateless ExternalDNS on OVH; Terraform retains domain registration and delegation |
 | Website   | OK     | None (stateless)   |                                                                                                                   |
 | Ingress   | OK     | None (hostNetwork) | Cilium Gateway on OVH                                                                                             |
-| Authentik | OK     | OVH hdd tier       | CNPG `authentik-db-ovh` (OVH-HA); server + worker pinned to OVH                                                   |
-| Grafana   | OK     | OVH hdd tier       | CNPG `grafana-db-ovh` (OVH-HA); grafana-operator managed, JWT auth, no admin creds dependency                     |
+| Authentik | OK     | OVH SSD tier       | CNPG `authentik-db-ovh` (OVH-HA); server + worker pinned to OVH                                                   |
+| Grafana   | OK     | OVH SSD tier       | CNPG `grafana-db-ovh` (OVH-HA); grafana-operator managed, JWT auth, no admin creds dependency                     |
 
-The DB manifests still name `local-path-ovh` — the deprecated alias re-pinned to
-the hdd tier (<cnpg_conventions.md> § R2).
+The DB manifests select `piraeus-ssd-local` for individual CNPG instances
+(<cnpg_conventions.md> § R2).
 
 **Compliance checklist** for critical-path changes:
 
@@ -94,9 +96,10 @@ the hdd tier (<cnpg_conventions.md> § R2).
 
 **Proxmox-dependent services** (tolerate downtime by design): Ollama,
 ActivityWatch (central store on wyrm2, `piraeus-hdd-local`; device-side
-importers buffer and re-push through downtime), and — both currently suspended —
-BuildBuddy executor and InvenTree. Not the Nix cache: attic runs pinned to
-`hil-ovh`, `attic-db` is CNPG OVH-HA, and chunks live in OVH SeaweedFS S3.
+importers buffer and re-push through downtime), the opt-in BuildBuddy KVM executor
+on wyrm2. Not the Nix cache: attic runs pinned to
+`hil-ovh`, `attic-db` is CNPG OVH-HA, and chunks live on a replicated OVH
+Piraeus volume (<nix_cache.md>).
 
 ### Proxmox CSI removed (2026-07-16)
 
@@ -107,8 +110,8 @@ more, so there is no reshuffling of PVCs between Proxmox nodes for a CSI to serv
 (there was, when Proxmox hosted several nodes). It had also started crash-looping after
 the network topology change broke its path to the Proxmox API, and with a single
 physical Proxmox host LVM-local storage has the same failure domain anyway. Rationale
-and full context: <lessons_learned/2026_07_16_disable_proxmox_csi.md>. All consumers
-now use `lvm-proxmox-hdd`.
+and full context: <lessons_learned/2026_07_16_disable_proxmox_csi.md>. Current
+storage classes are defined in <../cdk8s/piraeus.py>.
 
 The `lifecycle { ignore_changes = [disk] }` rule on the wyrm2 VM is back since
 2026-08-05 (tombstoned in `terraform/main/proxmox-vms.tf`): two orphaned CSI-era disks
@@ -156,8 +159,9 @@ generated Gateway Service be the externally exposed object.
 
 ## Secrets: SOPS SSOT
 
-All secrets are SOPS (age-encrypted in git, decrypted by Flux). ESO is still installed
-but only with the Kubernetes provider, mirroring a small number of secrets
+SOPS holds Git-managed secrets (age-encrypted in Git, decrypted by Flux); some
+credentials are generated or rotated in the cluster. ESO uses the Kubernetes provider,
+mirroring secrets
 cross-namespace — rotator-published tokens out of `flux-system`, shared agent
 credentials out of `claude-sandbox`, Airlock OAuth tokens, CLIProxyAPI keys (stores in
 `generated/external-secrets/config/`). Stakater Reloader restarts pods on changes. Vault was
@@ -238,16 +242,17 @@ access uses `api.allegedly.works:6443` and preserves client-certificate authenti
 
 ## OpenTofu State Backend
 
-All 6 former TF roots consolidated into a single root at `cluster/terraform/main/` with
-PG backend (CNPG `tofu-state-db-ovh`, schema `main`, OVH hdd tier via the
-deprecated `local-path-ovh` alias). State
-backups have been absent since the backup CronJob's removal 2026-06-01; restoring them
-(CNPG replication or scheduled backups) is
-[#4900](https://github.com/agentydragon/ducktape/issues/4900).
+The former TF roots are consolidated into `cluster/terraform/main/` with a PG backend
+(CNPG `tofu-state-db-ovh`, schema `main`, OVH SSD tier). The cluster has scheduled
+barman-cloud backups and continuous WAL archiving with a 30-day retention policy.
+They are stored in SeaweedFS in the same OVH failure domain; offsite backup remains
+open in <plan.md>.
 
-All in-cluster tofu-controller `Terraform` CRs also use the PG backend (one schema per CR
-in the same `tofu-state-db-ovh` cluster; reflector mirrors PG creds into `flux-system`).
-PG advisory locks auto-release on runner-pod death — no more stale-Lease problem.
+Crossplane's OpenTofu provider manages state for the migrated GitOps roots. Its
+Workspaces and the remaining tofu-controller runners use the same PostgreSQL backend.
+Reflector mirrors the credentials into `flux-system`. Each GitOps root keeps its
+schema through a controller handoff or module rename. Infra-drift plans the bootstrap
+root against its existing `main` schema.
 
 Zero `terraform_remote_state` dependencies — everything is in the same root. Persistent-auth
 resources have `lifecycle { prevent_destroy = true }`. Bootstrap uses targeted applies
@@ -266,14 +271,9 @@ sources themselves poll every 30m, only as the net for a lost delivery.
 
 ## InvenTree API Token Provisioning
 
-Via the `inventree-token-provisioner` image
-(`cluster/archive/inventree_token_provisioner/`), run as a Job plus a weekly
-renewal CronJob: admin credentials -> InvenTree REST API -> get-or-create the
-`sandbox-agent` user, issue a named API token, write the `inventree-api-token`
-Secret in the `inventree` namespace; an ESO `ClusterExternalSecret` mirrors it
-into `claude-sandbox`. Renews when fewer than 30 days remain. Decommissioned
-together with InvenTree; the provisioner source remains available if the app is
-revived, but its CI image target is archived rather than published automatically.
+The parked [provisioner](../archive/inventree_token_provisioner/provision.py) writes
+`inventree-api-token` in the `inventree` namespace. [ESO](../parked/inventree/token-provisioner/token-eso.yaml)
+mirrors it into `claude-sandbox`. [Revival checklist](../parked/inventree/TODO.md)
 
 ## CPU limits policy (VPA)
 
@@ -283,8 +283,8 @@ adds a CPU limit. CFS CPU limits are a hard rate limiter enforced by cgroups
 regardless of node load — a pod capped at 60m gets 60ms/s of CPU even on a
 completely idle node. Removing the CPU limit lets cold-start bursts use idle
 capacity; when the node is contended, CFS shares CPU proportionally to requests
-(compressible resource — no pod is killed). Memory limits remain useful
-(`RequestsAndLimits`) since memory is incompressible.
+(compressible resource — no pod is killed). `controlledValues` applies to both CPU
+and memory, so `RequestsOnly` also leaves memory limits at their declared values.
 
 See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
 (fastmcp takes ~6 CPU-seconds to import; at 60m limit this costs 100s wall time).
@@ -332,8 +332,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
   model names survived the swap: LiteLLM served them over CLIProxyAPI's native
   `/v1/responses` (`openai/` passthrough, not a bridge), so the baked configs pinning
   those names (<../images/agent-workspace/codex-config.toml>,
-  <../../x/codex_pod_image/home.nix>, `oai_lane_models` in
-  <../../tf/gitops/litellm-keys/main.tf>) needed no rebuild, and the `codex-*` entries
+  <../../x/codex_pod_image/home.nix>, `oai_lane_models`) needed no rebuild, and the `codex-*` entries
   stayed on `anthropic/` → `/v1/messages` for Claude Code. [#4823] later established
   the account/wire/model naming scheme and retired both
   legacy name families. The CLIProxyAPI subscription routes now use
@@ -355,8 +354,8 @@ applications").
 
 - **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — the instance
   is off with its PVCs and data kept. Its KubeVirt devbox and Iron proxy are retired; the
-  app Kustomization stays active at zero replicas, and the backup Kustomization stays
-  suspended.
+  app and backup Kustomizations are suspended, and the app's `deletionPolicy: Orphan` keeps
+  its retained resources.
   `public-coder-agent-access` stays active for the Namespace and the Roles Haku and
   Agentplane Sandboxes read.
 - **postscanmail-mcp**: `cluster/parked/postscanmail-mcp/` — decommissioned; its
@@ -370,25 +369,21 @@ applications").
 - **kubectl-machine-mcp**: `cluster/parked/kubectl-machine-mcp/` — decommissioned
   with the managed-agent consumers that used it. Its Flux Kustomization is removed
   from the active bundle; manifests remain for manual revival.
-- **Haku cloud agent**: `cluster/parked/cloud-agent-tf/` — Anthropic-hosted Managed
-  Agent; its control-plane objects were deleted at Anthropic on 2026-09-30 and the
-  cluster Flux registration and artifact generation are removed. The HCL root and design docs live under
-  `haku/runtime/x/managed_agent/` with the parked runtime component.
 - **Haku managed agent**: `haku/runtime/x/managed_agent/self_hosted/deploy/` — the
   self-hosted in-cluster worker (Runtime B), parked by operator request. Its Flux
   registration, artifact generation, and source checkout are removed; automatic image
   build/publish is removed and its NixOS system is omitted from Attic targets, while
   the flake output stays available for deliberate manual builds.
-  Its `haku-forgejo-tea.sops.yaml` secret served a
-  second consumer (`haku-ci`'s KEDA scaler via Reflector) unrelated to the worker
-  itself, so it was split into its own small active Kustomization at
-  `cluster/k8s/haku/forgejo-tea/` rather than parked with the rest.
 - **Agentplane repository index**: `cluster/cdk8s/agentplane_index/` — removed from the
   active bundle 2026-10-20 and its namespace and CNPG data deleted (disposable: it rebuilds
-  from Git and Ollama). The cdk8s module, image build and image pins stay for revival; see
-  its README.
+  from Git and Ollama). The cdk8s module and image build stay for revival; automatic image
+  publication, Flux tracking, and the unused image pin were removed. See its README.
 - **Paperless**: `cluster/parked/paperless/` — decommissioned; third-party
-  (`ghcr.io/paperless-ngx/paperless-ngx`), no ducktape source.
+  (`ghcr.io/paperless-ngx/paperless-ngx`), no ducktape source. Its Authentik provider,
+  application, `paperless_admins` group and reflected `paperless-sso-providers` Secret are
+  no longer provisioned. A revival restores them from `8f5c464419`
+  (`git show 8f5c464419:tf/gitops/sso-providers/provider_paperless.tf`, plus the `paperless`
+  entry in `providers.tf` of the same commit).
 - **Firecrawl**: `cluster/parked/firecrawl/` — its namespace, database, and app
   declarations remain in Git.
 - **OpenHands**: `cluster/parked/openhands/` — experimental and not currently used;
@@ -404,8 +399,7 @@ applications").
   its revival package remains in Git.
 - **egress-proxy-rugged**: `cluster/parked/egress-proxy-rugged/` — decommissioned;
   its configuration remains in Git.
-- **InvenTree**: `cluster/parked/inventree/` — decommissioned; its four Flux
-  Kustomizations are removed from the active bundle, and the revival package remains in Git.
+- **InvenTree**: decommissioned. [Revival checklist](../parked/inventree/TODO.md) for images, credentials, and Flux owners.
 - **Authelia**: `cluster/parked/authelia/` — decommissioned SSO alternative
   experiment; its Flux Kustomization is removed from the active bundle and manifests
   remain for manual revival. Authentik is the active SSO provider.
@@ -413,22 +407,26 @@ applications").
   legacy VM is retired; the VM and its local disk stay untouched until explicitly
   deleted.
 - **gecko**: `cluster/parked/gecko/` — same legacy-VM retirement hold as agent-box.
-- **BuildBuddy Executor**: `cluster/parked/buildbuddy-executor/` — scaled to 0;
-  Proxmox-pinned, and atlas/wyrm2 being back (both returned 2026-08) removes that
-  blocker — re-enable when needed.
 - **sdr**: `cluster/parked/sdr/` — suspended pending the radio re-set-up
-  post-relocation (not unblocked by atlas/wyrm2 returning).
+  post-relocation (not unblocked by atlas/wyrm2 returning). Keep the RTL-TCP image
+  publishing job and Flux image tracking available for revival.
+  [Owner decision on SDR](https://github.com/agentydragon/ducktape/pull/18583#issuecomment-7059852738).
 - **manifold-mcp**: `cluster/parked/manifold-mcp/` — decommissioned; third-party npm
-  MCP server (`bmorphism/manifold-mcp-server`), ducktape's OCI build wrapper
-  (`third_party/manifold_mcp_server/`) stays live and unparked. Its Flux Kustomization
+  MCP server (`bmorphism/manifold-mcp-server`). Its OCI build wrapper
+  (`third_party/manifold_mcp_server/`, a nested Bazel module) was deleted; a revival
+  restores it from `f1f1ed6e1b`. Its Flux Kustomization
   is removed from the active bundle; manifests remain for manual revival. Its API-key
   Secret had been Reflector-mirrored into an `augur` namespace defined in the separate
-  `gaffer-private` repo. That namespace is now absent, so no current in-cluster consumer
-  remains; the secret manifest stays parked.
+  `gaffer-private` repo; that namespace is now absent, and Manifold deactivated the key,
+  so both encrypted copies are deleted (`cluster/parked/manifold-mcp/api-key.sops.yaml` and
+  `secrets/manifold-api-key.yaml`) with the Deployment envFrom entry and the SOPS creation
+  rule. A revival mints a fresh key and adds both back.
 - **osm-mcp**: `cluster/parked/osm-mcp/` — decommissioned; its Flux Kustomization
   is removed from the active bundle. The third-party Go MCP server
-  (`github.com/NERVsystems/osmmcp`) build wrapper (`third_party/osmmcp/`) stays live
-  and unparked. Already unwired from haku-console's tool config since 2026-07-19
+  (`github.com/NERVsystems/osmmcp`) build wrapper (`third_party/osmmcp/` and its Go module
+  entries in `devinfra/bazel/go.MODULE.bazel`) was deleted; its image is off the publish
+  roster and not tracked by Flux, and a revival restores the wrapper from `ca1ec04d75`.
+  Already unwired from haku-console's tool config since 2026-07-19
   (routing-profile bug), so it had no live consumer.
 - **codex-nix-pod, codex-nix-image-pod, codex-nix-pvc-uid-pod**:
   `cluster/parked/<name>/` — three successive Codex-in-a-pod experiments, previously
@@ -438,27 +436,32 @@ applications").
   once, but its Flux Kustomization had already been retired. The image source remains
   in place for possible revival, though its flake evaluation currently fails. Its two
   SOPS Secret manifests remain parked at `cluster/parked/codex-pod/`; replace
-  them with runtime-managed credentials before reactivation.
+  them with runtime-managed credentials before reactivation. Its Forgejo service user,
+  SSH key, read grant on `ducktape` and token-mint Secret are no longer provisioned
+  (`tf/gitops/forgejo-agentydragon-repos`, restore from `d36a089448`), and neither is its
+  rotated Forgejo tea token (`secrets/codex-pod-forgejo-tea-token.yaml`, last rotated
+  2026-09-03). Its two LiteLLM virtual keys, `codex-pod` and
+  `codex-pod-messages`, are also no longer provisioned.
 - **budget (Fava)**: `cluster/parked/budget/` — decommissioned read-only Beancount
   ledger viewer. Its `budget` namespace remains active at
   `cluster/generated/forgejo/budget-namespace/` because it holds the ESO copy of the ledger's
   git credentials (`budget-ledger-git-creds`). The underlying ledger data (a Forgejo git
   repo provisioned by `tf/gitops/budget-ledger/`) is untouched. Its Authentik
-  SSO blueprint was tombstoned (`fava-sso-retire.yaml`, replacing `fava-sso.yaml`) per
-  <sso.md> § "Deleting Authentik providers or applications".
+  application and proxy provider were deleted through a `state: absent` blueprint, since
+  removed, per <sso.md> § "Deleting Authentik providers or applications".
 - **augur-evidence**: `cluster/parked/augur-evidence/` — retired Forgejo evidence
   repository provisioning and Flux package. The repository and credentials are retained;
   the market roster is kept at `finance/scraper/market-roster.yaml` for a future revival.
 - **docker-ci**: `cluster/parked/docker-ci/` — decommissioned despite backing
-  `loom/gym`'s on-demand forecasting-eval Job (`loom/gym/k8s/eval-job.yaml`); parked at
+  `x/loom/gym`'s on-demand forecasting-eval Job (`x/loom/gym/k8s/eval-job.yaml`); parked at
   operator request, accepting that an eval run needs reviving it first.
 - **haku-dispatch**: the dispatch and worker-zone source and Flux owner were removed
   after a targeted read-only inspection found no Flux inventory, component namespaces,
   matching PVC/PVs, or named zone policies to clean up. The zone package had no active
   Flux owner. No cluster mutation was needed.
 
-**Wayback cache**: `loom/wayback/deploy/` — decommissioned by operator request, but this
-is ducktape-owned code (`loom/wayback/cache/`), so its parked Flux declaration stays
+**Wayback cache**: `x/loom/wayback/deploy/` — decommissioned by operator request, but this
+is ducktape-owned code (`x/loom/wayback/cache/`), so its parked Flux declaration stays
 colocated with its source rather than moving to `cluster/parked/`. Same for
 **props**: `props/deploy/` — suspended 2026-08-20 for a temporary teardown, ducktape-owned
 code, not part of this convention.

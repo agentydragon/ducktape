@@ -8,7 +8,7 @@ the limit (164 vs 30), and the addition of `--sandbox docker` (HumanEval
 scores by executing model-generated Python in a sandbox; binary pass /
 fail per problem; no regrade pass needed).
 
-This is the P0#1 item from <../../TODO.md#1-standard-coding-benchmark-on-gpt-oss20b>.
+This is the P0#1 item from <../../TODO.md>.
 
 ## Goals
 
@@ -28,7 +28,7 @@ Two questions to answer:
 
 ## What ran
 
-- **Driver**: <run_humaneval.py> (`DEFAULT_LIMIT=164`, `--sandbox docker`).
+- **Driver**: <../run_inspect_sweep.py> (`humaneval --limit 164`, `--sandbox docker`).
 - **Inspect logs**: <eval_logs/{low,medium,high}/\*.eval> (all
   transcripts + per-sample timings/usage; read with `inspect log dump`).
 - **Stdout transcript**: <raw_output.txt>.
@@ -121,8 +121,8 @@ low-priority.
 
 ```bash
 cd cluster/docs/inference/runs/2026-04-29_humaneval_gpt20
-./run_humaneval.py                            # full sweep, ~2h wall
-./run_humaneval.py --efforts medium --limit 5 # quick partial repro
+../run_inspect_sweep.py humaneval                            # full sweep, ~2h wall
+../run_inspect_sweep.py humaneval --efforts medium --limit 5 # quick partial repro
 ```
 
 Requires: `kubectl` (for fetching the `ollama-direct-token` Secret),
@@ -157,9 +157,9 @@ discrimination.
 
 1. **BigCodeBench (Complete) at N=164** — the immediate follow-on
    for less-saturated discrimination. See <../../TODO.md>.
-2. **SWE-bench pilot** — agentic coding eval, started at
-   <../2026-04-29_swebench_pilot_gpt20/> as a 1-problem smoke test
-   for tool-call reliability before any larger run.
+2. **SWE-bench pilot** — agentic coding eval, started as a 1-problem
+   smoke test for tool-call reliability before any larger run; see the
+   [historical pilot record](https://github.com/agentydragon/ducktape/blob/2c01f4ba449f3aa3468b08f33e87c45183914535/cluster/docs/inference/runs/2026-04-29_swebench_pilot_gpt20/README.md).
 3. **Failure-mode breakdown** — parse `eval_logs/<effort>/*.eval` to
    classify each fail as timeout / exception / wrong logic and
    identify problem overlap across efforts. Low priority at this

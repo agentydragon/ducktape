@@ -23,18 +23,9 @@ class GitRepoFactory:
         with_worktrees: bool | list[str] = False,
         initial_files: dict[str, str] | None = None,
     ) -> Path:
-        """Create a git repository with specified configuration.
+        """Create a test repository with the requested branches and files.
 
-        Args:
-            name: Repository directory name
-            branches: List of branch names to create (default: just main)
-            commits_per_branch: Number of commits to make on each branch
-            with_worktrees: If True, create worktrees for non-main branches.
-                          If list, create worktrees with those names.
-            initial_files: Dict of filename -> content for initial commit
-
-        Returns:
-            Path to the created repository
+        ``with_worktrees=True`` uses non-main branches; an explicit list may add missing branches.
         """
         repo_path = self.base_path / name
         repo_path.mkdir(exist_ok=True)
@@ -118,48 +109,3 @@ class GitRepoFactory:
                 branch_ref = repo.branches.local.create(branch_name, commit)
 
             repo.add_worktree(worktree_name, str(worktree_path), branch_ref)
-
-
-class RepoPresets:
-    """Preset configurations for common repository types."""
-
-    @staticmethod
-    def minimal():
-        """Minimal repo with just main branch and README."""
-        return {}
-
-    @staticmethod
-    def with_branches():
-        """Repo with multiple branches."""
-        return {"branches": ["feature-1", "feature-2", "bugfix-1"], "commits_per_branch": 2}
-
-    @staticmethod
-    def with_worktrees():
-        """Repo with branches and corresponding worktrees."""
-        return {"branches": ["feature-1", "feature-2"], "commits_per_branch": 1, "with_worktrees": True}
-
-    @staticmethod
-    def integration_test():
-        """Repo configured for integration tests."""
-        return {
-            "branches": [TestData.Branches.INTEGRATION_TEST],
-            "initial_files": {
-                "README.md": TestData.Files.README_CONTENT,
-                ".gitignore": TestData.Files.GITIGNORE_CONTENT,
-            },
-        }
-
-    @staticmethod
-    def populated():
-        """Heavily populated repo for complex tests."""
-        return {
-            "branches": ["feature-a", "feature-b", "experimental", "hotfix"],
-            "commits_per_branch": 3,
-            "with_worktrees": ["feature-a", "experimental"],
-            "initial_files": {
-                "README.md": TestData.Files.README_CONTENT,
-                ".gitignore": TestData.Files.GITIGNORE_CONTENT,
-                "src/main.py": "# Main application file\nprint('Hello, World!')",
-                "tests/test_main.py": "# Test file\ndef test_main():\n    assert True",
-            },
-        }

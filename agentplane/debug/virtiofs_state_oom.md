@@ -75,7 +75,7 @@ virtiofs containers, not to a named filesystem or an existing launcher. The live
 no override. Its declarative owner is
 [`cluster/cdk8s/kubevirt/app.py`](../../cluster/cdk8s/kubevirt/app.py), then the generated
 `cluster/generated/kubevirt/app/` manifests. Agentplane's
-[`sandbox_controller/vm.go`](../sandbox_controller/vm.go) adds filesystem attachments; it does not
+[`environments/internal/controller/vm.go`](../environments/internal/controller/vm.go) adds filesystem attachments; it does not
 choose the daemon resources or arguments. No admission policy currently owns those settings.
 
 `FilesystemVirtiofs` is an empty API type in this release: neither the VM spec nor the KubeVirt CR
@@ -135,7 +135,7 @@ performed in this investigation.
 
 ## Next bounded experiment
 
-Use the existing isolated [RBE k3s VM fixture](../system_tests/k3s/README.md#vm-sandboxes), with
+Use the existing isolated [RBE k3s VM fixture](../system_tests/deployment/README.md#vm-sandboxes), with
 production's pinned KubeVirt launcher and a disposable filesystem state claim. This shell has
 neither `/dev/kvm` nor `/dev/fuse`; do not reproduce on the affected VM. The RBE fixture supports
 TCG guests. Confirm that the KubeVirt-generated daemon retains its memory limit even though the

@@ -7,10 +7,11 @@ writer of its own SQLite file. It shares nothing with aw-sync's push/pull machin
 
 Not reached by the root `bazel test //...` sweep -- this is a nested module
 (.bazelignore'd at the root). Build/test it by module label:
-  bbr test @ducktape_activitywatch//importer:aw_importer_test
+  bbr test @ducktape_activitywatch//importer/...
 """
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+load("//importer:server_test.bzl", "aw_server_test")
 
 rust_library(
     name = "aw_importer",
@@ -40,28 +41,17 @@ rust_binary(
     ],
 )
 
-rust_test(
+aw_server_test(
     name = "aw_importer_test",
-    size = "small",
-    srcs = ["import_test.rs"],
-    crate_root = "import_test.rs",
-    data = ["@aw_server_rust//:aw_server_bin"],
-    edition = "2024",
-    # The test spins up two real aw-servers (source + dest) and imports between them
-    # over HTTP. rlocationpath resolves the binary from the test's runfiles;
-    # single-threaded so the one-time XDG/HOME setup for the in-process AwClient
-    # can't race.
-    env = {
-        "AW_SERVER_BIN": "$(rlocationpath @aw_server_rust//:aw_server_bin)",
-        "RUST_TEST_THREADS": "1",
-    },
-    deps = [
-        ":aw_importer",
-        "@aw_server_crates//:chrono",
-        "@aw_server_crates//:serde_json",
-        "@aw_server_crates//:tokio",
-        "@aw_server_rust//:aw_client_rust",
-        "@aw_server_rust//:aw_models",
-        "@rules_rust//rust/runfiles",
-    ],
+    src = "import_test.rs",
+)
+
+aw_server_test(
+    name = "aw_importer_frontier_test",
+    src = "frontier_test.rs",
+)
+
+aw_server_test(
+    name = "aw_importer_central_test",
+    src = "central_test.rs",
 )

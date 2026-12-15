@@ -12,21 +12,21 @@ import logging
 import pytest_bazel
 from hamcrest import assert_that
 
-from agent_core.testing.responses import PlayGen
 from mcp_infra.testing.matchers import exited_successfully
+from openai_utils.testing.responses import PlayGen
 from props.agents.critic_dev.testing.mocks import CriticDevMock
 from props.agents.critic_dev.testing.orchestration_fixtures import (
     ORCHESTRATION_CRITIC_MODEL,
     ORCHESTRATION_GRADER_MODEL,
     ORCHESTRATION_OPTIMIZER_MODEL,
+    critic_dev_optimizer,
 )
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import ClusterMemberSpec
-from props.core.agent_types import TargetMetric
-from props.core.eval_api_models import CriticRunStatus, GradingStatusResponse, RunCriticRequest, StartCriticResponse
-from props.core.ids import DefinitionId, SnapshotSlug
-from props.core.models.examples import ExampleKind, WholeSnapshotExample
+from props.agents.grader.testing.mocks import unmatched_grader
+from props.core.ids import DefinitionId
 from props.db.models import AgentRun, AgentRunStatus, GradingEdge, ReportedIssue
+
+# gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
+pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,9 @@ async def test_build_critic_sh_via_agent(
     3. Starts a critic with the resulting digest
     4. Verifies the custom image runs and produces a reported issue
     """
-    snapshot_slug = SnapshotSlug(test_snapshot)
+    issue = "build-script-test-issue"
 
-    @CriticDevMock.mock()
+    @CriticDevMock
     def optimizer_mock(m: CriticDevMock) -> PlayGen:
         yield None  # First request
 
@@ -64,84 +64,39 @@ async def test_build_critic_sh_via_agent(
         logger.info(f"build_critic.sh produced digest: {new_digest}")
         assert new_digest.startswith("sha256:"), f"Expected sha256 digest, got: {new_digest!r}"
 
-        # Start the custom critic image
-        example = WholeSnapshotExample(kind=ExampleKind.WHOLE_SNAPSHOT, snapshot_slug=snapshot_slug)
-        start_output: StartCriticResponse = yield from m.start_critic_roundtrip(
-            RunCriticRequest(
-                definition_id=DefinitionId(new_digest),
-                example=example,
-                timeout_seconds=120,
-                budget_usd=1.0,
-                critic_model=ORCHESTRATION_CRITIC_MODEL,
-            )
+        # Run the custom critic image and wait until it is graded
+        yield from m.evaluate_critic_roundtrip(
+            definition_id=DefinitionId(new_digest), snapshot_slug=test_snapshot, critic_model=ORCHESTRATION_CRITIC_MODEL
         )
-        critic_run_id = start_output.critic_run_id
-        logger.info(f"Custom critic run: {critic_run_id}")
-
-        # Wait for critic to finish
-        completed: CriticRunStatus = yield from m.wait_until_critic_completed_roundtrip(
-            critic_run_id, timeout_seconds=120
-        )
-        logger.info(f"Critic completed: status={completed.status}")
-
-        # Wait for grading
-        wait_output: GradingStatusResponse = yield from m.wait_until_graded_roundtrip(critic_run_id, timeout_seconds=60)
-        logger.info(f"Grading complete: total_credit={wait_output.total_credit}")
 
         yield m.report_success()
 
-    @GraderMock.mock()
-    def grader_mock(m: GraderMock) -> PlayGen:
-        yield None  # First request
-
-        drift = yield from m.get_drift_roundtrip()
-        run_id = drift.grading[0].critique_run_id
-
-        yield from m.fill_remaining_roundtrip(run_id, "build-script-test-issue", 4, "Mock: no GT matches")
-
-        drift = yield from m.get_drift_roundtrip()
-        assert len(drift.clustering) == 1
-
-        yield from m.create_cluster_roundtrip(
-            "novel-issues",
-            "Unmatched issues from build_critic.sh test",
-            [ClusterMemberSpec(run=run_id, issue_id="build-script-test-issue", rationale="Novel issue")],
-        )
-
-        yield from m.sleep_forever("All edges graded and clustered")
+    grader_mock = unmatched_grader(
+        synced_db,
+        test_snapshot,
+        file="test.py",
+        issue_ids={issue},
+        rationale="Unmatched issues from build_critic.sh test",
+    )
 
     mocks = {ORCHESTRATION_OPTIMIZER_MODEL: optimizer_mock, ORCHESTRATION_GRADER_MODEL: grader_mock}
-    async with e2e_stack(mocks, images=[critic_dev_optimize_image, critic_image, grader_image]) as stack:
-        grader_image_resolved = stack.resolved_images["grader"]
-        opt_image = stack.resolved_images["critic_dev_optimize"]
+    async with (
+        e2e_stack(mocks, images=[critic_dev_optimize_image, critic_image, grader_image]) as stack,
+        critic_dev_optimizer(stack, test_snapshot) as run_id,
+    ):
+        with synced_db.session() as session:
+            optimizer_run = session.get(AgentRun, run_id)
+            assert optimizer_run is not None
+            assert optimizer_run.status == AgentRunStatus.EXITED
 
-        grader_handle = await stack.registry.start_snapshot_grader(
-            image=grader_image_resolved, snapshot_slug=snapshot_slug, model=ORCHESTRATION_GRADER_MODEL
-        )
+            # Verify the build_critic.sh-produced image created the expected issue
+            issues = session.query(ReportedIssue).filter_by(issue_id=issue).all()
+            assert len(issues) == 1, f"Expected 1 issue from build_critic.sh, got {len(issues)}"
 
-        async with grader_handle:
-            run_id = await stack.registry.run_critic_dev_optimize(
-                image=opt_image,
-                budget=1.0,
-                optimizer_model=ORCHESTRATION_OPTIMIZER_MODEL,
-                critic_model=ORCHESTRATION_CRITIC_MODEL,
-                target_metric=TargetMetric.WHOLE_REPO,
-                timeout_seconds=180,
-            )
-
-            with synced_db.session() as session:
-                optimizer_run = session.get(AgentRun, run_id)
-                assert optimizer_run is not None
-                assert optimizer_run.status == AgentRunStatus.EXITED
-
-                # Verify the build_critic.sh-produced image created the expected issue
-                issues = session.query(ReportedIssue).filter_by(issue_id="build-script-test-issue").all()
-                assert len(issues) == 1, f"Expected 1 issue from build_critic.sh, got {len(issues)}"
-
-                # Verify grading edges were created
-                critic_run_id = issues[0].agent_run_id
-                edges = session.query(GradingEdge).filter_by(critique_run_id=critic_run_id).all()
-                assert len(edges) > 0, "Expected grading edges for the build_critic.sh-produced critic run"
+            # Verify grading edges were created
+            critic_run_id = issues[0].agent_run_id
+            edges = session.query(GradingEdge).filter_by(critique_run_id=critic_run_id).all()
+            assert len(edges) > 0, "Expected grading edges for the build_critic.sh-produced critic run"
 
 
 if __name__ == "__main__":

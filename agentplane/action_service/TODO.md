@@ -2,11 +2,12 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
-## Replace legacy model storage representations
+## Provider metadata in historical Action views
 
-Evaluate typed SQL or binary protobuf storage for Action/Notification models, the migration
-scope, and any data-retention requirements. Keep current stored formats compatible during this
-shared-protobuf refactor.
+Decide what point in time a historical Action should represent. Live provider lookups can return
+names or values that changed after submission. Compare rendering only the recorded arguments and
+result with snapshotting display metadata before the Action enters history, for example when it is
+approved or denied. Decide how to handle automatically decided Actions and missing metadata.
 
 ## Dynamic Client Registration for MCP OAuth linkage
 
@@ -15,7 +16,7 @@ Document, so linkage cannot register a client at link time via RFC 7591.
 
 ## `client_secret_basic` token-endpoint authentication
 
-`linkage/flow.go` configures `oauth2.AuthStyleInParams`, sending a confidential client's secret in
+`internal/linkage/flow.go` configures `oauth2.AuthStyleInParams`, sending a confidential client's secret in
 the form body (`client_secret_post`), so an authorization server requiring HTTP Basic client
 authentication cannot be linked.
 
@@ -23,6 +24,17 @@ authentication cannot be linked.
 
 An MCP binding offers every upstream tool as an Action. A group could name tools to hide from
 discovery and refuse at admission, such as GitHub's Copilot delegation tools.
+
+## Expose half-broken group states and their reasons
+
+A group is `available` while it silently lacks tools: `mirror` leaves out each tool the catalog cannot hold
+(an input schema that is not a JSON object, a pattern whose evaluation cannot be settled, an over-long description,
+a duplicate name) and only logs `MCP tools skipped`. Nothing in
+`ListActionGroups` says a tool is missing or why, so a group that looks healthy is not told apart from a complete
+one, and the Tana outage's cause was readable only in `McpHealth.detail` and the executor logs. Add the skipped
+tools with their reasons to `McpHealth` (for example a repeated `{tool, reason}`), present for operators only like
+`detail` since a reason can name backend details, with a coarse count a workload may see. Consider the same for the
+other partial states: a session that is up but whose last refresh failed, and a catalog that is stale.
 
 ## Wire up Home Assistant entity control
 
@@ -35,11 +47,10 @@ keys against the pinned ha-mcp's `ha_call_service` input schema.
 
 ## Executors that answer as MCP tools
 
-The [standalone MCP edge frontend](../mcp_edge/mcpserver/results.go) renders outcomes per executor kind: it
-relays an MCP group's stored `CallToolResult`, and returns a Sandbox group's result object as
-structured content and one text block. Unifying the executors behind MCP, with the Sandbox executor
-answering as an MCP tool and storing a `CallToolResult` too, would leave one result shape and remove
-that dispatch.
+The MCP edge and sampler share an [Action result formatter](actionresult/results.go). It
+relays an MCP group's stored `CallToolResult` and wraps the JSON objects returned by the Sandbox
+and other service executors. If all executors store a `CallToolResult`, the formatter can drop
+its per-executor dispatch.
 
 ## Submit only if a policy decides
 
@@ -66,10 +77,36 @@ any, needs a per-caller selection, e.g. on the ServiceAccount or the Connection.
 
 ## Consider a shared GitHub observation service
 
-Consider whether Actions' anonymous repository-visibility checks and Notifications' durable
-GitHub webhook, repository, App-access and subject observations should share a small GitHub
-service owning refresh, backoff and invalidation. Keep public visibility, App-installation access
-and operator access distinct; they are not interchangeable authorization facts. Actions would
-retain policy decisions and operator-linked MCP execution; Notifications would retain
-subscriptions, matching and inbox delivery. This is a possibility to evaluate, not a committed
-extraction.
+See [`GITHUB_OBSERVATION_SERVICE`](../plans/task_dag.md#github_observation_service--shared-github-observations)
+for the design decision, including Actions' anonymous repository-visibility checks.
+
+## Expose Actions as MCP tasks only once every harness supports the extension
+
+Added 2026-12-10 after closing PR #9673, which implements `start_action_task` and `tasks/get`
+and passed CI; the implementation stays available there.
+
+The benefit would be one protocol: MCP tasks carrying our async work in place of the separate
+Action request, receipt and event surfaces. That holds only if every harness we target implements
+the tasks extension, and they do not. Codex CLI has no MCP tasks support, and the pinned captures
+to re-check are Codex app-server 0.157.0 and Claude Code 2.1.252
+([driver tools](../docs/driver_tools.md)). In 2.1.252 the active v2 `tools/call` path does not wire
+the task and input-request scaffolding, so driver-hosted MCP task semantics must stay unsupported.
+Claude CLI additionally sits behind an Anthropic account feature flag the operator's account lacks,
+which is account-specific and not evidence about the CLI itself; both readings are recorded in
+PR #9673's comments.
+
+Adopting tasks now keeps two representations of one execution alive, the tasks tools and the
+ordinary Action surface, for as long as any targeted harness lacks task support, which is the cost
+without the saving. Revisit when each harness we intend to support implements MCP tasks end to end
+in its pinned version, checking pinned binaries rather than release notes, and re-run the comparison
+the plan asks for
+([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
+
+## Extend catalog watches if resource membership becomes dynamic
+
+`WatchActionGroups` now covers all executors with explicit filters, field selection and
+upserts. MCP connection health is part of the group view. `WatchExecutionProfiles` sends
+a complete snapshot because profile configuration is static per replica. Today a reconnect
+replaces each set on a roll. If groups or profiles become removable at runtime, add explicit
+removal frames and profile upserts. Test filtered membership changes and reconnects without
+exposing operator-only diagnostics or waking tool consumers for health-only changes.

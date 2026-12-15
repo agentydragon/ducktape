@@ -2,39 +2,38 @@
 {
   config,
   pkgs,
+  pkgsUnstable,
   ducktapePackages,
   ...
 }:
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/bazel-cache.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
     ../modules/kubeconfig.nix
     ../modules/talosconfig.nix
     ../modules/discord-minimized-autostart.nix
+    ../modules/karere.nix
     ./rugged-opencode.nix
   ];
+
+  ducktape.atlasInference.machine = "rugged";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/rugged-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/rugged-github.sops.key;
 
   ducktape.codex.chatgptPackage = ducktapePackages.chatgpt;
 
+  programs.gnome-shell.extensions = [
+    { package = pkgsUnstable.gnomeExtensions.battery-time-3; }
+  ];
+
   ducktape.sessionBackup = {
     enable = true;
     host = "rugged";
-  };
-
-  ducktape.githubApiProxy = {
-    enable = true;
-    remote = {
-      host = "github-proxy.allegedly.works";
-      port = 8443;
-      credentialsSopsFile = ../../../cluster/k8s/github-api-proxy/app/rugged-credentials.sops.yaml;
-      caCertificate = ../modules/github-api-proxy-ca.pem;
-    };
   };
 
   ducktape.attic = {
@@ -60,11 +59,7 @@
   # importer is the transport now (fleet-wide Syncthing teardown is a follow-up).
   ducktape.activitywatch.sync = {
     enable = true;
-    dest = {
-      url = "https://activitywatch-write.allegedly.works";
-      device = "rugged";
-      tokenSopsFile = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
-    };
+    dest.device = "rugged";
   };
 
   # SSH keys for wyrm and vps, decrypted from SOPS binary at activation time.
@@ -111,9 +106,9 @@
 
   home.packages = [
     ducktapePackages.bebas-neue-font
-    config.ducktape.githubApiProxy.desktopPackage
-    pkgs.freerdp # RDP client for wyrm2's xrdp over Nebula (used by the wyrm2-rdp desktop entry)
-    pkgs.moonlight-qt # Sunshine client (GPU stream) for wyrm2 when logged in
+    ducktapePackages.claude-desktop
+    # pkgs.freerdp # Restore with the parked wyrm2-rdp launcher below.
+    # pkgs.moonlight-qt # Restore if Sunshine streaming from Wyrm2 is re-enabled.
     pkgs.inkscape
     pkgs.kicad
     pkgs.openscad
@@ -121,23 +116,16 @@
     pkgs.psmisc
     pkgs.telegram-desktop
     pkgs.lightburn
-    ducktapePackages.tana-outliner
   ];
 
-  # One-click "bookmark" for wyrm2's xrdp. Uses xfreerdp directly (not
-  # gnome-connections, which crashes on xrdp's drive-redirection channels — a
-  # gtk-frdp bug). terminal=true so xfreerdp can prompt for the PAM password; the
-  # RDP window opens after. wyrm2 is reached over Nebula (firewall-restricted to the
-  # nebula1 interface). See nix/debug/wyrm2/remote_desktop_wyrm2.md.
-  xdg.desktopEntries."wyrm2-rdp" = {
-    name = "wyrm2 (RDP)";
-    exec = "xfreerdp /v:10.42.0.20 /u:agentydragon /cert:tofu /dynamic-resolution";
-    terminal = true;
-    categories = [
-      "Network"
-      "RemoteAccess"
-    ];
-  };
+  # Parked with Wyrm2's XRDP service; restore together with pkgs.freerdp.
+  # Uses xfreerdp because gnome-connections crashes on XRDP drive redirection.
+  # xdg.desktopEntries."wyrm2-rdp" = {
+  #   name = "wyrm2 (RDP)";
+  #   exec = "xfreerdp /v:10.42.0.20 /u:agentydragon /cert:tofu /dynamic-resolution";
+  #   terminal = true;
+  #   categories = [ "Network" "RemoteAccess" ];
+  # };
 
   # Enable GNOME fractional scaling (125/150/175%). GNOME gates these steps
   # behind this experimental flag; without it Settings only offers 100%/200%.

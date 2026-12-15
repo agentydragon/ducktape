@@ -28,8 +28,6 @@ py_test(
     name = "test_persistence",
     size = "medium",
     srcs = ["test_persistence.py"],
-    data = [
-    ],
     requires_docker = True,
     deps = [
         ":persistence",
@@ -38,36 +36,6 @@ py_test(
         "@pypi//py_key_value_aio",
         "@pypi//pytest_bazel",
         ":conftest",
-    ],
-)
-
-py_library(
-    name = "constants",
-    srcs = ["constants.py"],
-    visibility = ["//:__subpackages__"],
-)
-
-py_library(
-    name = "request_scoped_openapi",
-    srcs = ["request_scoped_openapi.py"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        "@pypi//fastmcp_slim",
-        "@pypi//httpx2",
-    ],
-)
-
-py_test(
-    name = "test_request_scoped_openapi",
-    srcs = ["test_request_scoped_openapi.py"],
-    deps = [
-        ":conftest",
-        ":request_scoped_openapi",
-        "//:conftest",
-        "@pypi//fastmcp_slim",
-        "@pypi//httpx2",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -84,11 +52,9 @@ py_library(
     srcs = ["conftest.py"],
     visibility = ["//mcp_infra:__subpackages__"],
     deps = [
-        "//agent_core/testing:fixtures",
-        "//agent_core/testing/mcp:fixtures",
         "//mcp_infra/testing:fixtures",
+        "//testing:postgres_fixtures",
         "//util:db_url",
-        "//util/testing:postgres_fixtures",
         "@pypi//pytest",
     ],
 )

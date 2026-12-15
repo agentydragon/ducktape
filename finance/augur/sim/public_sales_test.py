@@ -17,19 +17,15 @@ from finance.augur.sim.books import AccountRef, TaxAccrual
 from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import AccountId, AgentId, AssetId, JurisdictionId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
-from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
-from finance.augur.sim.money import USD
 from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import Finished, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
-from finance.augur.sim.tax_authority import TaxAuthority
-from finance.augur.sim.tax_indexation import FixedNominalLaw
-from finance.augur.sim.tax_profile import TaxProfile, compile_profile
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import finish
-from finance.augur.sim.world import World
+from finance.augur.sim.testing.tax_authority import filer
+from finance.augur.sim.world import Capture, World
 
 ALICE = AgentId("alice")
 IRS = AgentId("irs")
@@ -76,7 +72,6 @@ def _situation(prices: np.ndarray, *, quantity: Decimal | int, cost_basis: Decim
 
 def _compose(case: Situation, rollout_id: int) -> World:
     """Alice files federally from a cashless `checking` account; `employer` opens holding exactly the wages it pays."""
-    federal = load_jurisdiction(FEDERAL)
     world = World(
         MarketPath(case.series, rollout_id, rollout_count=case.rollout_count),
         horizon_months=case.horizon_months,
@@ -90,10 +85,7 @@ def _compose(case: Situation, rollout_id: int) -> World:
             account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")),
             opening_balance=int(currency_amount_to_quanta(opening, quantum=QUANTUM)),
         )
-    profile = TaxProfile(
-        agent_id=ALICE, jurisdiction_ids=[FEDERAL], tax_authority_agent_id=IRS, prior_year_tax=Decimal(0)
-    )
-    world.track(TaxAuthority(compile_profile(profile, {FEDERAL: federal}, currency=USD), indexation=FixedNominalLaw()))
+    world.track(filer(ALICE, [FEDERAL], authority=IRS))
     world.declare_pool(
         agent_id=ALICE, account_id=AccountId("checking"), asset_id=AssetId(VTI.symbol), quantity_scale=VTI_SCALE
     )
@@ -156,9 +148,9 @@ def _sell_and_pay(decisions: list[Decision], sale_month: int) -> list[DecisionAc
     return responses
 
 
-def _run(case: Situation, *, sale_month: int, rollout_ids: list[int]) -> Finished:
+def _run(case: Situation, *, sale_month: int, rollout_ids: list[int], capture: Capture = "forensic") -> Finished:
     return finish(
-        ActionSession({id_: _compose(case, id_) for id_ in rollout_ids}, ALICE),
+        ActionSession({id_: _compose(case, id_) for id_ in rollout_ids}, ALICE, capture=capture),
         lambda batch: _sell_and_pay(batch, sale_month),
     )
 
@@ -274,6 +266,17 @@ def test_liability_changes_and_settlement_belong_to_their_path(population: dict[
     assert quiet.trace.books[24].tax_liabilities == quiet.trace.books[25].tax_liabilities
     assert any(liability.amount_owed > 0 for liability in taxed_path.trace.books[24].tax_liabilities)
     assert all(liability.amount_owed == 0 for liability in taxed_path.trace.books[25].tax_liabilities)
+
+
+@pytest.mark.parametrize("mode", ["summary", "dense"])
+def test_summary_and_dense_keep_the_forensic_tax_history(
+    independent_paths: Situation, population: dict[int, Rollout], mode: Capture
+) -> None:
+    replay = _run(independent_paths, sale_month=15, rollout_ids=[QUIET, TAXED], capture=mode)
+    assert {rollout.rollout_id for rollout in replay.rollouts} == population.keys()
+    for rollout in replay.rollouts:
+        assert rollout.summary == population[rollout.rollout_id].summary
+        assert (rollout.trace is None) == (mode == "summary")
 
 
 def test_selected_reordered_replay_matches_original_paths(

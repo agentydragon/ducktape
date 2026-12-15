@@ -1,7 +1,19 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
+
+py_library(
+    name = "account_history",
+    srcs = ["account_history.py"],
+    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "account_mappings",
+    srcs = ["account_mappings.py"],
+    deps = ["@pypi//pydantic"],
+)
 
 py_library(
     name = "app",
@@ -10,13 +22,16 @@ py_library(
         ":allowance",
         ":configuration",
         ":models",
+        ":net_worth",
+        ":oidc_principal",
+        ":pace_history_models",
         ":portfolio",
         ":service",
         ":settings",
         ":sustainability",
         "//util:oidc_login",
-        "//util:oidc_principal",
         "@pypi//fastapi",
+        "@pypi//starlette",
         "@pypi//uvicorn",
     ],
 )
@@ -26,7 +41,9 @@ py_library(
     srcs = ["allowance.py"],
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
+        ":counterparty",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -34,6 +51,30 @@ py_library(
 py_library(
     name = "models",
     srcs = ["models.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = [
+        ":allowance",
+        ":counterparty",
+        ":rules",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "pace_history",
+    srcs = ["pace_history.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = [
+        ":account_history",
+        ":allowance",
+        ":pace_history_models",
+        ":rules",
+    ],
+)
+
+py_library(
+    name = "pace_history_models",
+    srcs = ["pace_history_models.py"],
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
         ":allowance",
@@ -45,20 +86,40 @@ py_library(
     name = "service",
     srcs = ["service.py"],
     deps = [
+        ":account_history",
+        ":account_mappings",
         ":allowance",
         ":configuration",
         ":models",
+        ":net_worth",
+        ":pace_history",
+        ":pace_history_models",
+        ":plaid_valuation",
         ":policy_queries",
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
         ":statement_queries",
+        ":statement_views",
         ":sustainability",
+        ":transaction_views",
         "//finance/plaid/db:models",
         "@pypi//anyio",
         "@pypi//asyncpg",
-        "@pypi//babel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "statement_views",
+    srcs = ["statement_views.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
+    deps = [
+        ":allowance",
+        ":configuration",
+        ":models",
+        ":rules",
+        "@pypi//babel",
     ],
 )
 
@@ -66,7 +127,24 @@ py_library(
     name = "statement_queries",
     srcs = ["statement_queries.py"],
     deps = [
+        ":account_mappings",
+        ":policy_queries",
         "//finance/plaid/db:models",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "net_worth",
+    srcs = ["net_worth.py"],
+    deps = [
+        ":account_history",
+        ":account_mappings",
+        ":allowance",
+        ":plaid_valuation",
+        ":policy_queries",
+        "//finance/plaid/db:models",
+        "@pypi//pydantic",
         "@pypi//sqlalchemy",
     ],
 )
@@ -97,7 +175,7 @@ py_library(
 py_library(
     name = "portfolio_models",
     srcs = ["portfolio_models.py"],
-    visibility = ["//finance/plaid/spend/ui:__pkg__"],
+    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
     deps = ["@pypi//pydantic"],
 )
 
@@ -112,20 +190,37 @@ py_library(
 )
 
 py_test(
+    name = "test_pace_history",
+    srcs = ["test_pace_history.py"],
+    deps = [
+        ":account_history",
+        ":allowance",
+        ":conftest",
+        ":pace_history",
+        ":rules",
+        "//:conftest",
+        "//finance/plaid/spend/testing:transaction",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_allowance",
     srcs = ["test_allowance.py"],
-    data = ["one-off-configuration.yaml"],
+    data = ["example-spend-policy.yaml"],
     deps = [
         ":allowance",
         ":configuration",
         ":conftest",
-        ":models",
+        ":counterparty",
         ":reconciliation_views",
+        ":rules",
         "//:conftest",
-        "//util/bazel:runfiles",
+        "//finance/plaid/spend/testing:transaction",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -138,16 +233,16 @@ py_test(
         ":app",
         ":conftest",
         ":models",
+        ":net_worth",
+        ":oidc_principal",
+        ":pace_history_models",
         ":service",
         ":settings",
         ":sustainability",
         "//:conftest",
-        "//util:oidc_login",
-        "//util:oidc_principal",
+        "//testing:oidc_session",
         "@pypi//httpx",
-        "@pypi//itsdangerous",
         "@pypi//pydantic",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -156,21 +251,27 @@ py_test(
     name = "test_service",
     size = "medium",
     srcs = ["test_service.py"],
-    data = ["//finance/plaid/spend/ui:bundle"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
+        ":account_history",
+        ":account_mappings",
         ":allowance",
         ":app",
         ":configuration",
         ":conftest",
         ":models",
+        ":plaid_valuation",
         ":portfolio_models",
+        ":rules",
         ":service",
         ":sustainability",
+        ":transaction_views",
         "//:conftest",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//asyncpg",
+        "@pypi//httpx",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -180,6 +281,7 @@ py_test(
     name = "test_portfolio",
     size = "medium",
     srcs = ["test_portfolio.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
@@ -187,7 +289,7 @@ py_test(
         ":portfolio",
         ":portfolio_models",
         "//:conftest",
-        "//finance/plaid/db:models",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//cryptography",
         "@pypi//httpx",
         "@pypi//pydantic",
@@ -221,12 +323,7 @@ py_binary(
 py_library(
     name = "export_schema",
     srcs = ["export_schema.py"],
-    deps = [
-        ":app",
-        ":service",
-        ":settings",
-        "@pypi//pydantic",
-    ],
+    deps = [":app"],
 )
 
 py_binary(
@@ -244,35 +341,14 @@ genrule(
     visibility = ["//finance/plaid/spend/ui:__pkg__"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//finance/plaid/spend/ui:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "server_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(binary_name = "server_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":server_layers"],
-    user = "1000:1000",
+    binary_name = "server_bin",
+    data = ["//finance/plaid/spend/ui:bundle"],
+    layer_name = "server_layers",
+    local_repo = "plaid-spend",
+    module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["plaid-spend:latest"],
 )
 
 py_library(
@@ -282,12 +358,10 @@ py_library(
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
         "//finance/plaid/db:testing",
+        "//testing:postgres_fixtures",
         "//util:db_url",
-        "//util/testing:postgres_fixtures",
-        "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//sqlalchemy",
     ],
 )
@@ -295,12 +369,14 @@ py_library(
 py_library(
     name = "sustainability",
     srcs = ["sustainability.py"],
-    visibility = ["//finance/plaid/spend/ui:__pkg__"],
+    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
     deps = [
+        ":account_history",
         ":allowance",
         ":consumption",
         ":portfolio_models",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -314,8 +390,10 @@ py_test(
         ":portfolio_models",
         ":reconciliation",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
+        "//finance/plaid/spend/testing:transaction",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -326,13 +404,16 @@ py_test(
     name = "test_sustainability",
     srcs = ["test_sustainability.py"],
     deps = [
+        ":account_history",
         ":allowance",
         ":configuration",
         ":conftest",
         ":portfolio_models",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
+        "//finance/plaid/spend/testing:transaction",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -342,6 +423,7 @@ py_test(
 py_library(
     name = "portfolio_queries",
     srcs = ["portfolio_queries.py"],
+    visibility = ["//cluster/cdk8s/plaid_mcp:__pkg__"],
     deps = [
         "//finance/plaid/db:models",
         "//finance/plaid/db:read_model",
@@ -353,12 +435,13 @@ py_test(
     name = "test_portfolio_queries",
     size = "medium",
     srcs = ["test_portfolio_queries.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
         ":portfolio_queries",
         "//:conftest",
-        "//finance/plaid/db:models",
+        "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -370,6 +453,7 @@ py_library(
     deps = [
         ":allowance",
         ":reconciliation",
+        ":rules",
     ],
 )
 
@@ -381,7 +465,9 @@ py_test(
         ":conftest",
         ":consumption",
         ":reconciliation",
+        ":rules",
         "//:conftest",
+        "//finance/plaid/spend/testing:transaction",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -390,12 +476,13 @@ py_test(
 py_library(
     name = "reconciliation",
     srcs = ["reconciliation.py"],
-    visibility = ["//finance/plaid/spend/ui:__pkg__"],
+    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
 )
 
 py_library(
     name = "reconciliation_views",
     srcs = ["reconciliation_views.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
     deps = [
         ":allowance",
         ":reconciliation",
@@ -406,8 +493,13 @@ py_library(
 py_library(
     name = "configuration",
     srcs = ["configuration.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
     deps = [
+        ":account_history",
+        ":account_mappings",
         ":allowance",
+        ":models",
+        ":portfolio_models",
         ":sustainability",
         "//finance:yaml_decimal",
         "@pypi//pydantic",
@@ -419,7 +511,68 @@ py_library(
     name = "policy_queries",
     srcs = ["policy_queries.py"],
     deps = [
+        ":account_mappings",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "transaction_views",
+    srcs = ["transaction_views.py"],
+    visibility = ["//finance/plaid/spend/ui/testing:__pkg__"],
+    deps = [
+        ":allowance",
+        ":configuration",
+        ":models",
+        ":rules",
+        "@pypi//babel",
+    ],
+)
+
+py_library(
+    name = "oidc_principal",
+    srcs = ["oidc_principal.py"],
+    deps = [
+        "//util:urls",
+        "@pypi//cryptography",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pyjwt",
+    ],
+)
+
+py_test(
+    name = "test_oidc_principal",
+    srcs = ["test_oidc_principal.py"],
+    deps = [
+        ":conftest",
+        ":oidc_principal",
+        "//:conftest",
+        "//testing:asgi",
+        "//testing:mock_oidc",
+        "@pypi//cryptography",
+        "@pypi//httpx",
+        "@pypi//pyjwt",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "counterparty",
+    srcs = ["counterparty.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "rules",
+    srcs = ["rules.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = [
+        ":counterparty",
+        "@pypi//pydantic",
     ],
 )

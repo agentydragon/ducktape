@@ -1,19 +1,24 @@
+import asyncio
 import base64
 import hashlib
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from threading import Event
 from typing import Any, cast
 from uuid import UUID
 
+import httpx
 import jwt
 import pytest_bazel
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from itsdangerous import TimestampSigner
 from plaid.api import plaid_api
 from plaid.model.country_code import CountryCode
 from plaid.model.institution import Institution
+from plaid.model.institution_connection_availability import InstitutionConnectionAvailability
 from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
 from plaid.model.institutions_get_by_id_response import InstitutionsGetByIdResponse
 from plaid.model.institutions_search_request import InstitutionsSearchRequest
@@ -34,11 +39,17 @@ from plaid.model.webhook_verification_key_get_response import WebhookVerificatio
 
 from finance.plaid.db.client import PlaidClient
 from finance.plaid.db.config import PlaidWebSettings
-from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink, SyncAlreadyRunningError
-from finance.plaid.link.app import create_app
+from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink
+from finance.plaid.link.app import _storage, create_app
+from testing.oidc_session import login_cookie
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
+
+
+# Renaming the cookie would sign out browsers holding existing sessions.
+_SESSION_COOKIE = "__Host-plaid-link-session"
 
 
 class _FakeStorage:
@@ -46,6 +57,7 @@ class _FakeStorage:
         self.purged_item_ids: list[str] = []
         self.queued_item_syncs: list[tuple[str, bool]] = []
         self.webhook_deliveries: list[dict[str, str | None]] = []
+        self.upserted_links: list[StoredLink] = []
 
     def _link(self) -> StoredLink:
         return StoredLink(
@@ -70,6 +82,36 @@ class _FakeStorage:
 
     async def get_link(self, item_id: str) -> StoredLink | None:
         return self._link() if item_id == "item_123" else None
+
+    async def upsert_link(
+        self,
+        *,
+        run_id: UUID | None,
+        item_id: str,
+        access_token_secret: str,
+        products_requested: list[str],
+        institution_id: str | None,
+        institution_name: str | None,
+        label: str | None,
+        transaction_days_requested: int | None,
+        products_authorized: list[str],
+        products_billed: list[str],
+    ) -> StoredLink:
+        link = StoredLink(
+            item_id=item_id,
+            label=label,
+            institution_id=institution_id,
+            institution_name=institution_name,
+            products_requested=products_requested,
+            transaction_days_requested=transaction_days_requested,
+            products_authorized=products_authorized,
+            products_billed=products_billed,
+            status="active",
+            access_token_secret=access_token_secret,
+            last_synced_at=None,
+        )
+        self.upserted_links.append(link)
+        return link
 
     async def purge_link_data(self, item_id: str) -> None:
         self.purged_item_ids.append(item_id)
@@ -104,6 +146,7 @@ class _FakeStorage:
 class _FakeSecrets:
     def __init__(self) -> None:
         self.deleted_secret_names: list[str] = []
+        self.written_access_tokens: dict[str, str] = {}
 
     async def read_access_token(self, secret_name: str) -> str:
         if secret_name != "plaid-item-123-access-token":
@@ -111,7 +154,7 @@ class _FakeSecrets:
         return "access-sandbox-existing"
 
     async def write_access_token(self, secret_name: str, access_token: str) -> None:
-        raise AssertionError(f"unexpected secret write in smoke test: {secret_name}")
+        self.written_access_tokens[secret_name] = access_token
 
     async def delete_access_token(self, secret_name: str) -> None:
         self.deleted_secret_names.append(secret_name)
@@ -217,6 +260,34 @@ class _FakePlaidApi(plaid_api.PlaidApi):
         )
 
 
+class _BlockingPublicTokenExchangeApi(_FakePlaidApi):
+    def __init__(self) -> None:
+        super().__init__()
+        self.exchange_started = Event()
+        self.release_exchange = Event()
+
+    def item_public_token_exchange(
+        self, item_public_token_exchange_request: ItemPublicTokenExchangeRequest, **kwargs: Any
+    ) -> Any:
+        self.exchange_started.set()
+        if not self.release_exchange.wait(timeout=10):
+            raise TimeoutError("test did not release the blocked public-token exchange")
+        return super().item_public_token_exchange(item_public_token_exchange_request, **kwargs)
+
+
+class _BlockingItemRemoveApi(_FakePlaidApi):
+    def __init__(self) -> None:
+        super().__init__()
+        self.remove_started = Event()
+        self.release_remove = Event()
+
+    def item_remove(self, item_remove_request: ItemRemoveRequest, **kwargs: Any) -> Any:
+        self.remove_started.set()
+        if not self.release_remove.wait(timeout=10):
+            raise TimeoutError("test did not release the blocked Item removal")
+        return super().item_remove(item_remove_request, **kwargs)
+
+
 def _institution(*, url: str | None = None) -> Institution:
     return cast(
         Institution,
@@ -227,6 +298,7 @@ def _institution(*, url: str | None = None) -> Institution:
             country_codes=[CountryCode("US")],
             routing_numbers=[],
             oauth=False,
+            connection_availability=InstitutionConnectionAvailability("SUPPORTED"),
             url=url,
         ),
     )
@@ -239,7 +311,24 @@ def _client(
     api: _FakePlaidApi | None = None,
     signed_in: bool = True,
 ) -> TestClient:
-    settings = PlaidWebSettings(
+    settings = _settings()
+    test_client = TestClient(
+        create_app(
+            settings,
+            storage=cast(PlaidLinkStorage, storage or _FakeStorage()),
+            secrets=secrets or _FakeSecrets(),
+            client=PlaidClient(api=api or _FakePlaidApi()),
+        ),
+        base_url=settings.public_base_url,
+        headers={"Origin": settings.public_base_url},
+    )
+    if signed_in:
+        test_client.cookies.set(_SESSION_COOKIE, _session_cookie(settings), domain="plaid-mcp.test", path="/")
+    return test_client
+
+
+def _settings() -> PlaidWebSettings:
+    return PlaidWebSettings(
         plaid_env="sandbox",
         client_id="client-id",
         client_secret="client-secret",
@@ -252,30 +341,24 @@ def _client(
         oidc_client_secret="test-client-secret",
         oidc_session_secret="test-session-secret",
     )
-    test_client = TestClient(
-        create_app(
-            settings,
-            storage=cast(PlaidLinkStorage, storage or _FakeStorage()),
-            secrets=secrets or _FakeSecrets(),
-            client=PlaidClient(api=api or _FakePlaidApi()),
-        ),
-        base_url=settings.public_base_url,
-        headers={"Origin": settings.public_base_url},
+
+
+def _session_cookie(settings: PlaidWebSettings) -> str:
+    return login_cookie(
+        settings.oidc_session_secret,
+        issuer=settings.oidc_issuer,
+        subject="test-subject",
+        username="agentydragon",
+        expires_at=time.time() + 3600,
     )
-    if signed_in:
-        session = {
-            "user": {
-                "issuer": settings.oidc_issuer,
-                "subject": "test-subject",
-                "username": "agentydragon",
-                "expires_at": time.time() + 3600,
-            }
-        }
-        encoded_session = base64.b64encode(json.dumps(session, separators=(",", ":")).encode("utf-8"))
-        cookie = TimestampSigner(settings.oidc_session_secret.get_secret_value()).sign(encoded_session).decode("utf-8")
-        # The name browsers already hold sessions under: renaming it signs everyone out.
-        test_client.cookies.set("__Host-plaid-link-session", cookie, domain="plaid-mcp.test", path="/")
-    return test_client
+
+
+def _async_client(app: FastAPI, settings: PlaidWebSettings) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url=settings.public_base_url,
+        headers={"Origin": settings.public_base_url, "Cookie": f"{_SESSION_COOKIE}={_session_cookie(settings)}"},
+    )
 
 
 def test_only_health_and_the_signed_webhook_are_open_without_a_session() -> None:
@@ -294,35 +377,44 @@ def test_only_health_and_the_signed_webhook_are_open_without_a_session() -> None
     assert (page.status_code, page.headers["location"]) == (303, "/auth/login")
 
 
-def test_link_ui_exposes_management_actions() -> None:
+def test_link_lookup_uses_fastapi_storage_dependency() -> None:
+    class MissingStorage(_FakeStorage):
+        async def get_link(self, item_id: str) -> StoredLink | None:
+            return None
+
+    with _client() as client:
+        cast(FastAPI, client.app).dependency_overrides[_storage] = lambda: cast(PlaidLinkStorage, MissingStorage())
+        response = client.get("/api/links/item_123")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown item_id: item_123"}
+
+
+def test_link_ui_serves_the_same_app_on_all_entry_paths() -> None:
     with _client() as client:
         response = client.get("/link")
         root_response = client.get("/")
+        callback_response = client.get("/link/callback?oauth_state_id=example")
 
     assert response.status_code == 200
     assert root_response.status_code == 200
+    assert callback_response.status_code == 200
     assert root_response.text == response.text
-    # The elements link.js looks up by id.
-    for element_id in ("connect", "links", "transaction-days", "products", "account-inventory"):
-        assert f'id="{element_id}"' in response.text
+    assert callback_response.text == response.text
+    assert 'id="root"' in response.text
 
 
-def test_static_assets_are_served_with_their_own_content_types() -> None:
-    """The page references /static/link.{css,js} by absolute path; if those routes break, the UI
-    renders unstyled and inert rather than failing visibly."""
+def test_static_bundle_is_served_with_css_and_javascript() -> None:
     with _client() as client:
         page = client.get("/link")
-        css = client.get("/static/link.css")
-        js = client.get("/static/link.js")
+        css = client.get("/static/main.css")
+        js = client.get("/static/main.js")
 
-    assert '<link rel="stylesheet" href="/static/link.css" />' in page.text
-    assert '<script src="/static/link.js"></script>' in page.text
+    assert "/static/main.css" in page.text
+    assert "/static/main.js" in page.text
+    assert css.status_code == js.status_code == 200
     assert css.headers["content-type"].startswith("text/css")
-    assert js.headers["content-type"].startswith("text/javascript")
-    # The per-link row actions are rendered by the script, not present in the served HTML; its click
-    # handler dispatches on `data-action`.
-    for action in ("repair", "sync", "remove", "update"):
-        assert f'data-action="{action}"' in js.text
+    assert "javascript" in js.headers["content-type"]
 
 
 def test_sync_conflict_is_a_sentence_not_an_item_id() -> None:
@@ -455,6 +547,147 @@ def _signed_webhook(api: _FakePlaidApi, payload: dict[str, object]) -> tuple[byt
         headers={"kid": "test-key"},
     )
     return body, token
+
+
+async def test_cancelled_public_token_exchange_persists_token_before_propagating() -> None:
+    api = _BlockingPublicTokenExchangeApi()
+    settings = _settings()
+    storage = _FakeStorage()
+    secrets = _FakeSecrets()
+    app = create_app(settings, storage=cast(PlaidLinkStorage, storage), secrets=secrets, client=PlaidClient(api=api))
+
+    lifespan = app.router.lifespan_context(app)
+    await lifespan.__aenter__()
+    shutdown: asyncio.Task[bool | None] | None = None
+    try:
+        async with _async_client(app, settings) as client:
+            request = asyncio.create_task(
+                client.post(
+                    "/api/exchange-public-token",
+                    json={"public_token": "public-sandbox-token", "products": ["transactions"]},
+                )
+            )
+            try:
+                assert await asyncio.to_thread(api.exchange_started.wait, 5)
+                request.cancel()
+                shutdown = asyncio.create_task(lifespan.__aexit__(None, None, None))
+                completed, _ = await asyncio.wait({shutdown}, timeout=0.05)
+                assert not completed, "lifespan closed while a cancelled exchange was still running"
+            finally:
+                api.release_exchange.set()
+            cancelled = False
+            try:
+                await request
+            except asyncio.CancelledError:
+                cancelled = True
+    finally:
+        api.release_exchange.set()
+        if shutdown is None:
+            await lifespan.__aexit__(None, None, None)
+        else:
+            await shutdown
+
+    assert cancelled
+    assert secrets.written_access_tokens == {"plaid-item-sandbox-new-access-token": "access-sandbox-new"}
+    assert [link.item_id for link in storage.upserted_links] == ["item-sandbox-new"]
+
+
+async def test_cancelled_item_removal_purges_local_state_after_plaid_removes_item() -> None:
+    api = _BlockingItemRemoveApi()
+    settings = _settings()
+    storage = _FakeStorage()
+    secrets = _FakeSecrets()
+    app = create_app(settings, storage=cast(PlaidLinkStorage, storage), secrets=secrets, client=PlaidClient(api=api))
+
+    async with app.router.lifespan_context(app), _async_client(app, settings) as client:
+        request = asyncio.create_task(client.post("/api/links/item_123/remove"))
+        try:
+            assert await asyncio.to_thread(api.remove_started.wait, 5)
+            request.cancel()
+        finally:
+            api.release_remove.set()
+        cancelled = False
+        try:
+            await request
+        except asyncio.CancelledError:
+            cancelled = True
+
+    assert cancelled
+    assert api.removed_access_tokens == ["access-sandbox-existing"]
+    assert secrets.deleted_secret_names == ["plaid-item-123-access-token"]
+    assert storage.purged_item_ids == ["item_123"]
+
+
+class _BlockingInstitutionSearchApi(_FakePlaidApi):
+    def __init__(self) -> None:
+        super().__init__()
+        self.search_started = Event()
+        self.release_search = Event()
+
+    def institutions_search(self, institutions_search_request: InstitutionsSearchRequest, **kwargs: Any) -> Any:
+        self.search_started.set()
+        if not self.release_search.wait(timeout=10):
+            raise TimeoutError("test did not release the blocked institution search")
+        return super().institutions_search(institutions_search_request, **kwargs)
+
+
+async def test_cancelled_sdk_call_is_drained_before_lifespan_shutdown() -> None:
+    api = _BlockingInstitutionSearchApi()
+    settings = _settings()
+    app = create_app(
+        settings, storage=cast(PlaidLinkStorage, _FakeStorage()), secrets=_FakeSecrets(), client=PlaidClient(api=api)
+    )
+
+    lifespan = app.router.lifespan_context(app)
+    await lifespan.__aenter__()
+    shutdown: asyncio.Task[bool | None] | None = None
+    try:
+        async with _async_client(app, settings) as client:
+            request = asyncio.create_task(client.get("/api/institutions", params={"q": "cha"}))
+            assert await asyncio.to_thread(api.search_started.wait, 5)
+            request.cancel()
+            shutdown = asyncio.create_task(lifespan.__aexit__(None, None, None))
+            completed, _ = await asyncio.wait({shutdown}, timeout=0.05)
+            assert not completed, "lifespan closed while its cancelled SDK worker was still running"
+            api.release_search.set()
+            cancelled = False
+            try:
+                await request
+            except asyncio.CancelledError:
+                cancelled = True
+            assert cancelled
+    finally:
+        api.release_search.set()
+        if shutdown is None:
+            await lifespan.__aexit__(None, None, None)
+        else:
+            await shutdown
+
+
+def test_blocked_plaid_search_does_not_block_health_or_webhook() -> None:
+    api = _BlockingInstitutionSearchApi()
+    body, token = _signed_webhook(
+        api, {"webhook_type": "TRANSACTIONS", "webhook_code": "INITIAL_UPDATE", "item_id": "item_123"}
+    )
+
+    with _client(api=api) as client, ThreadPoolExecutor(max_workers=3) as requests:
+        search = requests.submit(client.get, "/api/institutions", params={"q": "cha"})
+        assert api.search_started.wait(timeout=5)
+        health = requests.submit(client.get, "/healthz")
+        webhook = requests.submit(
+            client.post,
+            "/webhooks/plaid",
+            content=body,
+            headers={"Plaid-Verification": token, "Content-Type": "application/json"},
+        )
+        try:
+            assert health.result(timeout=5).status_code == 200
+            webhook_response = webhook.result(timeout=5)
+        finally:
+            api.release_search.set()
+        assert webhook_response.status_code == 200
+        assert webhook_response.json() == {"status": "ignored"}
+        assert search.result(timeout=5).status_code == 200
 
 
 def test_signed_transactions_webhook_is_queued_and_body_tampering_is_rejected() -> None:
@@ -648,6 +881,23 @@ def test_create_update_link_token_requests_additional_consented_products_only() 
             "user": {"client_user_id": "owner"},
         }
     ]
+
+
+def test_manage_shared_accounts_enables_account_selection_on_existing_item() -> None:
+    api = _FakePlaidApi()
+
+    with _client(api=api) as client:
+        response = client.post("/api/links/item_123/update-link-token", json={"reason": "select_accounts"})
+        repair = client.post("/api/links/item_123/update-link-token", json={})
+
+    assert response.status_code == 200
+    assert response.json()["products"] == ["transactions", "liabilities"]
+    assert api.link_token_requests[0]["access_token"] == "access-sandbox-existing"
+    assert api.link_token_requests[0]["update"] == {"account_selection_enabled": True}
+    assert "products" not in api.link_token_requests[0]
+    assert "additional_consented_products" not in api.link_token_requests[0]
+    assert repair.status_code == 200
+    assert "update" not in api.link_token_requests[1]
 
 
 def test_exchange_public_token_uses_sdk_request() -> None:

@@ -9,8 +9,13 @@ py_library(
     name = "server",
     srcs = ["server.py"],
     deps = [
+        "//devinfra/testing:undeclared_outputs",
         "//util:net",
-        "//util/bazel:runfiles",
-        "//util/testing:undeclared_outputs",
+        "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "property_lifecycle",
+    srcs = ["property_lifecycle.py"],
 )

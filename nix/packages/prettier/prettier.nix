@@ -10,11 +10,11 @@
 { pkgs }:
 pkgs.buildNpmPackage {
   pname = "prettier-with-plugins";
-  version = "3.9.6";
+  version = "3.10.1";
 
   src = ./.;
 
-  npmDepsHash = "sha256-zqUp4uywdO0aY1fN/cbTumwMHzjQMwUxiWKadSDbsWg=";
+  npmDepsHash = "sha256-vDg7vLwY04l1Gmptq/TizKr+i6bQ7NQKSQH1b7prWGI=";
 
   dontBuild = true;
 

@@ -1,0 +1,9 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "collect_work_store_metrics_test",
+    srcs = ["collect-work-store-metrics-test.sh"],
+    args = ["$(rlocationpath :collect-work-store-metrics.sh)"],
+    data = [":collect-work-store-metrics.sh"],
+    use_bash_launcher = True,
+)

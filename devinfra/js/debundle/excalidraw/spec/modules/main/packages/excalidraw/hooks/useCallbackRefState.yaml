@@ -1,0 +1,13 @@
+source_matches:
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        shouldLock = elements=>elements.every(appState=>!appState.locked),
+        actionToggleElementLock = AST_CONTAINS_STRING("labels.elementLock.lockAll"),
+        actionUnlockAllElements = AST_CONTAINS_STRING("Unlock all elements"),
+        useCallbackRefState = ()=>{let[elements,appState]=(0,Tg.useState)(null),value=(0,Tg.useCallback)(app=>appState(app),[]);return[elements,value]},
+        Modal = AST_CONTAINS_STRING("excalidraw-modal-container"),
+        libraryItemSvgsCache = atom(new Map),
+        exportLibraryItemToSvg = async elements=>await S1({elements:elements,appState:{exportBackground:!1,viewBackgroundColor:COLOR_PALETTE.white},files:null,renderEmbeddables:!1,skipInliningFonts:!0}),
+        DECLARATORS_AFTER = null;
+    bindings: [useCallbackRefState]

@@ -10,44 +10,41 @@
   ...
 }:
 let
-  solarizedLightScheme = solarizedLight;
-  solarizedDarkScheme = solarizedDark;
+  autoProfile = "50b88bb4-6263-4bbb-9b2d-11d6a8463e58";
+  lightProfile = "b1dcc9dd-5262-4d8d-a863-c897e6d979b9";
+  darkProfile = "5083e06b-024e-46be-9cd2-892b814f1fc8";
 
   # Theme switching scripts - wrappers around gterm-theme.
   # Installed to PATH via home.packages; called by Night Theme Switcher
   # extension on sunrise/sunset and available for manual use.
-  set_light_theme = pkgs.writeShellApplication {
-    name = "set_light_theme";
-    runtimeInputs = [ ]; # gterm-theme expected on PATH via home.packages
-    text = "gterm-theme --profile='Solarized Light'";
-  };
+  # TODO: Find a way to update running Codex CLI sessions on day/night changes.
+  # Codex 0.167.0 caches the terminal colors at startup, so its adaptive syntax
+  # theme and contrast-dependent UI can become unreadable after a switch.
+  mkThemeCommand =
+    name: profile:
+    pkgs.writeShellApplication {
+      inherit name;
+      text = "gterm-theme --target_profile=${autoProfile} --profile=${profile}";
+    };
+  setLight = mkThemeCommand "set_light_theme" lightProfile;
+  setDark = mkThemeCommand "set_dark_theme" darkProfile;
 
-  set_dark_theme = pkgs.writeShellApplication {
-    name = "set_dark_theme";
-    runtimeInputs = [ ]; # gterm-theme expected on PATH via home.packages
-    text = "gterm-theme --profile='Solarized Dark'";
-  };
+  batTheme = "Solarized (dark)";
 in
 {
-  # Install Night Theme Switcher extension and theme switching utility
-  home.packages =
-    with pkgs;
-    [
-      # Required system libraries (always needed for other tools)
-      gobject-introspection
-      glib
-    ]
-    ++ [
-      set_light_theme
-      set_dark_theme
-    ];
+  home.packages = [
+    pkgs.gobject-introspection
+    pkgs.glib
+    setLight
+    setDark
+  ];
 
   # Bat theme environment variables for light/dark mode switching
   home.sessionVariables = {
-    BAT_THEME_DARK = "Solarized (dark)";
+    BAT_THEME_DARK = batTheme;
     BAT_THEME_LIGHT = "Solarized (light)";
     # Default to dark theme
-    BAT_THEME = "Solarized (dark)";
+    BAT_THEME = batTheme;
 
     # Midnight Commander skin
     MC_SKIN = "$HOME/.config/mc/solarized.ini";
@@ -149,77 +146,54 @@ in
   };
 
   # GNOME Terminal Solarized profiles using nix-colors schemes (GUI only)
-  # This creates both profiles which can be switched dynamically with switch_gnome_terminal_profile
+  # The switcher copies colors from these source profiles into Auto.
   programs.gnome-terminal = lib.mkIf enableGui {
     enable = true;
     showMenubar = false;
 
     profile =
       let
-        # Helper function to build a terminal palette from a color scheme
-        mkTerminalPalette = scheme: [
-          "#${scheme.palette.base01}" # black
-          "#${scheme.palette.base08}" # red
-          "#${scheme.palette.base0B}" # green
-          "#${scheme.palette.base09}" # yellow/orange
-          "#${scheme.palette.base0D}" # blue
-          "#${scheme.palette.base0E}" # magenta
-          "#${scheme.palette.base0C}" # cyan
-          "#${scheme.palette.base06}" # white
-          "#${scheme.palette.base00}" # bright black
-          "#${scheme.palette.base08}" # bright red
-          "#${scheme.palette.base0B}" # bright green
-          "#${scheme.palette.base0A}" # bright yellow
-          "#${scheme.palette.base0D}" # bright blue
-          "#${scheme.palette.base0F}" # bright magenta (violet)
-          "#${scheme.palette.base0C}" # bright cyan
-          "#${scheme.palette.base07}" # bright white
-        ];
-
-        # Base profile definitions
-        baseProfiles = {
-          # Solarized Light profile
-          "b1dcc9dd-5262-4d8d-a863-c897e6d979b9" = {
-            visibleName = "Solarized Light";
-            default = true;
-            colors = {
-              foregroundColor = "#${solarizedLightScheme.palette.base05}";
-              backgroundColor = "#${solarizedLightScheme.palette.base07}";
-              boldColor = "#${solarizedLightScheme.palette.base04}";
-              palette = mkTerminalPalette solarizedLightScheme;
-              cursor = {
-                foreground = "#${solarizedLightScheme.palette.base07}";
-                background = "#${solarizedLightScheme.palette.base05}";
-              };
+        mkProfile = visibleName: p: bold: {
+          inherit visibleName;
+          scrollOnOutput = false;
+          font = "${terminalFont.family} ${toString terminalFont.size}";
+          colors = {
+            foregroundColor = "#${p.base05}";
+            backgroundColor = "#${p.base00}";
+            boldColor = "#${bold}";
+            cursor = {
+              foreground = "#${p.base00}";
+              background = "#${p.base05}";
             };
-          };
-
-          # Solarized Dark profile
-          "5083e06b-024e-46be-9cd2-892b814f1fc8" = {
-            visibleName = "Solarized Dark";
-            colors = {
-              foregroundColor = "#${solarizedDarkScheme.palette.base05}";
-              backgroundColor = "#${solarizedDarkScheme.palette.base00}";
-              boldColor = "#${solarizedDarkScheme.palette.base06}";
-              palette = mkTerminalPalette solarizedDarkScheme;
-              cursor = {
-                foreground = "#${solarizedDarkScheme.palette.base00}";
-                background = "#${solarizedDarkScheme.palette.base05}";
-              };
-            };
+            palette = map (hex: "#${hex}") [
+              p.base01 # black
+              p.base08 # red
+              p.base0B # green
+              p.base09 # yellow/orange
+              p.base0D # blue
+              p.base0E # magenta
+              p.base0C # cyan
+              p.base06 # white
+              p.base00 # bright black
+              p.base08 # bright red
+              p.base0B # bright green
+              p.base0A # bright yellow
+              p.base0D # bright blue
+              p.base0F # bright magenta (violet)
+              p.base0C # bright cyan
+              p.base07 # bright white
+            ];
           };
         };
-        fontString = "${terminalFont.family} ${builtins.toString terminalFont.size}";
-        # Apply common settings to every profile: scroll-on-output=false and shared font
+        light = solarizedLight.palette;
+        dark = solarizedDark.palette;
       in
-      builtins.mapAttrs (
-        _: profile:
-        profile
-        // {
-          scrollOnOutput = false;
-          font = fontString;
-        }
-      ) baseProfiles;
+      {
+        ${lightProfile} = mkProfile "Solarized Light" light light.base04 // {
+          default = true;
+        };
+        ${darkProfile} = mkProfile "Solarized Dark" dark dark.base06;
+      };
   };
 
   # Bat configuration with Solarized themes
@@ -227,7 +201,7 @@ in
     enable = true;
     config = {
       # Default theme - can be overridden by BAT_THEME environment variable
-      theme = "Solarized (dark)";
+      theme = batTheme;
     };
   };
 
@@ -240,7 +214,7 @@ in
       light = false; # Default to dark theme
       side-by-side = true;
       line-numbers = true;
-      syntax-theme = "Solarized (dark)"; # Use same theme as bat
+      syntax-theme = batTheme; # Use same theme as bat
       features = "decorations";
       decorations = {
         commit-decoration-style = "bold yellow box ul";
@@ -261,6 +235,17 @@ in
   ];
 
   dconf.settings = lib.mkIf enableGui {
+    # Home Manager owns membership and identity; gterm-theme owns Auto's colors.
+    "org/gnome/terminal/legacy/profiles:" = {
+      default = lib.mkForce autoProfile;
+      list = lib.mkForce [
+        darkProfile
+        lightProfile
+        autoProfile
+      ];
+    };
+    "org/gnome/terminal/legacy/profiles:/:${autoProfile}".visible-name = "Auto";
+
     # Set default terminal
     "org/gnome/desktop/applications/terminal" = {
       exec = "gnome-terminal.wrapper";
@@ -270,8 +255,8 @@ in
     # Night Theme Switcher extension settings
     "org/gnome/shell/extensions/nightthemeswitcher/commands" = {
       enabled = true;
-      sunrise = "set_light_theme";
-      sunset = "set_dark_theme";
+      sunrise = setLight.name;
+      sunset = setDark.name;
     };
   };
 }

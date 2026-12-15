@@ -1,9 +1,10 @@
 """Bearer-authenticated HTTP API for the aiquota provider adapters.
 
-The API deliberately keeps provider responses in process memory only.  It is
-safe to use beside a credential-refresh owner (for example CLIProxyAPI): its
-provider settings disable refreshes, so this process never mutates credential
-files or persists quota snapshots.
+Provider responses are cached in process memory; the optional ClickHouse sink
+appends each snapshot to analytics storage. With `cli_proxy_api.url` set (the
+deployed configuration) the Claude and Codex adapters reach their providers
+through CLIProxyAPI, which owns credential refresh, so this process never reads
+or writes credential files.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ from typing import Annotated, Protocol, cast
 
 import anyio
 import httpx
-import uvicorn
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
@@ -33,22 +33,25 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
 from starlette.middleware.sessions import SessionMiddleware
 
-from aiquota.cache import _assemble, _instantiate
-from aiquota.clickhouse import ClickHouseSnapshotSink
-from aiquota.config import Config, load as load_config
-from aiquota.models import AllQuotas, FetchSuccess, HistorySnapshot, QuotaSnapshot, RawUpstreamResponse
+from aiquota.cache import _instantiate_accounts, poll_quotas
+from aiquota.config import Config
+from aiquota.models import (
+    FetchSuccess,
+    HistoryObservation,
+    HistorySnapshot,
+    QuotaSnapshot,
+    RawUpstreamResponse,
+    account_capture_key,
+)
 from aiquota.providers.base import SupportsHistory
 from aiquota.render.view_model import AllQuotasView, to_view
-from aiquota.settings import Settings
-from util.bazel.runfiles import find_path
 
 _CACHE_CONTROL = {"Cache-Control": "no-store"}
 _MAX_CAPTURE_BYTES = 1024 * 1024
 _bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 
-_FRONTEND_INDEX = "_main/aiquota/frontend/dist/index.html"
-_SSE_HEARTBEAT_SECONDS = 10
+_VIEW_UPDATE_SECONDS = 1
 
 
 class SnapshotFetcher(Protocol):
@@ -96,11 +99,8 @@ class SnapshotFeed:
     def latest(self) -> QuotaSnapshot | None:
         return self._snapshot
 
-    @property
-    def subscriber_count(self) -> int:
-        return len(self._subscribers)
-
     async def fetch(self, force_refresh: bool = False) -> QuotaSnapshot:
+        # Non-forced calls let the source's cache decide whether to poll providers.
         # Calls that were already waiting when a refresh began share its result,
         # including forced collector calls. A later forced call starts a new
         # provider poll as requested.
@@ -112,11 +112,6 @@ class SnapshotFeed:
             self._fetch_revision += 1
             await self.publish(snapshot)
             return snapshot
-
-    async def ensure_current(self) -> QuotaSnapshot:
-        # Let the source's existing 120-second cache decide whether reconnects
-        # need a provider refresh; the feed still coalesces concurrent misses.
-        return await self.fetch()
 
     async def publish(self, snapshot: QuotaSnapshot) -> int:
         async with self._condition:
@@ -144,7 +139,7 @@ class SnapshotFeed:
             return SnapshotSubscription(token, self._revision, self._snapshot)
 
     async def open_subscription(self) -> SnapshotSubscription:
-        await self.ensure_current()
+        await self.fetch()
         return await self.subscribe_current()
 
     async def close_subscription(self, token: int) -> None:
@@ -188,12 +183,25 @@ class SnapshotFeed:
 
 
 def _next_view_transition(snapshot: QuotaSnapshot) -> datetime | None:
-    changes = [provider.burn.changes_at for provider in to_view(snapshot.quotas).providers if provider.burn is not None]
+    now = datetime.now(UTC)
+    providers = to_view(snapshot.quotas, now).providers
+    changes = [provider.burn.changes_at for provider in providers if provider.burn is not None]
+    for provider in providers:
+        result = provider.display.result
+        if result is None:
+            continue
+        for grant in result.claude_reset_grants or []:
+            changes.extend(
+                transition
+                for transition in (grant.starts_at, grant.expires_at)
+                if transition is not None and transition > now
+            )
     return min(changes) if changes else None
 
 
-def _view_event(snapshot: QuotaSnapshot) -> bytes:
-    return f"event: view\ndata: {to_view(snapshot.quotas).model_dump_json()}\n\n".encode()
+def _view_event(snapshot: QuotaSnapshot, poll_interval: timedelta | None) -> bytes:
+    view = to_view(snapshot.quotas, poll_interval=poll_interval)
+    return f"event: view\ndata: {view.model_dump_json()}\n\n".encode()
 
 
 class CollectorMetrics:
@@ -204,7 +212,7 @@ class CollectorMetrics:
         )
         self.provider_success = Gauge(
             "aiquota_provider_scrape_success",
-            "Whether the latest provider fetch succeeded",
+            "Whether every latest account fetch for the provider succeeded",
             ["provider"],
             registry=self.registry,
         )
@@ -240,7 +248,7 @@ class BackgroundCollector:
     ) -> None:
         self._fetcher = fetcher
         self._sink = sink
-        self._interval = interval
+        self.interval = interval
         self.metrics = metrics
         self.has_persisted = False
         self.is_running = False
@@ -259,7 +267,7 @@ class BackgroundCollector:
         try:
             while True:
                 await self.poll_once()
-                await asyncio.sleep(self._interval.total_seconds())
+                await asyncio.sleep(self.interval.total_seconds())
         finally:
             self.is_running = False
 
@@ -273,9 +281,16 @@ class BackgroundCollector:
             self.metrics.polls.labels(result="error").inc()
             logger.exception("aiquota quota fetch failed")
             return
-        for provider in snapshot.quotas.providers:
-            self.metrics.provider_success.labels(provider=provider.provider).set(
-                1 if isinstance(provider.last_output.result, FetchSuccess) else 0
+        self.metrics.provider_success.clear()
+        for name in {provider.provider for provider in snapshot.quotas.providers}:
+            self.metrics.provider_success.labels(provider=name).set(
+                int(
+                    all(
+                        isinstance(p.last_output.result, FetchSuccess)
+                        for p in snapshot.quotas.providers
+                        if p.provider == name
+                    )
+                )
             )
         if self._sink is None:
             self.metrics.polls.labels(result="success").inc()
@@ -323,27 +338,20 @@ class HistoryCollector:
 
     async def poll_once(self) -> None:
         try:
-            rows = await self._sink.write_history(await self._fetcher.fetch_history())
+            snapshot = await self._fetcher.fetch_history()
+            rows = await self._sink.write_history(snapshot)
         except httpx.HTTPError, OSError:
             self.metrics.history_polls.labels(result="error").inc()
             logger.exception("aiquota history collection failed")
             return
-        self.metrics.history_polls.labels(result="success").inc()
+        self.metrics.history_polls.labels(result="partial" if snapshot.errors else "success").inc()
         self.metrics.history_rows.inc(rows)
 
 
 class _CapturingClientFactory:
     """Provider HTTP client factory which captures only the declared endpoint bodies."""
 
-    def __init__(
-        self,
-        *,
-        claude_proxy: str | None,
-        claude_proxy_ca: Path | None,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        self._claude_proxy = claude_proxy
-        self._claude_proxy_ca = claude_proxy_ca
+    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
         self.responses: dict[str, RawUpstreamResponse] = {}
 
@@ -390,26 +398,12 @@ class _CapturingClientFactory:
         kwargs: dict[str, object] = {
             "timeout": timeout,
             "event_hooks": {"response": [capture]},
-            # Do not inherit a pod-wide HTTPS_PROXY. The legacy Claude
-            # credential-substitution proxy is used only for the direct-token
-            # fallback; CLIProxyAPI management calls must go directly to the
-            # in-cluster service.
+            # Do not inherit a pod-wide HTTPS_PROXY: CLIProxyAPI management
+            # calls must go directly to the in-cluster service.
             "trust_env": False,
         }
         if self._transport is not None:
             kwargs["transport"] = self._transport
-        # Route only direct Claude provider requests through the legacy
-        # credential-substitution proxy. Management calls have a local
-        # `/api-call` response URL even when their capture key names a Claude
-        # endpoint, so the key alone cannot select the proxy.
-        is_direct_claude_endpoint = capture_key == "claude_profile_direct" or (
-            capture_key in {"claude", "claude_prepaid_balance"}
-            and any(url.startswith("https://api.anthropic.com/") for url in response_urls)
-        )
-        if is_direct_claude_endpoint and self._claude_proxy:
-            kwargs["proxy"] = self._claude_proxy
-            if self._claude_proxy_ca is not None:
-                kwargs["verify"] = str(self._claude_proxy_ca)
         return httpx.AsyncClient(**kwargs)  # type: ignore[arg-type]
 
 
@@ -417,18 +411,10 @@ class QuotaAPIService:
     """In-memory, coalesced quota collector with no disk-backed cache."""
 
     def __init__(
-        self,
-        config: Config,
-        *,
-        cache_ttl: timedelta = timedelta(seconds=120),
-        claude_proxy: str | None = None,
-        claude_proxy_ca: Path | None = None,
-        cli_proxy_api_key: str | None = None,
+        self, config: Config, *, cache_ttl: timedelta = timedelta(seconds=120), cli_proxy_api_key: str | None = None
     ) -> None:
         self._config = config
         self._cache_ttl = cache_ttl
-        self._claude_proxy = claude_proxy
-        self._claude_proxy_ca = claude_proxy_ca
         self._cli_proxy_api_key = cli_proxy_api_key
         self._snapshot: QuotaSnapshot | None = None
         self._lock = asyncio.Lock()
@@ -441,17 +427,9 @@ class QuotaAPIService:
             if not force_refresh and self._is_fresh(self._snapshot):
                 assert self._snapshot is not None
                 return self._snapshot
-            factory = self._client_factory()
-            providers = _instantiate(self._config, client_factory=factory, cli_proxy_api_key=self._cli_proxy_api_key)
-            outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
-            prior = {quota.provider: quota for quota in self._snapshot.quotas.providers} if self._snapshot else {}
-            quotas = AllQuotas(
-                providers=[
-                    _assemble(provider.name, output, prior.get(provider.name))
-                    for provider, output in zip(providers, outputs, strict=True)
-                ],
-                fetched_at=datetime.now(UTC),
-            )
+            factory = _CapturingClientFactory()
+            providers = await _instantiate_accounts(self._config, factory, self._cli_proxy_api_key)
+            quotas = await poll_quotas(providers, self._snapshot.quotas if self._snapshot else None)
             self._snapshot = QuotaSnapshot(quotas=quotas, raw_responses=factory.responses)
             return self._snapshot
 
@@ -462,29 +440,32 @@ class QuotaAPIService:
         runs on its own schedule and must not make a `/v1/quotas` caller wait.
         """
 
-        factory = self._client_factory()
-        providers = _instantiate(self._config, client_factory=factory, cli_proxy_api_key=self._cli_proxy_api_key)
+        factory = _CapturingClientFactory()
+        providers = await _instantiate_accounts(self._config, factory, self._cli_proxy_api_key)
+        history_providers = [provider for provider in providers if isinstance(provider, SupportsHistory)]
         batches = await asyncio.gather(
-            *(provider.fetch_history() for provider in providers if isinstance(provider, SupportsHistory))
+            *(provider.fetch_history() for provider in history_providers), return_exceptions=True
         )
+        observations: list[HistoryObservation] = []
+        errors = [
+            f"{provider.name}: account discovery failed"
+            for provider in providers
+            if provider.name == "codex" and not isinstance(provider, SupportsHistory)
+        ]
+        for provider, batch in zip(history_providers, batches, strict=True):
+            if isinstance(batch, BaseException):
+                logger.warning("%s history fetch failed: %s", provider.name, type(batch).__name__)
+                errors.append(f"{provider.name}: {type(batch).__name__}")
+                continue
+            observations.extend(
+                observation.model_copy(update={"account_id": provider.account_id}) for observation in batch
+            )
         return HistorySnapshot(
-            observations=[observation for batch in batches for observation in batch],
-            fetched_at=datetime.now(UTC),
-            raw_responses=factory.responses,
-        )
-
-    def _client_factory(self) -> _CapturingClientFactory:
-        return _CapturingClientFactory(
-            claude_proxy=(self._claude_proxy if not self._config.cli_proxy_api.url else None),
-            claude_proxy_ca=(self._claude_proxy_ca if not self._config.cli_proxy_api.url else None),
+            observations=observations, fetched_at=datetime.now(UTC), raw_responses=factory.responses, errors=errors
         )
 
     def _is_fresh(self, snapshot: QuotaSnapshot | None) -> bool:
         return snapshot is not None and datetime.now(UTC) - snapshot.quotas.fetched_at < self._cache_ttl
-
-
-def _fetcher(request: Request) -> SnapshotFetcher:
-    return cast(SnapshotFetcher, request.app.state.fetcher)
 
 
 def _require_api_auth(
@@ -528,12 +509,14 @@ def create_app(
     collector: BackgroundCollector | None = None,
     history_collector: HistoryCollector | None = None,
     metrics: CollectorMetrics | None = None,
+    refresh_on_read: bool = True,
     frontend_dir: Path | None = None,
     browser_oauth: BrowserOAuth | None = None,
     prepare_storage: Callable[[], Awaitable[None]] | None = None,
 ) -> FastAPI:
     app_metrics = metrics or (collector.metrics if collector else CollectorMetrics())
     feed = fetcher if isinstance(fetcher, SnapshotFeed) else SnapshotFeed(fetcher)
+    poll_interval = collector.interval if collector is not None else None
     if collector is not None:
         collector.bind_fetcher(feed)
 
@@ -555,9 +538,16 @@ def create_app(
 
     app = FastAPI(title="aiquota API", version="1", lifespan=lifespan)
     app.state.bearer_token = bearer_token
-    app.state.fetcher = feed
     app.state.snapshot_feed = feed
     app.state.oauth_username = browser_oauth.username if browser_oauth else None
+
+    async def read_snapshot() -> QuotaSnapshot:
+        if refresh_on_read:
+            return await feed.fetch()
+        snapshot = feed.latest
+        if snapshot is None:
+            raise HTTPException(status_code=503, detail="waiting for the first quota poll", headers=_CACHE_CONTROL)
+        return snapshot
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -578,33 +568,34 @@ def create_app(
         return PlainTextResponse(generate_latest(app_metrics.registry).decode(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/v1/quotas", dependencies=[Depends(_require_api_auth)])
-    async def quotas(service: Annotated[SnapshotFetcher, Depends(_fetcher)], response: Response) -> AllQuotasView:
-        snapshot = await service.fetch()
+    async def quotas(response: Response) -> AllQuotasView:
+        snapshot = await read_snapshot()
         response.headers.update(_CACHE_CONTROL)
-        return to_view(snapshot.quotas)
+        return to_view(snapshot.quotas, poll_interval=poll_interval)
 
     @app.get("/v1/events", dependencies=[Depends(_require_api_auth)])
     async def events(request: Request) -> StreamingResponse:
-        await feed.ensure_current()
+        await read_snapshot()
 
         async def event_stream() -> AsyncIterator[bytes]:
             subscription = await feed.subscribe_current()
             revision = subscription.revision
+            snapshot = subscription.snapshot
             try:
-                yield _view_event(subscription.snapshot)
+                yield _view_event(snapshot, poll_interval)
                 while True:
                     if await request.is_disconnected():
                         return
                     try:
                         revision, snapshot = await asyncio.wait_for(
-                            feed.wait_after(revision), timeout=_SSE_HEARTBEAT_SECONDS
+                            feed.wait_after(revision), timeout=_VIEW_UPDATE_SECONDS
                         )
                     except TimeoutError:
                         if await request.is_disconnected():
                             return
-                        yield b": heartbeat\n\n"
+                        yield _view_event(snapshot, poll_interval)
                     else:
-                        yield _view_event(snapshot)
+                        yield _view_event(snapshot, poll_interval)
             finally:
                 await feed.close_subscription(subscription.token)
 
@@ -613,22 +604,30 @@ def create_app(
         )
 
     @app.get("/v1/providers/{provider}/raw", dependencies=[Depends(_require_api_auth)])
-    async def provider_raw(provider: str, service: Annotated[SnapshotFetcher, Depends(_fetcher)]) -> JSONResponse:
-        snapshot = await service.fetch()
-        if provider not in {quota.provider for quota in snapshot.quotas.providers}:
-            raise HTTPException(status_code=404, detail="unknown provider", headers=_CACHE_CONTROL)
-        return raw_response(provider, provider, snapshot)
+    async def provider_raw(provider: str, account_id: str | None = None) -> JSONResponse:
+        snapshot = await read_snapshot()
+        selected = select_account(provider, account_id, snapshot)
+        return raw_response(provider, account_capture_key(provider, selected), snapshot)
 
     @app.get("/v1/providers/{provider}/prepaid-balance/raw", dependencies=[Depends(_require_api_auth)])
-    async def provider_prepaid_balance_raw(
-        provider: str, service: Annotated[SnapshotFetcher, Depends(_fetcher)]
-    ) -> JSONResponse:
-        snapshot = await service.fetch()
+    async def provider_prepaid_balance_raw(provider: str, account_id: str | None = None) -> JSONResponse:
+        snapshot = await read_snapshot()
         if provider not in {quota.provider for quota in snapshot.quotas.providers}:
             raise HTTPException(status_code=404, detail="unknown provider", headers=_CACHE_CONTROL)
         if provider != "claude":
             raise HTTPException(status_code=404, detail="unknown provider endpoint", headers=_CACHE_CONTROL)
-        return raw_response(provider, "claude_prepaid_balance", snapshot)
+        selected = select_account(provider, account_id, snapshot)
+        return raw_response(provider, account_capture_key("claude_prepaid_balance", selected), snapshot)
+
+    def select_account(provider: str, account_id: str | None, snapshot: QuotaSnapshot) -> str | None:
+        matching = [q for q in snapshot.quotas.providers if q.provider == provider]
+        if account_id is not None:
+            matching = [q for q in matching if q.account_id == account_id]
+        if not matching:
+            raise HTTPException(status_code=404, detail="unknown provider account", headers=_CACHE_CONTROL)
+        if len(matching) != 1:
+            raise HTTPException(status_code=400, detail="account_id is required", headers=_CACHE_CONTROL)
+        return matching[0].account_id
 
     def raw_response(provider: str, capture_key: str, snapshot: QuotaSnapshot) -> JSONResponse:
         raw = snapshot.raw_responses.get(capture_key)
@@ -692,71 +691,7 @@ def create_app(
             max_age=3600,
         )
 
-    if frontend_dir is None:
-        # Only the server binaries package the SPA. The API library is also imported without
-        # it — by its own tests, and by the OpenAPI exporter the frontend's types come from,
-        # which cannot depend on the bundle it generates types for.
-        index = find_path(_FRONTEND_INDEX)
-        if index is None:
-            logger.warning("aiquota frontend bundle is not present in runfiles")
-        else:
-            frontend_dir = index.parent
     if frontend_dir is not None:
         app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
 
     return app
-
-
-def main() -> None:
-    settings = Settings()
-    service = QuotaAPIService(
-        load_config(settings.config_path),
-        cache_ttl=settings.cache_ttl,
-        claude_proxy=settings.claude_proxy,
-        claude_proxy_ca=settings.claude_proxy_ca,
-        cli_proxy_api_key=settings.cli_proxy_api_key.get_secret_value() if settings.cli_proxy_api_key else None,
-    )
-    metrics = CollectorMetrics()
-    feed = SnapshotFeed(service)
-    sink: ClickHouseSnapshotSink | None = None
-    history_collector: HistoryCollector | None = None
-    if settings.clickhouse_url:
-        assert settings.clickhouse_password is not None
-        sink = ClickHouseSnapshotSink(
-            url=settings.clickhouse_url,
-            username=settings.clickhouse_username,
-            password=settings.clickhouse_password.get_secret_value(),
-            database=settings.clickhouse_database,
-            raw_table=settings.clickhouse_raw_table,
-            windows_table=settings.clickhouse_windows_table,
-        )
-        history_collector = HistoryCollector(
-            service, sink, interval=timedelta(seconds=settings.history_interval_seconds), metrics=metrics
-        )
-    collector = BackgroundCollector(
-        feed, sink, interval=timedelta(seconds=settings.poll_interval_seconds), metrics=metrics
-    )
-    uvicorn.run(
-        create_app(
-            bearer_token=settings.api_bearer_token,
-            fetcher=feed,
-            collector=collector,
-            history_collector=history_collector,
-            metrics=metrics,
-            prepare_storage=None if sink is None else sink.apply_schema,
-            browser_oauth=BrowserOAuth(
-                issuer=settings.oauth_issuer,
-                client_id=settings.oauth_client_id,
-                client_secret=settings.oauth_client_secret.get_secret_value(),
-                session_secret=settings.oauth_session_secret.get_secret_value(),
-                public_base_url=settings.public_base_url,
-                username=settings.oauth_username,
-            ),
-        ),
-        host="0.0.0.0",
-        port=8080,
-    )
-
-
-if __name__ == "__main__":
-    main()

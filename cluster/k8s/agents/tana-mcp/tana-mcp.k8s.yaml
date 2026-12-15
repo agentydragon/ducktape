@@ -1,6 +1,8 @@
 apiVersion: v1
 kind: Namespace
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
   labels:
     goldilocks.fairwinds.com/vpa-update-mode: auto
     rbac.ducktape.io/agent-readable-logs: "true"
@@ -307,8 +309,7 @@ kind: Deployment
 metadata:
   annotations:
     description: Public Authentik-backed MCP facade for Tana, running the shared mcp-oauth-facade image. Access is enforced by Authentik group membership; the server injects a static downstream PAT.
-    goldilocks.fairwinds.com/vpa-resource-policy: |
-      {"containerPolicies":[{"containerName":"server","minAllowed":{"cpu":"25m"},"controlledValues":"RequestsOnly"}]}
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "server", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "25m"}}]}'
   labels:
     app.kubernetes.io/name: tana-mcp-facade
   name: facade
@@ -326,6 +327,8 @@ spec:
       automountServiceAccountToken: false
       containers:
         - env:
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
             - name: MCP_FACADE_AUTH__OIDC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -383,11 +386,19 @@ spec:
               port: 8765
             initialDelaySeconds: 5
             periodSeconds: 5
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
       imagePullSecrets:
         - name: forgejo-images-creds
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

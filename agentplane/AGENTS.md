@@ -1,5 +1,11 @@
 @README.md
 
+## Session resilience
+
+For Session lifecycle, transport and recovery changes, account for active work, retained History
+and the user's next input through ordinary rolls and brief outages. Follow the
+[resilience principles](docs/principles.md#components-roll-and-fail-independently).
+
 ## Service boundaries
 
 The integration app is a client of the backend services, never their dependency
@@ -10,10 +16,6 @@ The integration app is a client of the backend services, never their dependency
   provisioning and backend-required prompt/context construction. Extract what another service needs
   into its owning service or a neutral shared package, never a temporary app-owned backend API.
   Operator approval stays with its backend authority; the app only presents it.
-- Owners: the app submits Sandbox desired state and operator grants through Kubernetes; the Sandbox
-  Controller reconciles them and owns Sandbox status; the Session Dispatcher owns command admission;
-  the Runner Gateway owns the reverse control stream and Runner proxy; runners own Sessions, native
-  execution and canonical command/Event evidence; Notifications owns subscriptions and inboxes.
 - Backend responsibilities still inside the app are extraction work, not precedent. Distinguish
   planned boundaries from implemented ones.
 - Acceptance for an extracted backend path runs with the app unavailable. Never add a command queue,
@@ -21,20 +23,83 @@ The integration app is a client of the backend services, never their dependency
 
 ## Settings
 
-Service settings reject unknown keys, and the cdk8s manifests set them: add a setting in code before
-a manifest sets it; remove one from the manifests first and the field after rollout.
+Service settings reject unknown keys by default. Services may opt into ignoring unknown YAML keys
+to support additive settings across overlapping image versions. Keep startup validation for known
+fields, required values, types, and supported modes. Keep the rendered settings model strict so
+manifest generation still catches typos.
+
+Roll out support for a setting before relying on it. An older permissive reader can ignore a new
+key, but cannot implement the behavior it enables. Keep existing settings files compatible with
+strict binaries that can still restart; use a separate ConfigMap when necessary. Remove a setting
+from the manifests before removing the field from strict readers.
+
+Make operational limits such as timeouts, queue capacities and maximum buffer sizes required
+fields in service configuration. Set their values in the deployment and test fixtures, validate
+their ranges at startup, and pass them to the component that enforces them.
+
+New or migrated deployment settings use a typed `Settings` model; `yaml_config` and `SettingsFile`
+render static settings as a required, read-only YAML file. The config-file path is the only bootstrap
+environment variable, with no generic per-setting environment or CLI override layer. A service may
+declare narrow runtime Secret inputs separately when its contract needs them; keep rotating credential
+material in its existing projected or Secret files. Startup validates the completed settings after the
+file and those explicit runtime inputs are combined. SDK and infrastructure environment such as OTEL
+and Downward API values are outside service-owned settings. This is the target for new and migrated
+contracts; existing services retain their current sources until migrated.
+
+## Database migrations
+
+PostgreSQL services embed Goose migrations in their serving binary and run the shared
+`postgres/migrate.Run` lifecycle during normal startup, before workers or request handling.
+Use a stable per-database Goose history table and advisory lock. Use versioned SQL or registered
+Go migrations; no unversioned startup converters, separate migrator images or migration init
+containers. `--migrate-only` in the same binary is available for fixtures and explicit maintenance.
+Deploy with rolling updates and a startup probe covering initialization; schema changes must
+support overlapping old/new writers or have an explicitly reviewed writer cutover.
+See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
+the Runner's SQLite journal.
+
+### PostgreSQL payloads
+
+Do not add or reintroduce `jsonb` columns in Agentplane. Use PostgreSQL `json` for opaque JSON
+from agents, tools, providers, or callers. Store arbitrary bytes in `bytea`. Keep fields that
+SQL must join, filter, order, or constrain in typed columns; derive them separately from the
+retained payload.
+
+PostgreSQL `jsonb` rejects `\u0000` and lone surrogate escapes. In staging, a tool printed
+bytes that included NUL; the sampler failed to save the tool result after the command ran.
+The turn failed with unresolved work, and the next owner had to abandon it without replay.
+The fix required compatibility writes, backfills, and multiple rollout stages.
+See the [sampler rollout notes](sampler/docs/effect_json_rollout.md). Test escaped NUL and lone
+surrogates through storage and readback when changing an opaque JSON boundary. Serializing the
+payload or switching to a PostgreSQL text column does not make literal NUL safe.
 
 ## gRPC services
 
 Servicers, clients, auth, errors and server wiring follow [one pattern](docs/grpc_services.md).
 Service-to-service RPC uses native gRPC; browser HTTP and direct-client facades follow the
 [HTTP/gRPC boundary policy](docs/service_boundaries.md#http-and-grpc-boundaries).
+Design calls on behalf of an Identity against the approved
+[delegated authorization contract](docs/delegated_authorization.md); keep actor and effective caller
+separate and reuse shared machinery instead of inventing forwarded-identity headers.
+
+## Identities
+
+Read Identities through PolicyService: `policy/identitycache` for name lookups, `GetIdentity` or
+`WatchIdentities` otherwise; write through `CreateIdentity`/`DeleteIdentity`. Identity records live in the
+Policy Controller's PostgreSQL store. Do not add Kubernetes Identity types, readers, informers, GETs or
+`identities` RBAC. Preserve PolicyService's UID fencing, claim checks, and deletion behavior.
+
+## Tests
+
+Pick the tier per [test tiers](docs/test_tiers.md). Before writing a new fake, fixture or launcher, check the
+[shared helper index](testing/README.md) and extend it; shared helpers go in `agentplane/testing/` or the owning
+service's `testing/`.
 
 ## System overview diagram
 
 A PR that adds, removes, splits or renames a service or Deployment, or changes traffic between them
-(caller/callee, protocol, an edge going live), updates the [README system overview](README.md#system-overview)
-and [focused diagrams](docs/system_overview.md) in the same PR. Draw boundaries and traffic, not a
+(caller/callee, protocol, an edge going live), updates the [system overview and focused diagrams](docs/system_overview.md#system-overview)
+in the same PR. Draw boundaries and traffic, not a
 deployment or replica snapshot; dash runner-initiated platform routes.
 
 ## Deployed state is disposable
@@ -45,7 +110,7 @@ need not keep existing rows, custom resources or messages readable: change the s
 delete/recreate whatever no longer parses. No migration, tolerant reader or compatibility field to
 carry old data, and no staged rollout to avoid a disagreement window. The schema change itself is
 still a new migration; the migrate step fails the rollout when schema and models differ. Root
-`AGENTS.md` § Refactoring limits (person-authored data, roll-safety) still bind.
+`AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
 ## Preserve staging data during service extractions
 

@@ -1,0 +1,19 @@
+# Upstream: points-on-path@0.2.1/lib/index.js.
+source_matches:
+  - match: |
+      function pointsOnPath(path, tolerance, distance) {
+        let segments = parsePath(path),
+          normalized = normalize(absolutize(segments)),
+          sets = [],
+          currentPoints = [],
+          start = [0, 0],
+          pendingCurve = [],
+          appendPendingCurve = () => {
+            (pendingCurve.length >= 4 && currentPoints.push(...pointsOnBezierCurves(pendingCurve, tolerance)), (pendingCurve = []));
+          },
+          appendPendingPoints = () => {
+            (appendPendingCurve(), currentPoints.length && (sets.push(currentPoints), (currentPoints = [])));
+          };
+        STMT_LIST;
+      }
+    bindings: [pointsOnPath]

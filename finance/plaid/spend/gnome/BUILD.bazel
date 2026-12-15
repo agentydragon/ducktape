@@ -3,12 +3,18 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
+load("//gnome:devkit.bzl", "gnome_devkit")
 
 pkg_files(
     name = "extension_files",
     srcs = [
+        "dbus/daemon.xml",
+        "dbus/shell-test.xml",
         "extension.js",
         "metadata.json",
+        "panelOrder.js",
+        "prefs.js",
+        "schemas/org.gnome.shell.extensions.plaid-spend.gschema.xml",
         "stylesheet.css",
     ],
     strip_prefix = strip_prefix.from_pkg(),
@@ -17,7 +23,10 @@ pkg_files(
 
 pkg_zip(
     name = "plaid_spend_extension",
-    srcs = [":extension_files"],
+    srcs = [
+        ":extension_files",
+        "//gnome:dbus",
+    ],
     out = "plaid-spend-desktop.zip",
     visibility = ["//visibility:public"],
 )
@@ -32,6 +41,8 @@ js_library(
     name = "fake_daemon",
     testonly = True,
     srcs = ["fake-daemon.js"],
+    data = ["dbus/fake-control.xml"],
+    deps = ["//gnome/testing:fake_daemon_js"],
 )
 
 eslint_test(
@@ -47,19 +58,33 @@ py_test(
         ":fake_daemon",
         ":plaid_spend_extension",
         ":test_fixtures",
-        "//gnome/test_image:gnome_shell_test",
     ],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath :plaid_spend_extension)"},
     requires_docker = True,
     tags = ["visual"],
     deps = [
         "//:conftest",
+        "//devinfra/testing:output_writer",
+        "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:conftest",
-        "//util:oci",
-        "//util/bazel:runfiles",
-        "//util/testing:gnome",
-        "//util/testing:undeclared_outputs",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend/testing:dashboard",
+        "//gnome/testing:fake_daemon",
+        "//gnome/testing:fixtures",  # keep: pytest_plugins
+        "//gnome/testing:session",
+        "@pypi//pillow",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//testcontainers",
+        "@rules_python//python/runfiles",
     ],
+)
+
+gnome_devkit(
+    name = "devkit",
+    daemon = "//finance/plaid/spend/desktop:daemon_bin",
+    daemon_arg = "--ephemeral-credentials",
+    default_fixture = "fixtures/ready_allowance.json",
+    extension_zip = ":plaid_spend_extension",
+    fixture_env = "PLAID_SPEND_FIXTURE",
+    host_bus_env = "PLAID_SPEND_DEVKIT_HOST_BUS_ADDRESS",
 )

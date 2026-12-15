@@ -1,32 +1,35 @@
 # Agentplane LLM workload ingress
 
 This is the authenticated Sandbox-facing hop in front of the existing LiteLLM deployment. Its runtime is a Go binary; Python models remain for deployment
-authoring and the runner-facing model-config contract. The
-central egress proxy substitutes the caller's already-authenticated Pod-bound workload token into
-an ordinary `Authorization: Bearer` header. This service resolves that bearer with the shared
-Go workload-auth resolver, removes it, and forwards the request to LiteLLM with one
-server-held virtual key.
+authoring and the runner-facing model-config contract. Inference HTTP and native ModelConfig gRPC
+share one TLS HTTP/2 listener for Sandbox and backend callers. Sandbox requests arrive through an exact-origin
+sidecar route over opaque proxy CONNECT; the listener resolves the verified Runtime SVID against the
+live accepted credential before deriving its Identity and optional Pod. Backend peers present service
+SVIDs from explicit method allowlists. Certificate and bearer combinations are rejected, and a failed
+certificate never enables another authentication mode. Caller identity headers are never trusted.
+Only inference requests forward provider-native traffic to LiteLLM with one server-held virtual key.
 
 The forwarded byte body, status, error body, and streamed chunks are not translated. Verified
 identity is attached through LiteLLM's documented `x-litellm-spend-logs-metadata` JSON header
 (the deployed `tana-litellm-proxy` image, `tana/litellm_proxy/BUILD.bazel`, layered on the
-`litellm_upstream` pin in `MODULE.bazel`). That version consumes the header
+`litellm_upstream` pin in `devinfra/bazel/oci.MODULE.bazel`). That version consumes the header
 (`_get_spend_logs_metadata_from_request_headers`) in its common request setup used by both native
 `/v1/messages` and `/v1/responses`, including their streaming paths. The authoritative metadata
 object is:
 
 ```json
 {
-  "agentplane.namespace": "...",
-  "agentplane.service_account": "...",
+  "agentplane.identity": "...",
+  "agentplane.identity_uid": "...",
   "agentplane.pod_name": "...",
   "agentplane.pod_uid": "..."
 }
 ```
 
-`attribution` maps literal output keys to one of four verified Kubernetes principal fields:
-`namespace`, `service_account`, `pod_name`, or `pod_uid`. The default sends the four
-`agentplane.*` JSON members in `x-litellm-spend-logs-metadata`. Staging also configures
+`attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
+`pod_name`, `pod_uid`, `identity` or `identity_uid`. Identity callers have no `namespace` or
+`service_account` claims. A field the caller lacks is omitted, never sent empty. The default sends all six as `agentplane.*` JSON members in
+`x-litellm-spend-logs-metadata`. Staging also configures
 four `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom
 JSON field can be configured as:
@@ -53,18 +56,40 @@ headers are removed before this object is stamped. Request bodies remain provide
 never identity evidence; a caller's body `metadata`, Agent, Thread, Pod, or Sandbox fields cannot
 replace the server-stamped object.
 
-The workload bearer is sent only to Kubernetes TokenReview. The LiteLLM virtual key is sent only on
-the internal LiteLLM hop. Neither credential is logged, placed in errors, returned to callers, or
-mounted into a runner or harness container.
+The LiteLLM virtual key is sent only on the internal LiteLLM hop. It is never logged, placed in
+errors, returned to callers, or mounted into a runner or harness container. Ingress does not call
+TokenReview or admit Kubernetes bearers.
+
+The `rpc` setting uses the shared listener schema: `listen_address`, serving `tls`, and `auth`
+with `spiffe` roots. `spiffe` is the only mode the schema declares, so a bearer entry fails settings
+decoding instead of starting an unauthenticated receiver.
+
+The complete non-secret service settings, including `log_levels`, come from the required YAML file
+named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE`. Static settings have no per-setting environment or
+CLI overrides, and unknown keys or additional YAML documents fail startup. The server-held LiteLLM
+virtual key is supplied separately through the Secret-backed `AGENTPLANE_LLM_INGRESS_LITELLM_KEY`
+environment input; it is not part of the settings file or ConfigMap. The PolicyService-only settings
+contract rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` keys.
+
+The required `policy_service` block (mutual TLS to the Policy Controller) supplies live Identities through
+`WatchIdentities`, with a read-through `GetIdentity` on a miss. An SVID whose
+`WorkloadCredential` (in an `allowed_service_account_namespaces` namespace) names an `Identity` is
+served only while that live Identity is the incarnation the credential names. Any live Identity may infer. Its attribution includes `identity`, `identity_uid` and the
+credential's Pod when one is recorded. Only configured service actors with typed delegation may
+claim a central Session. TLS is required because inference HTTP and
+native gRPC share the listener. Kubernetes exec probes use `/healthprobe` against its verified TLS
+health service without a client certificate. HTTP `GET /healthz` is also public.
+Protected HTTP and gRPC methods require verified client proof; a bearer never grants access.
 
 ## Per-model client configuration
 
-The authenticated `GET /agentplane/model-config?model=...` endpoint returns a
-`ModelConfig` record for an exposed route, or JSON `null` (status 200) for a route
-with no configuration, on which the runner uses harness defaults. The ingress retains
-complete records, indexed by their exposed model IDs, rather than reducing them to
-integer budgets. Lookups are answered locally and never forwarded to LiteLLM. Any
-non-200 status, including 404, fails the runner's lookup.
+The native `agentplane.llm_ingress.v1.ModelConfigService.GetModelConfig` gRPC method exposes the
+same configuration to authenticated workloads. The response omits `total_context_budget_tokens`
+for an unknown model; a configured budget is positive. The SVID TLS listener authenticates
+Environment Runtime callers from the verified TLS peer and live credential state; exact
+`model_config_service_callers` also receive model configuration. Environment Runtime
+uses the SVID route for Claude model budgets. For an unconfigured model, the Runtime uses harness
+defaults. Lookups are answered locally and never forwarded to LiteLLM; a gRPC error fails the lookup.
 
 Configuration is authored as a list in ingress settings, for example:
 
@@ -103,14 +128,21 @@ catalog (a new file, a restarted ingress) reaches running Sessions without resta
 harnesses. The runner sets the Codex provider's `model_catalog_url` to this endpoint and passes no context window of its own. cdk8s generates the file for each environment
 (`cluster/cdk8s/agentplane/codex_models.py`): a ChatGPT route takes the pinned Codex's upstream entry, another
 route an entry only where a context window is configured. The pinned Codex must not be older than the runner image's
-(nixpkgs' `codex`, `runner/image.nix`). Codex behavior behind this endpoint, with source citations and test
+(nixpkgs' `codex`, `agentplane/env/images/image.nix`). Codex behavior behind this endpoint, with source citations and test
 results: [`debug/codex_model_catalog.md`](../debug/codex_model_catalog.md).
 
-For targeted debugging, set `log_llm_requests: true` in the ingress settings (or
-`AGENTPLANE_LLM_INGRESS_LOG_LLM_REQUESTS=true`). The ingress logs each request body and every raw
-response chunk with a per-request ID and chunk number, plus whether the stream completed. This can
+For targeted debugging, set `log_llm_requests: true` in the ingress settings file and restart the
+ingress. The ingress logs the first 1 MiB of each request body (with its
+total size) and every raw response chunk with a per-request ID and chunk number, plus whether the stream completed. This can
 include prompts, reasoning, generated text, and tool arguments; keep it disabled by default and
 restrict access and retention while enabled. Authorization and other request headers are not logged.
+
+Backend transport failures and forwarding-slot acquisition timeouts also emit warnings when request
+body logging is disabled. Each warning carries the request `id`, method, path without its query, and
+verified subject kind and name (plus namespace for a ServiceAccount) and Pod when available. Transport warnings include the inner error text, such as a
+DNS lookup or connection failure; the `url.Error` wrapper is unwrapped so its URL, credentials, and
+query are not logged. The caller's request query, body, and headers are omitted. A request canceled
+while waiting for a forwarding slot exits without writing a gateway error.
 
 Each environment projects its Claude routes through the explicit runner budget map
 into `LlmIngressProps.models` (Codex budgets are catalog entries, above), then `settings.py`'s configuration schema. `models.py` owns the lightweight
@@ -119,13 +151,29 @@ These are configured harness overrides, not a catalog of every known model capac
 
 ## Contract tests
 
-The Go ingress tests exercise request filtering, TokenReview response policy, proxy errors, streaming,
-and cancellation with `httptest` servers. A typed TokenReview fake is used for handler behavior;
-it checks ingress interpretation and does not establish Kubernetes token-validation or Pod-binding
-semantics. One smoke test starts the Bazel-built binary with YAML and environment settings against a
-narrow TokenReview HTTP fixture and fake LiteLLM, covering client-go wiring and the real listener
-configuration path.
+The Go ingress tests exercise verified mTLS, live credential revocation, delegated Identity and
+Session attribution, caller denial, mixed-credential refusal, proxy errors, streaming, cancellation,
+and native gRPC authentication. A smoke test starts the Bazel-built binary with static YAML and the
+explicit provider Secret, envtest credential records and real client certificates, and asserts that
+its HTTP and gRPC calls issue no TokenReviews.
 
 ```sh
 bbr test //agentplane/llm_ingress/...
 ```
+
+## Trusted central Session attribution
+
+`central_sampler_services` grants exact service SPIFFE IDs typed Identity-and-Session delegation on
+inference and requires `central_sampler_identity_callers: true`. The sampler proves its actor with
+its service certificate. The `agentplane-delegation-bin` envelope names the effective Identity's
+name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
+incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.
+
+Attribution contains that Identity and `agentplane.session_id` from the envelope. The ingress strips
+the envelope and all caller-provided attribution before forwarding. Duplicate, malformed, stale or
+absent delegation proof, unlisted actors, Action provenance and combined bearer credentials fail
+closed. `x-agentplane-session-id` is refused, including beside a valid envelope. Central Sessions do
+not need an environment attachment; the typed proof names the execution Identity independently.
+
+`model_config_service_callers` separately grants exact service SPIFFE IDs access to ModelConfig
+RPCs. Both service allowlists require listener SPIFFE client trust and default empty.

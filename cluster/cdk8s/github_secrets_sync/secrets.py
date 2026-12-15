@@ -53,7 +53,9 @@ def chart(app: App) -> Chart:
     # Preserve the established flux-system Secret contract for GitOps controllers
     # and Reflector while the canonical encrypted PAT lives in external-creds.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=_NAMESPACE)
+        chart,
+        external_creds.READER_NAME,
+        metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=_NAMESPACE),
     )
     _external_secret(
         chart,
@@ -78,11 +80,22 @@ def chart(app: App) -> Chart:
     _external_secret(
         chart, "buildbuddy-api-key", name="buildbuddy-api-key", secret_key="api-key", source="buildbuddy-api-key"
     )
+    _external_secret(
+        chart,
+        "gaffer-repo-fetch-pat",
+        name="gaffer-repo-fetch-pat",
+        secret_key="github_token",
+        source="gaffer-repo-fetch-pat",
+    )
     return chart
 
 
 def github_secrets_sync_secrets(
-    chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
+    chart: Chart,
+    directory: RenderedDirectory,
+    external_secrets_operator: Kustomization,
+    *,
+    health_checks: list[KustomizationSpecHealthChecks],
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -94,18 +107,5 @@ def github_secrets_sync_secrets(
         prune=False,
         timeout="2m",
         depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
-        health_checks=[
-            KustomizationSpecHealthChecks(
-                api_version="external-secrets.io/v1",
-                kind="ExternalSecret",
-                name="github-secrets-sync-pat",
-                namespace=_NAMESPACE,
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="external-secrets.io/v1",
-                kind="ExternalSecret",
-                name="buildbuddy-api-key",
-                namespace=_NAMESPACE,
-            ),
-        ],
+        health_checks=health_checks,
     )

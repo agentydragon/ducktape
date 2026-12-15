@@ -1,0 +1,48 @@
+# gazelle:ignore
+
+load("//agentplane/system_tests/vm:defs.bzl", "vm_test")
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+vm_test(
+    name = "test_vm_kvm",
+    tags = ["manual"],
+)
+
+vm_test(
+    name = "test_vm_nixos_spike",
+    pool = "kvm-vm-nixos-spike",
+    tags = ["manual"],
+)
+
+vm_test(
+    name = "test_retained_failure_cleanup",
+    extra_deps = [
+        ":conftest",
+        "//agentplane:sandbox_resource",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/system_tests/deployment:rendered_fixture",
+        "//agentplane/system_tests/deployment:stack",
+        "//agentplane/system_tests/driver:identity",
+        "//agentplane/system_tests/k3s:baseline",
+    ],
+    recycle = True,
+    suite = ":test_retained_failure_cleanup.py",
+    tags = [
+        "bench",
+        "manual",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/vm:pytest_plugin",
+    ],
+)

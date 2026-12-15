@@ -325,9 +325,16 @@ func TestIronBufferedBody(t *testing.T) {
 }
 
 func TestIronPlainForwardProxy(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.NewServeMux()
+	handler.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ordinary HTTP"))
-	}))
+	})
+	handler.HandleFunc("/trailers", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Trailer", "X-Test-Trailer")
+		w.Write([]byte("body with trailer"))
+		w.Header().Set("X-Test-Trailer", "forwarded")
+	})
+	upstream := httptest.NewServer(handler)
 	defer upstream.Close()
 	proxyURL, err := url.Parse("http://" + startIron(t, makeCA(t)))
 	if err != nil {
@@ -345,4 +352,18 @@ func TestIronPlainForwardProxy(t *testing.T) {
 	if err != nil || response.StatusCode != 200 || string(body) != "ordinary HTTP" {
 		t.Fatalf("status=%d body=%q error=%v", response.StatusCode, body, err)
 	}
+
+	t.Run("HTTP1 response trailers", func(t *testing.T) {
+		response, err := client.Get(upstream.URL + "/trailers")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil || response.ProtoMajor != 1 || response.StatusCode != 200 ||
+			string(body) != "body with trailer" || response.Trailer.Get("X-Test-Trailer") != "forwarded" {
+			t.Fatalf("protocol=%s status=%d body=%q trailers=%v error=%v",
+				response.Proto, response.StatusCode, body, response.Trailer, err)
+		}
+	})
 }

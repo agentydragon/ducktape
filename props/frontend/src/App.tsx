@@ -14,8 +14,10 @@ import {
   Title,
 } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from "react";
 
+import RunDetail from "$components/RunDetail";
 import RunTriggerModal from "$components/RunTriggerModal";
 import { HashRouter, Link, Route, Routes, useLocation, useParams } from "react-router";
 import { RunModalContext } from "$lib/runModalContext";
@@ -27,11 +29,12 @@ import {
   setToken,
   useNeedsToken,
 } from "$lib/stores/token";
+import type { MeResponse } from "$lib/schema";
 import type { RunModalPrefill } from "$lib/types";
+import { createPropsQueryClient } from "$lib/queryClient";
 import DefinitionDetailPage from "./pages/DefinitionDetailPage";
 import ExamplesPage from "./pages/ExamplesPage";
 import OverviewPage from "./pages/OverviewPage";
-import RunDetailPage from "./pages/RunDetailPage";
 import RunsPage from "./pages/RunsPage";
 import SnapshotDetailPage from "./pages/SnapshotDetailPage";
 import SnapshotsPage from "./pages/SnapshotsPage";
@@ -49,7 +52,8 @@ function isActive(path: string, currentPath: string): boolean {
 function RunRoute(): JSX.Element {
   const { runId } = useParams();
   if (runId === undefined) throw new Error("missing runId route parameter");
-  return <RunDetailPage runId={runId} />;
+  if (!runId) return <Text c="dimmed">Invalid run ID</Text>;
+  return <RunDetail runId={runId} />;
 }
 
 function DefinitionRoute(): JSX.Element {
@@ -104,7 +108,7 @@ function PropsApp(): JSX.Element {
         const response = await fetch("/auth/me", { credentials: "include" });
         if (!alive) return;
         if (response.ok) {
-          const data = (await response.json()) as { email: string };
+          const data = (await response.json()) as MeResponse;
           setUserEmail(data.email);
           markSessionAuthenticated();
         } else if (response.status === 404) {
@@ -289,12 +293,15 @@ function PropsApp(): JSX.Element {
 }
 
 export default function App(): JSX.Element {
+  const [queryClient] = useState(createPropsQueryClient);
   return (
-    <MantineProvider defaultColorScheme="auto">
-      <Notifications position="top-right" autoClose={8000} />
-      <HashRouter>
-        <PropsApp />
-      </HashRouter>
-    </MantineProvider>
+    <QueryClientProvider client={queryClient}>
+      <MantineProvider defaultColorScheme="auto">
+        <Notifications position="top-right" autoClose={8000} />
+        <HashRouter>
+          <PropsApp />
+        </HashRouter>
+      </MantineProvider>
+    </QueryClientProvider>
   );
 }

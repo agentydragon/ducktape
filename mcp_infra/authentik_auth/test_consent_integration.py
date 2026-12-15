@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import re
 import secrets
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest_bazel
+from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from fastmcp import FastMCP
 from key_value.aio.stores.memory import MemoryStore
 from starlette.applications import Starlette
@@ -17,8 +16,8 @@ from starlette.routing import Mount
 
 from mcp_infra.authentik_auth.config import AuthentikAuthConfig
 from mcp_infra.authentik_auth.provider import build_authentik_auth
-from util.testing.asgi import bind_http_server
-from util.testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.asgi import bind_http_server
+from testing.mock_oidc import build_mock_oidc_app
 
 _CLIENT_CALLBACK = "http://127.0.0.1:19876/callback"
 _SCOPES = "openid email profile offline_access"
@@ -32,7 +31,7 @@ def _hidden_input(page: str, name: str) -> str:
 
 
 def _authorization_params(*, client_id: str, state: str, code_verifier: str) -> dict[str, str]:
-    code_challenge = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode()).digest()).rstrip(b"=").decode()
+    code_challenge = create_s256_code_challenge(code_verifier)
     return {
         "response_type": "code",
         "client_id": client_id,
@@ -93,11 +92,10 @@ async def _complete_authorization(
 
 async def test_build_authentik_auth_requires_consent_for_every_authorization() -> None:
     """The same browser and DCR client must not silently reuse an earlier approval."""
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as oidc_endpoint, bind_http_server() as mcp_endpoint:
         oidc_url = oidc_endpoint.origin
         mcp_url = f"{mcp_endpoint.origin}/mcp"
-        idp = build_mock_oidc_app(issuer_url=oidc_url, private_key=private_key, public_key=public_key)
+        idp = build_mock_oidc_app(issuer_url=oidc_url)
 
         async with oidc_endpoint.serve(idp):
             auth = build_authentik_auth(

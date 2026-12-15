@@ -15,8 +15,14 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const reconnect = () => setSubscription((value) => value + 1);
+    const onOnline = () => {
+      if (events.readyState !== EventSource.OPEN) reconnect();
+    };
     setConnecting(true);
     setStopped(false);
+    setError(null);
     const events = new EventSource("/v1/events");
     events.addEventListener("view", (event) => {
       if (!active) return;
@@ -24,23 +30,29 @@ export function App(): JSX.Element {
         setQuotas(JSON.parse(event.data) as AllQuotasView);
         setError(null);
         setConnecting(false);
+        setStopped(false);
       } catch {
-        setError("Could not read the live quota update.");
+        setError("A live quota update could not be read.");
+        setConnecting(false);
       }
     });
+    globalThis.addEventListener("online", onOnline);
     events.onerror = () => {
       if (!active) return;
       const closed = events.readyState === EventSource.CLOSED;
+      if (closed && retry === undefined) retry = globalThis.setTimeout(reconnect, 5_000);
       setStopped(closed);
       setConnecting(false);
       setError(
         closed
-          ? "Live updates stopped. Reload this page to sign in again."
-          : "Connection interrupted. Reconnecting to live updates…"
+          ? "Live connection closed; retrying the live stream."
+          : "Live updates are interrupted; the browser is retrying."
       );
     };
     return () => {
       active = false;
+      globalThis.removeEventListener("online", onOnline);
+      if (retry !== undefined) globalThis.clearTimeout(retry);
       events.close();
     };
   }, [subscription]);
@@ -50,16 +62,5 @@ export function App(): JSX.Element {
     return () => globalThis.clearInterval(tick);
   }, []);
 
-  return (
-    <Dashboard
-      quotas={quotas}
-      now={now}
-      error={error}
-      connecting={connecting}
-      onRefresh={() => {
-        if (stopped) globalThis.location.reload();
-        else setSubscription((value) => value + 1);
-      }}
-    />
-  );
+  return <Dashboard quotas={quotas} now={now} error={error} connecting={connecting} stopped={stopped} />;
 }

@@ -1,0 +1,63 @@
+# Shared OpenCode access to the Atlas-hosted TabbyAPI models.
+{ config, lib, ... }:
+let
+  cfg = config.ducktape.atlasInference;
+  secretName = "atlas_inference_${cfg.machine}_key";
+in
+{
+  options.ducktape.atlasInference.machine = lib.mkOption {
+    type = lib.types.str;
+    description = "Machine name used by its Atlas inference client key.";
+  };
+
+  config = {
+    sops.secrets.${secretName} = {
+      sopsFile = ../../../cluster/k8s/litellm/crossplane-keys/litellm-atlas-inference-${cfg.machine}-key.sops.yaml;
+      key = "stringData/api-key";
+    };
+
+    ducktape.opencode.providers.atlas-inference = {
+      name = "Atlas inference (TabbyAPI)";
+      package = "@opencode/ai/providers/openai-compatible";
+      settings = {
+        baseURL = "https://litellm.allegedly.works/v1";
+        apiKey = "{file:${config.sops.secrets.${secretName}.path}}";
+        # Checkpoint switches and cold prefills can take several minutes.
+        headerTimeout = 900000;
+      };
+      # Keep these route IDs in sync with tabbyapi_chat_client_models in
+      # model_catalog/policies.py, used by cluster/cdk8s/litellm/crossplane_keys.py.
+      models =
+        let
+          qwen = name: {
+            inherit name;
+            capabilities = {
+              tools = true;
+              reasoning = {
+                supported = true;
+                effort = [
+                  "low"
+                  "medium"
+                  "high"
+                ];
+              };
+            };
+            compatibility.reasoningField = "reasoning_content";
+            # OpenCode client budget, including its 8K output reserve.
+            limit = {
+              context = 262144;
+              output = 8192;
+            };
+          };
+        in
+        {
+          "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
+          "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw" =
+            qwen "Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)";
+          "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated" =
+            qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
+        };
+    };
+
+  };
+}

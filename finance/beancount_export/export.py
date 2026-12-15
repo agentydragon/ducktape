@@ -26,14 +26,13 @@ to cents) so re-running the exporter produces no spurious git commits.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 
 from beancount.core import data
 from beancount.core.amount import Amount
 from beancount.parser import printer
 
+from finance.budget.classified_transaction import ClassifiedTransaction
 from finance.budget.schema import BucketDef, BucketKind
 
 _CENTS = Decimal("0.01")
@@ -49,28 +48,6 @@ _KIND_ROOT: dict[BucketKind, str] = {
     BucketKind.INFLOW: "Income",
     BucketKind.TRANSFER: "Equity:Transfers",
 }
-
-
-@dataclass(frozen=True, slots=True)
-class ClassifiedTxn:
-    """One live Plaid transaction with its assigned bucket.
-
-    The funding leg is keyed by ``account_id`` (resolved against the funding-account
-    map passed to :func:`render_ledger`); the contra leg comes from the bucket. The
-    Plaid fields are carried through as ledger metadata for additive reconciliation.
-    """
-
-    transaction_id: str
-    date: date
-    # Plaid sign convention: outflows positive, inflows negative.
-    amount: Decimal
-    name: str
-    account_id: str
-    bucket_id: str
-    merchant_name: str | None = None
-    pfc_primary: str | None = None
-    pfc_detailed: str | None = None
-    iso_currency_code: str | None = None
 
 
 def _segment(bucket_id: str) -> str:
@@ -107,7 +84,7 @@ def _escape_option(value: str) -> str:
 
 
 def render_ledger(
-    txns: Sequence[ClassifiedTxn],
+    txns: Sequence[ClassifiedTransaction],
     buckets: Mapping[str, BucketDef],
     funding_accounts: Mapping[str, str],
     *,
@@ -116,15 +93,8 @@ def render_ledger(
 ) -> str:
     """Render classified transactions as a deterministic Beancount ledger.
 
-    Args:
-        txns: live classified transactions (one bucket each).
-        buckets: bucket id -> definition (supplies the contra account path).
-        funding_accounts: Plaid account id -> Beancount funding account path.
-        title: ledger title (``option "title"``).
-        operating_currency: fallback currency and ``option "operating_currency"``.
-
-    Raises:
-        KeyError: a txn references a bucket id or account id not in the maps.
+    Operating currency sets the ledger option and fills missing transaction currencies.
+    Unknown bucket or funding-account IDs raise ``KeyError``.
     """
     ordered = sorted(txns, key=lambda t: (t.date, t.transaction_id))
     entries: list[data.Directive] = []

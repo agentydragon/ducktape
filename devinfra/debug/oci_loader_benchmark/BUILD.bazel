@@ -7,9 +7,9 @@ py_library(
     testonly = True,
     srcs = ["driver.py"],
     deps = [
+        "//devinfra/oci",
         "//third_party/containers:postgres_18",
-        "//util:oci",
-        "//util/bazel:runfiles",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -55,6 +55,7 @@ sh_test(
         ":rules_2",
     ],
     tags = [
+        "bench",
         "manual",
         "requires_docker",
     ],
@@ -77,6 +78,7 @@ sh_test(
         ":rules_2",
     ],
     tags = [
+        "bench",
         "manual",
         "requires_docker",
     ],

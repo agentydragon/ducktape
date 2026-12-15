@@ -60,12 +60,10 @@ What it cannot do without a checkout:
 - `profile.yaml` — the claude-hook profile. Sets the `K8S_*` overrides (→ group
   `haku` / `haku-sandbox`) and runs `bootstrap.sh` as its background command.
 - `bootstrap.sh` — profile background command: materializes `~/.kube/config`
-  from the haku JWT, writes `~/.netrc` from the `haku-forgejo-git` secret,
-  writes `~/.config/tea/config.yml` from `haku-forgejo-tea` when the rotator has
-  published it, and clones `haku-state` into `~/haku-state`.
-- `tea` is present in the installed closure and logs in from the
-  forgejo-token-rotation output (`haku-sandbox/haku-forgejo-tea`). Smoke test:
-  `tea whoami`.
+  from the haku JWT, writes `~/.netrc` from the `haku-forgejo-git` and
+  `haku-gitlab` secrets, writes glab's config and `~/.config/haku/gitlab.env`
+  (sourced by `env_exports`) from `haku-gitlab`, and clones
+  `haku-state` from GitLab into `~/haku-state`, repointing an older Forgejo checkout.
 - `run.md` — the web entrypoint: bootstrap recap + concrete paths, then defers
   to the run procedure in Haku's own state, `memory/procedures/run.md`.
 
@@ -76,28 +74,8 @@ What it cannot do without a checkout:
    remotes.
 2. `profile.yaml` runs `bootstrap.sh` (each session start): it materializes
    `~/.kube/config` from the SOPS-encrypted haku JWT, then — with cluster access
-   in hand — writes `~/.netrc`, writes tea's config from `haku-forgejo-tea` if
-   present, and clones `haku-state` into `~/haku-state`.
+   in hand — writes `~/.netrc` and glab's config, and clones `haku-state` into `~/haku-state`.
 3. The `Execute haku/runtime/claude_web_env/run.md` prompt runs a scan and pushes state.
 
 Depends on `secrets/haku-k8s-jwt.yaml` existing (minted by the
 `authentik-jwt-rotation` CronJob) — that JWT is what the kubeconfig is built from.
-
-## Gotcha: the Setup hook can clobber `.#agent-haku` tools
-
-`web_setup.sh` runs **twice** per fresh session: once as the init script (via
-the pasted setup script, which sets `DUCKTAPE_WEB_SETUP_OUTPUT=agent-haku` → installs Haku's
-extra tools)
-and once as the **Setup hook** (`web_setup_hook.sh` → `web_setup.sh`), which does
-**not** carry that env var. The Setup-hook run was defaulting to `.#devtools` and
-running `nix profile remove agent-haku`, **wiping fastmcp** and leaving a dangling
-`/usr/local/bin/fastmcp` — so Haku lost its console MCP tools.
-On `resume-cached` sessions only the Setup hook runs, so agent-haku never installed
-at all.
-
-Fix (in `devinfra/claude/web_setup.sh`): when `DUCKTAPE_WEB_SETUP_OUTPUT` is unset
-but `DUCKTAPE_CLAUDE_HOOKS_PROFILE` points at a Haku profile, it now defaults to
-`agent-haku` — so **both** paths install the Haku-only tools consistently — and it prunes
-dangling `/usr/local/bin` symlinks before re-bridging. Setting
-`DUCKTAPE_WEB_SETUP_OUTPUT=agent-haku` as a web-UI env var is an equally valid
-explicit override.

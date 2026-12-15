@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from types import SimpleNamespace
 from typing import Any, cast
@@ -13,15 +14,25 @@ import pytest_bazel
 from fastmcp.server.auth.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
 from fastmcp.server.auth.oauth_proxy import OAuthProxy
 from joserfc.errors import JoseError
-from mcp.server.auth.provider import RefreshToken, TokenError
+from key_value.aio.stores.memory import MemoryStore
+from mcp.server.auth.provider import RefreshToken
 
 
-def _bare_proxy() -> OAuthProxy:
-    return object.__new__(OAuthProxy)
+def _proxy() -> OAuthProxy:
+    return OAuthProxy(
+        upstream_authorization_endpoint="https://auth.example.test/authorize",
+        upstream_token_endpoint="https://auth.example.test/token",
+        upstream_client_id="upstream-client",
+        upstream_client_secret="upstream-secret",
+        token_verifier=_AcceptingProvider(),
+        base_url="https://proxy.example.test",
+        jwt_signing_key="test-signing-key",
+        client_storage=MemoryStore(),
+    )
 
 
 async def test_authorization_code_exchange_reads_raw_tokens_before_deleting_code() -> None:
-    proxy = _bare_proxy()
+    proxy = _proxy()
     state = cast(Any, proxy)
     idp_tokens = {"access_token": "upstream-access", "scope": "openid profile", "token_type": "Bearer"}
     events: list[str] = []
@@ -34,9 +45,10 @@ async def test_authorization_code_exchange_reads_raw_tokens_before_deleting_code
 
     state._code_store.get.side_effect = read_code
 
-    async def delete_code(*, key: str) -> None:
+    async def delete_code(*, key: str) -> bool:
         assert key == "stored-code"
         events.append("delete-code")
+        return True
 
     state._code_store.delete.side_effect = delete_code
     state._upstream_token_store = AsyncMock()
@@ -69,7 +81,7 @@ async def test_authorization_code_exchange_reads_raw_tokens_before_deleting_code
 
 
 def _token_swap_proxy() -> OAuthProxy:
-    proxy = _bare_proxy()
+    proxy = _proxy()
     state = cast(Any, proxy)
     state._jwt_issuer = Mock()
     state._jwt_issuer.verify_token.return_value = {"jti": "access-jti"}
@@ -83,6 +95,7 @@ def _token_swap_proxy() -> OAuthProxy:
         refresh_token=None,
         expires_at=time.time() + 3600,
         scope="openid profile",
+        upstream_claims=None,
     )
     state._token_validator = AsyncMock()
     state._refresh_locks = {}
@@ -127,11 +140,11 @@ async def test_multi_auth_treats_verifier_exceptions_as_non_matches() -> None:
     validated = await auth.verify_token("bearer")
 
     assert validated is not None
-    assert validated.client_id == "fallback"
+    assert json.loads(validated.client_id)[1] == "fallback"
 
 
 async def test_external_consent_bypasses_fastmcp_consent_page() -> None:
-    proxy = _bare_proxy()
+    proxy = _proxy()
     state = cast(Any, proxy)
     state._resource_url = None
     state._forward_pkce = False
@@ -159,8 +172,8 @@ async def test_external_consent_bypasses_fastmcp_consent_page() -> None:
     state._build_upstream_authorize_url.assert_called_once()
 
 
-async def test_fastmcp_refresh_preserves_upstream_transport_error_as_cause() -> None:
-    proxy = _bare_proxy()
+async def test_fastmcp_refresh_exposes_upstream_transport_error() -> None:
+    proxy = _proxy()
     state = cast(Any, proxy)
     upstream_url = "https://auth.example.test/application/o/token/"
     upstream_failure = httpx.ConnectError("temporary DNS failure", request=httpx.Request("POST", upstream_url))
@@ -177,7 +190,7 @@ async def test_fastmcp_refresh_preserves_upstream_transport_error_as_cause() -> 
     upstream_client.aclose = AsyncMock()
     state._create_upstream_oauth_client = Mock(return_value=upstream_client)
 
-    with pytest.raises(TokenError) as exc_info:
+    with pytest.raises(httpx.ConnectError) as exc_info:
         await OAuthProxy.exchange_refresh_token(
             proxy,
             cast(Any, SimpleNamespace(client_id="dcr-client")),
@@ -185,12 +198,11 @@ async def test_fastmcp_refresh_preserves_upstream_transport_error_as_cause() -> 
             ["openid"],
         )
 
-    assert exc_info.value.error == "invalid_grant"
-    assert exc_info.value.__cause__ is upstream_failure
+    assert exc_info.value is upstream_failure
 
 
 async def test_public_access_token_revocation_does_not_delete_token_family() -> None:
-    proxy = _bare_proxy()
+    proxy = _proxy()
     state = cast(Any, proxy)
     state._upstream_revocation_endpoint = None
     state._refresh_token_store = AsyncMock()
@@ -211,7 +223,7 @@ async def test_public_access_token_revocation_does_not_delete_token_family() -> 
 
 
 async def test_public_refresh_revocation_deletes_only_refresh_metadata() -> None:
-    proxy = _bare_proxy()
+    proxy = _proxy()
     state = cast(Any, proxy)
     state._upstream_revocation_endpoint = None
     state._refresh_token_store = AsyncMock()

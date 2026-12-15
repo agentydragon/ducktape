@@ -2,7 +2,7 @@
 `cluster.cdk8s.providers.cilium`: which labels reach this cluster's kube-dns and Authentik, which
 Pods scrape metrics and probe uptime, the node-IP/SNI workaround this cluster's hostNetwork
 Gateway needs for egress to its own public hostnames, and the clusterwide policy forcing a
-sandbox namespace's egress through its proxy.
+sandbox namespace's egress through its proxy, and the public listener for a raw-TCP Service.
 """
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ from collections.abc import Sequence
 
 from cdk8s import ApiObjectMetadata
 from cilium_clusterwide_crds.io.cilium import (
+    CiliumClusterwideNetworkPolicy,
+    CiliumClusterwideNetworkPolicySpec,
     CiliumClusterwideNetworkPolicySpecEgress,
     CiliumClusterwideNetworkPolicySpecEgressToEndpoints,
     CiliumClusterwideNetworkPolicySpecEgressToEntities,
@@ -22,17 +24,17 @@ from cilium_clusterwide_crds.io.cilium import (
     CiliumClusterwideNetworkPolicySpecEndpointSelectorMatchExpressionsOperator,
 )
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
+from cilium_envoyconfig_crds.io.cilium import (
+    CiliumEnvoyConfig,
+    CiliumEnvoyConfigSpec,
+    CiliumEnvoyConfigSpecBackendServices,
+    CiliumEnvoyConfigSpecNodeSelector,
+)
 from constructs import Construct
 
-from cluster.cdk8s.providers.cilium.clusterwide_network_policy import ClusterwideNetworkPolicy
-from cluster.cdk8s.providers.cilium.network_policy import (
-    EgressRule,
-    Entity,
-    Protocol,
-    dns_egress as _dns_egress,
-    fqdn_fence as _fqdn_fence,
-)
-from cluster.cdk8s.service_ref import Pods
+# Aliased because this module's own `dns_egress` binds `KUBE_DNS_LABELS` to the generic rule.
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, Protocol, dns_egress as _dns_egress
+from cluster.cdk8s.service_ref import Pods, ServiceRef
 
 # kube-dns's own selector -- every environment's DNS egress rule selects it the same way.
 KUBE_DNS_LABELS = {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s-app": "kube-dns"}
@@ -48,15 +50,11 @@ AUTHENTIK_SERVER_LABELS = {
 SCRAPERS = Pods(namespace="monitoring", labels=())
 # The uptime prober: Gatus requests every endpoint its config lists. Servers admit it through
 # this and not through gatus/, so the prober's config can import the servers it probes.
-PROBER = Pods(namespace="gatus", labels=(("app.kubernetes.io/name", "gatus"),))
+PROBER = Pods.for_app(namespace="gatus", name="gatus")
 # The agentplane-staging egress proxy: the caller of a service a sandbox reaches through it
 # (agentplane/egress_staging_credentials.py). Servers admit it through this and not through
 # agentplane/, so the proxy's config can import the servers it reaches.
-AGENTPLANE_STAGING_PROXY = Pods(namespace="agentplane-staging", labels=(("app.kubernetes.io/name", "egress"),))
-
-
-def endpoint_labels(namespace: str, name: str) -> dict[str, str]:
-    return {"k8s:io.kubernetes.pod.namespace": namespace, "app.kubernetes.io/name": name}
+AGENTPLANE_STAGING_PROXY = Pods.for_app(namespace="agentplane-staging", name="egress")
 
 
 def egress_via_gateway(*server_names: str, port: int = 443) -> CiliumNetworkPolicySpecEgress:
@@ -100,23 +98,6 @@ def open_internet_egress(
     return [dns_egress(protocols=["ANY"], resolves=["*"]), EgressRule.to_entities(*entities, ports=ports)]
 
 
-def fqdn_fence(
-    *groups: Sequence[str], resolves_also: Sequence[str] = (), port: int = 443
-) -> list[CiliumNetworkPolicySpecEgress]:
-    """An FQDN allowlist's two halves from one host list: the DNS rule admitting exactly the
-    names `groups` hold plus `resolves_also`, then one toFQDNs rule per group on TCP `port`.
-
-    The DNS rule is not redundant with toFQDNs. The DNS proxy matches the query name before
-    any destination identity exists, so it is the only layer that can fence a name resolving
-    to a node IP, which toFQDNs cannot select (cluster/docs/cilium_network_policy.md); and
-    Cilium has no way to share one list between the two rule kinds, so deriving both here is
-    what keeps them equal. Both halves bound the selected Pod's own resolution and
-    connections, not those of the workloads behind a proxy. SNI is not pinned: serverNames
-    cannot carry the patterns a group may hold.
-    """
-    return _fqdn_fence(KUBE_DNS_LABELS, *groups, resolves_also=resolves_also, port=port)
-
-
 def _to_ports(*ports: tuple[int, Protocol]) -> list[CiliumClusterwideNetworkPolicySpecEgressToPorts]:
     return [
         CiliumClusterwideNetworkPolicySpecEgressToPorts(
@@ -136,60 +117,112 @@ def force_proxy_egress(
     *,
     name: str,
     namespaces: Sequence[str],
-    proxy_namespace: str,
-    proxy_name: str,
-    proxy_port: int,
+    proxy: ServiceRef,
     cluster_ports: Sequence[int] | None,
     kube_apiserver: bool,
-) -> ClusterwideNetworkPolicy:
+) -> CiliumClusterwideNetworkPolicy:
     """Force the external egress of every Pod in `namespaces` through a proxy: admit kube-dns
     (plain L4), in-cluster traffic on TCP `cluster_ports` (any port when `None`), the
-    kube-apiserver when `kube_apiserver`, and the Pods named `proxy_name` in `proxy_namespace` on
-    TCP `proxy_port`. Cilium policies are additive, so any other egress policy selecting these
-    Pods widens this one.
+    kube-apiserver when `kube_apiserver`, and `proxy`'s Pods on its pod port. Cilium policies are
+    additive, so any other egress policy selecting these Pods widens this one.
     """
-    return ClusterwideNetworkPolicy(
+    return CiliumClusterwideNetworkPolicy(
         scope,
         id,
         metadata=ApiObjectMetadata(name=name),
-        endpoint_selector=CiliumClusterwideNetworkPolicySpecEndpointSelector(
-            match_expressions=[
-                CiliumClusterwideNetworkPolicySpecEndpointSelectorMatchExpressions(
-                    key="k8s:io.kubernetes.pod.namespace",
-                    operator=CiliumClusterwideNetworkPolicySpecEndpointSelectorMatchExpressionsOperator.IN,
-                    values=list(namespaces),
-                )
-            ]
-        ),
-        egress=[
-            CiliumClusterwideNetworkPolicySpecEgress(
-                to_endpoints=[CiliumClusterwideNetworkPolicySpecEgressToEndpoints(match_labels=KUBE_DNS_LABELS)],
-                to_ports=_to_ports((53, "UDP"), (53, "TCP")),
-            ),
-            CiliumClusterwideNetworkPolicySpecEgress(
-                to_entities=[CiliumClusterwideNetworkPolicySpecEgressToEntities.CLUSTER],
-                to_ports=_to_ports(*((port, "TCP") for port in cluster_ports)) if cluster_ports is not None else None,
-            ),
-            *(
-                [
-                    CiliumClusterwideNetworkPolicySpecEgress(
-                        to_entities=[CiliumClusterwideNetworkPolicySpecEgressToEntities.KUBE_HYPHEN_APISERVER],
-                        to_ports=_to_ports((6443, "TCP")),
+        spec=CiliumClusterwideNetworkPolicySpec(
+            endpoint_selector=CiliumClusterwideNetworkPolicySpecEndpointSelector(
+                match_expressions=[
+                    CiliumClusterwideNetworkPolicySpecEndpointSelectorMatchExpressions(
+                        key="k8s:io.kubernetes.pod.namespace",
+                        operator=CiliumClusterwideNetworkPolicySpecEndpointSelectorMatchExpressionsOperator.IN,
+                        values=list(namespaces),
                     )
                 ]
-                if kube_apiserver
-                else []
             ),
-            CiliumClusterwideNetworkPolicySpecEgress(
-                to_endpoints=[
-                    CiliumClusterwideNetworkPolicySpecEgressToEndpoints(
-                        match_labels={
-                            "k8s:io.kubernetes.pod.namespace": proxy_namespace,
-                            "k8s:app.kubernetes.io/name": proxy_name,
+            egress=[
+                CiliumClusterwideNetworkPolicySpecEgress(
+                    to_endpoints=[CiliumClusterwideNetworkPolicySpecEgressToEndpoints(match_labels=KUBE_DNS_LABELS)],
+                    to_ports=_to_ports((53, "UDP"), (53, "TCP")),
+                ),
+                CiliumClusterwideNetworkPolicySpecEgress(
+                    to_entities=[CiliumClusterwideNetworkPolicySpecEgressToEntities.CLUSTER],
+                    to_ports=_to_ports(*((port, "TCP") for port in cluster_ports))
+                    if cluster_ports is not None
+                    else None,
+                ),
+                *(
+                    [
+                        CiliumClusterwideNetworkPolicySpecEgress(
+                            to_entities=[CiliumClusterwideNetworkPolicySpecEgressToEntities.KUBE_HYPHEN_APISERVER],
+                            to_ports=_to_ports((6443, "TCP")),
+                        )
+                    ]
+                    if kube_apiserver
+                    else []
+                ),
+                CiliumClusterwideNetworkPolicySpecEgress(
+                    to_endpoints=[CiliumClusterwideNetworkPolicySpecEgressToEndpoints(match_labels=proxy.pods.cilium)],
+                    to_ports=_to_ports((proxy.pod_port, "TCP")),
+                ),
+            ],
+        ),
+    )
+
+
+_TCP_PROXY_TYPE = "type.googleapis.com/envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy"
+
+
+def tcp_listener(scope: Construct, id: str, *, service: ServiceRef) -> CiliumEnvoyConfig:
+    """Public listener for a raw-TCP Service (SSH) via a manual CiliumEnvoyConfig.
+
+    Cilium 1.19's Gateway API controller supports HTTPRoute/GRPCRoute/TLSRoute but not TCPRoute,
+    and raw TCP has no SNI/Host header to route on. The Cilium Envoy DaemonSet already runs with
+    hostNetwork on HIL gateway nodes, so this binds the Service's own port directly on those
+    nodes and forwards raw TCP to the in-cluster Service.
+    """
+    namespace = service.pods.namespace
+    port = service.port.number
+    cluster = f"{namespace}:{service.name}:{port}"
+    return CiliumEnvoyConfig(
+        scope,
+        id,
+        metadata=ApiObjectMetadata(
+            name=service.name, namespace=namespace, annotations={"cec.cilium.io/use-original-source-address": "false"}
+        ),
+        spec=CiliumEnvoyConfigSpec(
+            node_selector=CiliumEnvoyConfigSpecNodeSelector(match_labels={"topology.kubernetes.io/region": "hil"}),
+            backend_services=[
+                CiliumEnvoyConfigSpecBackendServices(name=service.name, namespace=namespace, number=[str(port)])
+            ],
+            resources=[
+                {
+                    "@type": "type.googleapis.com/envoy.config.listener.v3.Listener",
+                    "name": service.name,
+                    "address": {"socketAddress": {"address": "0.0.0.0", "portValue": port}},
+                    "filterChains": [
+                        {
+                            "filters": [
+                                {
+                                    "name": "envoy.filters.network.tcp_proxy",
+                                    "typedConfig": {
+                                        "@type": _TCP_PROXY_TYPE,
+                                        "statPrefix": service.name,
+                                        "cluster": cluster,
+                                        "idleTimeout": "3600s",
+                                    },
+                                }
+                            ]
                         }
-                    )
-                ],
-                to_ports=_to_ports((proxy_port, "TCP")),
-            ),
-        ],
+                    ],
+                },
+                {
+                    "@type": "type.googleapis.com/envoy.config.cluster.v3.Cluster",
+                    "name": cluster,
+                    "type": "EDS",
+                    "edsClusterConfig": {"serviceName": f"{namespace}/{service.name}:{port}"},
+                    "outlierDetection": {"splitExternalLocalOriginErrors": True},
+                },
+            ],
+        ),
     )

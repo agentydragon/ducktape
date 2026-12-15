@@ -2,253 +2,259 @@ package orchestrationv1
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/policies"
-	"github.com/agentydragon/ducktape/agentplane/action_service/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/worker"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-// inboxAccessRule is the Notification Service's rule type for sends to Session inboxes
-// (notification_service/inboxaccess).
-const inboxAccessRule = "session_inbox_access"
-
-type launchArgs struct {
-	Name       string   `json:"name"`
-	Template   string   `json:"template"`
-	PolicySets []string `json:"policy_sets,omitempty"`
-	InboxTags  []string `json:"inbox_tags,omitempty"`
-	Bootstrap  string   `json:"bootstrap,omitempty"`
-	WakeOnSend bool     `json:"wake_on_send,omitempty"`
-	// IdleSuspendAfterSeconds decodes as float64 because a JSON Schema integer may be written 60.0; the schema bounds
-	// it.
-	IdleSuspendAfterSeconds *float64 `json:"idle_suspend_after_seconds,omitempty"`
-	LauncherGrants          []string `json:"launcher_grants,omitempty"`
-}
-
-// SandboxRef is one incarnation of a Sandbox.
-type SandboxRef struct {
-	Name string    `json:"name"`
-	UID  types.UID `json:"uid"`
-}
 
 // Launched is the result of launch_sandbox.
 type Launched struct {
-	Sandbox SandboxRef `json:"sandbox"`
+	Sandbox contract.SandboxRef `json:"sandbox"`
 	// LauncherGrants are what its launcher may do to it without asking again.
 	LauncherGrants []string `json:"launcher_grants"`
 }
 
-// launcherName names the PolicySet and PolicyBinding of a Sandbox's launcher grants. A Sandbox's name has no dot, so it
-// never names the PolicyBinding the Sandbox Controller writes for a Sandbox's own account, which takes the Sandbox's
-// name.
-func launcherName(sandbox string) string { return sandbox + ".launcher" }
-
-// launch creates the Sandbox args describe and writes its launcher grants for caller. A launch the same caller made
-// with the same arguments, whatever became of its attempt, is adopted and its grants completed.
-func (e *Executor) launch(ctx context.Context, caller store.ServiceAccount, args launchArgs) (Launched, error) {
+// launch creates the Environment through its owning service, then writes Action-owned launcher grants.
+// The authorized Action broker supplies caller and grant intent so same-name retries cannot adopt
+// another launch, including one that requested a different set of grants.
+func (e *Executor) launch(ctx context.Context, caller store.Caller, args contract.LaunchArgs) (Launched, error) {
 	for _, list := range [][]string{args.PolicySets, args.InboxTags, args.LauncherGrants} {
 		slices.Sort(list)
 	}
-	intent, err := json.Marshal(struct {
-		Caller store.ServiceAccount `json:"caller"`
-		Launch launchArgs           `json:"launch"`
-	}{caller, args})
+	origin, launcher, err := e.launchCaller(ctx, caller)
 	if err != nil {
 		return Launched{}, err
 	}
-	sandbox, err := e.launched(ctx, args.Name, string(intent))
-	if err == nil && sandbox == nil {
-		sandbox, err = e.create(ctx, args, string(intent))
+	// Refuse before creating the execution Identity or Sandbox. A historical
+	// ServiceAccount caller can be attributed but cannot receive a new grant.
+	if len(args.LauncherGrants) != 0 && origin.GetCallerIdentity() == nil {
+		return Launched{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launcher grants require an Identity caller")
 	}
+	origin.ActionGroup, origin.LauncherGrants = e.group, args.LauncherGrants
+	// A launch is three operations: the Identity the Sandbox acts as, its PolicySets bound to that
+	// Identity, then the Sandbox naming it. No environment operation creates an Identity.
+	identity, err := e.launchIdentity(ctx, launcher, args)
 	if err != nil {
 		return Launched{}, err
 	}
-	if err := e.grant(ctx, caller, sandbox, args.LauncherGrants); err != nil {
-		var refused *refusal
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: args.Name, Template: args.Template, InboxTags: args.InboxTags,
+		ActingIdentityUid: identity.GetIdentity().GetUid(),
+		Bootstrap:         args.Bootstrap, WakeOnSend: args.WakeOnSend,
+		LaunchOrigin: origin,
+	}
+	if args.IdleSuspendAfterSeconds != nil {
+		request.IdleSuspendAfter = durationpb.New(time.Duration(*args.IdleSuspendAfterSeconds) * time.Second)
+	}
+	target, err := e.environment.CreateEnvironment(ctx, request)
+	if err != nil {
+		failure := launchError(err)
+		var refused *serviceexec.Refusal
+		if errors.As(failure, &refused) {
+			// Roll back this launch's Identity after a definite refusal. Its key is this launch's, so it is this
+			// attempt's or an earlier attempt's of the same launch, never another launch's.
+			e.deleteLaunchIdentity(ctx, identity.GetIdentity())
+		}
+		return Launched{}, failure
+	}
+	if target.GetNamespace() != e.binding.Namespace || target.GetName() != args.Name || target.GetUid() == "" {
+		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
+	}
+	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	switch {
+	case status.Code(err) == codes.NotFound || err == nil && (deleting(created) || created.GetTarget().GetUid() != target.GetUid() || created.GetTarget().GetName() != target.GetName() || created.GetTarget().GetNamespace() != target.GetNamespace()):
+		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)
+	case err != nil:
+		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
+	}
+	if err := e.grant(ctx, origin.GetCallerIdentity(), target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
+		var refused *serviceexec.Refusal
 		if errors.As(err, &refused) {
-			refused.message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s",
-				sandbox.Name, refused.message)
+			refused.Message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.Message)
 		}
 		return Launched{}, err
 	}
-	return Launched{
-		Sandbox: SandboxRef{Name: sandbox.Name, UID: sandbox.UID}, LauncherGrants: append([]string{}, args.LauncherGrants...),
-	}, nil
+	return Launched{Sandbox: contract.SandboxRef{Name: target.GetName(), UID: types.UID(target.GetUid())}, LauncherGrants: append([]string{}, args.LauncherGrants...)}, nil
 }
 
-// launched is the Sandbox of the name that a launch with this intent made; nil when there is none. Another one of the
-// name is refused.
-func (e *Executor) launched(ctx context.Context, name, intent string) (*sandboxapi.Sandbox, error) {
-	var sandbox sandboxapi.Sandbox
-	err := e.kube.Get(ctx, client.ObjectKey{Namespace: e.binding.Namespace, Name: name}, &sandbox)
-	switch {
-	case apierrors.IsNotFound(err):
-		return nil, nil
-	case err != nil:
-		return nil, kubeError("reading the Sandbox", err)
-	case sandbox.DeletionTimestamp != nil || sandbox.Annotations[sandboxapi.CreateIntentAnnotation] != intent:
-		return nil, refuse("sandbox_exists", "a Sandbox named %q exists that this caller did not launch with these arguments", name)
+// deleting is whether environment is in a deletion phase. A suspend's quiescing stage also reads as QUIESCING, so an
+// adopting launch that meets one ends with its outcome unknown, and a retry after the suspend completes it.
+func deleting(environment *environmentpb.EnvironmentDescriptor) bool {
+	switch environment.GetObservedState().GetPhase() {
+	case environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING, environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN:
+		return true
 	}
-	return &sandbox, nil
+	return false
 }
 
-func (e *Executor) create(ctx context.Context, args launchArgs, intent string) (*sandboxapi.Sandbox, error) {
-	policySets := slices.Compact(slices.Sorted(slices.Values(slices.Concat(e.binding.DefaultPolicySets, args.PolicySets))))
-	if err := e.requirePolicySets(ctx, policySets); err != nil {
+// launchCaller preserves the authenticated effective caller separately from the Action Service actor.
+func (e *Executor) launchCaller(ctx context.Context, caller store.Caller) (*environmentpb.EnvironmentLaunchOrigin, string, error) {
+	switch caller := caller.(type) {
+	case store.ServiceAccountCaller:
+		if caller.Account.Namespace != "" && caller.Account.Name != "" {
+			return &environmentpb.EnvironmentLaunchOrigin{Caller: &identitypb.ServiceAccount{Namespace: caller.Account.Namespace, Name: caller.Account.Name}}, "serviceaccount:" + caller.Account.Namespace + "/" + caller.Account.Name, nil
+		}
+	case store.IdentityCaller:
+		// GetIdentity reads the API server, so a launcher deleted or replaced since admission is refused here.
+		response, err := e.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: caller.Identity.Name})
+		if err != nil && status.Code(err) != codes.NotFound {
+			return nil, "", policyError("reading launcher Identity", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
+		}
+		if identity := response.GetIdentity(); err == nil && caller.Identity.UID != "" && identity.GetIdentity().GetUid() == caller.Identity.UID && identity.GetDeletionTimestamp() == nil {
+			return &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}}, "identity:" + caller.Identity.Name + "/" + caller.Identity.UID, nil
+		}
+	}
+	return nil, "", serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown or its Identity was replaced")
+}
+
+// launchKeys are the PolicyService idempotency keys of a launch's Identity and of its grant: digests of the launcher,
+// the Sandbox name and the sorted PolicySets. A retry of the same launch meets the Identity and grant it created,
+// while another caller's launch, another launch of the name or a foreign Identity of the name is refused.
+func launchKeys(launcher, name string, sets []string) (identity, grant string, err error) {
+	intent, err := json.Marshal([]any{launcher, name, sets})
+	if err != nil {
+		return "", "", err
+	}
+	digest := sha256.Sum256(intent)
+	return "launch-identity-" + hex.EncodeToString(digest[:]), "launch-grant-" + hex.EncodeToString(digest[:]), nil
+}
+
+// launchIdentity creates, or on a retry adopts, the Identity a launched Sandbox acts as, named after
+// it, and binds the request's PolicySets to it in one binding the Identity owns, both through PolicyService.
+func (e *Executor) launchIdentity(ctx context.Context, launcher string, args contract.LaunchArgs) (*policypb.Identity, error) {
+	sets := slices.Compact(slices.Sorted(slices.Values(args.PolicySets)))
+	if err := e.requireBindablePolicySets(ctx, sets); err != nil {
 		return nil, err
 	}
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: args.Name, Namespace: e.binding.Namespace,
-			Annotations: map[string]string{sandboxapi.CreateIntentAnnotation: intent},
-		},
-		Spec: sandboxapi.SandboxSpec{
-			Template: args.Template, Running: true, WakeOnSend: args.WakeOnSend, PolicySets: policySets,
-			InboxTags: args.InboxTags, Bootstrap: args.Bootstrap,
-		},
+	identityKey, grantKey, err := launchKeys(launcher, args.Name, sets)
+	if err != nil {
+		return nil, err
 	}
-	if seconds := args.IdleSuspendAfterSeconds; seconds != nil {
-		sandbox.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(*seconds) * time.Second}
-	}
-	err := e.kube.Create(ctx, sandbox)
-	if apierrors.IsAlreadyExists(err) {
-		// Created since launched read it: by an attempt at this launch, or by another.
-		existing, err := e.launched(ctx, args.Name, intent)
-		if err == nil && existing == nil {
-			err = refuse("sandbox_exists", "a Sandbox named %q was created and deleted while this launch ran", args.Name)
-		}
-		return existing, err
+	created, err := e.policy.CreateIdentity(ctx, &policypb.CreateIdentityRequest{
+		Name: args.Name, IdempotencyKey: identityKey,
+		Description: fmt.Sprintf("Agent of Sandbox %s, launched by %s through %s.", args.Name, launcher, e.group),
+	})
+	if status.Code(err) == codes.AlreadyExists {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "Identity %s exists and is not this launch's", args.Name)
 	}
 	if err != nil {
-		return nil, kubeError("creating the Sandbox", err)
+		return nil, policyError("creating Identity "+args.Name, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
 	}
-	return sandbox, nil
+	identity := created.GetIdentity()
+	if len(sets) == 0 {
+		return identity, nil
+	}
+	if _, err := e.policy.GrantIdentityPolicyBinding(ctx, &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(), PolicySets: sets, IdempotencyKey: grantKey,
+	}); err != nil {
+		return nil, policyError("granting Identity "+args.Name+" its PolicySets", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
+	}
+	return identity, nil
 }
 
-// requirePolicySets refuses a PolicySet that does not exist, and one that is a launcher grant: bound to the new
-// Sandbox's account, it would give that account what another Sandbox's launcher was granted.
-func (e *Executor) requirePolicySets(ctx context.Context, names []string) error {
-	var missing, granted []string
+// requireBindablePolicySets refuses a launch naming a PolicySet that does not exist, or another
+// Sandbox's launcher grant: bound to the new Identity, it would give it the first launcher's grant.
+func (e *Executor) requireBindablePolicySets(ctx context.Context, names []string) error {
+	namesResponse, err := e.policy.ListPolicySetNames(ctx, &policypb.ListPolicySetNamesRequest{})
+	if err != nil {
+		return policyError("listing PolicySets", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
+	}
+	var missing, launcher []string
 	for _, name := range names {
-		var set policyapi.PolicySet
-		err := e.kube.Get(ctx, client.ObjectKey{Namespace: e.binding.Namespace, Name: name}, &set)
-		switch {
-		case apierrors.IsNotFound(err):
+		if !slices.Contains(namesResponse.GetNames(), name) {
 			missing = append(missing, name)
-		case err != nil:
-			return kubeError("reading PolicySets", err)
-		case slices.ContainsFunc(set.OwnerReferences, isSandbox):
-			granted = append(granted, name)
+		} else if strings.HasSuffix(name, ".launcher") || slices.Contains(namesResponse.GetLauncherNames(), name) {
+			launcher = append(launcher, name)
 		}
 	}
 	if len(missing) > 0 {
-		return refuse("unknown_policy_set", "no PolicySet exists named %q", missing)
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_POLICY_SET, "unknown PolicySets: %s", strings.Join(missing, ", "))
 	}
-	if len(granted) > 0 {
-		return refuse("launcher_policy_set", "PolicySets %q are other Sandboxes' launcher grants", granted)
+	if len(launcher) > 0 {
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET, "PolicySets %s are other Sandboxes' launcher grants", strings.Join(launcher, ", "))
 	}
 	return nil
 }
 
-func isSandbox(owner metav1.OwnerReference) bool {
-	return owner.APIVersion == sandboxapi.GroupVersion.String() && owner.Kind == sandboxapi.SandboxKind
+// deleteLaunchIdentity deletes exactly this launch's Identity incarnation through PolicyService, and by garbage
+// collection its binding, after the Sandbox was refused. A failure only leaves an unreferenced Identity behind.
+func (e *Executor) deleteLaunchIdentity(ctx context.Context, identity *policypb.PolicyResourceIdentity) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cleanupBudget)
+	defer cancel()
+	// Another attempt at this launch can adopt this Identity and win creation before this refusal.
+	named, err := e.anyEnvironment(cleanup, func(environment *environmentpb.EnvironmentDescriptor) bool {
+		return environment.GetIdentityName() == identity.GetName()
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "orchestration_v1 could not check a refused launch's Identity references", "identity", identity.GetName(), "error", err)
+		return
+	}
+	if named {
+		return
+	}
+	if _, err := e.policy.DeleteIdentity(cleanup, &policypb.DeleteIdentityRequest{
+		Namespace: identity.GetNamespace(), Name: identity.GetName(), Uid: identity.GetUid(),
+	}); err != nil && status.Code(err) != codes.NotFound {
+		slog.WarnContext(ctx, "orchestration_v1 could not delete a refused launch's Identity", "identity", identity.GetName(), "error", err)
+	}
 }
 
-// grant writes the launcher grants on sandbox for caller, when there are any: a PolicySet of their rules and a
-// PolicyBinding of it to caller. Both are owned by the Sandbox, so deleting it revokes them.
-func (e *Executor) grant(ctx context.Context, caller store.ServiceAccount, sandbox *sandboxapi.Sandbox, grants []string) error {
+func launchError(err error) error {
+	result := status.Convert(err)
+	if result.Code() == codes.AlreadyExists {
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "%s", result.Message())
+	}
+	if result.Code() == codes.InvalidArgument {
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", result.Message())
+	}
+	return environmentError("EnvironmentService create", err)
+}
+
+// The Sandbox owns both records. The caller UID also pins the binding to the
+// launcher incarnation so deleting the Identity revokes its grant.
+func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, target *identitypb.EnvironmentTarget, executionUID string, grants []string) error {
 	if len(grants) == 0 {
 		return nil
 	}
-	rules, err := e.launcherRules(SandboxRef{Name: sandbox.Name, UID: sandbox.UID}, grants)
-	if err != nil {
-		return err
+	request := &policypb.PutSandboxLauncherGrantRequest{
+		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
+		Subject:     &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.GetName()}},
+		IdentityUid: caller.GetUid(),
 	}
-	meta := metav1.ObjectMeta{
-		Name: launcherName(sandbox.Name), Namespace: e.binding.Namespace,
-		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: sandbox.Name, UID: sandbox.UID,
-		}},
-	}
-	if err := e.createOwned(ctx, &policyapi.PolicySet{ObjectMeta: meta, Spec: policyapi.PolicySetSpec{Rules: rules}}, sandbox.UID); err != nil {
-		return err
-	}
-	return e.createOwned(ctx, &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
-		Subject:    policyapi.ServiceAccountRef{Namespace: caller.Namespace, Name: caller.Name},
-		PolicySets: []string{meta.Name},
-	}}, sandbox.UID)
-}
-
-// launcherRules are the rules granting what grants names on sandbox: send_message as the Notification Service's inbox
-// rule, and this group's Actions as an auto-approval of the requests whose `sandbox` argument is that incarnation.
-func (e *Executor) launcherRules(sandbox SandboxRef, grants []string) ([]policyapi.Rule, error) {
-	var rules []policyapi.Rule
-	actions := slices.DeleteFunc(slices.Clone(grants), func(grant string) bool { return grant == grantSendMessage })
-	if len(actions) < len(grants) {
-		rules = append(rules, policyapi.Rule{
-			Type: inboxAccessRule, Operations: []string{grantSendMessage},
-			Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: sandbox.Name, UID: sandbox.UID}}},
-		})
-	}
-	if len(actions) > 0 {
-		schema, err := json.Marshal(map[string]any{
-			"type": "object", "required": []string{"sandbox"},
-			"properties": map[string]any{"sandbox": map[string]any{"const": sandbox}},
-		})
-		if err != nil {
-			return nil, err
-		}
-		rules = append(rules, policyapi.Rule{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-			Type: string(store.PolicyArgumentSchema), Actions: map[string]policyapi.ActionNames{e.group: actions},
-			Schema: &runtime.RawExtension{Raw: schema},
-		}})
-	}
-	return rules, nil
-}
-
-// createOwned creates object, or accepts the one an earlier attempt at the launch created: one the same Sandbox owns.
-func (e *Executor) createOwned(ctx context.Context, object client.Object, owner types.UID) error {
-	err := e.kube.Create(ctx, object)
-	if !apierrors.IsAlreadyExists(err) {
-		if err != nil {
-			return kubeError("creating "+object.GetName(), err)
-		}
-		return nil
-	}
-	existing := object.DeepCopyObject().(client.Object)
-	if err := e.kube.Get(ctx, client.ObjectKeyFromObject(object), existing); err != nil {
-		return kubeError("reading "+object.GetName(), err)
-	}
-	if !slices.ContainsFunc(existing.GetOwnerReferences(), func(reference metav1.OwnerReference) bool {
-		return reference.UID == owner
-	}) {
-		return refuse("launcher_grant_exists", "%s exists and is not this Sandbox's", object.GetName())
+	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {
+		return policyError("writing launcher grants for "+target.GetName(), err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
 	}
 	return nil
 }
 
-// kubeError is err from the API server as the attempt's outcome. A request the API server refused had no effect, and
-// is a refusal; any other failure leaves the attempt's outcome unknown, even a read's, as an attempt that has written
-// can stop at a later read.
-func kubeError(doing string, err error) error {
-	var failed apierrors.APIStatus
-	if errors.As(err, &failed) {
-		if code := failed.Status().Code; code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests {
-			return refuse("kubernetes_refused", "%s: %s", doing, failed.Status().Message)
-		}
+// policyError is err from PolicyService as the attempt's outcome. A refusal PolicyService answers before any effect is
+// one of kind; any other failure, Unavailable and Aborted among them, leaves the attempt's outcome unknown.
+func policyError(doing string, err error, kind action_servicepb.ExecutionErrorKind) error {
+	result := status.Convert(err)
+	switch result.Code() {
+	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.FailedPrecondition, codes.PermissionDenied, codes.Unauthenticated:
+		return serviceexec.Refuse(kind, "%s: %s", doing, result.Message())
 	}
 	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }

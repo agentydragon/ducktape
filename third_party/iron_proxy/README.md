@@ -1,7 +1,7 @@
 # Pinned iron-proxy packages
 
 Imports [iron-proxy](https://github.com/paradigmxyz/iron-proxy) at
-`7c6a6e9261f09aa4f4efdb0bc20bdbbfb306603d` for the
+`c33848a73cb0156a9549ca37c5a5f30842acde62` for the
 [Agentplane comparison](../../agentplane/egress/x/iron_proxy/README.md).
 There is no deployment or image-publication entry.
 

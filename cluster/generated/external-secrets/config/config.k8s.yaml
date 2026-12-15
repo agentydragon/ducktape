@@ -134,17 +134,18 @@ spec:
         - agentplane-staging
         - agents-infra
         - airlock
+        - attendant
+        - buildbuddy-executor
         - claude-session-sync
         - cli-proxy-api
         - cpap-sync
         - flux-system
-        - github-api-proxy
         - google-mcp
         - grocy-sf
         - grocy-vallejo
         - ha-mcp
         - haku-console
-        - haku-egress-proxy
+        - haku-gitlab-ci
         - haku-mailbox
         - home-assistant
         - litellm
@@ -152,10 +153,15 @@ spec:
         - matrix
         - monitoring
         - nix-cache
+        - ollama
         - plaid-mcp
+        - platform-sessions
         - props
         - public-coder-agent
+        - quest-diagnostics
+        - roaming-node-controller
         - sdr
+        - session-backup
         - ssh-mcp
         - study-casino
         - tana-mcp

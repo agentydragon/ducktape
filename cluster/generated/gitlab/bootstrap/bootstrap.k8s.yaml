@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gitlab-bootstrap
+  namespace: gitlab
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gitlab-bootstrap
+  namespace: gitlab
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc80e2e4bd4b853f8a4e021425352020c8091a9f1b2
+  namespace: gitlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gitlab-bootstrap
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: gitlab-bootstrap
+    namespace: gitlab
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitlab-bootstrap-script
+  namespace: gitlab
+data:
+  bootstrap.sh: |
+    #!/bin/sh
+    set -eu
+    kubectl -n gitlab wait --for=condition=Ready pod -l app=toolbox,release=gitlab --timeout=600s
+    pod=$(kubectl -n gitlab get pods -l app=toolbox,release=gitlab -o jsonpath='{.items[0].metadata.name}')
+    kubectl -n gitlab exec "$pod" -c toolbox -- gitlab-rails runner /opt/gitlab-bootstrap/main.rb
+immutable: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: gitlab-bootstrap-v1
+  namespace: gitlab
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: gitlab-bootstrap-job-c847045c
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - command:
+            - /bin/sh
+            - /scripts/bootstrap.sh
+          env:
+            - name: HOME
+              value: /tmp
+          image: registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.6.2
+          imagePullPolicy: Always
+          name: bootstrap
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - mountPath: /scripts
+              name: configmap-gitlab-bootstrap-script
+            - mountPath: /tmp
+              name: tmp
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: OnFailure
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: gitlab-bootstrap
+      setHostnameAsFQDN: false
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - configMap:
+            name: gitlab-bootstrap-script
+          name: configmap-gitlab-bootstrap-script
+        - emptyDir: {}
+          name: tmp

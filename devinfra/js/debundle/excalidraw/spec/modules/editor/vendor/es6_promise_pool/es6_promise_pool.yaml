@@ -1,0 +1,6 @@
+# Source: es6-promise-pool@2.5.0 / es6-promise-pool/es6-promise-pool.js.
+source_matches:
+  - match: |
+      var requireLodashThrottle = AST_CONTAINS_STRING("Expected a function");
+      var requirePromisePool = AST_CONTAINS_STRING("GeneratorFunction");
+    bindings: [requirePromisePool]

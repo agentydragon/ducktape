@@ -7,18 +7,13 @@ go_library(
     srcs = ["main.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/envtest",
     visibility = ["//visibility:private"],
-    deps = [
-        "@io_k8s_apimachinery//pkg/apis/meta/v1/unstructured",
-        "@io_k8s_apimachinery//pkg/runtime/schema",
-        "@io_k8s_sigs_controller_runtime//pkg/client",
-        "@io_k8s_sigs_controller_runtime//pkg/envtest",
-        "@org_golang_x_sync//errgroup",
-    ],
+    deps = ["@io_k8s_sigs_controller_runtime//pkg/envtest"],
 )
 
 go_binary(
     name = "server",
     embed = [":server_lib"],
+    race = "off",
     target_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",

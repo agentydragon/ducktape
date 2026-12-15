@@ -7,12 +7,12 @@ metadata:
     description: Forgejo API token + tea config minted by forgejo-token-rotation.
 type: Opaque
 stringData:
-  config.yml: ENC[AES256_GCM,data:Ryn9ly7AmE7QI/zKdM1terf4Oy4VdemubpZQFUrctDjRUh3gky9SYT8uO6x7Jtk9NZdfbwdXZ9lgpbf9BAZRTPEG7DIVuOO0OrnaXgoUdZVWajTT03UZEdawwlpAIa2H5z1fZfkQ+Dj+Zlefvri+uherstW0v2qD4/6gtZsQPU6Y6L13OsYAaMjojvmQT760T16dpqYo4hkAyynd4mjfxp0/1Q==,iv:wMT1OpXScW02XwQ9wwUFU5xq/3/1SuUwl5EYLy2s4DU=,tag:NTFr/wW/utnKeXQu45XtVw==,type:str]
-  token: ENC[AES256_GCM,data:zWpLtklnxxRxkVvI1Fkq7M3MJ92oHjg1n/ka0fsEKzrRsXaog5nPSQ==,iv:sbj1QOVrC1jv0HFg1Mvp5wXpQDHlGwGQY7T7thXJDFU=,tag:DvSmaFRSHsATmTn1IyN5Yg==,type:str]
-  username: ENC[AES256_GCM,data:CqDAK/qC,iv:44LcSSKBg2gHnWXkA6ZrCQS11/IPxiugPxRo2kDl6xo=,tag:J9zD1FwP7+XVl55F79fWPA==,type:str]
-  url: ENC[AES256_GCM,data:S3DXF8G71e8ASohjSi1eCJbUlci02vb4u93X,iv:m8yGwMcR8BPaChZ2TcW9VtVCA0YbDqbfo6N3gCXAXyM=,tag:VvqUR+diXDZguPlW+/STBw==,type:str]
-  token-name: ENC[AES256_GCM,data:cru+exXp2fX3vt8ce7qw/bdi8t/dIPH1CyQ4l4CYRIfa/NK87SG3,iv:5PdiR6cyxhE4MQV6Zb3yp2FF9o/rwbK4FW7gCDgjs04=,tag:D7qHnFvgpU4+Tp2YErFyhw==,type:str]
-  token-last-eight: ENC[AES256_GCM,data:eSaibCXCc94=,iv:5oVF+/M/Df2f1uosspp0yRNyhsC6GhsLJfF/gKbBmuM=,tag:lJRirD2wpPp7pq9wMu4A9g==,type:str]
+  config.yml: ENC[AES256_GCM,data:/4m7QAwLBb8ChSYjhfAG/xGXplDdEPohrUXaXpiZugpYETwjp26rUkoFAe83QudQGWHNWTPxJZ+fnTNZ1pHc7BcLIXCMKEnGJwNCOYsoOYUYnq6mKlP0RQDMMeR4S7i7sAOBq9KYl/oAwjOkrFEMRxG8KJ6GmUJdX9iDi3fpBzf8nAfGFscUXMOBEwLVDMgvTCWqwD6s7iC7vzvGnW9UBIlX8Q==,iv:qvfpBjGM0AcxfvWqsmv2YHpcQLKfrz8AK8+hzFvfHCo=,tag:VST1nxUqwHwGJZ7uwjmhNg==,type:str]
+  token: ENC[AES256_GCM,data:wIxobU+pDEueiRLC8A36mU1/hw61o8+F4k+8AcaGEvUG5dqRP5VmsQ==,iv:WHUDsNiPvxbOhOlJ8QKWAAIYKa0jf3WoI4EcKx9P/vU=,tag:GPaM8jTHtm9DPYfWoA0Apw==,type:str]
+  username: ENC[AES256_GCM,data:n4/luGKn,iv:zjLrisW52iZWxeU5tsIxQTDZpOzWr2fuAJZoxNQh2/0=,tag:18vW0gJnBS9351W6SqUiNA==,type:str]
+  url: ENC[AES256_GCM,data:ZCpAcyCkmnlHkB4eYykNrZSL4cpUtaenQhTO,iv:3YF1DemLYou6fxylFPZIylrqTBfkEQJCCFSiI6NwjlQ=,tag:BFHigRj/hFPazb63nSARjg==,type:str]
+  token-name: ENC[AES256_GCM,data:8qw4gsodWIYIDYA6IlZUVyiB0SBvhPnJugEaGJYfvs1PQ/ib2joE,iv:IvC+SkwtjUPcaSXB59ItOq714rTvIrOweI6iL+PLH4U=,tag:UIbYBxu2OPKfBDOFGLQbGg==,type:str]
+  token-last-eight: ENC[AES256_GCM,data:bokUb2oapog=,iv:CbCaCyP6J0WXF7IB1KnBemCbx14KiHPGjgLypa+zpOY=,tag:d0vzi0M/YYvTSkjRResRgg==,type:str]
 sops:
   kms: []
   gcp_kms: []
@@ -22,23 +22,23 @@ sops:
     - recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
       enc: |
         -----BEGIN AGE ENCRYPTED FILE-----
-        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBSMFl5cU43cjJGNDRHV2gw
-        dGNZa0NlUjNZOUtaMHAvc0hHOTFZbnN2RHl3Cm5GM1lRU1JUcENTOU43WkcxSTVx
-        TFVmWTVvY1FVNmFOYXNsN21YTTZlZ3MKLS0tIHVWbVNBRUJoMytxOVoxTytZSmRR
-        REZkbVhLekthS1hPNEQxdGoyejF6eDQKZJ6Rwi7nzFD4FAY8QCP8JLemNnSLo4Q3
-        KGwq75Ie06Dlq5Chof6Re5B07Ylxn+7Dq0K+eDafK4BUU304lN43VQ==
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHb0FZMVNXb0tXV3VIdXVk
+        WVQwV1A5L0NvdmNDZ2FYd2o4ZXYxUHd0Unk0CjZJUW1EenRmQlg3UERYZVRLdnJX
+        KzBGZTdNYWpOZEk3ZURZVzN2NkxQMjAKLS0tIGdHWGxWRkxyOFEwcng0VjZNL2pF
+        bEtMYytaMUF5TjZrNnp4b09PdzJKV3MKXxirAa8G1fQZA4m6N0iVbZ6L1JCFvm10
+        tE+P/wOfGDQLpe/Re4hmSxnHa2RBuX/wSPntwGTQItuBg/HfrG+fnw==
         -----END AGE ENCRYPTED FILE-----
     - recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
       enc: |
         -----BEGIN AGE ENCRYPTED FILE-----
-        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmRDFROW03VmJZWXl3R1JR
-        ZjJPeUJhQXVaY0pOU2puS29wNGhDUEJLRmtRCm1RS0dXZ01sU055ZndZamQvR2lo
-        cThpTnl0VmlRVzhzSnZ4T1RUeXNTL1EKLS0tIFlNRGlNR1ZoeWtBaU9Cd3ptZDk5
-        OU5vUmhPbFl5c0s3bTk0U1dBZHhKYzAK5Y9GXk1tN5o6uL0vElCCAKZOie7VdFLv
-        PYTZ9i7W0dVL7emkN1LdzTNInyZW8f2fR7dnZF/pmijI4vZt9XAdUw==
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBiVjM1ZGJ6NzNCcWlSRGE5
+        NE8yTGtPOFdxb0dHbGFQWE1RN0Q1Zjg1aGprCnVJUjVyMVVpQzBid0lueDhlc1FV
+        S3hsSmR0TkMveUtNc0hjbWhqUWpwb0EKLS0tIGc0UjZubERCTEloUjUzRy9DNU5D
+        dk93NG5QT1NaU1VqWnA0K3JGYjhmZU0KVZgMz7ktdkUQLIs6jXPwudUoNW5BC3Ex
+        UavQoPEJM7MPi+rDnneGmNo9nOxqtzFlkjVPSfrijj4vnm2W90cdvg==
         -----END AGE ENCRYPTED FILE-----
-  lastmodified: "2026-10-03T02:35:13Z"
-  mac: ENC[AES256_GCM,data:A/mNouiPDZrLoCpPAUwWLT8jXmWggs+PIMHBAFAeUWgvDaYtvmrL0KS3MxcGH7h5wlLqgxBykXkxXt0hFBwuAM1BGRELRaWkdtTU8+Q/1yK6gXFJPuxqNTQr0Pren9LcRYHC0vhWLSXaDEBafefl0jF+Df5WnBhh+nTIfshsc+g=,iv:LZzZCxzypqL+jAwOlKJ6GmHYmFOSFzmMfIEajBGOG5U=,tag:524mbcPUI6pvAtN3B5D1WQ==,type:str]
+  lastmodified: "2026-12-02T04:35:12Z"
+  mac: ENC[AES256_GCM,data:/Rshe0OXgycKzqAhMfrPWE0Bg+UGMfE+7ls13Je2I4scj9Yzv2ngQ/FXIgmO5+1ePB+E94yBSnQohRFb62RlY22exaQKgeNHECcsaJRla81LtaO9eitIXU3/NCDsFoa+HaJnN6qsPOOKzLqbFq15ZHWAiZFqXF+gL8D9M7OpdEc=,iv:gETXIbe7F2IWaXZtvAd2H6FJvgjPE8O48rRY2Nd7XXo=,tag:sC4aDKMT0ebGx0KrgblbNA==,type:str]
   pgp: []
   encrypted_regex: ^(data|stringData)$
   version: 3.9.4

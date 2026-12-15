@@ -9,16 +9,9 @@ import pytest_bazel
 from pydantic import ValidationError
 
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
     AnalysisCategory,
-    DateRange,
     Disposition,
-    Kind,
-    NamePrefix,
-    ReversalPair,
-    Rule,
     Transaction,
     TransactionDecision,
     calculate,
@@ -27,12 +20,14 @@ from finance.plaid.spend.allowance import (
 from finance.plaid.spend.portfolio_models import PlaidSourcePolicy, PortfolioPolicy, PortfolioSources, PortfolioView
 from finance.plaid.spend.reconciliation import ReconciliationReport, ReportStatus, ReversalIssueCode, ReversalRole
 from finance.plaid.spend.reconciliation_views import allowance_view, describe_reconciliation, sustainability_view
+from finance.plaid.spend.rules import AllOf, AmountExact, DateRange, Kind, NamePrefix, ReversalPair, Rule
 from finance.plaid.spend.sustainability import (
     SustainabilityPolicy,
     SustainabilityView,
     WithdrawalTax,
     calculate_sustainability,
 )
+from finance.plaid.spend.testing.transaction import make_transaction
 
 _ZONE = ZoneInfo("UTC")
 _NOW = datetime(2026, 4, 1, tzinfo=UTC)
@@ -71,19 +66,7 @@ def policy(pairs: list[ReversalPair]) -> AllowancePolicy:
 
 
 def transaction(day: date, amount: str, name: str, key: str) -> Transaction:
-    return Transaction(
-        account_id="card",
-        transaction_id=key,
-        pending_transaction_id=None,
-        date=day,
-        amount=Decimal(amount),
-        pending=False,
-        name=name,
-        merchant_name=None,
-        pfc_primary=None,
-        pfc_detailed=None,
-        currency="USD",
-    )
+    return make_transaction(account_id="card", transaction_id=key, date=day, amount=Decimal(amount), name=name)
 
 
 def legs() -> list[Transaction]:
@@ -341,35 +324,7 @@ def sustainability_result(
 def test_reconciled_history_has_no_artificial_credit_dip_or_original_spike(original_day: date) -> None:
     rows = legs()
     rows[0] = rows[0].model_copy(update={"date": original_day})
-    rows.append(transaction(date(2026, 1, 1), "0", "HISTORY", "coverage"))
-    configured = policy([pair(original_day=original_day)])
-    configured = configured.model_copy(update={"spending_account_ids": {"card"}})
-    result = sustainability_view(
-        calculate_sustainability(
-            SustainabilityPolicy(
-                portfolio=PortfolioPolicy(
-                    sources=PortfolioSources(plaid=PlaidSourcePolicy(asset_account_ids=["assets"]))
-                ),
-                withdrawal_tax=WithdrawalTax(
-                    rate=Decimal("0.2"), assumption_note="Synthetic assumption", as_of=date(2026, 1, 1)
-                ),
-            ),
-            configured,
-            rows,
-            PortfolioView(
-                status="ready",
-                assets_minor_units=1_000_000,
-                liabilities_minor_units=0,
-                excluded_minor_units=0,
-                net_minor_units=1_000_000,
-                sources=[],
-            ),
-            time_zone=_ZONE,
-            now=_NOW,
-            window_days=30,
-            source_issues=[],
-        )
-    )
+    result = sustainability_result(rows, policy([pair(original_day=original_day)]))
     assert result.status == "ready"
     assert result.spending_minor_units == 0
     assert result.estimated_annual_draw_minor_units == 0
@@ -395,7 +350,6 @@ def test_pair_schema_requires_bounded_identifying_selectors_and_unique_ids() -> 
         ReversalPair.model_validate(raw)
     with pytest.raises(ValidationError, match="unique ids"):
         policy([pair(), pair()])
-    assert AmountExact(value="-80.00").value == "-80.00"
     assert policy([]).reversal_pairs == []
 
 

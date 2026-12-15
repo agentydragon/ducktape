@@ -1,0 +1,76 @@
+module
+
+import Selector.Match
+
+public section
+
+open Selector.Match Selector.Alpha Selector.Align
+
+private def check (condition : Bool) (message : String) : IO Unit := do
+  unless condition do throw (IO.userError message)
+
+private def pattern := Pattern.node .statement "call" [] none none false #[
+  .item (.identifier .reference "fn"), .gap, .item (.identifier .reference "arg"),
+  .item (.identifier .reference "arg")]
+
+private def subject := Subject.node .statement "call" [] #[
+  .identifier .reference "f", .identifier .reference "x", .identifier .reference "y",
+  .identifier .reference "y"]
+
+def main : IO Unit := do
+  let .ok (some result) := matchTree pattern subject .alpha { free := ["fn", "arg"] } |
+    throw (IO.userError "matching with gap failed")
+  check (result.seen.lookup "fn" == some (some "f")) "callee not recorded"
+  check (result.seen.lookup "arg" == some (some "y")) "backtracking binding not recorded"
+  check ((matchTree pattern subject .exact {}).toOption == some none) "exact mode alpha-renamed"
+  let hole := Pattern.any .expression
+  check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).toOption == some none)
+    "expression hole matched a statement"
+  let literal := Pattern.identifier .literal "open"
+  check ((matchTree literal (.identifier .literal "close") .alpha {}).toOption == some none)
+    "property name alpha-renamed"
+  let nested := Subject.node .expression "call" [] #[.literal (.string "needle")]
+  check (((matchTree (.containsString "needle") nested .alpha {}).toOption.bind id).isSome)
+    "subtree string predicate missed the literal"
+  check ((matchTree (.containsString "needle") (.literal (.string "other")) .alpha {}).toOption == some none)
+    "subtree string predicate accepted a different literal"
+  let regex ← IO.ofExcept (Debundle.SelectorRegex.compile "^name-[0-9]+$")
+  check (((matchTree (.stringRegex regex) (.literal (.string "name-42")) .alpha {}).toOption.bind id).isSome)
+    "regex predicate missed a matching string"
+  check ((matchTree (.stringRegex regex) (.literal (.string "name-x")) .alpha {}).toOption == some none)
+    "regex predicate accepted a different string"
+  check ((matchTree (.stringRegex regex) (.literal (.number "42")) .alpha {}).toOption == some none)
+    "regex predicate accepted a non-string literal"
+  let reference := Subject.node .expression "call" [] #[.identifier .reference "actual"]
+  let .ok (some referenced) := matchTree (.containsBinding .expression "Anchor" "actual") reference
+      .alpha { free := ["Anchor"] } | throw (IO.userError "binding predicate missed the reference")
+  check (referenced.seen.lookup "Anchor" == some (some "actual")) "anchor binding not recorded"
+  let declaration := Subject.node .expression "function" [] #[.identifier .binding "actual"]
+  check ((matchTree (.containsBinding .expression "Anchor" "actual") declaration .alpha {}).toOption == some none)
+    "binding predicate counted a declaration as a reference"
+  let list := Subject.node .other "statements" [] #[
+    .node .statement "call" [] #[.identifier .reference "actual"],
+    .node .statement "empty" [] #[]]
+  let rest := Pattern.node .other "statements" [] none none false #[.gap]
+  check (((matchTree (.listContainsBinding "Anchor" "actual" rest) list .alpha {}).toOption.bind id).isSome)
+    "statement-list binding predicate did not inspect the complete list"
+  check ((matchTree (.listContainsBinding "Anchor" "missing" rest) list .alpha {}).toOption == some none)
+    "statement-list binding predicate accepted a missing reference"
+  let fixed := Pattern.node .statement "call" [] none none false #[.item (.identifier .reference "Anchor")]
+  let guarded := Pattern.node .other "statements" [] none none false #[.item fixed, .gap]
+  check (((matchTree (.listContainsBinding "Anchor" "actual" guarded) list .alpha {}).toOption.bind id).isSome)
+    "statement-list predicate did not inspect the pinned part of the list"
+  let template := Subject.node .expression "template" [] #[.literal (.templateQuasi "needle")]
+  check (((matchTree (.containsString "needle") template .alpha {}).toOption.bind id).isSome)
+    "string predicate missed a template quasi"
+  check ((matchTree (.stringRegex regex) (.literal (.templateQuasi "name-42")) .alpha {}).toOption == some none)
+    "regex literal predicate incorrectly matched a template quasi"
+  let refPattern := Pattern.identifier .reference "shared"
+  let window ← IO.ofExcept (matchWindow #[refPattern, refPattern]
+    #[.identifier .reference "x", .identifier .reference "x"] .alpha { free := ["shared"] })
+  check (window.isSome) "matching window lost its identifier state"
+  let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
+    #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
+  check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
+
+end

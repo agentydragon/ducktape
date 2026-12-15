@@ -16,58 +16,12 @@ class LineRange(BaseModel):
             "(e.g., 'definition site' vs 'call site' within the same occurrence)"
         ),
     )
-    # NOTE: No default on end_line for OpenAI strict mode compatibility (used in MCP inputs)
-    # TODO: Decouple DB state and MCP I/O shapes so database models can have sensible defaults
-    # while MCP inputs maintain strict mode compliance
 
     @model_validator(mode="after")
     def _validate_range(self) -> LineRange:
-        if self.start_line < 1:
-            raise ValueError("start_line must be >= 1")
         if self.end_line is not None and self.end_line < self.start_line:
             raise ValueError("end_line must be >= start_line when provided")
         return self
-
-    def format(self) -> str:
-        """Format line range as string (e.g., '123' or '123-145')."""
-        if self.end_line is None:
-            return str(self.start_line)
-        return f"{self.start_line}-{self.end_line}"
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class FileOccurrence(BaseModel):
-    """One file in an occurrence (for OpenAI strict mode compatibility)."""
-
-    path: Path = Field(description="File path")
-    ranges: list[LineRange] | None = Field(default=None, description="Line ranges or None for unspecified")
-    model_config = ConfigDict(extra="forbid")
-
-
-class Occurrence(BaseModel):
-    """One occurrence of a TruePositive.
-
-    Authoring guidance:
-    - A TruePositive represents one logical problem (id, rationale, properties). Use
-      one TruePositive with multiple Occurrences when the same logical problem appears
-      in several places but should be tracked together.
-    - Prefer Occurrence-level notes for location-specific guidance; keep the
-      TruePositive.rationale for the global explanation and acceptance criteria.
-    """
-
-    files: list[FileOccurrence] = Field(
-        description=(
-            "List of files with their line ranges. "
-            + "One Occurrence may reference multiple files (e.g., multi-file code fragment) but represents a single logical location instance."
-        )
-    )
-    note: str | None = Field(
-        description=(
-            "Occurrence-specific explanatory note, for details unique to this occurrence; "
-            "do not repeat issue-level rationale here."
-        )
-    )
 
     model_config = ConfigDict(extra="forbid")
 

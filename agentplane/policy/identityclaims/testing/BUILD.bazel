@@ -1,0 +1,32 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_testonly = True)
+
+go_library(
+    name = "testing",
+    srcs = ["fake.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/policy/identityclaims",
+        "@com_github_google_uuid//:uuid",
+    ],
+)
+
+go_test(
+    name = "testing_test",
+    size = "medium",
+    srcs = ["conformance_test.go"],
+    embed = [":testing"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy_controller/testing/policyservice",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

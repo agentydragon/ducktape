@@ -5,25 +5,47 @@ from __future__ import annotations
 from textwrap import dedent
 
 from cdk8s import ApiObjectMetadata, App, Chart
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
+from python.runfiles import Runfiles
 
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import PrometheusRule, Rule, group
-from util.bazel.runfiles import get_required_path, own_repo_rlocation
+from cluster.cdk8s.monitoring import alloy_endpoints
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 NAME = "monitoring-rules"
-NAMESPACE = "monitoring"
+_PROMQL_DIR = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring"
+
+# TODO(https://github.com/agentydragon/ducktape/issues/17964): cover clients that
+# are first observed with <=30 minutes remaining and low-volume clients.
+_CLIENT_CERT_QUANTILE = (_PROMQL_DIR / "apiserver-client-certificate-quantile.promql").read_text().strip()
+_CLIENT_CERTIFICATE_EXPIRY = [
+    Rule.alert(
+        "KubeClientCertificateExpiration",
+        f"{_CLIENT_CERT_QUANTILE} < {threshold} "
+        'and on (job, cluster, instance) apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0',
+        for_="5m",
+        labels={"severity": severity},
+        summary="Client certificate is about to expire.",
+        description=(
+            f"The first percentile of API client certificate remaining lifetimes is below {duration}. "
+            "Observations with 30 minutes or less remaining are excluded."
+        ),
+        annotations={
+            "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration"
+        },
+    )
+    for severity, threshold, duration in (("warning", 604800, "7 days"), ("critical", 86400, "24 hours"))
+]
 
 _CONTROL_PLANE_IO = [
     Rule.record(
         "cluster:talos_system_disk_device_info",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/control-plane-system-disk-device-info.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "control-plane-system-disk-device-info.promql").read_text(),
     ),
     Rule.alert(
         "ControlPlaneSystemDiskBusy",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/control-plane-system-disk-busy-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "control-plane-system-disk-busy-warning.promql").read_text(),
         for_="15m",
         labels={"severity": "warning"},
         summary="Control-plane system disk {{ $labels.device_path }} is busy on {{ $labels.node }}",
@@ -34,9 +56,7 @@ _CONTROL_PLANE_IO = [
     ),
     Rule.alert(
         "ControlPlanePodSystemDiskWriterHigh",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/control-plane-pod-system-disk-writer-high-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "control-plane-pod-system-disk-writer-high-warning.promql").read_text(),
         for_="10m",
         labels={"severity": "warning"},
         summary="Pod {{ $labels.namespace }}/{{ $labels.pod }} is writing heavily to {{ $labels.device_path }}",
@@ -59,9 +79,7 @@ _CONTROL_PLANE_IO = [
     # plane, and `instance` cannot be added to `equal` without diverging from the stock rule.
     Rule.alert(
         "ControlPlaneLeasePutLatency",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/control-plane-lease-put-latency-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "control-plane-lease-put-latency-warning.promql").read_text(),
         for_="10m",
         labels={"severity": "warning"},
         summary="Apiserver lease PUT latency is high on {{ $labels.instance }}",
@@ -72,9 +90,7 @@ _CONTROL_PLANE_IO = [
     ),
     Rule.alert(
         "ControlPlaneLeasePutLatency",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/control-plane-lease-put-latency-critical.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "control-plane-lease-put-latency-critical.promql").read_text(),
         for_="5m",
         labels={"severity": "critical"},
         summary="Apiserver lease PUT latency is critical on {{ $labels.instance }}",
@@ -111,9 +127,7 @@ _EXTERNAL_SECRETS = [
     ),
     Rule.alert(
         "ExternalSecretsControllerBacklogged",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/external-secrets-controller-backlogged-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "external-secrets-controller-backlogged-warning.promql").read_text(),
         for_="15m",
         labels={"severity": "warning"},
         summary="External Secrets {{ $labels.controller }} controller is saturated with queued work",
@@ -139,57 +153,28 @@ _EXTERNAL_SECRETS = [
 ]
 
 _FLUX = [
-    # Suspending a Flux object does not clear its Ready condition, so anything
-    # deliberately disabled reports Ready=False indefinitely. Before this exclusion
-    # 13 of the 18 firing FluxKustomizationNotReady alerts were suspended services
-    # (harbor/*, openhands/*, tandoor, sdr, ...) -- a permanent floor of ~156 ntfy
-    # messages/day that exhausted the provider's daily quota and took *all* paging
-    # down for 23h on 2026-08-05, criticals included.
-    #
-    # Gotcha: `unless` matches on label sets, NOT values, so the `== 1` inside the
-    # parens is load-bearing. Flux omits spec.suspend when unset (no series, which
-    # excludes nothing -- correct), but an object carrying an explicit
-    # `suspend: false` produces the series with value 0, and a bare
-    # `unless on (...) kube_..._suspended` would silently suppress a genuinely
-    # broken service.
-    Rule.alert(
-        "FluxKustomizationNotReady",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/flux-kustomization-not-ready-warning.promql")
-        ).read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
-            "for more than 15 minutes."
-        ),
-    ),
-    Rule.alert(
-        "FluxHelmReleaseNotReady",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/flux-helm-release-not-ready-warning.promql")
-        ).read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux HelmRelease {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} for "
-            "more than 15 minutes."
-        ),
-    ),
-    Rule.alert(
-        "FluxGitRepositoryNotReady",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/flux-git-repository-not-ready-warning.promql")
-        ).read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} is not Ready",
-        description=(
-            "Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
-            "for more than 15 minutes."
-        ),
+    # Suspension leaves an existing `Ready=False` condition in place. Before this
+    # exclusion, 13/18 firing `FluxKustomizationNotReady` alerts came from suspended
+    # services, exhausting ntfy's quota in the 2026-08-05 outage.
+    # `unless` matches label sets, not values: require `== 1`. Unset suspend has no
+    # series; explicit `suspend: false` yields 0 and must not suppress a broken service.
+    *(
+        Rule.alert(
+            f"Flux{kind}NotReady",
+            (
+                f'kube_customresource_flux_{kind.lower()}_ready{{status!="True"}} == 1\n'
+                f"unless on (namespace, name) (kube_customresource_flux_{kind.lower()}_suspended == 1)\n"
+            ),
+            for_="15m",
+            labels={"severity": "warning"},
+            summary=f"Flux {kind} " + "{{ $labels.namespace }}/{{ $labels.name }} is not Ready",
+            description=(
+                f"Flux {kind} "
+                "{{ $labels.namespace }}/{{ $labels.name }} has reported Ready={{ $labels.status }} "
+                "for more than 15 minutes."
+            ),
+        )
+        for kind in ("Kustomization", "HelmRelease", "GitRepository")
     ),
     Rule.alert(
         "FluxMainGitRepositoryArtifactLarge",
@@ -251,9 +236,7 @@ _GITHUB_QUOTA = [
         # errors, which the exporter exposes as HTTP 502). Only suppress when
         # ALL current targets are down: a failed old pod must not hide a healthy
         # replacement that returns no quota gauge.
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/github-graphql-quota-observations-missing-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "github-graphql-quota-observations-missing-warning.promql").read_text(),
         labels={"severity": "warning"},
         summary="GitHub GraphQL quota observations for {{ $labels.github_account }} are missing",
         description=(
@@ -284,7 +267,7 @@ _IO_PRESSURE = [
     # the rest of the node runs fine.
     Rule.alert(
         "NodeIOPressure",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/node-io-pressure-warning.promql")).read_text(),
+        (_PROMQL_DIR / "node-io-pressure-warning.promql").read_text(),
         for_="1h",
         labels={"severity": "warning"},
         summary="{{ $labels.node }} is stalled on disk I/O",
@@ -299,9 +282,7 @@ _IO_PRESSURE = [
     # none.
     Rule.alert(
         "ContainerPageCacheThrash",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/container-page-cache-thrash-warning.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "container-page-cache-thrash-warning.promql").read_text(),
         for_="15m",
         labels={"severity": "warning"},
         summary="{{ $labels.namespace }}/{{ $labels.pod }} {{ $labels.container }} is thrashing its page cache",
@@ -316,14 +297,8 @@ _IO_PRESSURE = [
 ]
 
 _MCP_AUTH = [
-    # An OIDCProxy-fronted MCP server (oauth facades, grocy-mcp) failed to
-    # refresh a client's token against Authentik or persist refreshed OAuth
-    # state. Before the
-    # RetryableRefreshOIDCProxy fix this instantly killed the claude.ai connector
-    # (invalid_grant is terminal); now transient failures answer 503, but
-    # each one still means claude.ai saw an error and the connector may
-    # need a manual Reconnect. RCA:
-    # cluster/debug/2026_06_claude_ai_connector_deauth.md
+    # Even transient 503 refresh failures may leave the claude.ai connector needing
+    # manual reconnect; see cluster/debug/2026_06_claude_ai_connector_deauth.md.
     Rule.alert(
         "McpUpstreamTokenRefreshFailed",
         "increase(mcp_auth_upstream_refresh_failures_total[1h]) > 0",
@@ -344,67 +319,23 @@ _MCP_AUTH = [
     )
 ]
 
-# Forks of kube-prometheus-stack rules, switched off via `defaultRules.disabled`
-# in cluster/cdk8s/monitoring/stack.py. The only change is excluding roaming nodes;
-# the existing node rules are copied verbatim from chart version 82.3.0, and
-# the workload/kubelet rules below are copied from chart version 91.3.0.
-#
-# Why fork rather than suppress by alertname in the Alertmanager route: the
-# alertname denylist is all-or-nothing, so denying an alert here also silenced
-# it for the *control plane* -- a node going NotReady paged nobody. Excluding
-# by taint keeps the alert for every non-roaming node.
-#
-# Why the taint and not the node names: `iguana` and `rugged` are defined in
-# several places at once and hardcoding a third would be one more thing to
-# forget. All of these describe the same set today:
-#   - node taint `node-role.kubernetes.io/roaming=true:NoSchedule`  <- keyed on here
-#   - node label `topology.kubernetes.io/region=roaming`
-#   - `terraform/main/home-nodes.tf` (the declarations)
-#   - `nebula-mesh.json` at the repo root (mesh roster)
-#   - the Node Types table in <cluster/README.md>
-# The taint wins because it is the *operational* statement -- a node tainted
-# roaming is one the scheduler is told may vanish, which is exactly the
-# property that makes NotReady uninteresting. Taint a new laptop and it is
-# covered here with no edit. (Note README currently says only `rugged` carries
-# the taint; both do, verified 2026-08-06.)
-#
-# CLEANUP(added 2026-08-06): re-diff against the chart on every
-# kube-prometheus-stack bump -- a forked rule silently keeps the old expression
-# when upstream fixes theirs. Sources: `kubernetes-system-kubelet` for
-# KubeNodeNotReady/KubeNodeUnreachable, `general.rules` for TargetDown.
+# Source of the `RoamingNodeOffline` inhibition in `stack.py`: while the roaming node
+# controller marks a laptop out of service, every alert carrying its `node` label is
+# inhibited, so stock node and kubelet rules need no fork. The taint lands 5 minutes
+# after the kubelet goes silent, inside those rules' 15m `for`. A roaming node that is
+# online, or offline without the taint, alerts like any node.
 _ROAMING_NODE = [
     Rule.alert(
-        "KubeNodeNotReady",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/kube-node-not-ready-warning.promql")
-        ).read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Node is not ready.",
-        description=(
-            "{{ $labels.node }} has been unready for more than 15 minutes. Roaming nodes are excluded, so this is a "
-            "node that was expected to stay up."
-        ),
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready"},
-    ),
-    # Upstream already excludes nodes carrying a "this node is going away"
-    # taint (cluster-autoscaler, spot termination). Roaming laptops are the
-    # same category, so this adds one key to that existing regex rather than
-    # bolting on a second mechanism.
-    Rule.alert(
-        "KubeNodeUnreachable",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/kube-node-unreachable-warning.promql")
-        ).read_text(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Node is unreachable.",
-        description=(
-            "{{ $labels.node }} is unreachable and some workloads may be rescheduled. Roaming nodes are excluded, so "
-            "this is a node that was expected to stay up."
-        ),
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodeunreachable"},
-    ),
+        "RoamingNodeOffline",
+        dedent("""\
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node.kubernetes.io/out-of-service"} == 1)
+            and on (node)
+            max by (node) (kube_node_spec_taint{job="kube-state-metrics",key="node-role.kubernetes.io/roaming"} == 1)
+        """).strip(),
+        labels={"severity": "none"},
+        summary="Roaming node {{ $labels.node }} is offline",
+        description="Inhibits alerts about {{ $labels.node }} while it is marked out of service.",
+    )
 ]
 
 # Physical disk attribution for the cluster-disk-usage dashboard: which component holds how many bytes on
@@ -412,21 +343,17 @@ _ROAMING_NODE = [
 # (SeaweedFS volume files, ClickHouse MergeTree parts, Postgres database files, kubelet volume stats), so
 # `disk_usage:unattributed_bytes` is everything else on the filesystem: container images, emptyDirs, logs,
 # etcd, node-local PVCs whose owner exports no size, and collector skew.
-_NODE_EXPORTER_NODE = (
-    'on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",'
-    'pod=~"prometheus-node-exporter-.+"})'
-)
 _FILESYSTEMS = 'fstype=~"ext4|xfs",device!="",device!~"/dev/drbd.*"'
 
 
 def _filesystem_bytes(metric: str) -> str:
-    return f"max by (node, device) ({metric}{{{_FILESYSTEMS}}} * {_NODE_EXPORTER_NODE})"
+    return f"max by (node, device) ({metric}{{{_FILESYSTEMS}}} * {NODE_EXPORTER_JOIN})"
 
 
 _DISK_USAGE = [
     Rule.record(
         "disk_usage:mount:info",
-        f"group by (node, device, mountpoint) (node_filesystem_size_bytes{{{_FILESYSTEMS}}} * {_NODE_EXPORTER_NODE})",
+        f"group by (node, device, mountpoint) (node_filesystem_size_bytes{{{_FILESYSTEMS}}} * {NODE_EXPORTER_JOIN})",
     ),
     Rule.record("disk_usage:filesystem_size_bytes", _filesystem_bytes("node_filesystem_size_bytes")),
     # Free counts root-reserved blocks (ext4 reserves 5% by default); avail does not. Used is size - free.
@@ -446,7 +373,7 @@ _DISK_USAGE = [
               * on (node, disk) group_left (media)
                 max by (node, disk, media) (
                   label_replace(label_replace(label_replace(label_replace(label_replace(
-                    node_disk_info * {_NODE_EXPORTER_NODE},
+                    node_disk_info * {NODE_EXPORTER_JOIN},
                     "disk", "$1", "device", "(.+)"),
                     "media", "HDD", "rotational", "1"),
                     "media", "SSD", "rotational", "0"),
@@ -461,70 +388,49 @@ _DISK_USAGE = [
     ),
     # The host path behind each pod's PVC: `host_path` for local-path-provisioner volumes, `local_path`
     # for static local PVs. CSI volumes have neither and drop out.
-    Rule.record(
-        "disk_usage:pvc_path:info",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/disk-usage-pvc-path-info.promql")).read_text(),
-    ),
+    Rule.record("disk_usage:pvc_path:info", (_PROMQL_DIR / "disk-usage-pvc-path-info.promql").read_text()),
     # Longest mountpoint prefix of the PVC path wins; mountpoints deeper than three components are not
     # matched and fall through to a shorter enclosing mount.
-    Rule.record(
-        "disk_usage:pvc_filesystem:info",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/disk-usage-pvc-filesystem-info.promql")
-        ).read_text(),
-    ),
+    Rule.record("disk_usage:pvc_filesystem:info", (_PROMQL_DIR / "disk-usage-pvc-filesystem-info.promql").read_text()),
     # Workload-scoped pod-to-PVC joins avoid duplicate matches from unrelated pods; Seaweed volume-server
     # replicas are separate physical copies and are counted once on each backing filesystem.
     Rule.record(
         "disk_usage:seaweedfs_volume_server_used_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/seaweedfs-disk-usage.promql")).read_text(),
+        (_PROMQL_DIR / "seaweedfs-disk-usage.promql").read_text(),
         labels={"category": "SeaweedFS"},
     ),
     Rule.record(
         "disk_usage:seaweedfs_deleted_volume_server_used_bytes",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/seaweedfs-deleted-disk-usage.promql")
-        ).read_text(),
+        (_PROMQL_DIR / "seaweedfs-deleted-disk-usage.promql").read_text(),
         labels={"category": "SeaweedFS deleted, awaiting vacuum", "component": "SeaweedFS deleted, awaiting vacuum"},
     ),
     # MergeTree parts only. ClickHouse's DiskUsed is the whole filesystem's used bytes, shared
     # with everything else on the disk.
     Rule.record(
         "disk_usage:clickhouse_merge_tree_used_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/clickhouse-disk-usage.promql")).read_text(),
+        (_PROMQL_DIR / "clickhouse-disk-usage.promql").read_text(),
         labels={"category": "ClickHouse", "component": "ClickHouse"},
     ),
     # Database files on each instance's PGDATA volume; WAL and other PostgreSQL files are not counted.
     Rule.record(
         "disk_usage:cnpg_database_used_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/postgres-disk-usage.promql")).read_text(),
+        (_PROMQL_DIR / "postgres-disk-usage.promql").read_text(),
         labels={"category": "Postgres (CNPG)"},
     ),
     Rule.record(
-        "disk_usage:application_used_bytes",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/disk-usage-application-used-bytes.promql")
-        ).read_text(),
+        "disk_usage:application_used_bytes", (_PROMQL_DIR / "disk-usage-application-used-bytes.promql").read_text()
     ),
     # The filesystem total and application detail overlap. Use kubelet only as a fallback for a PVC
     # without application attribution; otherwise adding CSI joins would count its bytes twice.
     Rule.record(
         "disk_usage:kubelet_pvc_fallback_used_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/pvc-disk-usage.promql")).read_text(),
+        (_PROMQL_DIR / "pvc-disk-usage.promql").read_text(),
         labels={"category": "Kubelet-measured PVCs"},
     ),
     Rule.record(
-        "disk_usage:component_used_bytes",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/disk-usage-component-used-bytes.promql")
-        ).read_text(),
+        "disk_usage:component_used_bytes", (_PROMQL_DIR / "disk-usage-component-used-bytes.promql").read_text()
     ),
-    Rule.record(
-        "disk_usage:unattributed_bytes",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/disk-usage-unattributed-bytes.promql")
-        ).read_text(),
-    ),
+    Rule.record("disk_usage:unattributed_bytes", (_PROMQL_DIR / "disk-usage-unattributed-bytes.promql").read_text()),
 ]
 
 # Piraeus copies belong to storage nodes, regardless of where a PVC is mounted. Native LINSTOR
@@ -541,37 +447,17 @@ _PIRAEUS = [
     ),
     Rule.record("disk_usage:pool_used_bytes", "disk_usage:pool_capacity_bytes - disk_usage:pool_free_bytes"),
     Rule.record(
-        "disk_usage:volume_definition_size_bytes",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-volume-definition-size.promql")
-        ).read_text(),
+        "disk_usage:volume_definition_size_bytes", (_PROMQL_DIR / "piraeus-volume-definition-size.promql").read_text()
     ),
     # PV claim references survive release; retain their resource/PV identity and phase rather than
     # silently attributing an old retained resource to a newly created PVC with the same name.
+    Rule.record("disk_usage:piraeus_volume:info", (_PROMQL_DIR / "piraeus-volume-info.promql").read_text()),
     Rule.record(
-        "disk_usage:piraeus_volume:info",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-volume-info.promql")).read_text(),
+        "disk_usage:diskful_volume:info", (_PROMQL_DIR / "piraeus-diskful-volume-state-info.promql").read_text()
     ),
-    Rule.record(
-        "disk_usage:diskful_volume:info",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-diskful-volume-state-info.promql")
-        ).read_text(),
-    ),
-    Rule.record(
-        "disk_usage:volume:info",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-diskful-volume-info.promql")
-        ).read_text(),
-    ),
-    Rule.record(
-        "disk_usage:volume_allocated_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-volume-allocated.promql")).read_text(),
-    ),
-    Rule.record(
-        "disk_usage:volume_capacity_bytes",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/piraeus-volume-capacity.promql")).read_text(),
-    ),
+    Rule.record("disk_usage:volume:info", (_PROMQL_DIR / "piraeus-diskful-volume-info.promql").read_text()),
+    Rule.record("disk_usage:volume_allocated_bytes", (_PROMQL_DIR / "piraeus-volume-allocated.promql").read_text()),
+    Rule.record("disk_usage:volume_capacity_bytes", (_PROMQL_DIR / "piraeus-volume-capacity.promql").read_text()),
     Rule.record(
         "disk_usage:pool_committed_bytes",
         "sum by (node, storage_pool) (disk_usage:volume_capacity_bytes)\n"
@@ -599,64 +485,55 @@ _PIRAEUS = [
 ]
 
 _ROAMING_NODE_WORKLOAD = [
-    # The stock rule has no node label. Join through kube_pod_info so a pod
-    # on a tainted roaming node disappears from the alert, while the same
-    # pod condition remains alertable on ordinary nodes.
     Rule.alert(
-        "KubePodNotReady",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/kube-pod-not-ready-warning.promql"))
-        .read_text()
-        .removesuffix("\n"),
-        for_="15m",
+        "AlloyNodeUnavailable",
+        dedent(f"""\
+            max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1)
+            unless on (node)
+            max by (node) (
+              kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="DaemonSet",created_by_name="{alloy_endpoints.NODE_NAME}"}}
+              * on (namespace, pod) group_left
+                max by (namespace, pod) (kube_pod_status_ready{{namespace="{NAMESPACE}",condition="true"}} == 1)
+              * on (namespace, pod) group_left
+                max by (namespace, pod) (up{{namespace="{NAMESPACE}",service="{alloy_endpoints.NODE_NAME}"}} == 1)
+            )
+        """).strip(),
+        for_="10m",
         labels={"severity": "warning"},
+        summary="Node-local Alloy is unavailable on {{ $labels.node }}",
         description=(
-            "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been in a non-ready state for longer than 15 minutes "
-            "on cluster {{ $labels.cluster }}."
+            "This Ready node has no Ready alloy-node pod successfully scraping and forwarding its own metrics. "
+            "Offline nodes are excluded."
         ),
-        summary="Pod has been in a non-ready state for more than 15 minutes.",
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready"},
     ),
-    # The kubelet target already carries the node label, so the same taint
-    # exclusion used by KubeNodeNotReady applies directly here.
     Rule.alert(
-        "KubeletInstanceUnreachable",
-        get_required_path(
-            own_repo_rlocation("cluster/cdk8s/monitoring/kubelet-instance-unreachable-warning.promql")
-        ).read_text(),
+        "AlloyNodeRolloutStalled",
+        dedent(f"""\
+            count(max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1))
+            > scalar(max(kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset="{alloy_endpoints.NODE_NAME}"}}))
+        """).strip(),
         for_="15m",
         labels={"severity": "warning"},
-        description="A Kubelet instance has been unreachable for more than 15 minutes.",
-        summary="Kubelet instance is unreachable.",
-        annotations={
-            "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeletinstanceunreachable"
-        },
+        summary="Node-local Alloy rollout has not reached all online nodes",
+        description=(
+            "Fewer Alloy pods have the new template than there are Ready nodes. Offline nodes are excluded, "
+            "but an updated pod on an offline node can mask an outdated online pod; check revisions after upgrades."
+        ),
     ),
-    # Same exclusion, applied to the scrape-target ratio. The `unless` reaches
-    # only the kubelet job by construction: `up` carries `node` for kubelet but
-    # not for node-exporter or app targets, and a series without `node` matches
-    # on the empty string, which never equals a real node name -- so everything
-    # else passes through with stock behaviour. Verified 2026-08-06: stock fired
-    # for kubelet + node-exporter + seaweedfs-volume-peer, this fires for the
-    # latter two only, and the kubelet down-ratio goes 22.2% -> 0%.
-    #
-    # Excluded from BOTH sides of the ratio on purpose. Filtering only the
-    # numerator would leave roaming targets padding the denominator, diluting
-    # the percentage and making a real outage LESS likely to cross the 10%
-    # threshold -- a silent desensitisation, which is worse than the noise.
-    #
-    # TargetDown stays on the Alertmanager denylist for now: node-exporter has
-    # no `node` label to filter on (it would need an instance->IP->node join via
-    # kube_node_status_addresses) and seaweedfs-volume-peer is genuinely down.
-    # This removes one of the three reasons it cannot be re-enabled.
+    # Forked: the kubelet target follows the Node object, not a pod, so it stays down
+    # while a laptop is offline and the ratio has no `node` label to inhibit on. Targets
+    # without `node` (pods, which the taint evicts) pass the `unless`. Apply it to both
+    # sides or offline targets pad the denominator and dilute outages. Matches chart
+    # 91.3.0 `general.rules`; re-diff on chart bumps.
     Rule.alert(
         "TargetDown",
-        get_required_path(own_repo_rlocation("cluster/cdk8s/monitoring/target-down-warning.promql")).read_text(),
+        (_PROMQL_DIR / "target-down-warning.promql").read_text(),
         for_="10m",
         labels={"severity": "warning"},
         summary="One or more targets are unreachable.",
         description=(
             '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in '
-            "{{ $labels.namespace }} namespace are down. Roaming nodes are excluded from both sides of the ratio."
+            "{{ $labels.namespace }} namespace are down. Offline roaming nodes are excluded from both sides of the ratio."
         ),
         annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/general/targetdown"},
     ),
@@ -665,61 +542,28 @@ _ROAMING_NODE_WORKLOAD = [
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    PrometheusRule(
-        chart,
-        "control-plane-io-alerts",
-        metadata=ApiObjectMetadata(name="control-plane-io-alerts", namespace=NAMESPACE),
-        groups=[group("control-plane-io", _CONTROL_PLANE_IO)],
-    )
-    PrometheusRule(
-        chart,
-        "disk-usage-rules",
-        metadata=ApiObjectMetadata(name="disk-usage-rules", namespace=NAMESPACE),
-        groups=[group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)],
-    )
-    PrometheusRule(
-        chart,
-        "external-secrets-alerts",
-        metadata=ApiObjectMetadata(name="external-secrets-alerts", namespace=NAMESPACE),
-        groups=[group("external-secrets", _EXTERNAL_SECRETS)],
-    )
-    PrometheusRule(
-        chart,
-        "flux-alerts",
-        metadata=ApiObjectMetadata(name="flux-alerts", namespace=NAMESPACE),
-        groups=[group("flux", _FLUX)],
-    )
-    PrometheusRule(
-        chart,
-        "github-quota-alerts",
-        metadata=ApiObjectMetadata(name="github-quota-alerts", namespace=NAMESPACE),
-        groups=[group("github-quota", _GITHUB_QUOTA)],
-    )
-    PrometheusRule(
-        chart,
-        "grocy-mcp-alerts",
-        metadata=ApiObjectMetadata(name="grocy-mcp-alerts", namespace=NAMESPACE),
-        groups=[group("grocy-mcp", _GROCY_MCP)],
-    )
-    PrometheusRule(
-        chart,
-        "io-pressure-alerts",
-        metadata=ApiObjectMetadata(name="io-pressure-alerts", namespace=NAMESPACE),
-        groups=[group("io-pressure", _IO_PRESSURE)],
-    )
-    PrometheusRule(
-        chart,
-        "mcp-auth-alerts",
-        metadata=ApiObjectMetadata(name="mcp-auth-alerts", namespace=NAMESPACE),
-        groups=[group("mcp-auth", _MCP_AUTH)],
-    )
-    PrometheusRule(
-        chart,
-        "roaming-node-alerts",
-        metadata=ApiObjectMetadata(name="roaming-node-alerts", namespace=NAMESPACE),
-        groups=[
-            group("roaming-node-alerts", _ROAMING_NODE),
-            group("roaming-node-workload-alerts", _ROAMING_NODE_WORKLOAD),
-        ],
-    )
+    for name, groups in (
+        ("client-certificate-expiry-alerts", [group("client-certificate-expiry", _CLIENT_CERTIFICATE_EXPIRY)]),
+        ("control-plane-io-alerts", [group("control-plane-io", _CONTROL_PLANE_IO)]),
+        ("disk-usage-rules", [group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)]),
+        ("external-secrets-alerts", [group("external-secrets", _EXTERNAL_SECRETS)]),
+        ("flux-alerts", [group("flux", _FLUX)]),
+        ("github-quota-alerts", [group("github-quota", _GITHUB_QUOTA)]),
+        ("grocy-mcp-alerts", [group("grocy-mcp", _GROCY_MCP)]),
+        ("io-pressure-alerts", [group("io-pressure", _IO_PRESSURE)]),
+        ("mcp-auth-alerts", [group("mcp-auth", _MCP_AUTH)]),
+        (
+            "roaming-node-alerts",
+            [
+                group("roaming-node-alerts", _ROAMING_NODE),
+                group("roaming-node-workload-alerts", _ROAMING_NODE_WORKLOAD),
+            ],
+        ),
+    ):
+        PrometheusRule(
+            chart,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
+            spec=PrometheusRuleSpec(groups=groups),
+        )
     return chart

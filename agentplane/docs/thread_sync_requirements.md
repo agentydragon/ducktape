@@ -34,7 +34,7 @@ app.
 | P9  | Pending and optimistic commands reconcile after a lost reply.                                                                                                                              | Product behaviour                                                       |
 
 **P7 is cheap.** The epoch exists for forward compatibility, not for a runtime event: nothing at
-runtime mints one. `FoldEpoch` (`history_service/projection/runner.go`) is stamped when a
+runtime mints one. `FoldEpoch` (`history_service/internal/projection/runner.go`) is stamped when a
 thread's fold is first created, and a later batch under a different constant raises rather than
 refolding. Only a deploy that changes the fold's output shape changes it, and under C3 the answer is
 to reset the data rather than swap it under a reader. So P7 requires only the refusal — a `410`
@@ -51,12 +51,12 @@ for the current sync implementation.
 
 ## Sync semantics
 
-| ID  | Requirement                                                                                                                                | Source                                                                 |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| S1  | A body never renders content its **own reference does not name** — no showing a later revision's bytes under an older revision's metadata. | `electric_sync.test.tsx`: bodies render as far as each reference spans |
-| S2  | Rows render in **thread order** whatever order they arrive in.                                                                             | P2, P4                                                                 |
-| S3  | A reader can distinguish **"caught up"** from "still arriving", per whatever unit it subscribes in.                                        | The `view_state` catch-up gate                                         |
-| S4  | A revision to a row the reader **currently holds** always reaches it. No silent staleness.                                                 | P2, P3                                                                 |
+| ID  | Requirement                                                                                                                                | Source                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| S1  | A body never renders content its **own reference does not name** — no showing a later revision's bytes under an older revision's metadata. | `sessions/electric/sync.test.tsx`: bodies render as far as each reference spans |
+| S2  | Rows render in **thread order** whatever order they arrive in.                                                                             | P2, P4                                                                          |
+| S3  | A reader can distinguish **"caught up"** from "still arriving", per whatever unit it subscribes in.                                        | The `view_state` catch-up gate                                                  |
+| S4  | A revision to a row the reader **currently holds** always reaches it. No silent staleness.                                                 | P2, P3                                                                          |
 
 **S4 forbids the tail-only assumption.** Threads are usually edited near their tail. That is an
 observation about traffic and must not become an assumption in the protocol: an edit in the middle
@@ -125,7 +125,7 @@ worth more.
   2026-09-28.
 
 **D4 is mostly given by the storage.** A body is insert-only chunks: each ingestion batch that
-appends to it writes one chunk row holding only that batch's text (`history_service/projection/payloads.go`).
+appends to it writes one chunk row holding only that batch's text (`history_service/internal/projection/payloads.go`).
 A design that syncs chunk rows transfers the delta, at batch rather than token granularity. What
 fails D4 is re-sending a body whole on each change. Two costs ride on each append regardless: the
 entity row whose reference moved, and a replacement, which starts a new generation and so is a new

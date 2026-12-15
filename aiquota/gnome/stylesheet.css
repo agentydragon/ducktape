@@ -76,9 +76,17 @@
   font-feature-settings: "tnum";
 }
 
-.quota-popup-row.quota-credit-active {
-  color: #e01b24;
-  font-weight: bold;
+.popup-inactive-menu-item.quota-popup-read-only:insensitive {
+  color: inherit;
+}
+
+.popup-separator-menu-item.quota-popup-provider-header {
+  color: inherit;
+}
+
+.quota-popup-content {
+  width: 28em;
+  max-width: 28em;
 }
 
 .quota-popup-bar-item {
@@ -151,14 +159,33 @@
 
 .quota-popup-header {
   font-size: 0.9em;
+  font-weight: bold;
 }
 
-.quota-popup-header-stale {
+.quota-popup-window-heading {
+  spacing: 5px;
+}
+
+.quota-popup-grant-columns {
+  spacing: 8px;
+}
+
+.quota-popup-timing,
+.quota-popup-secondary {
+  color: #bebebe;
+}
+
+.quota-popup-exhausted {
+  color: #ff999c;
+  font-weight: bold;
+}
+
+.quota-popup-status-warning {
   color: #f5c211;
 }
 
-.quota-popup-header-error {
-  color: #f5c211;
+.quota-popup-status-urgent {
+  color: #ff8386;
 }
 
 .quota-stream-status {
@@ -168,9 +195,4 @@
 
 .quota-stream-status.quota-stream-live {
   color: #888;
-}
-
-.quota-popup-forecast {
-  color: #888;
-  font-size: 0.9em;
 }

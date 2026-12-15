@@ -1,0 +1,37 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(default_testonly = True)
+
+py_library(
+    name = "scratch",
+    srcs = ["scratch.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "@pypi//cdk8s",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "manifests",
+    srcs = ["manifests.py"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        "@pypi//more_itertools",
+        "@pypi//pyyaml",
+    ],
+)
+
+py_library(
+    name = "promtool",
+    srcs = ["promtool.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "@pypi//pytest",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)

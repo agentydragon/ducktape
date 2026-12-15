@@ -1,24 +1,212 @@
 """Agentplane navigation visual behavior tests."""
 
+import json
 import re
 
 import pytest
 import pytest_bazel
 from playwright.async_api import Page, expect
 
-from agentplane.app.frontend.testing.app import IDLE_THREAD, RUNNING_THREAD, AgentplaneFixture, Flag, Scene
+from agentplane.app.frontend.testing.app import (
+    CODEX_ACTIVITY_RESTARTING_THREAD,
+    IDLE_THREAD,
+    RUNNING_THREAD,
+    AgentplaneFixture,
+    Flag,
+    Scene,
+)
 from agentplane.app.frontend.testing.visual_assertions import (
     _assert_phone_composer_layout,
+    _expect_notice_badges,
     _open_phone_navigation,
     _open_standalone_reasoning,
 )
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
-from util.testing.page_capture import wait_for_stable
-from util.testing.viewports import SMALL_MOBILE, Viewport
-from util.testing.visual_capture import VisualPage
+from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.page_capture import wait_for_stable
+from testing.frontend_visual.viewports import MOBILE_TOUCH, SMALL_MOBILE, Viewport
 
-pytest_plugins = ("util.testing.visual_fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+async def test_dispatcher_sessions_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
+    for suffix, materialization in (("31", "WAITING"), ("32", "FAILED")):
+        await app.add_session(
+            {
+                "sessionId": f"10000000-0000-4000-8000-0000000000{suffix}",
+                "createdAt": "2026-01-01T12:00:00Z",
+                "placement": {
+                    "environmentHosted": {
+                        "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+                        "harness": "HARNESS_CLAUDE",
+                    }
+                },
+                "status": {
+                    "materialization": f"SESSION_MATERIALIZATION_{materialization}",
+                    "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                },
+            }
+        )
+    await app.mount_app("/")
+    navigation = view.page.get_by_role("navigation")
+    await expect(navigation.get_by_text("Waiting for placement", exact=True)).to_be_visible()
+    await expect(navigation.get_by_text("Session materialization failed", exact=True)).to_be_visible()
+    await view.check(context="Dispatcher Sessions visible before History recording")
+    await view.capture(target=navigation)
+
+
+async def test_failed_materialization_without_history(view: VisualPage, app: AgentplaneFixture) -> None:
+    thread_id = "10000000-0000-4000-8000-000000000032"
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "centralSamplerV1": {
+                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_FAILED",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "reason": "invalid model",
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    await expect(view.page.get_by_role("alert").filter(has_text="invalid model")).to_be_visible()
+    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    await expect(view.page.get_by_text("Thread sync failed", exact=False)).to_have_count(0)
+    await view.capture()
+
+
+@pytest.mark.parametrize("retained", [False, True], ids=["without-history", "with-history"])
+async def test_unknown_materialization(view: VisualPage, app: AgentplaneFixture, retained: bool) -> None:
+    thread_id = IDLE_THREAD if retained else "10000000-0000-4000-8000-000000000033"
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "centralSamplerV1": {
+                    "executorEnvironment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_UNKNOWN",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "reason": "reservation outcome unknown",
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    await expect(view.page.get_by_role("alert").filter(has_text="reservation outcome unknown")).to_be_visible()
+    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    if retained:
+        await expect(view.page.get_by_text("I found the project files and the relevant tests.")).to_be_visible()
+    await expect(view.page.get_by_role("textbox", name="Message")).to_be_enabled()
+    await expect(view.page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
+    await view.check(context="Unconfirmed materialization and retained History readiness")
+    await view.capture()
+
+
+async def test_dispatcher_activity_overrides_history_and_blocks_archive(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
+    await app.mount_app("/")
+    await view.check(context="Dispatcher activity fixtures ready")
+    page = view.page
+
+    def row(name: str):
+        return page.locator(".agentplane-thread-list-row").filter(has=page.get_by_text(name, exact=True))
+
+    history_idle = row("Codex host reports a running turn")
+    running = history_idle.locator(".agentplane-thread-status-indicator").first
+    await expect(running).to_have_attribute("data-status", "running")
+    await expect(running).to_have_attribute("aria-label", "Turn running")
+
+    history_running = row("Codex host reports a dormant harness")
+    stopped = history_running.locator(".agentplane-thread-status-indicator").first
+    await expect(stopped).to_have_attribute("data-status", "stopped")
+    await expect(stopped).to_have_attribute("aria-label", "Harness not attached")
+
+    restarting = row("Codex host restarting")
+    unknown = restarting.locator(".agentplane-thread-status-indicator").first
+    await expect(unknown).to_have_attribute("data-status", "unknown")
+    await expect(unknown).to_have_attribute("aria-label", re.compile("^Session activity unknown"))
+    await expect(restarting.get_by_role("button").first).to_be_disabled()
+
+    await view.capture(target=page.get_by_role("navigation"))
+
+
+async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture) -> None:
+    thread_id = IDLE_THREAD
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "environmentHosted": {
+                    "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+                    "harness": "HARNESS_CLAUDE",
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_ACCEPTED",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "admission": "ADMISSION_CLOSED",
+                "activity": {
+                    "observed": {
+                        "sessionId": thread_id,
+                        "activeTurnId": "turn",
+                        "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
+                    }
+                },
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    mark = view.page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
+    await expect(mark).to_have_attribute("aria-label", "Session closed · Turn running")
+    await expect(mark.locator(".agentplane-thread-closed-mark")).to_be_visible()
+    await expect(mark.locator(".agentplane-thread-list-row-notices")).to_have_text("5")
+    await view.check(context="closed Session with running turn")
+    await view.capture(name="closed-session-indicator")
+    await view.page.get_by_role("button", name="More", exact=True).click()
+    await expect(view.page.get_by_role("menuitem", name="Reopen Session")).to_be_visible()
+    await view.capture(name="closed-session-menu")
+
+
+async def test_dispatcher_restart_activity_recovers_from_watch_update(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
+    page = view.page
+    await app.mount_thread(CODEX_ACTIVITY_RESTARTING_THREAD)
+    await view.check(context="Dispatcher reports the restarted Codex host as unknown")
+    status = page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
+    await expect(status).to_have_attribute("data-status", "unknown")
+    await view.capture(name="runtime-restart-unknown")
+
+    await app.set_dispatcher_activity(
+        CODEX_ACTIVITY_RESTARTING_THREAD,
+        {
+            "observed": {
+                "sessionId": CODEX_ACTIVITY_RESTARTING_THREAD,
+                "activeTurnId": "",
+                "pendingCommands": 0,
+                "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
+            }
+        },
+    )
+    await expect(status).to_have_attribute("data-status", "idle")
+    await expect(status).to_have_attribute("aria-label", "Harness attached · ready for input")
+    await view.check(context="Dispatcher recovery upsert updated the mounted Thread")
+    await app.name_thread(CODEX_ACTIVITY_RESTARTING_THREAD, "Codex host recovered")
+    await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Codex host recovered")
+    await expect(
+        page.locator(".agentplane-thread-list-row-name").filter(has_text="Codex host recovered")
+    ).to_be_visible()
+    await view.capture(name="runtime-restart-recovered")
 
 
 async def test_archived_thread_toggle(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -34,15 +222,51 @@ async def test_archived_thread_toggle(view: VisualPage, app: AgentplaneFixture) 
     await view.capture(target=view.page.locator("#app"))
 
 
-async def expect_notice_badges(page: Page, *, stale: bool) -> None:
-    """The fixture's two unprocessed-count badges and one failed-delivery badge in the sidebar, all
-    painted, and faded exactly when the notice stream is down."""
-    badges = page.get_by_role("navigation").locator(".agentplane-thread-list-row-notices")
-    for state, count in [("pending", 2), ("error", 1)]:
-        await expect(badges.and_(page.locator(f'[data-state="{state}"]'))).to_have_count(count)
-    for badge in await badges.all():
-        await expect(badge).to_be_visible()
-        await expect(badge).to_have_css("opacity", "0.5" if stale else "1")
+async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A row's archive button takes width only while the row is hovered or keyboard-focused, and never
+    changes the row's height; a click's focus does not keep it open, and Tab from the row still reaches it."""
+    await app.mount_thread(IDLE_THREAD)
+    await view.check(context="fixture ready")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    row = sidebar.locator(".agentplane-thread-list-row").filter(has=page.get_by_text("Idle thread", exact=True))
+    archive = row.get_by_role("button", name="Archive Idle thread", exact=True)
+    text = row.locator(".agentplane-thread-list-row-text")
+    await page.mouse.move(0, 0)
+    await expect(archive).to_have_css("opacity", "0")
+    full_width = await text.evaluate("node => node.getBoundingClientRect().width")
+    height = await row.evaluate("node => node.getBoundingClientRect().height")
+    await row.hover()
+    await expect(archive).to_have_css("opacity", "1")
+    assert await text.evaluate("node => node.getBoundingClientRect().width") < full_width
+    assert await row.evaluate("node => node.getBoundingClientRect().height") == height
+    await view.capture(target=sidebar)
+
+    await row.click()
+    await page.mouse.move(0, 0)
+    await expect(row).to_be_focused()
+    await expect(archive).to_have_css("opacity", "0")
+    # Tab passes the row's status mark on the way to the archive button.
+    for _ in range(2):
+        await page.keyboard.press("Tab")
+    await expect(archive).to_be_focused()
+    await expect(archive).to_have_css("opacity", "1")
+    await view.capture(name="keyboard-focus", target=sidebar)
+    for _ in range(2):
+        await page.keyboard.press("Shift+Tab")
+    await expect(row).to_be_focused()
+    await expect(archive).to_have_css("opacity", "1")
+
+
+@pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
+async def test_thread_row_archive_button_without_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    """Without hover, rows always show their archive button, since a tap on the row opens the Thread."""
+    await app.mount_app("/")
+    home = view.page.get_by_role("region", name="Sandboxes and threads")
+    archive = home.get_by_role("button", name="Archive Idle thread", exact=True)
+    await expect(archive).to_have_css("opacity", "1")
+    await expect(archive).not_to_have_css("position", "absolute")
+    await view.capture(target=home)
 
 
 async def test_thread_notice_badges(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -50,7 +274,7 @@ async def test_thread_notice_badges(view: VisualPage, app: AgentplaneFixture) ->
     await app.mount_app("/")
     await view.check(context="fixture ready")
     page = view.page
-    await expect_notice_badges(page, stale=False)
+    await _expect_notice_badges(page, stale=False)
     await view.capture(target=page.get_by_role("navigation"))
 
 
@@ -62,8 +286,17 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await _open_phone_navigation(page)
     current = page.locator('.agentplane-thread-list-group-link[aria-current="page"]')
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
-    await expect(current).to_have_class(re.compile(r"\bcurrent\b"))
-    await view.capture(target=page.locator("#app"))
+    group = current.locator("..")
+    await expect(group).to_have_class(re.compile(r"\bcurrent\b"))
+    status = group.get_by_role("button", name="Sandbox status: Ready")
+    await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
+    await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
+    # Warning, healthy, and deleted sandbox rows should start their names in the same column.
+    names = page.locator(".agentplane-thread-list-group-name")
+    starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
+    assert len(starts) > 1
+    assert max(starts) - min(starts) < 1
+    await view.capture(target=group.locator(".."))
 
 
 async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -89,57 +322,98 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     """A Pod Sandbox has no Console tab, including when a link requests the VM-only tab."""
     await app.mount_app("/sandboxes/ready-sandbox?tab=console")
     page = view.page
-    await expect(page.get_by_label("Sandbox status: Ready")).to_be_visible()
+    await expect(
+        page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Ready")
+    ).to_be_visible()
     await expect(page.get_by_role("tab", name="Threads")).to_have_attribute("aria-selected", "true")
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
     await view.check(context="Pod Sandbox opened without the VM console")
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_role("tablist"))
 
 
-async def test_queued_session_open_follows_live_projection_and_survives_return(
+async def test_waiting_session_follows_live_projection_and_survives_return(
     view: VisualPage, app: AgentplaneFixture
 ) -> None:
-    """A queued Open follows its History projection; the Sandbox table lists it on return."""
-    await app.queue_open_response()
+    """A waiting Session follows its History projection; the Sandbox table lists it on return."""
+    await app.queue_create_response()
     await app.mount_app("/sandboxes/ready-sandbox?tab=threads")
     page = view.page
     await page.get_by_role("button", name="New thread", exact=True).click()
     await page.get_by_role("button", name="Create thread").click()
-    pending = page.get_by_role("status").filter(has_text="Open attempt")
-    await expect(pending).to_contain_text("Queued in Dispatcher")
-    match = re.search(r"Open attempt ([0-9a-f-]{36})", await pending.inner_text())
+    pending = page.get_by_role("status").filter(has_text="Session creation")
+    await expect(pending).to_contain_text("Waiting for the placement owner")
+    match = re.search(r"Session ([0-9a-f-]{36})", await pending.inner_text())
     assert match is not None
     session_id = match.group(1)
 
     await app.project_queued_session()
     await expect(page).to_have_url(re.compile(re.escape(session_id)))
-    sidebar_thread = page.locator(".agentplane-thread-list-row-name").filter(has_text="Queued opening thread")
+    sidebar_thread = page.locator(".agentplane-thread-list-row-name").filter(has_text="Waiting Session thread")
     await expect(sidebar_thread).to_be_visible()
 
     await page.locator("a.agentplane-thread-list-group-link").filter(has_text="ready-sandbox").click()
     await page.get_by_role("tab", name="Threads").click()
-    row = page.get_by_role("row", name=re.compile("Queued opening thread"))
+    row = page.get_by_role("row", name=re.compile("Waiting Session thread"))
     await expect(row).to_be_visible()
     await expect(
-        page.locator(".agentplane-thread-list-row-name").filter(has_text="Queued opening thread")
+        page.locator(".agentplane-thread-list-row-name").filter(has_text="Waiting Session thread")
     ).to_be_visible()
-    await view.check(context="queued Thread projected and listed after returning to its Sandbox")
+    await view.check(context="accepted Session projected and listed after returning to its Sandbox")
     await view.capture(target=page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_debug_tools_in_sidebar_footer(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_thread_view_recorder_in_sidebar_footer(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
     await _open_phone_navigation(page)
     sidebar = page.get_by_role("navigation")
-    debug = sidebar.locator(".agentplane-sidebar-footer").get_by_role("button", name="Debug tools")
+    debug = sidebar.locator(".agentplane-sidebar-footer").get_by_role("button", name="Thread view recorder")
     await expect(debug).to_be_visible()
     await debug.click()
     await expect(page.get_by_role("menuitem", name="Start recording")).to_be_visible()
     await view.capture(target=page.locator("#app"))
+
+
+async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.LONG_STANDALONE_REASONING)
+    await app.mount_thread(IDLE_THREAD)
+    page = view.page
+    history = page.get_by_role("region", name="Thread history", exact=True)
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    await page.get_by_role("button", name="Thread view recorder", exact=True).click()
+    await page.get_by_role("menuitem", name="Start recording", exact=True).click()
+    await page.locator(".agentplane-thread-list-row-name", has_text="Running thread").click()
+    await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Running thread")
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    # Make a real scroll correction necessary; compact histories need no scroll write.
+    await _open_standalone_reasoning(page)
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    assert await history.evaluate("area => area.scrollHeight > area.clientHeight && area.scrollTop > 0")
+    await page.get_by_role("button", name="Thread view recorder (recording)", exact=True).click()
+    async with page.expect_download() as downloaded:
+        await page.get_by_role("menuitem", name="Stop and download recording", exact=True).click()
+    download = await downloaded.value
+    assert download.suggested_filename.startswith("agentplane-thread-view-recording-")
+    path = await download.path()
+    assert path is not None
+    recording = json.loads(path.read_text())
+    assert recording["version"] == 4
+    layouts = recording["layouts"]
+    assert {entry["layout"]["scopeId"] for entry in layouts} == {IDLE_THREAD, RUNNING_THREAD}
+    assert len({entry["layout"]["viewId"] for entry in layouts}) == 2
+    assert any(entry["phase"] == "frame" for entry in layouts)
+    assert any(entry["phase"] == "virtual-change" for entry in layouts)
+    assert any(entry["phase"] == "scroll-after" and entry["reason"] == "follow-committed-layout" for entry in layouts)
+    populated = [entry["layout"] for entry in layouts if entry["layout"]["mountedRows"]]
+    assert populated
+    assert all(layout["viewport"]["height"] > 0 for layout in populated)
+    assert any(layout["virtualRows"] and layout["plannedRows"] for layout in populated)
+    assert "List the repository files." not in json.dumps(recording)
+    await expect(page.get_by_role("button", name="Thread view recorder", exact=True)).to_be_visible()
+    await view.capture()
 
 
 @DESKTOP_AND_MOBILE
@@ -150,9 +424,10 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     page = view.page
     await _open_phone_navigation(page)
     await page.get_by_role("button", name="System status").click()
-    rows = page.locator(".agentplane-system-status-table tbody tr")
-    healthy = rows.filter(has_text=re.compile("Healthy component"))
-    down = rows.filter(has_text=re.compile("Down component"))
+    await expect(page.get_by_role("table", name="sampler journal storage")).to_contain_text("APB v1")
+    rows = page.locator(".agentplane-system-status-table > tbody > tr")
+    healthy = rows.filter(has_text=re.compile("Sampler"))
+    down = rows.filter(has_text=re.compile("History Service"))
     await expect(healthy.get_by_text("ok", exact=True)).to_be_visible()
     await expect(down.get_by_text("down", exact=True)).to_be_visible()
     await expect(down).to_contain_text("UNAVAILABLE: connection refused")
@@ -172,6 +447,30 @@ async def open_phone_drawer(view: VisualPage, app: AgentplaneFixture) -> Page:
     await page.get_by_role("button", name="Toggle navigation").click()
     await expect(page.locator(".agentplane-sidebar-open")).to_be_visible()
     return page
+
+
+@pytest.mark.parametrize("viewport", [SMALL_MOBILE, MOBILE_TOUCH], ids=["small-mobile", "mobile-touch"])
+async def test_mobile_navigation_toggle_same_spot(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/")
+    await view.check(context="fixture ready")
+    page = view.page
+    initial_url = page.url
+    toggle = page.get_by_role("button", name="Toggle navigation")
+    box = await toggle.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    await page.mouse.click(x, y)
+    drawer = page.locator(".agentplane-sidebar-open")
+    await expect(drawer).to_be_visible()
+    new_thread = drawer.get_by_role("button", name="New thread (via Sandboxes)")
+    new_box = await new_thread.bounding_box()
+    assert page.viewport_size is not None
+    assert new_box is not None
+    assert new_box["x"] > page.viewport_size["width"] / 2
+    await view.capture()
+    await page.mouse.click(x, y)
+    await expect(drawer).to_have_count(0)
+    assert page.url == initial_url
 
 
 @MOBILE_ONLY
@@ -204,16 +503,17 @@ async def test_mobile_navigation_drawer_threads_provisioning_phone(view: VisualP
 @MOBILE_ONLY
 async def test_mobile_navigation_drawer_threads_disconnected_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.THREAD_STREAM_DROPPED)
+    await app.set_flag(Flag.NOTIFICATION_STREAM_DROPPED)
     await app.age_outage(10000)
     page = await open_phone_drawer(view, app)
     await expect(page.locator('[data-connection="degraded"]').first).to_be_visible()
-    await expect_notice_badges(page, stale=True)
+    await _expect_notice_badges(page, stale=True)
     await view.capture(target=view.page.locator("#app"))
 
 
 @MOBILE_ONLY
 async def test_mobile_drawer_covers_thread_controls(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -244,7 +544,7 @@ async def test_mobile_drawer_covers_jump_to_latest(view: VisualPage, app: Agentp
     await expect(history).to_have_attribute("data-layout-settled", "true")
     # The fixture's folded run is short; open it to create real scroll distance
     # before the reader leaves the bottom of this still-running thread.
-    await history.locator(".agentplane-disclosure-summary").filter(has_text="32 tool calls").first.click()
+    await history.locator(".ui-disclosure-summary").filter(has_text="32 tool calls").first.click()
     await history.hover()
     await page.mouse.wheel(0, -2500)
     jump = page.get_by_role("button", name="Jump to latest")
@@ -253,7 +553,7 @@ async def test_mobile_drawer_covers_jump_to_latest(view: VisualPage, app: Agentp
     assert point is not None
     await page.get_by_role("button", name="Toggle navigation").click()
     await expect(page.locator(".agentplane-sidebar-open")).to_be_visible()
-    await expect_notice_badges(page, stale=False)
+    await _expect_notice_badges(page, stale=False)
     # Probe where the actual high-z floating button was painted, not an arbitrary
     # uncovered patch of the drawer.
     assert await page.evaluate(
@@ -310,15 +610,14 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     page = view.page
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Debug history")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
     await expect(page.get_by_role("menu")).to_be_visible()
     await expect(page.locator('[data-thread-anchor="34"]')).to_be_attached()
     await view.capture()
 
 
 @DESKTOP_AND_MOBILE
-async def test_long_thread_name_sandbox_label(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport, capture_name: str
-) -> None:
+async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     """A phone's topbar gives a long thread name the row and drops the Sandbox label, which the More
     menu still lists; a desktop topbar has room for both."""
     await app.name_thread(IDLE_THREAD, "Idle thread whose long name leaves its Sandbox no room in a phone topbar")
@@ -330,7 +629,7 @@ async def test_long_thread_name_sandbox_label(
         await expect(label).not_to_be_in_viewport()
     else:
         await expect(label).to_be_in_viewport()
-    await view.capture(f"{capture_name}-topbar", target=page.locator(".agentplane-topbar"))
+    await view.capture("topbar", target=page.locator(".agentplane-topbar"))
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menu")).to_contain_text("Sandbox: ready-sandbox")
     await view.capture()

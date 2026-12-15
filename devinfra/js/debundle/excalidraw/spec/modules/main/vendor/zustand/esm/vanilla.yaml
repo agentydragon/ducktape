@@ -1,0 +1,16 @@
+# npm package zustand 4.5.7, file esm/vanilla.mjs.
+source_matches:
+  - match: |
+      var createStoreImpl = (createState) => {
+          let state,
+            listeners = new Set(),
+            setState = EXPR,
+            getState = () => state,
+            api = { setState, getState, getInitialState: () => initialState, subscribe: EXPR, destroy: EXPR },
+            initialState = (state = createState(setState, getState, api));
+          return api;
+        },
+        createZustandStore = (createState) => (createState ? createStoreImpl(createState) : createStoreImpl);
+    bindings:
+      - createStoreImpl
+      - createZustandStore

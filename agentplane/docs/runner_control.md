@@ -1,569 +1,222 @@
-# Runner control stream
+# Runner control
 
-Status: **accepted design, deployed.** The Runner Gateway's
-control listener (`runner_gateway/gateway/control.go`), reachable over the egress sidecar's platform
-route, authenticates, fences and keeps connections alive, and carries command deliveries and
-lifecycle requests (`runner_gateway/gateway/tunnel.go`) for Sandboxes routed to it. The runner
-dials it at `control.target` in Runner configuration (`runner/transport.go`), which every runner `SandboxTemplate` passes
-(`cluster/cdk8s/agentplane/platform_routes.py`); runner Pods admit no connections. This is the contract it implements. It
-covers command delivery, authentication, connection ownership, lifecycle
-requests (listing, reserving and sealing Sessions), and the push of Events to the runner's
-ingress.
+The runner serves native gRPC on one private listener: `EnvironmentRuntime`, `HarnessHost`,
+`Executor` and standard gRPC health. The Environments proxy derives its address from the current workload's Pod IP and the runner port;
+KubeVirt forwards that port into the guest. Environments proxy and Controller binding-observer peers reach it with separate method authority. History Event
+ingress remains a separate outbound platform route.
 
-## Shape
+Runner configuration requires `control.listen_address` and `control.security.mode`; the Environments proxy
+requires the matching `environment_service.runtime_proxy.runner_security.mode`. Each explicitly selects `mtls` or `insecure`. `mtls`
+requires a `tls` block with absolute `cert_file`, `key_file` and `ca_file` paths, or a local
+`workload_api_socket` Unix URI. A file-backed block may add `client_ca_file`, which then alone
+verifies the client certificates this side serves; `ca_file` keeps verifying its own chain and the
+servers it dials. Firecracker Runtime selects the Workload API; the proxy uses
+projected files. Source forms cannot be mixed. `insecure` rejects a TLS block. Missing/unknown modes and partial or contradictory configuration fail startup.
+The service definitions are `env/runtime/control/environment_runtime.proto`, `harness_host/harness_host.proto` and `env/runtime/execution/executor.proto`;
+`proto/environment_runtime_state.proto` defines the facts published by `EnvironmentRuntime.WatchState`.
 
-The runner dials out to two endpoints its Sandbox names. It pushes its journals' Events to one
-**ingress** ([Event ingress](#event-ingress)), and holds a control stream to the Runner Gateway for
-commands and lifecycle requests. Each runner process is a gRPC client of the Runner Gateway and
-holds one HTTP/2 connection to it. On that connection it keeps one long-lived bidirectional
-`Connect` stream. Events never travel on it, so no event catch-up can starve a command. No
-control-stream reconnect creates a Session or starts a harness by itself.
+## State observation and fencing
 
-The runner serves the `Runner` service, and the gateway calls it **through** `Connect`: each unary
-call travels as a `Call` frame and comes back as a `Reply` with the call's gRPC status
-([Tunnelled calls](#tunnelled-calls)). Both sides use the generated servicer and stub, so a call
-keeps its deadline and status code as if the gateway had dialed the runner.
+The Controller serves EnvironmentService on every replica at `environments:8082`, using its
+existing service SVID. This inventory/desired-state listener has no Runtime command client and does
+not change the leader-only observation below. The optional Runtime proxy on the same listener
+separately owns callable Runtime connections on every replica. Its readiness depends on
+local serving and policy watches, independently of leadership. App, Actions and Sandbox CLIs call this receiver with their service or workload SVIDs. The Sessions binary
+does not register EnvironmentService; automatic wake grants remain with the Dispatcher. See [the Controller contract](../environments/SPEC.md#environmentservice-listener).
 
-```protobuf
-service RunnerControl {
-  rpc Connect(stream RunnerFrame) returns (stream ServiceFrame);
-}
-
-service Runner {
-  rpc ListSessions(runner.ListSessionsRequest) returns (runner.ListSessionsResponse);
-  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
-  rpc GetStatus(runner.GetStatusRequest) returns (runner.RunnerStatus);
-  rpc Quiesce(runner.QuiesceRequest) returns (runner.QuiesceResponse);
-  rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
-  rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
-  rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse);
-  rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse);
-}
-
-message RunnerFrame {
-  oneof frame {
-    Hello hello = 1;                  // first frame, exactly once
-    RunnerHeartbeat heartbeat = 3;
-    grpc_tunnel.Reply reply = 5;      // to a `call` on this stream
-  }
-}
-
-message ServiceFrame {
-  oneof frame {
-    Welcome welcome = 1;              // reply to Hello, exactly once
-    Heartbeat heartbeat = 3;
-    grpc_tunnel.Call call = 7;        // a `Runner` call
-  }
-}
-
-message Hello {
-  string runner_boot_id = 1;          // random per runner process start
-}
-
-message Welcome {
-  uint64 connection_epoch = 1;
-  string incarnation_uid = 3;         // the Pod UID the connection authenticated as
-}
-
-// Dispatcher uses one RPC per command. Each takes `session_id`, `command_id` and its own fields
-// (`text`, `model`, `effort`, `turn_id`; none for a stop), returning the journal admission. A
-// `command_id` is unique across the operations: the same ID under another operation or payload
-// fails `ALREADY_EXISTS`.
-
-message Heartbeat {
-  reserved 1;
-  reserved "facts";
-}
-
-message RunnerHeartbeat {
-  optional RunnerFacts facts = 1;     // on a change, and first after every Welcome
-}
-
-// Each RunnerHeartbeat carrying it replaces the gateway's record of all the facts.
-message RunnerFacts {
-  QuiesceStage quiesce_stage = 1;     // unspecified: not quiescing
-  google.protobuf.Timestamp idle_since = 2;  // absent while any listed blocker is present
-  Bootstrap bootstrap = 3;            // running, succeeded, failed or interrupted
-  bool setups_running = 4;
-  repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 5;
-}
-```
-
-- **Versioning.** The protos are `agentplane/runner_gateway/runner_control.proto` (`RunnerControl` and its frames)
-  and `agentplane/runner/runner_service.proto` (the `Runner` service), packages
-  `agentplane.runner_gateway` and `agentplane.runner`. An incompatible change, a rename included, rides a clean
-  cutover: the operator retires every Sandbox on the old protocol, and no dual path is served.
-  Nothing is negotiated: every connection carries commands and lifecycle requests. A frame of a
-  kind the receiver does not know fails the stream, and an RPC the service does not implement
-  returns `UNIMPLEMENTED`, so a skew shows up at first use rather than as silently dropped work; a
-  new frame kind lands in its receiver before any sender uses it.
-- **The incarnation.** `Welcome.incarnation_uid` is the UID of the Pod the gateway authenticated, which
-  is the Sandbox's current incarnation (a VM's virt-launcher Pod for a VM Sandbox). The runner tells
-  its Sessions' seal apart from an earlier incarnation's by it ([teardown seal](../runner/SPEC.md#teardown-seal)).
-  A `Welcome` without a UID is rejected before the runner serves calls or quiesces sessions.
-- **Later streams bind to the epoch.** Every RPC other than `Connect` carries the connection epoch
-  from `Welcome` in metadata and is refused once that epoch is superseded.
-- **Message size.** gRPC's default 4 MiB per message.
-- **Admissions are facts.** A per-operation RPC answer reports the runner journal. Repeating an
-  operation already journaled with the same payload returns its existing `CommandAdmitted` entry,
-  which the runner guarantees by deduplicating on `command_id`. The service never infers
-  admission from a stream write, a heartbeat or HTTP/2 flow-control progress. Which refusals are
-  terminal for a submission is the Dispatcher's decision, not the control stream's; today none is,
-  and a refusal leaves it pending. See [Dispatcher admission and runner result](thread_layering.md#dispatcher-admission-runner-result).
-- **Status codes.** The service ends a stream with a gRPC status naming the cause:
-  `UNAUTHENTICATED`, `PERMISSION_DENIED` (not a Sandbox Pod of this service), `ABORTED` (superseded by a
-  newer connection), `INVALID_ARGUMENT` (protocol error) or `UNAVAILABLE` (replica draining or the
-  connection's maximum age). The runner logs the status and reconnects, except that
-  `PERMISSION_DENIED` backs off to its maximum interval.
-- **`Runner` status codes.** A refused call names its cause: `NOT_FOUND` (unknown Session),
-  `ALREADY_EXISTS` (another spec, setup or bootstrap script for one already recorded, or a
-  `command_id` admitted with another payload), `INVALID_ARGUMENT`, `ABORTED` (the Sandbox is
-  sealing or sealed: the same call succeeds once it resumes), `FAILED_PRECONDITION` (the
-  Session's journal is sealed, its setup failed, its harness is stopped for a delivery, or it could
-  not be started) and `UNAVAILABLE` (the state volume failed; a retry may succeed). Anything else,
-  such as a harness that did not launch, is `UNKNOWN`.
-
-## Tunnelled calls
-
-The gateway's stub sits on a channel that never dials: an interceptor sends each call as a `Call`
-naming its method, serialized request and remaining deadline, and completes it from the `Reply` with
-the same `call_id`. The runner makes the call on its own gRPC server on a private Unix socket, so its
-servicer runs with the deadline, cancellation and status mapping of any gRPC server, and returns the
-outcome as a `Reply`. Calls run concurrently and replies come back in completion order.
-
-```protobuf
-// agentplane/proto/grpc_tunnel.proto
-message Call {
-  uint64 call_id = 1;                    // unique among the caller's calls on one stream
-  string method = 2;                     // `/package.Service/Method`
-  bytes request = 3;
-  google.protobuf.Duration timeout = 4;  // remaining deadline; absent for none
-}
-
-message Reply {
-  uint64 call_id = 1;
-  int32 code = 2;                        // gRPC status code; 0 is OK
-  string details = 3;
-  bytes response = 4;                    // with OK only
-}
-```
-
-`Connect` keeps owning authentication, fencing and liveness; a call is answered only on the stream
-that carried it. When the stream ends the gateway fails its unanswered calls with `UNAVAILABLE`,
-since whether they ran is unknown, and a call after it ends fails the same way; a call whose deadline
-passes fails with `DEADLINE_EXCEEDED` and its late reply is dropped. A reconnect replays none of
-them. Only unary calls are carried; nothing here needs a streaming `Runner` method.
+The leader-elected Sandbox Controller independently opens `WatchState(observe_only=true)` directly
+to each accepted incarnation, authenticating with its dedicated client SVID. This stream grants no
+command or Executor authority. Its authenticated request names the
+Sandbox UID and current workload Pod UID; for a VM, the incarnation is the virt-launcher Pod UID.
+Runtime uses this watch to bind the incarnation for its process lifetime and completes ordinary
+lifecycle adoption before returning the first snapshot. Each Runtime process has a fresh boot ID.
+The Controller supplies the current workload UID to a new process, and reconnects may retry that
+UID; neither the Controller nor a proxy may change the binding after adoption begins. The
+Controller keeps bootstrap, quiesce, setup, idle and blocker facts in memory keyed by Sandbox UID,
+incarnation UID and boot ID.
+A local watch generation fences callbacks from replaced streams. A new leader relists Sandboxes
+and starts fresh watches and idle timers. Lost streams retry after one second; a 30-second
+heartbeat timeout clears idle eligibility immediately, while connectivity status keeps a one-minute
+grace. Reconnects start a full idle timer, even when the Runtime reports the same idle timestamp.
+Quiesce attempts remain persisted, and an unobserved published incarnation must still seal before
+stop or deletion. Bootstrap failure remains terminal for its incarnation.
 
 ## Runner proxy
 
-The gateway replica holding a Sandbox's connection also serves `agentplane.runner.Runner`
-on its gRPC port, which the Sandbox's `<sandbox>-control` Service reaches. A call is forwarded as a
-tunnelled `Call` without decoding its messages, so the proxy serves every method of the service and
-answers with the runner's own status and bytes. It has no database.
-
-- **Sandbox.** The caller names it in the `x-agentplane-sandbox` header, the same name its target
-  carries; a gRPC server cannot see the dialed `:authority`. A missing or repeated header is
-  `INVALID_ARGUMENT`, an unknown Sandbox `NOT_FOUND`.
-- **Expected identity during caller rollout.** A caller may also send all three headers
-  `x-agentplane-sandbox-uid`, `x-agentplane-sandbox-owner-namespace` and
-  `x-agentplane-sandbox-owner-name`. The proxy compares them with the current Sandbox and verifies
-  its runner Pod is ready before looking up the connection, using the same read-side destination
-  checks as the wrapper. It returns `NOT_FOUND` if its UID or owner changed and `UNAVAILABLE` if the
-  runner Pod is not reachable. The group is optional while old callers are being replaced; callers
-  that need the wrapper's incarnation and owner fence send all three. Requiring the group is a
-  separate reader-removal rollout gate.
-- **Authorization.** The bearer is a `token_audience` token. The `caller_accounts` may call every
-  method but `Quiesce`, which only `sandbox_controller_account` may; unset, nobody may.
-- **Holder.** A replica that does not hold the Sandbox's current connection answers `UNAVAILABLE`
-  before acting, and the caller dials the control Service again.
-- **Deadline.** The caller's remaining deadline travels in the `Call`; a call without one waits until
-  the runner answers or the connection ends.
+Each Environments replica maintains its own callable Runtime connection. See the
+[proxy contract](../environments/runtimeproxy/SPEC.md) for observation, routing metadata and
+service grants. Session clients use Dispatcher. The App uses
+[EnvironmentService diagnostics](../environments/SPEC.md#live-runtime-diagnostics).
 
 ## Event ingress
 
-Status: **accepted design (operator, 2026-10-10 PDT); deployed.** The runner pushes
-when started with `--ingress-target` (`runner/transport.go`), which every runner `SandboxTemplate`
-passes, and reports `flushed` from what it recorded. The History
-Service serves the ingress (`history_service/ingress/ingress.go`) on a listener of its own, and follows no
-runner.
+The SandboxTemplate sets one `ingress.target` for every Session journal in its Sandbox. The
+Runtime pushes to that endpoint independently of control RPCs. Deployments that keep History
+use the [History ingress transport and writer binding](../history_service/README.md#runner-ingress).
+A deployment can instead implement [`SessionJournalIngress.Push`](../history_service/api/ingress/session_ingress.proto)
+with its configured authentication. Downstream fan-out belongs to the ingress.
 
-The runner pushes each Session's journal to one **ingress**, the endpoint its Sandbox names, and
-nothing else reads its journals. The History Service is the ingress when history is kept. A client
-that keeps no history implements the ingress itself and sends commands and lifecycle calls through
-the Runner Gateway like any other client. Fan-out to further readers is the ingress's concern, or
-a service's behind it, never a second destination on the runner.
+The Runtime opens one stream per Session at startup, on creation, and after stream loss until
+the seal is acknowledged. The streams share a connection, so one Session's catch-up does not
+hold up another Session's delivery or commands. Every call starts with an `Attached` snapshot.
+The ingress replies with the committed cursor, then the Runtime streams the remaining journal
+in order and sends the seal after its last entry. History accepts exact replays, so a lost
+acknowledgement can be recovered by reconnecting.
 
-Rejected: following runners through the Sandbox Service, which made it fan out a journal it does
-not keep and needed retention holds for durability; and merging the raw log into the Sandbox
-Service, which makes a historyless client unlike any other and couples live delivery to the history
-database.
+The [Runtime ingress client](../env/runtime/ingress/client.go) limits entries in flight and
+checks acknowledgements against the local journal. It treats an initial acknowledgement beyond
+the local tail as `FAILED_PRECONDITION`. Remote failures retry per Session through
+[the shared stream backoff](../env/runtime/stream/retry.go), with the maximum delay for
+`PERMISSION_DENIED` or `FAILED_PRECONDITION`. The Runtime persists the latest acknowledgement
+and keeps the journal entries on its state volume. Unacknowledged lag is bounded by that volume.
 
-```protobuf
-// agentplane/history_service/runner_ingress.proto
-service RunnerIngress {
-  rpc Push(stream PushFrame) returns (stream Acknowledgement);
-}
-
-message PushFrame {
-  oneof frame {
-    agentplane.proto.Attached announce = 1;   // first frame, exactly once
-    agentplane.proto.EventEntry entry = 2;    // the journal's, verbatim, in cursor order
-    agentplane.proto.Sealed sealed = 3;       // terminal
-    Heartbeat heartbeat = 4;
-  }
-}
-
-message Acknowledgement {
-  uint64 cursor = 1;                  // every entry through it is committed; never decreases
-  bool sealed = 2;                    // the seal at `cursor` is committed
-}
-```
-
-The ingress is its own service, `agentplane.history_service.RunnerIngress`, apart from `HistoryService`: another server implements
-it, under its own token audience, and a historyless client needs only it.
-
-1. **One call per Session.** The runner opens a `Push` call for every Session in its state
-   directory whose seal the ingress has not acknowledged: at startup, when `OpenSession` creates a
-   Session, and after a call is lost. Its calls share one HTTP/2 connection to the ingress, apart
-   from its `Connect` connection, and each is its own HTTP/2 stream, so one Session's catch-up
-   stalls neither another Session's live entries nor any command.
-2. **Announcement.** The first frame, `announce`, is the Session's `Attached` snapshot: its Session
-   ID, the UUID the client minted and passed in `OpenSession`, with spec, harness and setup state
-   and the journal's last cursor. Every call announces again; the first the ingress accepts adds
-   the Session to its index of Sessions. The ingress answers with an `Acknowledgement` of what it
-   has already committed for the Session, cursor zero for a new one.
-   **Deviation:** `Attached.incarnation_uid` and `Sealed.incarnation_uid` name the incarnation that
-   announced and the one that sealed. A Session whose seal names another incarnation and whose
-   announcement reaches the seal's cursor is reopened: the ingress drops the seal, acknowledges the
-   seal's cursor as unsealed and takes entries from the next cursor. The incarnation that sealed gets
-   its seal back, and an announcement without a UID never reopens. Every runner seal has a nonempty
-   incarnation UID; UID-less seals are invalid.
-3. **Entries.** The runner then sends the journal's `EventEntry`s after that acknowledgement's
-   cursor, replayed and then live, reading the journal in pages as the stream drains. Once the
-   journal is sealed and every entry through the seal is sent, it sends `sealed` and nothing more.
-4. **Acknowledgement.** The ingress acknowledges a cursor only after committing every entry through
-   it, and sets `sealed` only after committing the seal. The runner records the latest
-   acknowledgement per Session on its state volume and resumes after it; it deletes no journal
-   entry on acknowledgement. Delivery is therefore at least once and idempotent by cursor: an entry
-   at or below the committed cursor that equals the committed one is accepted and ignored.
-5. **Backpressure.** The runner sends at most 1024 entries per Session beyond the latest
-   acknowledgement and waits for acknowledgements past that; gRPC's per-stream flow control bounds
-   the bytes in flight. The ingress commits and acknowledges in batches of its choosing.
-6. **Liveness.** On an idle call the runner sends `heartbeat` and the ingress repeats its latest
-   acknowledgement every 10 s; either side ends a call after 30 s without a frame.
-7. **Replicas.** Any ingress replica serves any Session's call, and its store serializes appends
-   per Session, so two calls for one Session, such as a restarted runner's racing its
-   predecessor's, are harmless.
-
-Rejected: one `Push` stream per runner multiplexing its Sessions. It saves streams but puts every
-Session behind one flow-control window, so a catch-up would delay every live Session and the
-runner would have to schedule fairly itself; and its writer binding and acknowledgement would be
-per frame instead of per call.
-
-**Writer binding.** The ingress authenticates every call's bearer for its own audience with a
-TokenReview, as the shared `WorkloadPrincipalAuthenticator` does
-([workload authentication](workload_authentication.md)), and resolves no Sandbox. The first accepted announcement binds the Session to its writer's ServiceAccount, by namespace, name
-and the UID TokenReview returns, in the transaction that records the Session, so of two concurrent
-first writers one is refused. A call for the Session from any other ServiceAccount fails with
-`PERMISSION_DENIED`. Every Sandbox runs as a ServiceAccount named for it, so this ties the Session to its
-Sandbox, and the History Service reads the Sandbox off the writer's namespace and name without
-resolving it. The Pod is not part of the binding, so a replacement
-Pod of the same Sandbox, opening the same journal from the state volume, keeps writing; the UID
-makes an account recreated under the same name a different writer. Within the Sandbox the trust
-boundary is the control stream's: the binding keeps other Sandboxes out, not processes beside the runner.
-
-**Status codes.** The ingress ends a call with `UNAUTHENTICATED`, `PERMISSION_DENIED` (another
-writer's Session), `INVALID_ARGUMENT` (a Session ID that is not a UUID, a frame out of order, a
-cursor gap, a frame after `sealed`), `FAILED_PRECONDITION` (an entry or source that differs from
-what it committed at that cursor) or `UNAVAILABLE`. The runner cancels a call itself, and treats it as
-`FAILED_PRECONDITION`, when the first acknowledgement is beyond its journal's last cursor, since the
-ingress then holds entries this journal never wrote.
-
-**Ingress unreachable or refusing.** The journal is the buffer. The runner keeps admitting commands
-and journaling, and each Session's call retries with the control stream's backoff, 0.5 s to 30 s.
-`PERMISSION_DENIED` and `FAILED_PRECONDITION` back off at the maximum and are logged as errors,
-since only an operator resolves them; a refused Session holds up no other. Unacknowledged lag is
-bounded only by the state volume, and a Sandbox cannot finish teardown while any is left.
-
-**Endpoint and authentication.** The runner is started with its ingress and control targets, which
-its `SandboxTemplate` sets: one ingress for every Sandbox (the History Service, or a historyless
-deployment's own sink), and the control target is always the Runner Gateway. A create request
-cannot choose either; an ingress per Sandbox is not built. The runner reaches the ingress over its
-egress sidecar's platform route, like the control listener
-([Authentication and incarnation binding](#authentication-and-incarnation-binding)): the sidecar
-attaches the Pod's projected token for that ingress's own audience, `agentplane-runner-ingress` for
-the History Service, and an audience of its own for a historyless client. No other recipient
-can replay a token the ingress saw, and an ingress token opens no control connection.
-
-**Sealing.** `Quiesce` on the control stream seals every journal and returns each Session's seal cursor
-with `flushed`, which is true once the ingress has acknowledged that seal. The runner answers from
-its recorded acknowledgements, so the report survives a runner restart. Sealing again returns the
-same cursors and the current `flushed`. The Sandbox Controller retries an unfinished request at its
-one-minute deadline; Lease stage changes enqueue it sooner, and the persisted request time prevents
-other watch events or a controller restart from bypassing that deadline. Only after every Session is
-flushed may the Sandbox's volume go. A runner that cannot report leaves the Sandbox in sealing for
-the operator.
-
-## Connection records in Kubernetes
-
-Status: **built in the Runner Gateway.** These records hold connection ownership and liveness
-(§ Connection ownership and fencing); the gateway keeps no other connection or command state.
-
-Per Sandbox, all in the Sandbox's namespace and owned by the `Sandbox`, so deleting it removes them:
-
-```yaml
-apiVersion: coordination.k8s.io/v1
-kind: Lease
-metadata:
-  name: <sandbox>-runner
-  annotations:
-    agentplane.allegedly.works/pod-uid: <the Pod the connection authenticated as>
-    agentplane.allegedly.works/runner-boot-id: <from Hello>
-    # The runner's last RunnerFacts, each present only while the runner reports it:
-    agentplane.allegedly.works/quiesce-stage: draining | flushing | quiesced
-    agentplane.allegedly.works/idle-since: <RFC 3339 time the Sandbox became idle; absent while busy>
-    agentplane.allegedly.works/bootstrap: running | succeeded | failed | interrupted
-    agentplane.allegedly.works/autosuspend-blockers: '[{"reason":"ActiveTurn","sessionId":"<session>"}]'
-spec:
-  holderIdentity: <replica Pod name>
-  leaseTransitions: <connection epoch>
-  renewTime: <last frame received, written at most every 15 s>
-  leaseDurationSeconds: 30
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: <sandbox>-control
-spec:
-  clusterIP: None # headless: DNS returns the endpoint, no ClusterIP or kube-proxy rules
-  ports: [{ name: grpc, port: 8080 }]
----
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
-metadata:
-  name: <sandbox>-control
-  labels: { kubernetes.io/service-name: <sandbox>-control }
-  annotations: { agentplane.allegedly.works/connection-epoch: "<epoch>" }
-addressType: IPv4
-endpoints: [{ addresses: [<owning replica's Pod IP>] }]
-ports: [{ name: grpc, port: 8080 }]
-```
-
-No routing record is kept: runners dial out, so nothing is routed inbound.
-
-- **Accepting a connection.** After authenticating `Hello`, the replica updates the Lease with the
-  `resourceVersion` it read: holder itself, transitions plus one, fresh renew time and annotations.
-  A conflict means another replica won a race; it re-reads and retries, and the runner's own
-  newest-connection rule decides which stream survives. It then writes the EndpointSlice with the new epoch, and only then sends `Welcome`.
-  An EndpointSlice write carrying an older epoch than the one stored is skipped.
-- **Runner facts.** The holder writes the runner's latest `RunnerFacts`, which arrive on
-  `RunnerHeartbeat`, into the Lease annotations with the renewal that records liveness, so the idle
-  time adds no write. A change of quiesce stage or bootstrap result triggers that write at once. A
-  blocker-only change waits for the regular Lease touch; it does not trigger a separate renewal. The
-  Sandbox Controller watches blocker changes and copies them into `status.idleSuspendBlockers` only
-  while the Lease is live and names the current incarnation. A new connection starts with none, since
-  accepting rewrites the annotations, and the runner republishes after `Welcome`; a runner gone quiet leaves
-  its last facts, which a reader trusts only while `pod-uid` names the incarnation it reads and the
-  Lease is live. A fact value the gateway does not know ends the stream with `INVALID_ARGUMENT`, so a
-  runner publishes a new value only after every gateway accepts it.
-- **Liveness.** The holder renews the Lease with each liveness write. A renew that finds another
-  holder or a newer epoch means the connection was superseded, and the replica ends the stream with
-  `ABORTED`.
-- **Reading.** Every replica keeps an informer on Leases in the namespace: a replica checks that no
-  newer connection superseded the one it holds before sending on it. No read goes to the API server per request.
-- **Stale endpoints.** During a roll, DNS can return a replica that no longer holds the stream for a
-  few seconds; it refuses, and the client retries. Nothing reads the endpoint as proof of
-  ownership.
-- **Costs.** One Lease renewal per connected Sandbox every 15 s and one EndpointSlice write per
-  reconnect. The Runner Gateway has RBAC to write Leases, Services and EndpointSlices in the
-  Sandbox namespace.
+`Quiesce` closes admission and starts draining and sealing the journals. `WatchState` reports
+`quiesced` after ingress acknowledges every seal. Repeated `Quiesce` requests continue the same
+operation. The Sandbox Controller retries an unfinished request at its one-minute deadline
+and reconciles sooner on an observed stage change. The persisted request time survives a
+Controller restart. Volume deletion waits for acknowledged seals. A Runtime that cannot report
+leaves the Sandbox sealing for the operator.
 
 ## Lifecycle operations
 
-The Runner Gateway makes Session calls through the control stream. App and Notification callers
-reach the holder through the control Service (`control_target`, a required setting).
+[HarnessHost](../harness_host/README.md) owns Session creation, commands and live status. See the
+[Runtime Session protocol](../env/runtime/docs/session_protocol.md#commands-and-effects) for
+admission, effects and same-ID retry.
+[Executor](../env/runtime/execution/SPEC.md) owns native process and file operations.
 
-- `ListSessions` reads retained Session inventory.
-- `GetStatus` reads a coherent live snapshot of process incarnations, Session assignments and
-  execution status. It never wakes the Sandbox or starts a harness.
-- `OpenSession` durably reserves or confirms the immutable Session configuration. Its response
-  does not assert native conversation creation or process readiness.
-- `SubmitInput` durably admits work before the runner starts/resumes its harness and reconciles
-  native evidence. Startup/delivery failures are later journaled outcomes. Caller disconnect does
-  not abandon admitted work. Model/effort changes use the same runner-owned preparation path.
-- `InterruptTurn` requires the exact active turn. A stale target fails `FAILED_PRECONDITION` before
-  admission. An already admitted retry returns its original receipt; native dispatch cannot affect
-  a successor turn. It never starts a harness.
-- `Quiesce` fences, interrupts active turns, stops harnesses and seals journals. Running Session
-  setup and Sandbox bootstrap finish naturally before teardown completes; they are not cancelled.
-  It waits for preceding admissions; subsequent new-work calls fail `ABORTED`. Final ingress acknowledgement
-  is required for `QUIESCED`.
-
-Only the replica holding the runner's stream calls it. Callers reach that replica through the
-Sandbox's control Service. Transport reconnect never replays calls; durable command retry uses the
-original command ID. Process identities in diagnostics are per-spawn UUIDs, not command addresses.
-Stored native conversations may be dormant while their store's app server is running. A Session
-becomes ready after its native conversation preparation/reconciliation, without needing a turn.
-
-| Caller/path                    | Control operation                                   |
-| ------------------------------ | --------------------------------------------------- |
-| App and Notification inventory | `ListSessions`                                      |
-| App Sandbox diagnostics        | `GetStatus`                                         |
-| Session Dispatcher opening     | `OpenSession` with the admitted Session ID          |
-| Teardown sealing               | `Quiesce`, repeated until journals are acknowledged |
-| Dispatcher command delivery    | Matching per-operation Runner RPC                   |
-
-## Prior art and alternatives
-
-Two harnesses already ship a dial-out control channel, and the choices above borrow from both:
-
-- **Claude Code RemoteIO** (`--sdk-url`, [our interoperability spike](../native/claude/x/remote_io/README.md)):
-  the worker registers an epoch the server fences, posts heartbeats, receives commands over an
-  SSE stream with sequence numbers and `Last-Event-ID` replay, and uploads output with HTTP
-  `POST`s acknowledged after commit. The connection epoch here is its worker epoch.
-- **Codex remote control** (app-server dialing `wss://…/remote/control/server`): it enrolls once
-  for a durable server ID, sends a protocol version header, multiplexes client streams in
-  envelopes carrying `seq_id`, keeps sent-but-unacknowledged envelopes in a bounded buffer that it
-  resends with a subscribe cursor on reconnect, and splits large messages into segments. A second
-  connection for an enrollment that is already online is refused with `409`, and stale ownership
-  is a reported failure with no takeover path (openai/codex#52099). That is why a new connection
-  here supersedes the old one rather than being refused.
-
-Alternatives for the transport itself:
-
-1. **A gRPC bidirectional stream** (this design). It is the RPC stack every other Agentplane hop
-   uses, with typed stubs, deadlines, status codes and per-stream flow control. The egress proxy
-   already substitutes credentials in gRPC metadata on a bidirectional stream (BuildBuddy's Build
-   Event Service, [egress spec](../egress/SPEC.md)). Calls into the runner are tunnelled at the
-   message level ([Tunnelled calls](#tunnelled-calls)). Running gRPC's HTTP/2 transport itself over
-   the stream's bytes, so the gateway would dial the runner through it, needs a custom transport
-   that `grpcio` does not expose, and would put every call behind the one stream's flow-control
-   window.
-2. **One WebSocket of protobuf frames.** This was the operator's first selection, and the egress
-   proxy relays WebSockets too. It needs hand-rolled close codes, versioning and a multiplexing
-   scheme, and one byte stream gives no per-operation flow control. gRPC was chosen when the
-   design was reviewed.
-3. **RemoteIO's shape: SSE down, HTTP `POST` up.** Every upload re-authenticates, which makes
-   revocation immediate, but it costs a request per upload batch and pairs a stream with separate
-   requests that can land on different replicas, so receipts would need the same cross-replica
-   routing as commands. Not chosen.
-4. **Codex's envelope wholesale, with a transport-level acknowledgement buffer.** Its unacked
-   buffer exists because the relay is not durable. Here the runner journal and the service
-   database already are, so command delivery relies on idempotent re-delivery instead of a second
-   ledger. Event ingress takes its cursors and acknowledgements from this model
-   ([Event ingress](#event-ingress)).
+During `Quiesce`, Runtime waits for running Session setup and Sandbox bootstrap to finish.
+Final admission closes before the journal seals described above.
 
 ## Authentication and incarnation binding
 
-The runner dials the Runner Gateway's control listener at a loopback port of the Pod's egress
-sidecar, a platform route (`agentplane/egress/sidecar/platform_routes.go`) that forwards to the listener in
-plaintext in-cluster, past the egress proxy. The route replaces the `authorization` metadata on
-every RPC with that Pod's own projected token for the dedicated audience
-`agentplane-runner-control`. The token is projected only into the sidecar, so neither the runner nor
-the harness ever holds it.
+Cluster and k3s Environments proxies dial the Runtime's private TLS listener using mTLS and the
+`spiffe://agentplane/runtime-proxy` client identity. A bearer cannot replace a certificate. Proxy
+callers require exact per-method service SVID grants; public Session callers use Dispatcher.
 
-The audience is distinct from the Runner Gateway's (`agentplane-runner-gateway`) and from
-the shared `agentplane-egress` audience that the LLM ingress and Action Service receive, so none of
-those recipients can replay a token they saw as a runner connection, and a control token cannot
-call the Gateway's public Runner proxy.
+Standalone behavior tests can explicitly select insecure transport at both endpoints. It supplies
+plaintext without peer authentication; it never fabricates a certificate identity. Live Sandbox/Pod/VM
+ownership and incarnation validation, Sandbox/incarnation/boot-ID fencing and command admission
+remain enforced.
+Every Sandbox incarnation gets a credential; k3s keeps real cert-manager/trust-manager and
+mTLS in every stack. Bad mTLS credentials never trigger an insecure retry.
 
-The route is part of every runner template, and its network rules are not policy a launch selects,
-so no Sandbox can be cut off from its own control plane.
+The proxy's certificate has URI SAN `spiffe://agentplane/runtime-proxy`. Each Environment Runtime
+certificate has exactly one URI SAN, its WorkloadCredential's
+`spiffe://agentplane/<namespace>/<sandbox-name>/<credential-id>`.
+Certificates must chain to the configured trust roots and permit the peer's client/server EKU.
+A CA-valid certificate with the wrong URI is rejected.
 
-When a `Connect` stream opens, the Runner Gateway authenticates the bearer with the shared
-`WorkloadPrincipalAuthenticator` ([workload authentication](workload_authentication.md)) and then
-resolves the principal the way destination resolution does, in reverse:
+Before each workload incarnation the Sandbox Controller requests a credential through the
+Sandbox's [WorkloadCredential](workload_authentication.md#workload-registrations); the Policy
+Controller mints its ID and cert-manager issues its certificate into a distinct Secret. The workload carries that ID. Proxy authorization checks the current Sandbox UID, current incarnation Pod, owner
+chain and credential ID. VM authorization checks the launcher, VMI and Sandbox-owned VM.
+An old credential ID never authorizes a replacement workload. Names and addresses
+are not identity evidence.
 
-1. The Pod named by the token exists with the token's UID and is not being deleted.
-2. It has exactly one controller reference: a `Sandbox` (`agentplane/sandbox_resource.py`) that
-   exists with the same UID; or, for a VM Sandbox, its VMI, in which case the Pod's
-   `agentplane.allegedly.works/sandbox` label names the Sandbox, whose
-   `status.incarnation` (written only by the Sandbox Controller) is this Pod's UID.
-3. The token's ServiceAccount is the Sandbox's, which has its name.
+cert-manager owns leaf renewal through the `agentplane-workload` ClusterIssuer, the
+[Agentplane workload CA](workload_authentication.md#the-workload-ca), an intermediate signed by
+the cluster internal CA. trust-manager distributes the workload CA alone, which every SVID peer
+verifies against. A Pod or KubeVirt runner's control listener verifies the proxy's client SVID
+against it (`client_ca_file`), so a `cluster-internal-ca` leaf naming
+`spiffe://agentplane/runtime-proxy` is refused. A Firecracker launcher serves the workload CA alone
+as the guest's Workload API bundle for the `agentplane` trust domain, so the guest's listener refuses
+that leaf too; the guest Runtime receives no cluster bundle. Runtime admits only the
+Environments proxy SVID for control calls and the narrow Controller SVID for passive observation;
+the retired Gateway SVID is refused even when signed by the workload CA. The Environments proxy's `environment_service.runtime_proxy.runner_security` and the
+egress sidecar verify server SVIDs against the workload CA too, so the proxy refuses a
+`cluster-internal-ca` leaf naming a runner's URI at that runner's address.
+Pods use projected credential files; KubeVirt guests use a mounted Secret filesystem. Firecracker
+launchers stream the same material through the host-initiated vsock Workload API to the root guest
+agent, which serves Runtime through its restricted Unix socket. Runtime retains pinned credential
+snapshots shared by its control server and History client until joined shutdown. Both ends verify
+the peer with go-spiffe against their current roots and authorize exactly the expected SPIFFE ID
+and EKU. Replaced files and streamed updates provide credentials for subsequent TLS handshakes. Every control call
+and observation snapshot rechecks the peer leaf's validity period. Established gRPC connections close
+when either selected leaf expires, so a persistent channel reconnects with rotated credentials. A
+connection keeps the roots it was verified with until it closes. Workload deletion or replacement is
+checked on continuing observation.
 
-A VM Sandbox's runner reaches the control listener from its `virt-launcher` Pod's egress relay,
-through the egress proxy ([Path through the egress proxy](#path-through-the-egress-proxy)), so its
-token is that Pod's.
-
-Names, IPs, claimed Session IDs and anything in `Hello` are not identity. The connection is bound
-to the Sandbox UID and Pod UID that resolution returned. A Sandbox being deleted is still
-accepted, because the runner must stay reachable while it seals its Sessions; a deleted Pod fails
-TokenReview.
-
-**Revocation.** Every RPC is authenticated when it opens. With each liveness write (every 15 s) the
-owning replica resolves the connection's Pod and Sandbox again, and ends the connection's streams
-when its Pod is deleted or replaced or its Sandbox is replaced by another of its name. As a backstop for a
-missed watch event, it ends every `Connect` stream after one hour; the runner reconnects and
-authenticates again.
-
-**Trust boundary.** The token proves the Pod, not the runner process. The harness and every
-process it launches share the runner's container and state volume, so a process inside the Sandbox
-can open a competing control connection. That gains nothing it does not already have: it can
-already rewrite the runner's journal on the shared volume or kill the runner. The control stream
-therefore authenticates the Sandbox incarnation and claims no process isolation. Distinguishing
-the runner from agent processes needs a resource boundary inside the Sandbox, such as a VM guest
-that keeps the runner outside the agent's reach.
-
-## Connection ownership and fencing
-
-The replica holding a Sandbox's connection records it in Kubernetes, in the Sandbox's namespace and
-owned by the `Sandbox`, so deleting it removes them:
-
-- a `coordination.k8s.io/v1` Lease `<sandbox>-runner`: `holderIdentity` is the replica's Pod name,
-  `leaseTransitions` the connection epoch (one more for every accepted connection), `renewTime` the
-  last frame received (written at most every 15 s), `leaseDurationSeconds` 30, and annotations
-  `agentplane.allegedly.works/pod-uid` and `agentplane.allegedly.works/runner-boot-id` the Pod the
-  connection authenticated as and the boot ID from `Hello`;
-- a headless, selector-less Service `<sandbox>-control` on the Runner Gateway's gRPC port, and its
-  EndpointSlice `<sandbox>-control`, naming the holder's Pod IP and annotated
-  `agentplane.allegedly.works/connection-epoch`.
-
-Existing connection Leases and EndpointSlices must belong to the exact Sandbox API, kind, name and
-UID, with no other owners, and must not be deleting. Foreign records, including records of a deleted
-Sandbox whose name was reused, block connection acceptance until they are removed.
-
-Accepting a connection updates the Lease with the `resourceVersion` it read (creating it if absent),
-re-reading and retrying on a conflict; then writes the EndpointSlice unless it already names a newer
-epoch; then sends `Welcome` with the new epoch. The previous owner, if it still holds a stream, finds
-another holder or a newer epoch at its next renewal and ends the stream with `ABORTED`. A runner
-keeps at most one `Connect` stream: it cancels the old one before opening a new one, and acts only
-on frames from the connection that received its latest `Welcome`.
-
-Every replica keeps a watch cache of these Leases. The holder's check that no newer connection
-superseded its own comes from it, never from the API server per request. Nothing reads the
-EndpointSlice as proof of ownership.
-
-Stale sends are harmless rather than impossible. A replica that has not yet noticed it was
-superseded can write to a dead stream, and a command that reaches the runner twice is deduplicated
-by `command_id`. The epoch decides which replica sends new deliveries and which connection's
-heartbeats count; it is not a Session, Event or command identity, and a new epoch neither starts a
-harness nor proves that anything failed.
-
-## Per-operation command RPCs
-
-Session Dispatcher durably records the caller's intent, then calls the matching Runner method through
-the Sandbox's control Service. The Runner journals each admission with the original command ID and
-payload before replying. A repeated operation with the same ID and payload returns the original
-`CommandAdmitted` entry; reuse of an ID for another operation or payload is rejected. Dispatcher
-tracks delivery status, while History exposes the Runner's journal after it is pushed.
+The certificate authenticates the Sandbox workload, not every process within it. Code able to read
+the runner's private key can act as that workload. No runner certificate authenticates as the
+Runtime proxy, and certificates do not replace command authorization or journal deduplication.
 
 ## Heartbeat and liveness
 
-The runner sends `RunnerHeartbeat` and the gateway sends `Heartbeat` on `Connect` every 10 s. Either
-side ends the stream after 30 s without any frame from the peer. A runner reconnects with exponential
-backoff and jitter, from 0.5 s up to 30 s, and
-retries indefinitely. A live connection is not readiness to act: it says nothing about harness
-state, an active turn or whether a command was carried out, and losing the connection proves none of
-those either.
+`WatchState` publishes a snapshot on a fact change and every 10 seconds while idle. The Controller and Environments proxy end their separate observations after 30 seconds without a
+snapshot. Proxy observation also ends on transport failure or identity/ownership loss. Healthy observations have no age limit. It supervises a new observation while the
+workload remains current. A live observation establishes control connectivity, not harness readiness,
+command admission or native execution. Losing it does not establish that admitted work failed.
 
 ## Path through the egress proxy
 
-The KubeVirt experiment's runner, which has no platform routes, dials both listeners through the
-egress proxy with a placeholder bearer. The `runner-control` and `runner-ingress` egress policies
-admit each host and substitute the Pod's projected token for its audience.
+```mermaid
+flowchart LR
+    SECRET[(runner credential Secret)]
+    subgraph POD[Sandbox Pod]
+        RUNTIME[Environment Runtime]
+        SIDECAR[egress-sidecar]
+        WORKLOAD[workload and executor<br/>no Secret mount]
+    end
+    PROXY[egress proxy forward listener :8888]
+    DEST[policy-approved external destination]
+    PLATFORM[first-party service TLS listener]
+    SECRET -->|same projected files| RUNTIME
+    SECRET -->|same projected files| SIDECAR
+    SIDECAR -->|TLS ClientAuth SVID| PROXY
+    RUNTIME -.->|History TLS over CONNECT| PROXY
+    PROXY -->|policy and credential substitution| DEST
+    PROXY -.->|opaque TLS tunnel| PLATFORM
+```
 
-A gRPC client behind an HTTP proxy opens a `CONNECT` tunnel, and the egress proxy intercepts the
-tunnel to read and substitute metadata. It reads the plaintext HTTP/2 the control listener and the ingress
-speak inside that tunnel, and decides a gRPC request from its headers, so the stream's messages pass
-through as they are written rather than after the stream closes. Long streams also cross proxy
-replica drains, which end them; the runner reconnects like after any other `UNAVAILABLE`.
+Runner control stays on the Environments proxy's direct mTLS connection; its private key and control calls do
+not pass through HTTP interception. Separately, the egress sidecar relays runner HTTP(S) traffic to
+the central proxy. With TLS transport and SPIFFE authentication selected, the sidecar presents the
+same per-incarnation Runner certificate to the proxy's TLS-enabled forward listener under
+the Sandbox's WorkloadCredential URI. Kubernetes API access uses a policy-granted ServiceAccount
+credential that the proxy realizes by impersonation; first-party services verify the SVID themselves through
+opaque tunnels. The Certificate carries server auth for Runtime control and client auth for this hop.
+
+For the standard runner Pod, the controller mounts one projected Secret, the cluster trust bundle
+(`ca.crt`) and the workload CA (`workload-ca.crt`) into the Environment Runtime and egress sidecar; workload and executor containers do not mount it.
+Custom runtime-only templates remain supported and receive the projection only in Runtime. For KubeVirt, the guest Runtime reads the same
+Secret from its existing root-only virtiofs mount and each bundle from its own virtiofs mount, while the launcher relay gets a projection of that
+Secret into its own sidecar mount. For Firecracker, the launcher and relay receive the projection;
+the guest Runtime receives the streamed Workload API source, and workload programs cannot read
+either the host projection or the root-only guest socket.
+Kyverno checks the VM's accepted-credential annotations against the current VMI UID and credential
+label before injection. It reads the VM and VMI, not the Sandbox record or Secret. A missing accepted credential
+fails mutation, so KubeVirt retries after the binding is recorded instead of admitting a Pod with
+a placeholder Secret name. The sidecar verifies the proxy's fixed SPIFFE identity; the proxy
+checks the Runner client identity against current Sandbox/incarnation state.
+
+The sidecar's `proxy` contains an address and a tagged `transport`. TLS owns the CA bundle;
+its `auth` variant owns the Runner certificate/key pair. The proxy's configured authentication
+policy admits only SPIFFE. A TLS failure ends the request, and files reload on rotation.
+
+The Rules RPC shares that policy and serving TLS material on the native gRPC port 8081. The
+workload dials its shared local platform gRPC listener on port 3130. The sidecar opens destination TLS through opaque
+central CONNECT for Rules, Notification, Dispatcher, Action
+and LLM routes; each service verifies the actual peer itself. Runtime dials History with its own
+certificate. Callers without Sandbox certificates require a separate authentication design.
+
+## Environments receiver
+
+The `environment_service.runtime_proxy` setting enables the Runtime proxy and Executor services on
+`environments:8082`. Every replica owns its routing cache and
+callable Runtime watches independently of leadership, while the Controller's incarnation-binding
+facts watch stays leader-only. This receiver presents the dedicated `runtime-proxy` SVID to Runtime;
+callers verify the existing Sandbox Controller server SVID and receive only their exact per-method
+service grants. It admits no bearer, workload Identity or delegated proxy calls, and requires no
+proxy audience. Environments handles diagnostics, inventory, native delivery, lifecycle and Executor.
+Dispatcher calls go to `sessions:8080`.
+Enable receiver configuration only after its accepting image is pinned and running. See the
+[receiver contract](../environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
+
+## EnvironmentService diagnostics
+
+`GetRuntimeDiagnostics` gives the App service peer a live snapshot with Environment UID,
+workload incarnation, boot ID and observation time. Environments uses its private fenced Runtime
+transport and checks the live Sandbox incarnation before and after reading. Offline state returns
+an unavailable error and never triggers wake. The [Environments contract](../environments/SPEC.md#live-runtime-diagnostics)
+defines its authorization and freshness. The App uses this RPC for on-demand Runtime diagnostics.
+Session running marks and the archive guard read Dispatcher activity.

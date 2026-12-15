@@ -1,0 +1,63 @@
+source_matches:
+  - match: |
+      function _extends() {
+        STMT_LIST;
+      }
+      var tabsReact = toESM(requireReact());
+      function composeEventHandlers(n, e, { checkForDefaultPrevented: t = !0 } = {}) {
+        return function (event) {
+          if ((n?.(event), t === !1 || !event.defaultPrevented)) return e?.(event);
+        };
+      }
+    bindings: [tabsReact]
+
+  - match: |
+      function composeEventHandlers(scopeName, ourEventHandler, { checkForDefaultPrevented: defaultContexts = !0 } = {}) {
+        return function (event) {
+          if ((scopeName?.(event), defaultContexts === !1 || !event.defaultPrevented)) return ourEventHandler?.(event);
+        };
+      }
+      var contextReact = toESM(requireReact());
+      function reactContextCreateContextScope(scopeName, ourEventHandler = []) {
+        let defaultContexts = [];
+        STMT_LIST;
+      }
+    bindings: [contextReact]
+
+  - match: |
+      function reactContextComposeContextScopes(...scopes) {
+        let baseScope = scopes[0];
+        STMT_LIST;
+      }
+      var rovingFocusReact = toESM(requireReact());
+      var collectionReact = toESM(requireReact());
+    bindings: [rovingFocusReact]
+
+  - match: |
+      function reactContextComposeContextScopes(...ref) {
+        let baseScope = ref[0];
+        STMT_LIST;
+      }
+      var rovingFocusReact = toESM(requireReact());
+      var collectionReact = toESM(requireReact());
+      var composeRefsReact = toESM(requireReact());
+      function setRef(ref, baseScope) {
+        typeof ref == "function" ? ref(baseScope) : ref != null && (ref.current = baseScope);
+      }
+    bindings: [collectionReact]
+
+  - match: |
+      var collectionReact = toESM(requireReact());
+      var composeRefsReact = toESM(requireReact());
+      function setRef(ref, value) {
+        typeof ref == "function" ? ref(value) : ref != null && (ref.current = value);
+      }
+    bindings: [composeRefsReact]
+
+  - match: |
+      function reactComposeRefsUseComposedRefs(...refs) {
+        return (0, composeRefsReact.useCallback)(composeRefs(...refs), refs);
+      }
+      var radixTabsSlotReact = toESM(requireReact());
+      var Slot = EXPR;
+    bindings: [radixTabsSlotReact]

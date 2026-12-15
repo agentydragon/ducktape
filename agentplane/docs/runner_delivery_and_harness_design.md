@@ -1,256 +1,87 @@
 # Runner delivery boundaries and harness identity
 
-Status: **approved direction, implementation planning; harness lifecycle deployed and accepted.** This note records current code paths, approved direction, alternatives
-and remaining questions. The operator approved gRPC for internal APIs, a generated HTTP/JSON facade,
-and an ergonomic CLI, adopted incrementally by service and interface. The selected HTTP/JSON
-facade is gRPC-Gateway. Harness lifecycle ownership is approved below (operator, 2026-10-17); its
-implementation and rollout acceptance are complete. The separate lifecycle rollout was
-authorized by the operator; this note does not otherwise authorize runtime/API cutover or
-otherwise authorize changes to behavior, schemas, database ownership, identity mappings or caller
-permissions. Keep the existing security
-checks and durable queue until a replacement contract is reviewed.
-
-The current runner contracts remain in [Session layering](thread_layering.md), the
-[Dispatcher README](../runner_gateway/dispatcher/README.md), the
-[Runner Gateway README](../runner_gateway/README.md), and the
-[scripted harness capability index](../native/README.md#behavioral-coverage).
+The operator selected Session UUIDs as the public command address on 2026-11-03.
+The Dispatcher resolves placement and records the exact Environment UID for native execution.
+The [Session address inventory](../plans/session_environment_model.md#session-address-inventory)
+tracks remaining caller migrations. The [Runtime lifecycle](#runtime-lifecycle) and
+[API transport](#api-transports-and-agent-workflows) decisions are approved. The harness store
+and native-identity alternatives below remain proposals.
 
 ## Current delivery and inventory facts
 
-The app and Notification service send Session openings and commands to the Session Dispatcher. It
-records openings and commands in its own PostgreSQL database, groups delivery by Sandbox UID, and
-uses per-Sandbox Kubernetes Leases plus database generations to fence replica ownership. It watches
-Sandbox readiness and incarnation changes, then calls the Runner service through the Sandbox's
-control Service and the Runner Gateway's proxy. It has no History Service client: routing and queue
-recovery use the requested Sandbox, Kubernetes state, and runner control RPCs. See
-[`delivery.go`](../runner_gateway/dispatcher/delivery.go),
-[`runner_client.go`](../runner_gateway/dispatcher/runner_client.go), and
-[`store.go`](../runner_gateway/dispatcher/store.go).
+- **Dispatcher** serves Sessions at `sessions:8080`. It owns logical Session reservation, the
+  PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
+  A durable queue receipt proves Dispatcher acceptance. Hosted commands reach HarnessHost through
+  Environments; central commands reach the sampler. See the [Dispatcher README](../session_dispatcher/README.md).
+- **Environments** serves the Runtime proxy at `environments:8082`. An exact Sessions service SVID
+  authorizes hosted Session mutations. Every proxy replica observes Runtime independently and
+  forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
+  admission and journals commands. The [proxy specification](../environments/runtimeproxy/SPEC.md)
+  owns connection, identity and deletion behavior.
+- **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
+  History's acknowledgement of each sealed cursor. Dispatcher delivery and routing have no direct
+  History dependency. Notification uses the committed journal to reconcile notice admission and
+  message confirmation. See [History](../history_service/README.md) and
+  [Notifications](../notification_service/README.md).
 
-The Gateway connection role owns the runner's long-lived control connection and routes calls to the replica holding
-that connection. The unified Go process also owns the Dispatcher queue through its separate delivery role. It does
-not read the retired `sandbox_commands` Session table. The separate Gateway database resource is absent
-from current manifests. The runner journals
-admitted commands on its state volume. The History Service
-receives runner journals and serves retained events and folded Thread views, but these are separate
-service boundaries rather than a Dispatcher dependency:
-
-- **Dispatcher has no direct History dependency to remove.** Its current routing, queue recovery,
-  admission and delivery result paths use the requested Sandbox, Kubernetes state, leases and Runner
-  RPCs. No Dispatcher History client or call exists in the audited implementation.
-- **The app uses History for retained Thread data.** `EventLogStore` reads archived events and
-  observations and validates the History Service's committed prefix; summaries come from the History
-  fold. Opening a Thread does not wait for History to observe the Session because the runner pushes
-  its journal asynchronously. Sending input uses Dispatcher; the runner owns native readiness.
-  Live `GetStatus` supplies Sandbox diagnostics and archive safety without waking a Sandbox.
-- **Notifications uses History to reconcile command outcomes.** It reads the Session journal's
-  committed watermark and entries to checkpoint receipts and confirm whether a command reached the
-  runner journal. This is an outcome dependency of Notification, not Dispatcher routing. A
-  Dispatcher admission or queued receipt does not prove that the runner admitted a command or that a
-  harness consumed it. Notice delivery
-  without reading conversation history is a separate decision.
-- **Runner ingress acknowledgements connect Runner to History.** Runner pushes each Session journal
-  to the History ingress and persists the acknowledged cursor and seal state on its own state volume.
-  During Quiesce, the Runner first drains admissions and seals the journals; its reported stage remains
-  `FLUSHING` until ingress acknowledges the exact sealed cursor, then becomes `QUIESCED`. This
-  Runner-to-ingress contract is not mediated by Dispatcher and does not make Dispatcher depend on
-  History.
-
-There are two different Session inventories:
-
-- Runner `ListSessions` asks the current runner's `SessionStore` for records it has retained and
-  reports its retained records and current harness, setup, launch and activity state. The current
-  production callers are the app and Notification, through the per-Sandbox proxy with expected
-  Sandbox UID and owner. Dispatcher does not call the list RPC: an identical `OpenSession` retry
-  returns the runner's existing attachment and a conflicting spec or setup returns `ALREADY_EXISTS`. Runner test drivers use the read for lifecycle assertions.
-- History `FindSessions` and summaries describe Sessions whose Events were retained and folded. They
-  can include deleted Sandboxes, do not carry Sandbox UID, and can lag the runner. They are useful
-  for retained history and display, but cannot answer whether a harness is running now or whether a
-  Session is present in the current runner incarnation. See the
-  [History README](../history_service/README.md).
-
-| Consumer                                                | Fact it needs                                                                                            | Present authority and disposition to review                                                                                                                                                                           |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App Thread table, Sandbox filter/search and Thread view | Retained Thread identity, Sandbox association and folded display state, including after Sandbox deletion | History `FindSessions`/summaries through `ThreadStore` and `Summaries`; keep as retained inventory. `ContentStore` uses summary scope for retained evidence, not live presence.                                       |
-| App archive safety                                      | Whether this Session has unfinished work in the current ready runner                                     | `api.py` reads `Runner.GetStatus` and checks the Session's `busy` flag. An idle process does not block archive; a Pod whose runner cannot be checked does.                                                            |
-| Notification subscription                               | Session membership in the requested UID/owner Sandbox at subscription time                               | `Service.subscribe` validates namespace, UID and owner, then calls live `ListSessions`; preserve an equivalent preflight or explicitly revise offline subscription semantics. This read alone is not send permission. |
-| Notification outcome reconciliation                     | Durable command journal watermark and entries                                                            | History `ReadSessionEvents` is evidence of runner admission/confirmation after an attempt, not destination inventory; its separate outcome design remains open.                                                       |
-
-The app's History reads are appropriate for retained views. No History inventory read can stand in for
-current live decisions. A narrower runner state or membership API could replace broad
-`ListSessions` only after each caller's required fields, identity fence and unavailable-runner behavior
-are preserved. The current app and Notification callers still require the live read.
+Dispatcher Session records own membership and placement, including after Environment deletion.
+App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and
+can lag the live owner. Dispatcher publishes activity from the Runtime and sampler watches, with
+unknown states when observations go stale. The UI checks that activity before archive; the Environment
+diagnostics describe the current Runtime. See [Session activity](../session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
+and the [App contract](../app/README.md).
 
 ## Destination checks and authority
 
-Notification subscription creation currently checks distinct things. It authenticates the caller,
-verifies that the destination namespace is configured, reads the current Sandbox from Kubernetes,
-checks the requested UID and owner ServiceAccount, then calls live `ListSessions` to check Session
-membership. Separately, it checks source access through the Action Service or GitHub client before
-storing the subscription. These are subscription/source checks; they do not by themselves define a
-separate per-message send grant. See
-[`notification_service/api/notifications.go`](../notification_service/api/notifications.go).
+[Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#method-scope) checks direct and
+delegated callers against the authoritative Session. Runtime mutation uses the Sessions actor and
+the stored placement fence under the [proxy contract](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+[Wake policy](../environments/lifecycle/SPEC.md#authority) separately governs automatic wake and
+explicit resume. Notification subscription checks the recorded Session Identity and authorization
+for the subscribed source. Incoming inbox messages and Session commands have their own permissions.
 
-When a notification is delivered, the service submits a command to Dispatcher. Dispatcher checks
-its caller account, resolves the Sandbox and stores its UID with the opening or command; its worker
-checks that the watched Sandbox still has that UID and that it owns the Sandbox's delivery Lease
-before continuing. The Go `ProxyRunner` sends the Sandbox name and UID to the proxy with
-expected-identity metadata. The proxy authenticates its caller and requires exact Sandbox UID and
-owner metadata, then resolves and checks the live Sandbox and ready Pod.
-The control Service routes by the holder of that UID. This is a sequence of checks across separate
-requests, so the reviewed contract should say where identity is bound and where it is revalidated,
-including replacement between the Dispatcher check and proxy resolution. See
-[`proxy.go`](../runner_gateway/gateway/proxy.go),
-[`sandboxes.go`](../runner_gateway/gateway/sandboxes.go) with the UID fence in
-[`reader.go`](../sandboxes/sandboxreader/reader.go), and
-[`runner_client.go`](../runner_gateway/dispatcher/runner_client.go).
+On 2026-10-15 the operator approved a public `(Sandbox UID, Session ID)` address and limited
+service delegation to the App and Notification paths, with separate wake authorization. The
+Session UUID decision superseded the public destination tuple. The retained exact placement still
+fences wake and execution. The current grants and delegated identity checks are in the
+[Dispatcher specification](../session_dispatcher/dispatcher/SPEC.md#caller-proof).
 
-The current path has different authority at each step:
+The early design compared three allocations of authorization checks:
 
-| Boundary                             | Current check                                                                                                                                                                                                                       | Gap the decision must close                                                                                                                                                                                                            |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Notification subscription and worker | Caller/source access; configured namespace; live Sandbox UID and owner; live membership at creation. The worker rechecks UID and owner before sending.                                                                              | A source-read subscription is not a durable grant to send or wake after owner/grant revocation. Its Dispatcher request carries the Sandbox name and Session ID, not the stored UID.                                                    |
-| App command and diagnostics          | The app resolves a retained Thread from History; live diagnostic reads carry expected UID and owner.                                                                                                                                | Retained association and a live preflight do not authorize a future command after replacement or revocation. App and Notification need the same reviewed send contract.                                                                |
-| Dispatcher admission and wake        | Authenticated service-account allowlist; a separate wake-caller allowlist. It resolves the requested name in its watch, persists that UID with queued work, compares UID before delivery, and UID-guards the Kubernetes wake patch. | The caller does not supply the expected UID. Current admission can bind a same-name replacement. V0 delegates user checks to App/Notification; generalized per-destination grants and queued-work revocation need a separate decision. |
-| Gateway proxy and runner             | Proxy authenticates an allowed service account and routes to the connection holder. UID and owner headers are required; the proxy checks the exact Sandbox and ready Pod. Runner rejects an unknown Session.                        | The Go Dispatcher carries the watched UID into proxy calls, rejecting a same-name replacement. Proxy's broad caller list is not a per-destination send grant; runner membership cannot be checked while offline.                       |
+1. Sender preflight followed by full policy checks at execution boundaries. This gives early
+   errors and preserves source-specific knowledge. It duplicates reads and needs the same exact
+   target across admission and execution to close races.
+2. One admission authority for placement, Session membership and send policy, leaving
+   subscription and source authorization with the source service. This needs trustworthy caller
+   proof and a consistent decision when an Environment is unavailable.
+3. Advisory preflight for user feedback and authoritative checks at admission and execution.
+   A successful preflight does not authorize a later command.
 
-Current app resume and live inventory both call the Runner through the identity-fenced per-Sandbox
-proxy. The Gateway Session wrappers, registry and separate database are retired.
-
-**Approved public destination (operator, 2026-10-15):** every submission names the exact
-`(Sandbox UID, Agentplane Session ID)`. Store, native-ID and process routing are runner-private;
-the caller does not choose a store. Queue and retry that full address, locate the exact Sandbox,
-and let queued delivery wake only that target. Once the runner is reachable, it is authoritative
-for whether that Session exists; an unknown target is a terminal delivery failure, not a reason to
-search other Sandboxes, create a Session, or substitute a same-name replacement. This lets offline
-delivery rely on the caller's destination tuple rather
-than a central Session-to-Sandbox placement registry. The Kubernetes UID-to-live-connection or
-workload routing function remains separate from any session placement registry.
-
-Wake-on-send has a durable acceptance requirement: before reporting a request as queued or initiating
-wake, persist its complete destination tuple, command ID and payload. That record must survive caller
-disconnect, Dispatcher process restart and the full Sandbox image-pull/boot delay. Dispatcher queue
-acceptance is a different outcome from Runner admission; name each stage explicitly, and do not
-present the queued receipt as proof that the runner admitted or the harness consumed the command.
-
-The API representation and resolver remain open: decide whether the request carries a Kubernetes
-namespace/name locator alongside UID or resolves by UID. Do not claim live Session membership can
-be verified while the runner is unavailable. Authenticate
-and authorize the sender before waking; preserve the UID identity fence, command idempotency and
-outcome semantics. Direct admission, if selected, remains online-only and never wakes; only the
-queued mode owns wake-to-deliver.
-
-Review these alternatives without preselecting centralization:
-
-1. Keep caller-side preflight checks at subscription time and make every execution boundary enforce
-   its own complete destination and send policy. This gives early errors and preserves source-specific
-   knowledge, but duplicates reads and can leave a time-of-check/time-of-use gap unless the immutable
-   Sandbox identity is carried through admission.
-2. Make one Dispatcher or Gateway admission boundary authoritative for destination namespace, UID,
-   owner and Session membership, while the source service retains subscription/source authorization.
-   This can give each send path one consistent fence, but the boundary must receive a trustworthy
-   caller and, for generalized senders, a destination grant rather than only the Notification
-   service's broad identity. It also
-   needs an explicit answer for session membership when the Sandbox is suspended and the runner is
-   unavailable.
-3. Keep an early sender preflight for user-facing feedback and repeat only the security-critical
-   checks at one authoritative command boundary. If this is selected, name which checks are advisory
-   and which deny execution; do not silently treat duplicate checks as equivalent authority.
-
-**Reviewable candidate:** use sender preflight for source access, readable errors and early
-membership where the runner is reachable; make Dispatcher bind the authenticated sender and exact
-Sandbox UID before accepting queued work; make the Gateway proxy enforce the same UID and owner
-against Kubernetes immediately before forwarding; let the runner decide current Session
-membership. The execution fence must receive the persisted expected UID, not a new name-only lookup.
-The admission and execution checks are separate: early feedback cannot replace the identity fence.
-
-**V0 sender decision (operator, 2026-10-15):** Dispatcher may trust only the App and Notification
-service identities to act for their users. App owns its user-facing access checks; Notification owns
-subscription and source checks. Dispatcher authenticates those named services and keeps wake authority
-separately allowlisted. This is service delegation, not a general per-user or agent send grant and not
-permission to infer a destination from its name. Even a trusted sender must supply the expected
-Sandbox UID, which is persisted and fenced at wake and execution. This trust rule does not define
-the effect of later user-grant revocation on already queued work; Dispatcher has no v0 per-user grant
-to recheck. Notification separately rechecks its source and destination during
-work. Do not admit direct agent callers under this exception.
-
-**TODO — generalized send authority:** design destination- and operation-scoped grants (for example,
-RBAC-backed permissions), delegation proof, revocation behavior for queued work, and revalidation
-before delayed wake or execution. This is open design.
-
-The candidate has distinct outcomes. A missing or changed UID or wrong owner denies before any wake
-and again before forwarding if changed later. A temporarily unavailable runner
-may leave an otherwise authorized queued command waiting; it cannot prove Session membership until
-the runner returns. An available runner's unknown Session is terminal for that command. A lost
-reply from direct runner admission is unknown: resolve or retry the same command ID against retained
-runner storage. Loss of that storage ends runner-owned state; History is not a reconstruction source.
-
-Two choices remain open. A namespace/name plus mandatory UID request can use the existing
-namespace-local Kubernetes read and control Service as a locator; a UID-only request needs an
-authoritative UID-to-object resolver that works during suspension and rejects ambiguous or stale
-matches. Either representation must persist enough information to re-resolve the _same_ object and
-must never promote name-only discovery to an execution address. If the runner alone selects a store,
-its durable Session-to-store mapping must survive restart and a retry must not pick a different
-store. The public address does not choose one versus several harnesses or stores per runner.
-
-The decision must separately state: source/subscription authorization; destination namespace, name, UID
-and owner validation; current Session membership; permission to send; and the execution-time fence.
-Cover replacement under the same name, owner or grant revocation, a vanished runner, suspended
-Sandboxes and delayed commands. A source-read subscription is not implicitly permission to wake a
-Sandbox or send to any Session. Do not remove existing checks before an approved replacement is
-implemented and its negative cases are covered.
+The [Session command authority plan](../plans/session_send_authority.md) tracks sender grants,
+revocation of queued work, authority after placement changes, and inbox permissions when the
+original Environment disappears. Any new placement locator or generation must preserve the
+exact execution fence across suspension and same-name replacement. A placement fence does not
+grant permission. Resume or retry of an uncertain command uses its original ID and payload under
+the [receipt contract](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
 
 ## Delivery service and persistence alternatives
 
-The Go Runner Gateway combines Dispatcher admission and delivery with runner connections and the
-control proxy in one process and Deployment. Dispatcher owns durable admission, ordering, retries,
-delivery status and guarded wake; the connection role owns the reverse stream and proxy. The stable
-`agentplane-session-dispatcher` and `agentplane-runner-gateway` Services retain their token audiences.
-One gRPC listener serves distinct authenticated Dispatcher, Runner proxy and runner `Connect`
-surfaces. App and Notification may submit to Dispatcher v0, with a narrower wake allowlist;
-`Quiesce` is controller-only, and runner `Connect` requires runner-audience and Pod/ServiceAccount
-proof. Tightening the proxy's other method permissions remains separate work.
+The operator selected mandatory queue-backed admission and Dispatcher PostgreSQL on 2026-11-02.
+The database-free and queue-off alternatives are closed. The open question is whether the
+queue-backed API should offer an explicit
+[immediate-or-fail send](../plans/task_dag.md#dispatcher_persistence_model_design--decide-on-an-immediate-or-fail-send).
 
-The Dispatcher PostgreSQL queue, per-Sandbox delivery Lease and database-generation fence remain
-separate from the connection Lease and EndpointSlice. A worker on replica A may deliver through
-`<sandbox>-control` to a runner connection held by replica B; co-location does not eliminate that
-routing or the queue. The service has no History client or separate Gateway registry/database.
-Runner journal ingress and Quiesce seal acknowledgements belong to History; app and Notification
-also read History independently. See the [Runner Gateway README](../runner_gateway/README.md) for
-current runtime and deployment ownership, including migration ordering and Flux image automation.
+The earlier direct-admission proposal was online-only and did not wake a suspended Sandbox. It
+would have put retry ownership on the caller until the Runtime journal admitted the command.
+The selected queue persists the Session, exact placement, command ID and payload before queued
+acceptance or automatic wake, and survives sender and Dispatcher restart. For an immediate-or-fail
+contract, decide the return point, ordering and cancellation, and how a lost response preserves
+unknown admission and same-ID reconciliation. Keep Runtime journal acceptance distinct from
+harness execution. Loss of Runtime storage ends that Runtime's native state. Retained History
+has a separate lifetime.
 
-For persistence, compare the current durable queue with direct runner admission:
-
-| Concern                                 | Dispatcher queue                                                                                                                                        | Direct admission RPC                                                                                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runner unavailable or Sandbox suspended | Persist the full destination tuple, command ID and payload before queued acceptance or wake; retain through caller/Dispatcher restart and Sandbox boot. | Requires an available runner. Reject if it is unavailable or suspended; do not wake it or wait for VM/image startup.                                              |
-| Lost response                           | Query/retry the same durable command ID and read Dispatcher state; runner admission can still be uncertain until reconciled.                            | A lost reply is unknown, not rejection. Retry the same command ID against the runner journal while that storage is retained.                                      |
-| Replica failure                         | Shared PostgreSQL rows, leases and generations recover queued/in-flight work.                                                                           | Caller retry or a new durable owner must survive the sender process and its failover. Runner-local journal only protects work after it is durably admitted there. |
-| Runner storage loss                     | Runner-owned state is terminally lost; the queue or History is not a promise to reconstruct it.                                                         | Runner-owned state is terminally lost; no queue/History reconstruction guarantee is implied. Retained History remains a separate store and may still exist.       |
-| Ordering and cancellation               | Queue defines per-Session order, stop behavior and delivery state.                                                                                      | The API must define ordering and cancellation without silently reintroducing a durable queue.                                                                     |
-| Offline acceptance                      | A durable queued receipt can be returned independently of a live harness; it is not Runner admission.                                                   | Reject unavailable targets; this mode provides no offline or wake-on-send acceptance.                                                                             |
-
-A direct RPC can reduce one durable service database only if its caller/retry contract handles lost
-responses, idempotency, duplicate opens, suspended/offline runners, concurrency and failover. Do not
-turn a timeout into a false rejection or an admission receipt into proof of harness execution. The
-runner's journal and History evidence have different retention and availability semantics. While a
-runner journal is retained, a retry with the same command ID must distinguish an unknown reply from
-a new command. Loss of the runner's own storage ends that runner state; neither Dispatcher nor History
-is required to recreate the runner journal, and this does not claim that separately retained History
-was also lost. Any direct-admission mode is online-only and never wakes a suspended Sandbox; queued
-delivery remains the mode that may retain work and wake-to-deliver. If assessing a useful deployment
-without CNPG, explicitly inventory which other stateful services can be omitted or given another
-persistence owner; runner-local persistence cannot accept work while the runner is absent. Removing
-Dispatcher PostgreSQL alone does not remove CNPG. Current manifests declare the shared-CNPG databases
-`app`, `sandbox_service`, `actions`, `egress`, `notifications` and `session_dispatcher`; the retired
-`sandbox_commands` database is not part of the current manifests. The Indexing service also has a
-separate PostgreSQL dependency. See the
-[service database inventory](../README.md#system-overview).
-
-The decision should recommend one of: retain the separate queue; change its boundary/placement while
-preserving its contract; or replace it with a specifically defined direct-admission contract. State
-who owns idempotency, durable acceptance, unknown outcomes, retry responsibility and wake behavior
-before authorizing any queue or database removal.
+The [service database inventory](system_overview.md#database-inventory) and
+[K3s test-tier proposal](#cnpg-free-k3s-integration-tier) cover independent database dependencies.
 
 ## API transports and agent workflows
 
@@ -285,20 +116,20 @@ waiting for completion, and subscribing to or cancelling GitHub PR notifications
 
 Each Claude Session runs its own supervised native process, with `CLAUDE_CONFIG_DIR` in the
 Session's state directory. Every Codex Session of a Runner is one thread of the Runner's one Codex
-app-server ([`codex_app_server.go`](../runner/codex_app_server.go)), whose `CODEX_HOME` is `<state_dir>/codex`.
+app-server ([`codexappserver/host.go`](../env/runtime/codexappserver/host.go)), whose `CODEX_HOME` is `<state_dir>/codex`.
 The app-server's command line and `CODEX_HOME` are process-wide. `thread/start` and `thread/resume`
 carry each Session's working directory, model, effort, developer instructions and a thread `config`
 map, whose `shell_environment_policy.set` gives a thread's tools its Session's notification
 destination. The Session record stores one Claude session ID or Codex thread ID, and a runner restart
 creates a new process and resumes the native conversation from that store. See
-[`session.go`](../runner/session.go), [`supervision/`](../runner/supervision/),
-[`store.go`](../runner/store.go), and the adapters ([Claude](../runner/claude/adapter.go),
-[Codex](../runner/codex/adapter.go)).
+[`session/`](../env/runtime/session), [`supervision/`](../env/runtime/supervision/),
+[`retained/`](../env/runtime/internal/retained), and the adapters ([Claude](../env/runtime/internal/harnesses/claude/adapter.go),
+[Codex](../env/runtime/internal/harnesses/codex/adapter.go)).
 
 The shared app-server starts when a Codex Session first needs a harness and stays up until the
 Runner stops or quiesces; it is not reaped when idle. Stopping is phased: every Session halts first
 (its active turn interrupted), each Claude process stops, then the app-server stops once. Its frames
-are assigned by thread ([`codex/router.go`](../runner/codex/router.go)): a response to the Session
+are assigned by thread ([`codex/router.go`](../env/runtime/internal/harnesses/codex/router.go)): a response to the Session
 whose request it answers, a frame naming a thread to that thread's Session or, for a sub-agent, its
 root's, and a frame naming none, like stderr, to every hosted Session. Thread creation is serialized,
 so a thread naming itself before its `thread/start` response belongs to the one Session creating it.
@@ -318,9 +149,9 @@ created before it fails to resume its thread.
 `HarnessStarted` records `resumed` and a PID, not a unique process-incarnation ID. PID is useful
 process-local diagnostic data, but may be reused and does not identify a spawn over time. The stored
 `native_session_id` survives process restart; it is a Claude session ID or Codex thread ID, not the
-Agentplane public Session ID. The public ID also keys the Runner directory, Dispatcher opening and
-History record. These are already separate identity roles even though the current address usually
-looks like Sandbox plus public Session ID.
+Agentplane public Session ID. The public ID also keys the Runner directory, Dispatcher Session record and
+History record. The Environment UID is internal placement evidence. Callers address the Session
+by its public ID.
 
 Keep three axes explicit in the design:
 
@@ -362,7 +193,7 @@ discoverable or read-only do not establish that one process can host multiple in
 interactive Sessions. Use the separate Codex and Claude characterization evidence before evaluating
 either alternative. These are design options, not implementation authorization.
 
-**Approved public address and process boundary (operator, 2026-10-15):** process
+**Earlier public address and process boundary (operator, 2026-10-15; address superseded above):** process
 allocation and routing are internal to the runner. Neither a PID nor a process incarnation belongs
 in a durable public address, and there is no public `create Session on process` operation or refusal.
 The public destination is `(Sandbox UID, Agentplane Session ID)`, with store/native/process mapping
@@ -373,23 +204,25 @@ arrange one Codex app-server process per store or the current Claude stream-json
 Session. Process instances may appear as diagnostics with hosted Sessions/status. At-most-one
 process per store and shared-store concurrent safety remain open.
 
-Current [`SessionSpec`](../proto/runner.proto) already selects Claude or Codex and has no store
-selector; the runner creates `CLAUDE_CONFIG_DIR` under the Session's runner-owned directory and
+Current [`SessionSpec`](../proto/session.proto) selects native Claude or Codex through
+`placement.environment_hosted.harness`, alongside its exact required environment. It still has no
+store selector; the runner creates `CLAUDE_CONFIG_DIR` under the Session's runner-owned directory and
 one `CODEX_HOME` for the Runner. No production in-repo caller currently chooses either directory. A private default-store
 policy remains a candidate; future store-management needs can be considered separately without
-putting a store ID in the current Session destination.
+putting a store ID in the current Session destination. Central sampler V1 has a separate placement
+with one required executor environment; it does not share the native harness store contract.
 
-The Sandbox UID must identify the exact incarnation; namespace/name may be a locator, but its wire
-syntax and UID resolver are open. A runner-owned store ID names one durable lineage and is never
+The Runtime proxy checks namespace, name and the exact Sandbox UID before it forwards a native
+call. A proposed runner-owned store ID names one durable lineage and is never
 recycled, even after retirement; it is not a path or process. A public Session ID names a logical
 Session, durably mapped to its selected private store and native Claude/Codex ID. Native IDs may
 collide across stores. Define authorization binding, unavailable/suspended lookup and store movement
 without promoting a same-name Sandbox replacement.
 
 **Recommended creation contract for review, not an approved ID-allocation decision:** keep
-client-chosen, globally unique public IDs for client-created root Sessions. The exact `(Sandbox UID,
-Session ID)` and creation spec are the idempotency key. A retry with the same address and spec
-returns the same opening; reuse of the public ID with another Sandbox or spec conflicts. The runner
+client-chosen, globally unique public IDs for client-created root Sessions. Dispatcher already uses
+Session ID for idempotency and checks that placement, spec and setup agree on a retry. The proposed
+private binding adds the following steps. The runner
 first durably reserves the public ID
 and its chosen private store binding, then asks the adapter to create a native Session,
 then durably records the harness-chosen native ID before reporting a completed opening. A queued
@@ -406,9 +239,9 @@ the possibly orphaned native data for reconciliation. A lost response after the 
 commit resolves by the same public ID. Claude's current adapter chooses a native ID before launch;
 that narrower path does not solve the harness-chosen-ID crash window in general. Specify the
 reservation/mapping format, native reconciliation proof, and failure status before implementation.
-Today [`Session.startHarness`](../runner/session.go) writes the native ID only after adapter handshake;
-[`CodexAdapter`](../runner/codex/adapter.go) starts a native thread during that handshake, and
-[`ClaudeAdapter`](../runner/claude/adapter.go) selects an ID before launch but also persists it afterward.
+Today [`Session.startHarness`](../env/runtime/session/native.go) writes the native ID only after adapter handshake;
+[`CodexAdapter`](../env/runtime/internal/harnesses/codex/adapter.go) starts a native thread during that handshake, and
+[`ClaudeAdapter`](../env/runtime/internal/harnesses/claude/adapter.go) selects an ID before launch but also persists it afterward.
 Persisting Claude's chosen ID before launch can narrow its case; Codex still needs a proven recovery
 path for an ID assigned by the harness.
 
@@ -418,7 +251,7 @@ The runner creates or reuses a store under its selected policy. Public store ope
 only if callers truly need to choose or manage stores; the ordinary API opens Sessions, sends input,
 interrupts an exact turn and changes model/effort unless a harness proves an option is necessarily
 shared. A process has only ephemeral start/health/hosted-Session status and runner-selected capacity; it is never the
-API target for opening a Session. The runner may restart or replace a process without
+API target for Session creation or control. The runner may restart or replace a process without
 changing the store or public Session address. A dormant Session keeps its mapping and data for
 runner-managed resume on input. Retiring a store stops new Sessions and requires an explicit policy
 for existing ones; deleting its authored native files is a separate, explicitly authorized data operation, never a
@@ -444,9 +277,9 @@ delivery. Loss of runner storage ends runner-owned state; retained History is no
 mapping reconstruction source. An unknown delivery response is handled by the same command ID,
 not by inventing another Session.
 
-## Runner-owned harness lifecycle
+## Runtime lifecycle
 
-**Approved direction (operator, 2026-10-17).** Callers address durable Sessions; the runner owns
+**Approved direction (operator, 2026-10-17).** Callers address durable Sessions; the Runtime owns
 harness startup, native conversation preparation, reconciliation and process replacement. Process
 allocation stays internal. This decision does not select process/store counts, shared-store write
 safety or the remaining native-ID creation contract above.
@@ -454,11 +287,11 @@ safety or the remaining native-ID creation contract above.
 ### Admission and execution
 
 Dispatcher durably queues the exact destination, command ID and payload before acknowledging queued
-acceptance or requesting authorized Sandbox wake. Runner validates membership and durably admits
+acceptance or requesting authorized Sandbox wake. The Runtime validates membership and durably admits
 input **before** starting or resuming its harness. Admission is not native readiness or confirmation
 that the harness consumed the input. An unknown Session is rejected, never implicitly created.
 
-Once admitted, work belongs to the runner despite caller disconnect. It ensures setup and native
+Once admitted, work belongs to the Runtime despite caller disconnect. It ensures setup and native
 conversation preparation, reconciles durable evidence, then delivers input. Concurrent inputs share
 one necessary startup attempt and preserve Session input order. Startup must not hold the admission
 lock across native I/O or prevent controls from being processed. Definitive startup failures become
@@ -472,9 +305,9 @@ effects. Same command ID/payload returns the original admission; conflicting reu
 - The Runner API has no `ResumeSession` or `StopRunnerSession` RPC, executable stop command
   variant, or corresponding Dispatcher/client surface; the removed wire field numbers and names are
   reserved. Add no process kill/restart RPC.
-- Keep `OpenSession` as an idempotent durable Session reservation with immutable creation
+- Keep `CreateSession` as an idempotent durable Session reservation with immutable creation
   configuration. Its acknowledgement does not prove a running harness or completed native creation;
-  repeated open confirms the reservation rather than acting as a resume command.
+  repeated creation confirms the reservation rather than acting as a resume command.
 - Keep the `SubmitInput` request and admission response shapes. Return durable admission without
   waiting for startup; later startup/delivery outcomes belong in the journal.
 - Keep `InterruptTurn` and its required target `turn_id`. For a new command, atomically check the
@@ -492,8 +325,8 @@ effects. Same command ID/payload returns the original admission; conflicting reu
 
 Keep the guarded turn interrupt control and distinct Sandbox suspend/resume controls. Sending to a
 dormant Session uses runner-managed readiness; existing Sandbox wake authorization still applies.
-The app's manual resume changes Sandbox lifecycle state through Kubernetes; retained native state
-recovery belongs to the Runner.
+The app calls the [Environment resume API](../environments/internal/service/SPEC.md#resume-and-ownership).
+The Runtime owns recovery of retained native state.
 
 ### Provisional introspection model and Sandbox page
 
@@ -517,60 +350,7 @@ not wake a Sandbox. Identify any retained snapshot as stale. Status fields and e
 provisional information model and may change; clients must not use them to authorize, route or
 coordinate lifecycle operations. The runner remains authoritative at execution boundaries.
 
-### Scope and acceptance
-
-V1 covers admission-before-startup, runner-managed readiness/reconciliation, exact-turn interruption,
-removal of explicit harness lifecycle controls, and Sandbox-page introspection. Validate both Claude
-and Codex for concurrent sends, startup failure, caller disconnect/retry, runner restart, ambiguous
-native outcomes, stale interrupts and turn-transition races. Prove context retention with a follow-up
-input after restart. Cover send/quiesce races and identity/wake denial boundaries. Review desktop and
-phone screenshots of Sandbox diagnostics and the updated Session controls. Archive checks unfinished
-Session work rather than harness process existence; an idle live Session can be archived without a
-shutdown button.
-
-**V2, deferred:** idle Claude process reclamation to reduce memory. Measure idle RAM and define safe
-eligibility and thresholds first. Reaping must not end active turns, pending commands, dependent
-children, background work or another hosted Session. Startup on send provides the recovery path;
-V1 does not implement automatic idle reaping or depend on it. Shared-process placement and store
-concurrency remain separate decisions.
-
 ### Rollout and rollback
-
-The implementation changes protocol and callers together; publish a staging image-promotion hold
-before merging it. Testing receives the release first. The held staging image families are the app,
-Gateway/Dispatcher, Notification and History services (including their migration images), `runner`,
-`runner-ducktape` and the runner VM. Testing acceptance must identify the exact tested tags rather
-than assuming every image shares a build SHA.
-
-1. Validate the release on fresh Claude and Codex Sessions in testing, including Pod and VM paths.
-   Test retained state created by the old runner as well as new state. Cover automatic startup on
-   input, context retention, startup failure, interruption, retry/reconnect and suspend/wake. Review
-   Sandbox diagnostics and the controls on desktop and phone.
-2. Inventory staging Sessions, pending Dispatches, historical receipts, journals/native histories,
-   workspace and state volumes. Settle outstanding old stop commands before removing their wire
-   variant; keep settled historical receipt readers. Hold Sandbox starts and automatic wake through
-   cutover so no old runner can execute work against the changing service stack. Preserve admitted work and
-   all person-authored data. Back up at a consistent boundary and verify restore in isolation before
-   any persistent-format migration; do not restore an old snapshot over post-cutover writes.
-3. Keep staging Sandbox starts disabled, quiesce any remaining runners with the old stack, and verify
-   no runner workloads remain. The operator suspended all four staging Sandboxes and agreed to hold
-   new starts (2026-10-17); recheck this condition immediately before cutover. Testing Sandboxes may
-   be deleted/recreated under the operator's authorization. Staging Sandbox CRs, UIDs and retained
-   PVCs must survive.
-4. With zero staging runner workloads and starts held, promote the exact tested service and template
-   tags together through GitOps and restore their Flux Image Automation markers in the same PR
-   (operator, 2026-10-17). Flux manages the pins once that promotion merges. Normal Deployment
-   rollouts are sufficient; no separate service stop or Flux suspension is needed (operator,
-   2026-10-17). Upgrade every template, including suspended-only and VM templates. Verify all new
-   service replicas, image revisions and migration gates, and wait for old service Pods to disappear
-   before allowing any Sandbox start. If runners reappear, stop promotion and quiesce them first;
-   updating a template alone does not upgrade a running Sandbox.
-5. Activate retained Sessions with the new runner and verify native continuation, reconciliation,
-   unchanged archived history and retained storage. Testing's follow-up model turns prove context
-   recall on both harnesses. Check exact-turn rejection and process/Session status. Keep the rollout
-   incomplete until behavior is observed, not just Flux or Deployment readiness. Record the actual
-   deployed revisions as Flux continues managing the pins. The human staging UI drive follows
-   lifecycle rollout; record operator-reported acceptance separately from automated coverage.
 
 **Lifecycle rollout accepted (2026-10-17 PDT).** Implementation #10950, promotion #10961
 and explicit Claude `bypassPermissions` #10965 are deployed. Flux Image Automation owns all service
@@ -618,7 +398,7 @@ does not settle those internal allocation questions; these tests do not authoriz
 ## Runner delivery acceptance without History
 
 A focused delivery integration target can omit the History Service while retaining PostgreSQL for
-the Session Dispatcher queue. The test owns a small real `RunnerIngress` endpoint implementing the
+the Session Dispatcher queue. The test owns a small real `SessionJournalIngress` endpoint implementing the
 runner's journal push and acknowledgement protocol, drives the Session Dispatcher API, and waits
 for the runner's journal receipt to arrive at that endpoint. Correlate the delivered command by
 Session ID and command ID; verify ingress cursor acknowledgements and that Quiesce reaches
@@ -639,8 +419,6 @@ that removing one Dispatcher database removes every database dependency.
 This is separate from the no-History delivery test above: a flow that still uses the PostgreSQL-backed
 Dispatcher queue is not part of a tier that omits PostgreSQL.
 
-Cover both Pod and VM runner paths, with test ingress where a tested flow needs it. VM coverage must
-boot a real supported VM fixture: the existing k3s suite does not install KubeVirt and therefore
-exercises only Pod Sandboxes, not VM execution. Keep the test-tier design and
-implementation are separate work, gated on the reviewed execution-persistence contract and
-the real VM fixture prerequisite.
+Cover Pod and VM runner paths with test ingress where needed. The K3s VM rendering uses KubeVirt
+under emulation and a Bazel-built guest. Select independently usable flows and record their
+remaining state owners under the [test-tier gate](../plans/task_dag.md#cnpg_free_k3s_integration_tier--add-a-narrow-database-independent-integration-tier).

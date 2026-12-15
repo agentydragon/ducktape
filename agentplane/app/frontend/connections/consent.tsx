@@ -13,9 +13,11 @@ import {
 } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
-import { displayableError } from "../client";
-import { serviceAccountKey } from "./models";
-import { TimeAgo } from "../time_ago";
+import { displayableError } from "../transport/client";
+import { required, timestampText } from "../transport/response_fields";
+import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
+import { GrantStatus } from "../../../mcp_edge/api/connection/connection_service_pb";
+import { TimeAgo } from "../ui/time_ago";
 import { decideConsent, previewConsent, type ConsentDecision, type ConsentPreview } from "./connection_service_client";
 
 function continueAuthorization(url: string): void {
@@ -32,7 +34,7 @@ export function ConnectionConsent({
 }): JSX.Element {
   const [preview, setPreview] = useState<ConsentPreview | null>(null);
   const [name, setName] = useState("");
-  const [account, setAccount] = useState("");
+  const [identityName, setIdentityName] = useState("");
   const [connectionId, setConnectionId] = useState("new");
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function ConnectionConsent({
       (value) => {
         if (!active) return;
         setPreview(value);
-        setName(value.enrollment.client_name ?? "");
+        setName(value.enrollment.clientName ?? "");
       },
       (failure: unknown) => {
         if (active) setError(displayableError(failure));
@@ -61,8 +63,9 @@ export function ConnectionConsent({
     setError(null);
     try {
       const result = await decideConsent(handle, decision);
-      setCompleted(result.verdict);
-      if (result.verdict === "allow" && result.redirect_url !== null) navigate(result.redirect_url);
+      const verdict = result.verdict === Verdict.ALLOW ? "allow" : "deny";
+      setCompleted(verdict);
+      if (verdict === "allow" && result.redirectUrl !== undefined) navigate(result.redirectUrl);
     } catch (failure) {
       setError(displayableError(failure));
     } finally {
@@ -83,8 +86,8 @@ export function ConnectionConsent({
     );
   }
 
-  const accounts = preview?.service_accounts ?? [];
-  const selectedAccount = accounts.find((candidate) => serviceAccountKey(candidate) === account);
+  const identities = preview?.identities ?? [];
+  const selectedIdentity = identities.find((candidate) => candidate.name === identityName);
   const existing = preview?.connections.find((connection) => connection.id === connectionId);
   return (
     <Paper withBorder p="lg" maw={760} w="100%" mx="auto">
@@ -106,13 +109,13 @@ export function ConnectionConsent({
             <Text>This client is requesting access to the Actions service.</Text>
             <Stack gap={4}>
               <Text fw={600}>Registered client (client-supplied name)</Text>
-              <Text style={{ overflowWrap: "anywhere" }}>{preview.enrollment.client_name ?? "Unnamed client"}</Text>
+              <Text style={{ overflowWrap: "anywhere" }}>{preview.enrollment.clientName ?? "Unnamed client"}</Text>
               <Text size="sm">Client ID</Text>
-              <Code style={{ overflowWrap: "anywhere" }}>{preview.enrollment.client_id}</Code>
+              <Code style={{ overflowWrap: "anywhere" }}>{preview.enrollment.clientId}</Code>
               <Text size="sm">Validated OAuth redirect</Text>
-              <Code style={{ overflowWrap: "anywhere" }}>{preview.enrollment.redirect_uri}</Code>
+              <Code style={{ overflowWrap: "anywhere" }}>{preview.enrollment.redirectUri}</Code>
               <Text size="xs" c="dimmed">
-                Expires <TimeAgo value={preview.enrollment.expires_at} />
+                Expires <TimeAgo value={required(timestampText(preview.enrollment.expiresAt), "enrollment expiry")} />
               </Text>
             </Stack>
             <NativeSelect
@@ -122,7 +125,7 @@ export function ConnectionConsent({
                 { value: "new", label: "Create a new Connection" },
                 ...preview.connections.map((connection) => ({
                   value: connection.id,
-                  label: `${connection.display_name} · ${connection.id}`,
+                  label: `${connection.displayName} · ${connection.id}`,
                 })),
               ]}
               value={connectionId}
@@ -144,24 +147,23 @@ export function ConnectionConsent({
               existing && (
                 <Alert
                   color="orange"
-                  title={`Replace authorization for ${existing.display_name}?`}
+                  title={`Replace authorization for ${existing.displayName}?`}
                   data-reconnect-review
                 >
                   <Stack gap="xs">
                     <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                      Connection {existing.id} · reviewed version {existing.version}
+                      Connection {existing.id} · reviewed version {existing.version.toString()}
                     </Text>
                     {existing.grants.map((grant) => (
                       <Text key={grant.id} size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Acts as {serviceAccountKey(grant.caller)} · {grant.status} · client {grant.client_id} · issuer{" "}
-                        {grant.issuer}
+                        Acts as {grant.identity?.name ?? legacyCaller(grant)} · {grantStatusLabel(grant.status)} ·
+                        client {grant.clientId} · issuer {grant.issuer}
                       </Text>
                     ))}
                     <Text size="sm">
-                      Fresh OAuth replaces this Connection’s authority with ServiceAccount {account || "(choose below)"}
-                      . Old grants are revoked when token exchange reserves the replacement, even if issuance then
-                      fails. Old tokens never switch ServiceAccount. History is preserved; already claimed work is not
-                      stopped.
+                      Fresh OAuth replaces this Connection’s authority with Identity {identityName || "(choose below)"}.
+                      Old grants are revoked when token exchange reserves the replacement, even if issuance then fails.
+                      History is preserved; already claimed work is not stopped.
                     </Text>
                     <Checkbox
                       label="I confirm replacing this Connection’s authority"
@@ -173,58 +175,58 @@ export function ConnectionConsent({
               )
             )}
             <NativeSelect
-              label="ServiceAccount"
-              name="service_account"
-              description="The labeled Kubernetes ServiceAccount this connection will act as."
+              label="Identity"
+              name="identity"
+              description="The live policy Identity this connection will act as."
               data={[
-                { value: "", label: "Choose a ServiceAccount" },
-                ...accounts.map((candidate) => ({
-                  value: serviceAccountKey(candidate),
-                  label: serviceAccountKey(candidate),
+                { value: "", label: "Choose an Identity" },
+                ...identities.map((candidate) => ({
+                  value: candidate.name,
+                  label: `${candidate.name} · UID ${candidate.uid}`,
                 })),
               ]}
-              value={account}
+              value={identityName}
               onChange={(event) => {
-                setAccount(event.currentTarget.value);
+                setIdentityName(event.currentTarget.value);
                 setConfirmed(false);
               }}
               required
             />
-            {accounts.length === 0 && (
-              <Text c="orange">No labeled caller ServiceAccounts exist. You can deny this request.</Text>
+            {identities.length === 0 && (
+              <Text c="orange">No live Identities exist in this policy namespace. You can deny this request.</Text>
             )}
             <Text size="sm">
-              Connections acting as the same ServiceAccount share its Action receipts. What it may do without an
-              operator is whatever PolicyBindings name it; everything else waits for human approval. Each submitted
-              Action records the specific client connection.
+              The selected Identity and its current UID are recorded as this Connection’s authority. What it may do
+              without an operator is whatever its PolicyBindings allow; everything else waits for human approval. Each
+              submitted Action records the specific client connection.
             </Text>
             <Group justify="flex-end">
               <Button
                 color="red"
                 variant="light"
                 disabled={submitting}
-                onClick={() => void decide({ verdict: "deny", expected_version: preview.enrollment.version })}
+                onClick={() => void decide({ verdict: "deny", expectedVersion: preview.enrollment.version })}
               >
                 Deny
               </Button>
               <Button
                 disabled={
-                  submitting || !selectedAccount || (connectionId === "new" ? !name.trim() : !existing || !confirmed)
+                  submitting || !selectedIdentity || (connectionId === "new" ? !name.trim() : !existing || !confirmed)
                 }
                 onClick={() => {
-                  if (!selectedAccount) return;
+                  if (!selectedIdentity) return;
                   void decide({
                     verdict: "allow",
-                    expected_version: preview.enrollment.version,
+                    expectedVersion: preview.enrollment.version,
                     connection: existing
                       ? {
                           kind: "reconnect",
-                          connection_id: existing.id,
-                          expected_version: existing.version,
-                          authority_change_confirmed: true,
+                          connectionId: existing.id,
+                          expectedVersion: existing.version,
+                          authorityChangeConfirmed: true,
                         }
-                      : { kind: "new", display_name: name.trim() },
-                    service_account: { namespace: selectedAccount.namespace, name: selectedAccount.name },
+                      : { kind: "new", displayName: name.trim() },
+                    identity: selectedIdentity,
                   });
                 }}
               >
@@ -236,4 +238,22 @@ export function ConnectionConsent({
       </Stack>
     </Paper>
   );
+}
+
+function legacyCaller(grant: { caller?: { namespace: string; name: string } }): string {
+  return grant.caller ? `${grant.caller.namespace}/${grant.caller.name} (historical)` : "legacy authority";
+}
+
+function grantStatusLabel(status: GrantStatus): string {
+  switch (status) {
+    case GrantStatus.PENDING:
+      return "pending";
+    case GrantStatus.ACTIVE:
+      return "active";
+    case GrantStatus.REVOKED:
+      return "revoked";
+    case GrantStatus.UNSPECIFIED:
+    default:
+      throw new Error(`Unknown grant status ${status}`);
+  }
 }

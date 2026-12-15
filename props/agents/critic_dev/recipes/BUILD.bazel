@@ -5,6 +5,7 @@ Bundled into critic-dev OCI images so agents can import or inspect them.
 
 load("//devinfra/python:defs.bzl", "py_library")
 load("//props:py_test.bzl", "py_test")
+load("//props/testing:exec_properties.bzl", "CONTAINER_E2E_EXEC_PROPERTIES")
 
 # An exported critic recipe consumed as a file by test_build_critic_e2e and the
 # critic-dev image; the _test.py suffix is part of that contract, not a py_test.
@@ -61,9 +62,7 @@ py_library(
     srcs = ["examples_and_scopes.py"],
     visibility = ["//props/agents/critic_dev:__subpackages__"],
     deps = [
-        "//props/core:ids",
         "//props/core:splits",
-        "//props/core/models:examples",
         "//props/db:database",
         "//props/db:examples",
     ],
@@ -77,18 +76,20 @@ py_test(
         "//props/agents/critic:image",
         "//props/agents/critic_dev/optimize:image",
     ],
+    exec_properties = CONTAINER_E2E_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agent_core/testing:responses",
         "//mcp_infra/testing:matchers",
         "//openai_utils:model",
+        "//openai_utils/testing:responses",
         "//props:conftest",
-        "//props/agents:conftest",
         "//props/agents/critic_dev/testing:mocks",
+        "//props/agents/testing:e2e_pytest_plugins",
         "//props/core:agent_types",
         "//props/db:models",
-        "//props/testing:constants",
+        "//props/testing:models",
+        "//props/testing/fixtures:runs",
         "//util/exec:models",
         "@pypi//pyhamcrest",
         "@pypi//pytest_bazel",
@@ -105,21 +106,18 @@ py_test(
         "//props/agents/critic_dev/optimize:image",
         "//props/agents/grader:image",
     ],
+    exec_properties = CONTAINER_E2E_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agent_core/testing:responses",
         "//mcp_infra/testing:matchers",
+        "//openai_utils/testing:responses",
         "//props:conftest",
-        "//props/agents:conftest",
         "//props/agents/critic_dev/testing:mocks",
         "//props/agents/critic_dev/testing:orchestration_fixtures",
-        "//props/agents/grader:tools",
         "//props/agents/grader/testing:mocks",
-        "//props/core:agent_types",
-        "//props/core:eval_api_models",
+        "//props/agents/testing:e2e_pytest_plugins",
         "//props/core:ids",
-        "//props/core/models:examples",
         "//props/db:models",
         "@pypi//pyhamcrest",
         "@pypi//pytest_bazel",

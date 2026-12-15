@@ -1,29 +1,33 @@
-import { Code, Group, Stack, Text } from "@mantine/core";
+import { Alert, Box, Code, Group, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
-import { serviceAccountKey } from "../connections/models";
-import { Disclosure, DisclosureBody } from "../disclosure";
-import { TimeAgo } from "../time_ago";
-import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../clamped_block";
-import { JsonBlock } from "../text_block";
-import { RawSwitch } from "../raw_switch";
-import type { ActionRequestView } from "./client";
-import {
-  renderActionCall,
-  renderActionLabel,
-  renderDetailsArguments,
-  type RenderedActionCall,
-} from "./rendering/index";
+import { serviceAccountKey } from "../connections/service_accounts";
+import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
+import { TimeAgo } from "../ui/time_ago";
+import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
+import { JsonBlock } from "../ui/text_block";
+import { RawSwitch } from "../ui/raw_switch";
+import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
+import { timestampText } from "../transport/response_fields";
+import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
+import { useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
 
-/** Who asked and when, on one summary line ("claude-ai · 2 minutes ago"), over the request's own
+/** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
  * verbose identifiers nobody reads at a glance: the UUID, the caller's namespace, and the later
  * timestamps. */
-function RequestAuditDetails({ request }: { request: ActionRequestView }): JSX.Element {
+function RequestAuditDetails({ request }: { request: ActionRequest }): JSX.Element {
+  const caller = actionCaller(request);
+  const callerSummary = actionCallerSummary(caller);
+  const callerDetails = actionCallerDetails(caller);
+  const createdAt = timestampText(request.createdAt);
+  const decidedAt = timestampText(request.decision?.decidedAt);
+  const startedAt = timestampText(request.execution?.startedAt);
+  const completedAt = timestampText(request.execution?.completedAt);
   return (
     <Disclosure
       summary={
         <Text component="span" size="xs" c="dimmed">
-          {request.caller.name} · <TimeAgo value={request.created_at} />
+          {callerSummary} · <TimeAgo value={createdAt ?? ""} />
         </Text>
       }
       keepMounted
@@ -34,27 +38,51 @@ function RequestAuditDetails({ request }: { request: ActionRequestView }): JSX.E
             Request <Code>{request.id}</Code>
           </Text>
           <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-            Requested by {serviceAccountKey(request.caller)}
+            Requested by {callerDetails}
           </Text>
-          {request.decision && (
+          {decidedAt && (
             <Text size="xs" c="dimmed">
-              Decided <TimeAgo value={request.decision.decided_at} />
+              Decided <TimeAgo value={decidedAt} />
             </Text>
           )}
-          {request.execution?.started_at && (
+          {startedAt && (
             <Text size="xs" c="dimmed">
-              Started <TimeAgo value={request.execution.started_at} />
+              Started <TimeAgo value={startedAt} />
             </Text>
           )}
-          {request.execution?.completed_at && (
+          {completedAt && (
             <Text size="xs" c="dimmed">
-              Completed <TimeAgo value={request.execution.completed_at} />
+              Completed <TimeAgo value={completedAt} />
             </Text>
           )}
         </Stack>
       </DisclosureBody>
     </Disclosure>
   );
+}
+
+function actionCallerSummary(caller: ActionCaller): string {
+  switch (caller.kind) {
+    case "service-account":
+      return caller.account.name;
+    case "identity":
+      return `Identity ${caller.identity.name}`;
+    case "unknown":
+      return "Unknown caller";
+  }
+}
+
+function actionCallerDetails(caller: ActionCaller): string {
+  switch (caller.kind) {
+    case "service-account":
+      return caller.uid === undefined
+        ? serviceAccountKey(caller.account)
+        : `${serviceAccountKey(caller.account)} · UID ${caller.uid}`;
+    case "identity":
+      return `Identity ${caller.identity.name} · UID ${caller.identity.uid}`;
+    case "unknown":
+      return "an unknown caller";
+  }
 }
 
 /** Everything describing the call itself -- which Action, who asked for it and in what words, and
@@ -75,7 +103,7 @@ export function ActionCall({
   combinedCall: providedCombinedCall,
   detailsOnly = false,
 }: {
-  request: ActionRequestView;
+  request: ActionRequest;
   /** The history summary already presents identity, intent, status and Raw controls. */
   detailsOnly?: boolean;
   status?: ReactNode;
@@ -87,19 +115,37 @@ export function ActionCall({
   /** Precomputed by history so it can hide a result already shown in this view. */
   combinedCall?: RenderedActionCall | null;
 }): JSX.Element {
-  const actionLabel = renderActionLabel(request.action, request.arguments);
-  const prettyArguments = renderDetailsArguments(request.action, request.arguments);
+  const rendering = useActionRendering();
+  const action = actionIdentity(request);
+  const args = actionArguments(request);
+  const actionLabel = rendering.renderActionLabel(action, args, request.id);
+  const principal = executionPrincipal(request);
+  const prettyArguments = rendering.renderDetailsArguments(
+    action,
+    args,
+    request.id,
+    request.state === ActionState.DECISION_PENDING
+  );
   const combinedCall =
-    providedCombinedCall === undefined ? renderActionCall(request.action, request.arguments) : providedCombinedCall;
-  const showCombinedCall = combinedCall !== undefined && combinedCall !== null && combinedCall.content != null;
+    providedCombinedCall === undefined
+      ? rendering.renderActionCall(action, args, undefined, request.id)
+      : providedCombinedCall;
+  const callContent =
+    !raw && combinedCall?.content != null ? (
+      combinedCall.content
+    ) : raw || prettyArguments === undefined ? (
+      <JsonBlock heading="Exact arguments" value={args} />
+    ) : (
+      prettyArguments
+    );
   return (
-    <Stack className="agentplane-action-operation-host" data-operation-density="detail" gap="sm">
+    <Stack className="agentplane-action-operation-host" data-operation-density="detail" gap="xs">
       <Stack gap={2}>
         {!detailsOnly && (
           <Group justify="space-between" align="flex-start" gap="xs">
             {actionLabel === undefined ? (
               <Text fw={600} ff="monospace" style={{ overflowWrap: "anywhere" }}>
-                {request.action.group} / {request.action.name}
+                {action.group} / {action.name}
               </Text>
             ) : (
               actionLabel
@@ -115,37 +161,45 @@ export function ActionCall({
             </Group>
           </Group>
         )}
-        {/* TODO: the caller's own framing renders verbatim as plain text; markdown rendering is a
-            possible later addition. */}
-        {!detailsOnly && <Text size="sm">{request.title}</Text>}
-        {request.description && (
-          <ClampedBlock maxHeightRem={TEXT_MAX_HEIGHT_REM} lines={lineCount(request.description)} label="Description">
-            <Text size="xs" c="dimmed">
-              {request.description}
+        {!detailsOnly && rendering.shouldRenderRequestTitle(action, args, request.title, actionLabel) && (
+          <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+            {request.title}
+          </Text>
+        )}
+        {request.description?.trim() && (
+          <Box style={{ "--ui-disclosure-gutter": "0px", "--ui-disclosure-body-spacing": "0px" }}>
+            <ClampedBlock maxHeightRem={TEXT_MAX_HEIGHT_REM} lines={lineCount(request.description)} label="Description">
+              <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                {request.description}
+              </Text>
+            </ClampedBlock>
+          </Box>
+        )}
+        {request.executionProfile && (
+          <Stack gap={2} data-testid="action-execution-profile">
+            <Text size="sm" fw={600}>
+              Execution profile · <Code>{request.executionProfile.id}</Code>
             </Text>
-          </ClampedBlock>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              {request.executionProfile.description}
+            </Text>
+            {principal && (
+              <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+                Selected principal · {principal.label}
+              </Text>
+            )}
+            {principal?.unavailableReason && (
+              <Alert color="red" p="xs" title="Principal could not be verified">
+                {principal.unavailableReason}
+                {request.state === ActionState.DECISION_PENDING &&
+                  " This request cannot be approved until its execution context is clear."}
+              </Alert>
+            )}
+          </Stack>
         )}
         <RequestAuditDetails request={request} />
       </Stack>
-      {showCombinedCall && !raw ? (
-        <div>
-          <Text size="sm" fw={600} mb={4}>
-            Call
-          </Text>
-          {combinedCall.content}
-        </div>
-      ) : combinedCall?.includesResult && combinedCall.content != null && !raw ? null : (
-        <div>
-          {!(prettyArguments === null && !raw) && (
-            <>
-              <Text size="sm" fw={600} mb={4}>
-                Exact arguments
-              </Text>
-              {prettyArguments === undefined || raw ? <JsonBlock value={request.arguments} /> : prettyArguments}
-            </>
-          )}
-        </div>
-      )}
+      {callContent}
     </Stack>
   );
 }

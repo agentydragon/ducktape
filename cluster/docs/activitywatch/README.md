@@ -21,15 +21,10 @@ Syncthing into a cluster receiver and imported by an `aw-sync` CronJob — was r
 not idempotent, so it could not produce a canonical central dataset. The old Authentik
 human route and agent OAuth client-credential mint were removed with that deployment.
 The human route is now restored as the Authentik proxy described below; agents use the
-separate bearer-gated read route. Records from that era, kept for their lessons:
-
-- [Importer canary](importer-canary.md): the live `aw-sync` pull canary that forced the
-  retirement — source mutation, provenance collisions, heartbeat amplification.
-- [Syncthing conflicts](syncthing-conflicts.md): receiver index-loss and conflict-file
-  RCA.
-- [GNOME Wayland capture](gnome-wayland-capture.md): why the stock watcher saw no windows
-  on GNOME Wayland; fixed by `awatcher` + the focused-window-d-bus extension, now the
-  deployed capture stack.
+separate bearer-gated read route. A record from that era is kept for its lesson:
+[GNOME Wayland capture](gnome-wayland-capture.md) — why the stock watcher saw no windows
+on GNOME Wayland; fixed by `awatcher` + the focused-window-d-bus extension, now the
+deployed capture stack.
 
 ## Design
 
@@ -51,12 +46,11 @@ Authentik-fronted, while the read and write API routes are bearer-gated. The
 CiliumNetworkPolicy admits only kube-apiserver probes (5600), Authentik (5601), and the
 Gateway (5602/5603), with DNS-only egress. Both tokens are SOPS Secrets next to the manifests: the write token
 is dual-recipient (cluster-secrets + the desktops' user age keys), so one value serves
-the proxy and every desktop's `AW_DEST_TOKEN`; the read token is also reflected into
-`haku-egress-proxy` for the iron proxy (below). The write route currently allows GET
+the proxy and every desktop's `AW_DEST_TOKEN`. The write route currently allows GET
 because the importer reads the destination to dedup, so a leaked write token can read
 history too; it becomes write-only once the importer syncs incrementally
-([revival-plan.md](revival-plan.md)). The image tag is pinned in `deployment.yaml` and
-updated through the normal image-automation configuration.
+([revival-plan.md](revival-plan.md)). The server image tag is pinned in
+`cluster/k8s/activitywatch/image-pins/kustomization.yaml` and updated by image automation.
 
 **Device transport** (`nix/home/services/activitywatch.nix`): each synced desktop runs a
 local `aw-server` under systemd, `awatcher` for window/AFK capture, and `aw-watcher-tmux`;
@@ -67,6 +61,12 @@ store stays the device's authoritative history, and central downtime only buffer
 until the next run. Enabled on rugged, wyrm2, iguana, and atlas; a new desktop is a
 `ducktape.activitywatch.sync` block in `nix/home/hosts/<host>.nix`. Phones are not wired
 in (tracked in `cluster/k8s/TODO.md`).
+
+Local startup waits for the bucket-list API to succeed. The
+`activitywatch-server-health.timer` user unit also checks it every minute. Two
+HTTP 503 responses trigger a server restart once the database filesystem has free
+blocks and inodes. The health service logs deferred and attempted recovery in
+`journalctl --user -u activitywatch-server-health.service`.
 
 ## Query Auth
 
@@ -125,5 +125,5 @@ still hold.
 - 10Gi is a starting budget, not a retention policy: window/AFK data should fit for a
   long time, but multi-device growth is unbounded and unmeasured now that four devices
   feed it.
-- Agent read access is a static long-lived bearer (SOPS-minted, iron-substituted). A
+- Agent read access is a static long-lived bearer (SOPS-minted). A
   rotator-issued short-lived token handoff would be more hygienic.

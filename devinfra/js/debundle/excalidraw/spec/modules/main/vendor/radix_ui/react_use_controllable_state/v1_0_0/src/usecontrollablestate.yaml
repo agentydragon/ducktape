@@ -1,0 +1,25 @@
+source_matches:
+  - match: |
+      var controllableStateReact = toESM(requireReact());
+      function useControllableState({ prop: prop, defaultProp: defaultProp, onChange: onChange = () => {} }) {
+        STMT_LIST;
+      }
+      function useUncontrolledState({ defaultProp: prop, onChange: defaultProp }) {
+        STMT_LIST;
+      }
+    bindings:
+      - local: useControllableState
+        name: useTabsControllableState
+
+  - match: |
+      function useControllableState({ prop: prop, defaultProp: defaultProp, onChange: onChange = () => {} }) {
+        STMT_LIST;
+      }
+      function useUncontrolledState({ defaultProp: prop, onChange: defaultProp }) {
+        STMT_LIST;
+      }
+      var directionReact = toESM(requireReact()),
+        DirectionContext = (0, directionReact.createContext)(void 0);
+    bindings:
+      - local: useUncontrolledState
+        name: useTabsUncontrolledState

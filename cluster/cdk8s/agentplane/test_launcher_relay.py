@@ -1,49 +1,59 @@
-"""The launcher relay policy in the real Kyverno CLI. The CLI loads no API reads, so the test supplies
-the VMI, VirtualMachine and ServiceAccount the policy would read; the ownership checks still run."""
+"""The launcher relay policies in the real Kyverno CLI: the mutation, then the validation of the mutated Pod.
+The CLI loads no API reads and cannot map Agentplane's or KubeVirt's kinds for `resource.Get`, so the test
+supplies the VMI, VirtualMachine and Sandbox the policies would read; the ownership
+checks still run. `kyverno apply` has no operation flag, so an UPDATE is validated as the CREATE
+`request.operation` check read with the operation replaced."""
 
+import json
+from collections.abc import Callable, Sequence
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_bazel
 import yaml
-from cdk8s import App, Chart, Testing as Cdk8sTesting  # Testing aliased so pytest does not collect it
+from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.crd_group import GROUP, VERSION
-from cluster.cdk8s.agentplane.launcher_relay import CONTROLLER_USERNAME, LAUNCHER_LABELS, LauncherRelayPolicy
-from cluster.cdk8s.agentplane.sandbox_pod import EGRESS_TOKEN_VOLUME_NAME, SIDECAR_SETTINGS_VOLUME_NAME
+from agentplane.egress import sidecar_config
+from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
+from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
+from cluster.cdk8s.agentplane.launcher_relay import (
+    CONTROLLER_USERNAME,
+    LAUNCHER_LABELS,
+    RUNNER_CREDENTIAL_ID_ANNOTATION,
+    RUNNER_CREDENTIAL_LABEL,
+    RUNNER_CREDENTIAL_VMI_UID_ANNOTATION,
+    RUNNER_TLS_SECRET_VOLUME_NAME,
+    RUNNER_TLS_VOLUME_NAME,
+    LauncherRelayPolicy,
+)
+from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.kyverno.apply import KyvernoApplyResult, apply_policy
 
 NAMESPACE = "launcher-relay-test"
-TOKEN_VOLUME = EGRESS_TOKEN_VOLUME_NAME
 RELAY_SETTINGS = "relay-test-relay-settings"
-RUNNER_POD = {
-    "metadata": {"labels": {"app": "relay-test-runner"}},
+RUNNER_CREDENTIAL_ID = "0123456789abcdef0123456789abcdef"
+RUNNER_SECRET = f"svid-sandbox-a-{RUNNER_CREDENTIAL_ID}"
+RUNNER_SECRET_VOLUME = {"name": RUNNER_TLS_SECRET_VOLUME_NAME, "secret": {"secretName": RUNNER_SECRET}}
+RELAY_POD: dict[str, dict] = {
     "spec": {
         "imagePullSecrets": [{"name": "relay-test-pull"}],
         "containers": [
-            {"name": "runner", "image": "runner:test", "volumeMounts": [{"name": "state", "mountPath": "/state"}]},
             {
                 "name": "egress-sidecar",
                 "image": "sidecar:test",
                 "env": [{"name": "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE", "value": "/etc/relay-test/settings.yaml"}],
                 "securityContext": {"allowPrivilegeEscalation": False},
                 "volumeMounts": [
-                    {"name": TOKEN_VOLUME, "mountPath": "/var/run/relay-test", "readOnly": True},
-                    {"name": SIDECAR_SETTINGS_VOLUME_NAME, "mountPath": "/etc/relay-test", "readOnly": True},
+                    {"name": SIDECAR_SETTINGS_VOLUME_NAME, "mountPath": "/etc/relay-test", "readOnly": True}
                 ],
-            },
+            }
         ],
-        "volumes": [
-            {"name": "unrelated", "configMap": {"name": "relay-test-config"}},
-            {"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}},
-            {
-                "name": TOKEN_VOLUME,
-                "projected": {"sources": [{"serviceAccountToken": {"audience": "relay-test", "path": "token"}}]},
-            },
-        ],
-    },
+        "volumes": [{"name": SIDECAR_SETTINGS_VOLUME_NAME, "configMap": {"name": "relay-test-settings"}}],
+    }
 }
 
 
@@ -51,46 +61,76 @@ def owner(api_version: str, kind: str, uid: str) -> dict:
     return {"apiVersion": api_version, "kind": kind, "name": "sandbox-a", "uid": uid, "controller": True}
 
 
+@dataclass(frozen=True)
+class Policies:
+    mutation: dict
+    validation: dict
+
+
 @pytest.fixture(scope="module")
-def policy() -> dict:
-    chart = Chart(App(), "test")
+def relay_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
+    chart = Chart(scratch_app_factory(), "test")
     LauncherRelayPolicy(
-        chart, "policy", namespace=NAMESPACE, runner_pod=deepcopy(RUNNER_POD), settings_config_map=RELAY_SETTINGS
+        chart, "policy", namespace=NAMESPACE, relay_template="relay-test-template", settings_config_map=RELAY_SETTINGS
     )
-    rendered: dict = Cdk8sTesting.synth(chart)[0]
-    # The CLI's policy validation needs a cluster to check match conditions against and panics
-    # without one; they narrow which requests reach the policy, not what it decides.
-    del rendered["spec"]["webhookConfiguration"]
-    return rendered
+    return chart.to_json()
 
 
-def policy_file(
-    tmp_path: Path, policy: dict, *, vm_uid: str, vm_owner_kind: str, account_owner_uid: str, vmi_volumes: list[dict]
-) -> Path:
-    policy = deepcopy(policy)
-    reads = {
+@pytest.fixture(scope="module")
+def policy(relay_resources: list[dict[str, Any]]) -> Policies:
+    return Policies(
+        mutation=one(doc for doc in relay_resources if doc["kind"] == "MutatingPolicy"),
+        validation=one(doc for doc in relay_resources if doc["kind"] == "ValidatingPolicy"),
+    )
+
+
+def test_tls_injection_grants_only_the_admission_controller_its_required_reads(
+    relay_resources: list[dict[str, Any]],
+) -> None:
+    rbac = Rbac(relay_resources)
+    [binding] = rbac.bindings
+    assert binding["subjects"] == [
+        {"apiGroup": "", "kind": "ServiceAccount", "name": "kyverno-admission-controller", "namespace": "kyverno"}
+    ]
+    assert rbac.binding_rules(binding) == {Permission(NAMESPACE, "", "podtemplates", "get")}
+
+
+def reads(
+    *,
+    vm_uid: str = "vm-uid",
+    vm_labelled: bool = True,
+    vmi_volumes: Sequence[dict] | None = (),
+    vmi_filesystems: Sequence[dict] | None = (),
+    vm_credential_id: str = RUNNER_CREDENTIAL_ID,
+    vm_vmi_uid: str = "vmi-uid",
+    vmi_credential_id: str = RUNNER_CREDENTIAL_ID,
+) -> dict[str, dict]:
+    """`vmi_volumes` follow the credential Secret volume every VMI of ours has; None omits the field."""
+    vmi_spec: dict = {"domain": {"devices": {}}}
+    if vmi_volumes is not None:
+        vmi_spec["volumes"] = [RUNNER_SECRET_VOLUME, *vmi_volumes]
+    if vmi_filesystems is not None:
+        vmi_spec["domain"]["devices"]["filesystems"] = list(vmi_filesystems)
+    return {
         "vmi": {
-            "metadata": {"uid": "vmi-uid", "ownerReferences": [owner("kubevirt.io/v1", "VirtualMachine", vm_uid)]},
-            "spec": {"volumes": vmi_volumes},
+            "metadata": {
+                "uid": "vmi-uid",
+                "labels": {RUNNER_CREDENTIAL_LABEL: vmi_credential_id},
+                "ownerReferences": [owner("kubevirt.io/v1", "VirtualMachine", vm_uid)],
+            },
+            "spec": vmi_spec,
         },
         "vm": {
-            "metadata": {"uid": "vm-uid", "ownerReferences": [owner(f"{GROUP}/{VERSION}", vm_owner_kind, "sb-uid")]}
-        },
-        "account": {
             "metadata": {
-                "name": "sandbox-a",
-                "ownerReferences": [owner(f"{GROUP}/{VERSION}", "Sandbox", account_owner_uid)],
+                "uid": "vm-uid",
+                "annotations": {
+                    RUNNER_CREDENTIAL_ID_ANNOTATION: vm_credential_id,
+                    RUNNER_CREDENTIAL_VMI_UID_ANNOTATION: vm_vmi_uid,
+                },
+                "labels": {SANDBOX_LABEL: "sandbox-a", SANDBOX_UID_LABEL: "sb-uid"} if vm_labelled else {},
             }
         },
     }
-    for rule in policy["spec"]["rules"]:
-        for entry in rule.get("context", []):
-            if "apiCall" in entry:
-                del entry["apiCall"]
-                entry["variable"] = {"value": reads[entry["name"]]}
-    path = tmp_path / "policy.yaml"
-    path.write_text(yaml.safe_dump(policy))
-    return path
 
 
 def launcher() -> dict:
@@ -107,35 +147,88 @@ def launcher() -> dict:
     }
 
 
+@dataclass(frozen=True)
+class Admission:
+    """What the two webhooks decide for one Pod: the mutation, then validation of the mutated Pod."""
+
+    mutation: KyvernoApplyResult
+    validation: KyvernoApplyResult | None
+
+    @property
+    def ok(self) -> bool:
+        return self.mutation.ok and self.validation is not None and self.validation.ok
+
+    @property
+    def stdout(self) -> str:
+        return self.mutation.stdout + (self.validation.stdout if self.validation else "")
+
+    @property
+    def mutated_resources(self) -> list[dict]:
+        return self.mutation.mutated_resources
+
+
+def _with_api_reads(rendered: dict, supplied: dict[str, dict]) -> dict:
+    policy = deepcopy(rendered)
+    # The CLI needs a cluster to evaluate match conditions. These cases exercise the policy decision.
+    del policy["spec"]["matchConditions"]
+    for variable in policy["spec"]["variables"]:
+        if variable["name"] in supplied:
+            # CEL literals of mixed types do not type-check. Parse the supplied object from JSON text.
+            variable["expression"] = f"json.unmarshal({json.dumps(json.dumps(supplied[variable['name']]))})"
+    return policy
+
+
+def mutation_policy(policy: Policies, **supplied: dict) -> dict:
+    return _with_api_reads(policy.mutation, {**supplied, "templatePod": RELAY_POD["spec"]})
+
+
+def validation_policy(policy: Policies, operation: str, **supplied: dict) -> dict:
+    validation = _with_api_reads(policy.validation, supplied)
+    for check in validation["spec"]["validations"]:
+        check["expression"] = check["expression"].replace("request.operation", f"'{operation}'")
+    return validation
+
+
 def apply(
     tmp_path: Path,
-    policy: dict,
+    policy: Policies,
     resource: dict,
     *,
     username: str = CONTROLLER_USERNAME,
     operation: str = "CREATE",
-    vm_uid: str = "vm-uid",
-    vm_owner_kind: str = "Sandbox",
-    account_owner_uid: str = "sb-uid",
-    vmi_volumes: tuple[dict, ...] = (),
-) -> KyvernoApplyResult:
-    path = tmp_path / "pod.yaml"
-    path.write_text(yaml.safe_dump(resource))
-    return apply_policy(
-        policy_file(
-            tmp_path,
-            policy,
-            vm_uid=vm_uid,
-            vm_owner_kind=vm_owner_kind,
-            account_owner_uid=account_owner_uid,
-            vmi_volumes=list(vmi_volumes),
-        ),
-        path,
-        {"request.userInfo.username": username, "request.operation": operation},
+    mutation: dict | None = None,
+    validation: dict | None = None,
+    **reads_overrides: Any,
+) -> Admission:
+    """Mutation rules match only launcher creates, so an UPDATE is validated as it stands. `reads_overrides`
+    are the arguments of `reads`, which holds their defaults."""
+    supplied = reads(**reads_overrides)
+    pod = tmp_path / "pod.yaml"
+    pod.write_text(yaml.safe_dump(resource))
+    mutated: KyvernoApplyResult | None = None
+    if operation == "CREATE":
+        mutation_path = tmp_path / "mutation.yaml"
+        mutation_path.write_text(
+            yaml.safe_dump(mutation if mutation is not None else mutation_policy(policy, **supplied))
+        )
+        mutated = apply_policy(mutation_path, pod)
+        if not mutated.ok:
+            return Admission(mutation=mutated, validation=None)
+        resource = one(r for r in mutated.mutated_resources if r["kind"] == "Pod")
+        pod.write_text(yaml.safe_dump(resource))
+    validation_path = tmp_path / "validation.yaml"
+    validation_path.write_text(
+        yaml.safe_dump(validation if validation is not None else validation_policy(policy, operation, **supplied))
+    )
+    userinfo = tmp_path / "userinfo.yaml"
+    userinfo.write_text(yaml.safe_dump({"userInfo": {"username": username}}))
+    return Admission(
+        mutation=mutated or KyvernoApplyResult(passed=0, failed=0, errored=0, stdout=""),
+        validation=apply_policy(validation_path, pod, userinfo_path=userinfo),
     )
 
 
-def test_injects_relay_idempotently(tmp_path: Path, policy: dict) -> None:
+def test_injects_relay_idempotently(tmp_path: Path, policy: Policies) -> None:
     first = apply(tmp_path, policy, launcher())
     assert first.ok, first.stdout
     mutated = one(r for r in first.mutated_resources if r["kind"] == "Pod")
@@ -145,12 +238,15 @@ def test_injects_relay_idempotently(tmp_path: Path, policy: dict) -> None:
     assert second.mutated_resources == first.mutated_resources
 
     spec = mutated["spec"]
-    assert spec["serviceAccountName"] == "sandbox-a"
+    assert spec["serviceAccountName"] == "default"
     assert spec["automountServiceAccountToken"] is False
     assert spec["imagePullSecrets"] == [{"name": "relay-test-pull"}]
-    assert [v["name"] for v in spec["volumes"]] == [TOKEN_VOLUME, SIDECAR_SETTINGS_VOLUME_NAME]
-    relay = one(c for c in spec["containers"] if c["name"] == "egress-sidecar")
-    assert {mount["name"] for mount in relay["volumeMounts"]} == {TOKEN_VOLUME, SIDECAR_SETTINGS_VOLUME_NAME}
+    assert [v["name"] for v in spec["volumes"]] == [SIDECAR_SETTINGS_VOLUME_NAME, RUNNER_TLS_VOLUME_NAME]
+    assert not any(c["name"] == "egress-sidecar" for c in spec["containers"])
+    relay = one(c for c in spec["initContainers"] if c["name"] == "egress-sidecar")
+    assert relay["restartPolicy"] == "Always"
+    assert relay["image"] == "sidecar:test"
+    assert {mount["name"] for mount in relay["volumeMounts"]} == {SIDECAR_SETTINGS_VOLUME_NAME, RUNNER_TLS_VOLUME_NAME}
     # The runner's settings listen on loopback; the guest dials the relay from outside it.
     assert one(v for v in spec["volumes"] if v["name"] == SIDECAR_SETTINGS_VOLUME_NAME)["configMap"] == {
         "name": RELAY_SETTINGS
@@ -159,9 +255,87 @@ def test_injects_relay_idempotently(tmp_path: Path, policy: dict) -> None:
     compute = one(c for c in spec["containers"] if c["name"] == "compute")
     assert not compute.get("volumeMounts")
 
+    update = apply(tmp_path, policy, deepcopy(mutated), operation="UPDATE")
+    assert update.ok, update.stdout
+
+    legacy = deepcopy(mutated)
+    legacy_relay = one(c for c in legacy["spec"]["initContainers"] if c["name"] == "egress-sidecar")
+    legacy_relay.pop("restartPolicy")
+    legacy["spec"]["initContainers"].remove(legacy_relay)
+    legacy["spec"]["containers"].append(legacy_relay)
+    legacy_update = apply(tmp_path, policy, legacy, operation="UPDATE")
+    assert legacy_update.ok, legacy_update.stdout
+
+
+@pytest.mark.parametrize(
+    "volumes",
+    [
+        pytest.param(None, id="no-volumes"),
+        pytest.param(
+            [{"name": RUNNER_TLS_SECRET_VOLUME_NAME, "configMap": {"name": "not-a-secret"}}], id="not-a-secret"
+        ),
+    ],
+)
+def test_rejects_a_vmi_without_its_credential_secret_during_mutation(
+    tmp_path: Path, policy: Policies, volumes: list[dict] | None
+) -> None:
+    supplied = reads()
+    if volumes is None:
+        del supplied["vmi"]["spec"]["volumes"]
+    else:
+        supplied["vmi"]["spec"]["volumes"] = volumes
+    result = apply(tmp_path, policy, launcher(), mutation=mutation_policy(policy, **supplied))
+    assert not result.ok, result.stdout
+
+
+def test_mtls_relay_gets_the_vmi_credential_secret_and_workload_does_not(tmp_path: Path, policy: Policies) -> None:
+    first = apply(tmp_path, policy, launcher())
+    assert first.ok, first.stdout
+    mutated = one(r for r in first.mutated_resources if r["kind"] == "Pod")
+    spec = mutated["spec"]
+    tls_volume = one(v for v in spec["volumes"] if v["name"] == RUNNER_TLS_VOLUME_NAME)
+    assert tls_volume["projected"]["defaultMode"] == 292
+    assert tls_volume["projected"]["sources"][0]["secret"]["name"] == RUNNER_SECRET
+    # The workload CA alone, at the file the relay's proxy transport verifies servers with.
+    assert tls_volume["projected"]["sources"][1]["configMap"] == {
+        "name": "agentplane-workload-ca-bundle",
+        "items": [{"key": "ca-certificates.crt", "path": sidecar_config.RUNNER_WORKLOAD_TRUST_FILE.name}],
+    }
+    relay = one(c for c in spec["initContainers"] if c["name"] == "egress-sidecar")
+    assert {
+        "name": RUNNER_TLS_VOLUME_NAME,
+        "mountPath": "/run/agentplane/environment-runtime-tls",
+        "readOnly": True,
+    } in relay["volumeMounts"]
+    assert not any(
+        mount["name"] == RUNNER_TLS_VOLUME_NAME for c in spec["containers"] for mount in c.get("volumeMounts", [])
+    )
+    assert not any(
+        mount["name"] == RUNNER_TLS_VOLUME_NAME
+        for c in spec["initContainers"]
+        if c is not relay
+        for mount in c.get("volumeMounts", [])
+    )
+
+    workload_mount = deepcopy(mutated)
+    workload_mount["spec"]["containers"][0].setdefault("volumeMounts", []).append(
+        {"name": RUNNER_TLS_VOLUME_NAME, "mountPath": "/runner-tls", "readOnly": True}
+    )
+    update = apply(tmp_path, policy, workload_mount, operation="UPDATE")
+    assert not update.ok
+
+    create_with_workload_mount = launcher()
+    create_with_workload_mount["spec"]["containers"][0]["volumeMounts"] = [
+        {"name": RUNNER_TLS_VOLUME_NAME, "mountPath": "/runner-tls", "readOnly": True}
+    ]
+    create = apply(tmp_path, policy, create_with_workload_mount)
+    assert not create.ok
+
 
 @pytest.mark.parametrize("with_existing_init", [False, True])
-def test_keeps_filesystem_daemons_until_compute_exits(tmp_path: Path, policy: dict, with_existing_init: bool) -> None:
+def test_keeps_filesystem_daemons_until_compute_exits(
+    tmp_path: Path, policy: Policies, with_existing_init: bool
+) -> None:
     resource = launcher()
     daemons = [
         {
@@ -173,7 +347,7 @@ def test_keeps_filesystem_daemons_until_compute_exits(tmp_path: Path, policy: di
             "resources": {"requests": {"memory": "1M"}, "limits": {"memory": "80M"}},
             "securityContext": {"runAsUser": 107, "runAsNonRoot": True, "capabilities": {"drop": ["ALL"]}},
         }
-        for volume in ["state", "workspace"]
+        for volume in ["state", "workspace", "runner-tls", "runner-trust"]
     ]
     unrelated = {"name": "virtiofs-unrelated", "image": "other:test", "command": ["/bin/other"]}
     container_path = {
@@ -192,15 +366,19 @@ def test_keeps_filesystem_daemons_until_compute_exits(tmp_path: Path, policy: di
         if with_existing_init
         else []
     )
-    resource["spec"]["containers"].extend([daemons[0], unrelated, container_path, daemons[1]])
+    resource["spec"]["containers"].extend([*daemons[:2], unrelated, container_path, *daemons[2:]])
     if with_existing_init:
         resource["spec"]["initContainers"] = existing_init
     volumes = (
-        *({"name": volume, "persistentVolumeClaim": {"claimName": volume}} for volume in ["state", "workspace"]),
+        {"name": "state", "persistentVolumeClaim": {"claimName": "state"}},
+        {"name": "workspace", "persistentVolumeClaim": {"claimName": "workspace"}},
+        {"name": "runner-tls", "secret": {"secretName": "runner-tls"}},
+        {"name": "runner-trust", "configMap": {"name": "runner-trust"}},
         {"name": "config", "containerPath": {"path": "/config"}},
     )
 
-    first = apply(tmp_path, policy, resource, vmi_volumes=volumes)
+    filesystems = tuple({"name": volume["name"], "virtiofs": {}} for volume in volumes)
+    first = apply(tmp_path, policy, resource, vmi_volumes=volumes, vmi_filesystems=filesystems)
     assert first.ok, first.stdout
     mutated = one(first.mutated_resources)
     spec = mutated["spec"]
@@ -209,13 +387,123 @@ def test_keeps_filesystem_daemons_until_compute_exits(tmp_path: Path, policy: di
     assert one(c for c in spec["containers"] if c["name"] == container_path["name"]) == container_path
     assert not any(c["name"] in {d["name"] for d in daemons} for c in spec["containers"])
     assert spec["initContainers"][: len(existing_init)] == existing_init
-    assert {c["name"]: c for c in spec["initContainers"][len(existing_init) :]} == {
+    relay = one(c for c in spec["initContainers"] if c["name"] == "egress-sidecar")
+    assert relay["restartPolicy"] == "Always"
+    assert {c["name"]: c for c in spec["initContainers"][len(existing_init) :] if c["name"] != relay["name"]} == {
         daemon["name"]: {**daemon, "restartPolicy": "Always"} for daemon in daemons
     }
 
-    second = apply(tmp_path, policy, deepcopy(mutated), vmi_volumes=volumes)
+    second = apply(tmp_path, policy, deepcopy(mutated), vmi_volumes=volumes, vmi_filesystems=filesystems)
     assert second.ok, second.stdout
     assert second.mutated_resources == first.mutated_resources
+
+
+_STATE_VOLUME = {"name": "state", "persistentVolumeClaim": {"claimName": "state"}}
+_STATE_FILESYSTEM = {"name": "state", "virtiofs": {}}
+_STATE_DAEMON = {"name": "virtiofs-state", "image": "launcher:test", "command": ["/usr/libexec/virtiofsd"]}
+
+
+@pytest.mark.parametrize(
+    "defect", ["ordinary-wrong-command", "native-wrong-command", "missing", "duplicate", "non-restartable"]
+)
+def test_fails_closed_for_eligible_daemon(tmp_path: Path, policy: Policies, defect: str) -> None:
+    resource = launcher()
+    daemon = deepcopy(_STATE_DAEMON)
+    if defect == "ordinary-wrong-command":
+        daemon["command"] = ["/bin/false"]
+        resource["spec"]["containers"].append(daemon)
+    elif defect == "native-wrong-command":
+        daemon["command"] = ["/bin/false"]
+        daemon["restartPolicy"] = "Always"
+        resource["spec"]["initContainers"] = [daemon]
+    elif defect == "duplicate":
+        daemon["restartPolicy"] = "Always"
+        resource["spec"]["initContainers"] = [daemon]
+        # The ordinary copy is deliberately malformed so the mutation cannot
+        # move it; post-mutation validation must reject both classes occupied.
+        resource["spec"]["containers"].append({**daemon, "command": ["/bin/false"]})
+    elif defect == "non-restartable":
+        resource["spec"]["initContainers"] = [daemon]
+    result = apply(tmp_path, policy, resource, vmi_volumes=(_STATE_VOLUME,), vmi_filesystems=(_STATE_FILESYSTEM,))
+    assert not result.ok, result.stdout
+
+    # With just the new guard removed, the other real Kyverno rules admit this
+    # launcher's unchanged daemon layout; the guard is what closes this gap.
+    without_guard = validation_policy(
+        policy, "CREATE", **reads(vmi_volumes=[_STATE_VOLUME], vmi_filesystems=[_STATE_FILESYSTEM])
+    )
+    without_guard["spec"]["validations"] = [
+        check for check in without_guard["spec"]["validations"] if "eligibleVirtiofs" not in check["expression"]
+    ]
+    prior = apply(
+        tmp_path,
+        policy,
+        resource,
+        validation=without_guard,
+        vmi_volumes=(_STATE_VOLUME,),
+        vmi_filesystems=(_STATE_FILESYSTEM,),
+    )
+    assert prior.ok, prior.stdout
+
+
+def test_rejects_missing_second_eligible_daemon(tmp_path: Path, policy: Policies) -> None:
+    resource = launcher()
+    resource["spec"]["containers"].append(deepcopy(_STATE_DAEMON))
+    result = apply(
+        tmp_path,
+        policy,
+        resource,
+        vmi_volumes=(_STATE_VOLUME, {"name": "trust", "configMap": {"name": "trust"}}),
+        vmi_filesystems=(_STATE_FILESYSTEM, {"name": "trust", "virtiofs": {}}),
+    )
+    assert not result.ok, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("volume", "filesystem"),
+    [
+        ({"name": "config", "containerPath": {"path": "/config"}}, {"name": "config", "virtiofs": {}}),
+        ({"name": "config", "persistentVolumeClaim": {"claimName": "disk-only"}}, None),
+        ({"name": "config", "secret": {"secretName": "disk-only"}}, None),
+        ({"name": "config", "configMap": {"name": "disk-only"}}, None),
+    ],
+)
+def test_leaves_noneligible_daemon_ordinary(
+    tmp_path: Path, policy: Policies, volume: dict, filesystem: dict | None
+) -> None:
+    resource = launcher()
+    daemon = {**_STATE_DAEMON, "name": "virtiofs-config"}
+    resource["spec"]["containers"].append(daemon)
+    result = apply(
+        tmp_path, policy, resource, vmi_volumes=(volume,), vmi_filesystems=(filesystem,) if filesystem else ()
+    )
+    assert result.ok, result.stdout
+    mutated = one(result.mutated_resources)
+    assert one(c for c in mutated["spec"]["containers"] if c["name"] == daemon["name"]) == daemon
+    assert all(c["name"] != daemon["name"] for c in mutated["spec"]["initContainers"])
+
+
+@pytest.mark.parametrize(
+    ("volumes", "filesystems"),
+    [
+        pytest.param((_STATE_VOLUME,), None, id="backed-volume-absent-filesystems"),
+        pytest.param((_STATE_VOLUME,), (), id="backed-volume-empty-filesystems"),
+        pytest.param((), (_STATE_FILESYSTEM,), id="unbacked-filesystem"),
+        pytest.param(
+            ({"name": "state", "containerPath": {"path": "/state"}},), (_STATE_FILESYSTEM,), id="container-path-only"
+        ),
+    ],
+)
+def test_omitted_vmi_arrays_have_no_eligible_daemon(
+    tmp_path: Path, policy: Policies, volumes: tuple[dict, ...] | None, filesystems: tuple[dict, ...] | None
+) -> None:
+    resource = launcher()
+    resource["spec"]["containers"].append(deepcopy(_STATE_DAEMON))
+    result = apply(tmp_path, policy, resource, vmi_volumes=volumes, vmi_filesystems=filesystems)
+    assert result.ok, result.stdout
+    mutated = one(result.mutated_resources)
+    assert one(c for c in mutated["spec"]["containers"] if c["name"] == _STATE_DAEMON["name"]) == _STATE_DAEMON
+    assert all(c["name"] != _STATE_DAEMON["name"] for c in mutated["spec"]["initContainers"])
 
 
 @pytest.mark.parametrize(
@@ -223,32 +511,64 @@ def test_keeps_filesystem_daemons_until_compute_exits(tmp_path: Path, policy: di
     [
         pytest.param({"username": "system:serviceaccount:attacker:creator"}, id="not-kubevirt"),
         pytest.param({"vm_uid": "replaced-vm"}, id="stale-vm"),
-        pytest.param({"vm_owner_kind": "NotASandbox"}, id="vm-not-a-sandbox"),
-        pytest.param({"account_owner_uid": "other-sandbox"}, id="account-of-another-sandbox"),
+        pytest.param({"vm_labelled": False}, id="vm-not-a-sandbox"),
         pytest.param(
             {"vmi_volumes": ({"name": "sa", "serviceAccount": {"serviceAccountName": "x"}},)}, id="guest-token"
         ),
     ],
 )
-def test_rejects_unproven_launcher(tmp_path: Path, policy: dict, forgery: dict) -> None:
-    assert apply(tmp_path, policy, launcher(), **forgery).failed > 0
+def test_rejects_unproven_launcher(tmp_path: Path, policy: Policies, forgery: dict) -> None:
+    assert not apply(tmp_path, policy, launcher(), **forgery).ok
 
 
-def test_rejects_stale_vmi(tmp_path: Path, policy: dict) -> None:
+@pytest.mark.parametrize(
+    "binding",
+    [
+        pytest.param({"vm_vmi_uid": "stale-vmi"}, id="vm-annotation-vmi-mismatch"),
+        pytest.param({"vm_vmi_uid": ""}, id="vmi-not-yet-accepted"),
+        pytest.param({"vm_credential_id": "", "vmi_credential_id": ""}, id="no-credential"),
+        pytest.param({"vmi_credential_id": "fedcba9876543210fedcba9876543210"}, id="vmi-label-mismatch"),
+    ],
+)
+def test_mtls_rejects_launcher_without_current_credential_binding(
+    tmp_path: Path, policy: Policies, binding: dict
+) -> None:
+    assert not apply(tmp_path, policy, launcher(), **binding).ok
+
+
+def test_rejects_stale_vmi(tmp_path: Path, policy: Policies) -> None:
     resource = launcher()
     resource["metadata"]["ownerReferences"][0]["uid"] = "replaced-vmi"
-    assert apply(tmp_path, policy, resource).failed > 0
+    assert not apply(tmp_path, policy, resource).ok
+
+
+def test_rejects_relay_in_both_container_classes(tmp_path: Path, policy: Policies) -> None:
+    resource = launcher()
+    resource["spec"]["containers"].append(
+        {
+            "name": "egress-sidecar",
+            "image": "sidecar:test",
+            "volumeMounts": [{"name": RUNNER_TLS_VOLUME_NAME, "mountPath": "/run/agentplane/workload-svid"}],
+        }
+    )
+    assert not apply(tmp_path, policy, resource).ok
 
 
 @pytest.mark.parametrize(
     ("field", "operation"), [("containers", "CREATE"), ("initContainers", "CREATE"), ("ephemeralContainers", "UPDATE")]
 )
-def test_rejects_token_mount_outside_relay(tmp_path: Path, policy: dict, field: str, operation: str) -> None:
+def test_rejects_runner_credential_mount_outside_relay(
+    tmp_path: Path, policy: Policies, field: str, operation: str
+) -> None:
     resource = launcher()
     resource["spec"].setdefault(field, []).append(
-        {"name": "intruder", "image": "probe:test", "volumeMounts": [{"name": TOKEN_VOLUME, "mountPath": "/t"}]}
+        {
+            "name": "intruder",
+            "image": "probe:test",
+            "volumeMounts": [{"name": RUNNER_TLS_VOLUME_NAME, "mountPath": "/t"}],
+        }
     )
-    assert apply(tmp_path, policy, resource, operation=operation).failed > 0
+    assert not apply(tmp_path, policy, resource, operation=operation).ok
 
 
 if __name__ == "__main__":

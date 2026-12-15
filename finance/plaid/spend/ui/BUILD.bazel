@@ -1,9 +1,10 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
 load(":vitest.bzl", "spend_vitest_test")
@@ -19,17 +20,8 @@ vitest_config(
     environment = "node",
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
 )
 
 filegroup(
@@ -95,15 +87,56 @@ ts_library(
     deps = [":types"],
 )
 
+spend_vitest_test(
+    name = "rule_display_test",
+    srcs = ["rule_display.test.ts"],
+    deps = [
+        ":rule_display",
+        "//:node_modules/vitest",
+    ],
+)
+
 ts_library(
     name = "spend_display",
     srcs = ["spend_display.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":schema",
         ":types",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/decimal.js",
+        "//:node_modules/react",
+    ],
+)
+
+spend_vitest_test(
+    name = "spend_display_test",
+    srcs = ["spend_display.test.ts"],
+    deps = [
+        ":spend_display",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/decimal.js",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "chart",
+    srcs = ["chart.ts"],
+    tsconfig = ":tsconfig",
+    deps = ["//:node_modules/chart.js"],
+)
+
+ts_library(
+    name = "chart_legend",
+    srcs = ["chart_legend.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
         "//:node_modules/react",
     ],
 )
@@ -113,11 +146,13 @@ ts_library(
     srcs = ["SpendingHistoryChart.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":chart",
+        ":chart_legend",
         ":schema",
+        ":spend_display",
         ":types",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/chart.js",
         "//:node_modules/react",
         "//util/frontend:help_tooltip",
     ],
@@ -128,13 +163,13 @@ ts_library(
     srcs = ["SustainabilityHistoryChart.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":chart",
         ":decimal_math",
         ":schema",
         ":spend_display",
         ":types",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/chart.js",
         "//:node_modules/decimal.js",
         "//:node_modules/react",
     ],
@@ -175,8 +210,8 @@ ts_library(
 ts_library(
     name = "transactions",
     srcs = [
-        "tabler_icons.d.ts",
         "transactions.tsx",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = ":tsconfig",
     deps = [
@@ -189,6 +224,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//util/frontend:help_tooltip",
+        "//util/frontend:json_view",
     ],
 )
 
@@ -207,7 +243,40 @@ ts_library(
         "//:node_modules/decimal.js",
         "//:node_modules/react",
         "//util/frontend:help_tooltip",
+        "//util/frontend:tooltip_interaction",
     ],
+)
+
+ts_library(
+    name = "sustainability_visual_harness",
+    testonly = True,
+    srcs = ["harness/sustainability_components.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":SustainabilityHistoryChart",
+        ":schema",
+        ":sustainability",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+    ],
+)
+
+esbuild(
+    name = "sustainability_visual_harness_bundle",
+    testonly = True,
+    config = {"jsx": "automatic"},
+    entry_point = "harness/sustainability_components.js",
+    format = "iife",
+    minify = True,
+    output = "harness/dist/sustainability_components.js",
+    output_css = "harness/dist/sustainability_components.css",
+    platform = "browser",
+    sourcemap = "linked",
+    target = ["es2022"],
+    deps = [":sustainability_visual_harness"],
 )
 
 ts_library(
@@ -234,6 +303,23 @@ spend_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+    ],
+)
+
+ts_library(
+    name = "net_worth",
+    srcs = ["net_worth.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":chart",
+        ":chart_legend",
+        ":schema",
+        ":spend_display",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/chart.js",
+        "//:node_modules/react",
     ],
 )
 
@@ -245,6 +331,7 @@ ts_library(
     tsconfig = ":tsconfig",
     deps = [
         ":configuration",
+        ":net_worth",
         ":spending",
         ":styles",
         ":sustainability",
@@ -278,22 +365,66 @@ py_test(
     tags = ["visual"],
     deps = [
         "//:conftest",
+        "//finance/plaid/spend:conftest",
+        "//finance/plaid/spend/ui/testing:spend_page",
+        "//testing/frontend_visual:capture",
+        "//util:playwright",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "visual_transactions_test",
+    size = "large",
+    srcs = ["visual_transactions_test.py"],
+    data = [
+        "accordion-readiness-fixture.html",
+        ":bundle",
+    ],
+    tags = ["visual"],
+    deps = [
+        "//:conftest",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:conftest",
-        "//finance/plaid/spend:models",
-        "//finance/plaid/spend:portfolio_models",
-        "//finance/plaid/spend:reconciliation",
-        "//finance/plaid/spend:sustainability",
+        "//finance/plaid/spend/ui/testing:spend_page",
+        "//finance/plaid/spend/ui/testing:transactions",
+        "//testing/frontend_visual:capture",
         "//util:playwright",
-        "//util/bazel:runfiles",
-        "//util/testing:asgi",
-        "//util/testing:frontend_visual",
-        "//util/testing:undeclared_outputs",
-        "//util/testing:visual_capture",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "visual_sustainability_test",
+    size = "large",
+    srcs = ["visual_sustainability_test.py"],
+    data = [
+        "accordion-readiness-fixture.html",
+        "harness/dist/sustainability_components.css",
+        "harness/dist/sustainability_components.js",
+        "harness/sustainability_components.html",
+        ":bundle",
+    ],
+    tags = ["visual"],
+    deps = [
+        "//:conftest",
+        "//finance/plaid/spend:conftest",
+        "//finance/plaid/spend:reconciliation",
+        "//finance/plaid/spend/ui/testing:spend_page",
+        "//finance/plaid/spend/ui/testing:sustainability",
+        "//testing:asgi",
+        "//testing/frontend_visual:capture",
+        "//util:playwright",
         "@pypi//fastapi",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 

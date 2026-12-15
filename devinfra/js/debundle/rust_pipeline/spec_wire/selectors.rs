@@ -1,0 +1,268 @@
+use super::{decode_map, encode_map, required};
+use anyhow::{Context, Result, ensure};
+use spec_wire_proto::debundle::spec as pb;
+use std::collections::BTreeSet;
+
+pub fn encode_logical_module(value: &spec::LogicalModule) -> pb::LogicalModule {
+    pb::LogicalModule {
+        members: value.members.iter().map(encode_member).collect(),
+        source_matches: value
+            .source_matches
+            .iter()
+            .map(encode_source_match_claim)
+            .collect(),
+        annotations: encode_map(&value.annotations, encode_binding_annotation),
+        anonymous_statements: value
+            .anonymous_statements
+            .iter()
+            .map(encode_anonymous_statement)
+            .collect(),
+        comment: value.comment.clone(),
+        note: value.note.clone(),
+    }
+}
+
+pub fn decode_logical_module(v: pb::LogicalModule) -> Result<spec::LogicalModule> {
+    Ok(spec::LogicalModule {
+        members: v
+            .members
+            .into_iter()
+            .map(decode_member)
+            .collect::<Result<_>>()?,
+        source_matches: v
+            .source_matches
+            .into_iter()
+            .map(decode_source_match_claim)
+            .collect::<Result<_>>()?,
+        annotations: decode_map(v.annotations, decode_binding_annotation)?,
+        anonymous_statements: v
+            .anonymous_statements
+            .into_iter()
+            .map(decode_anonymous_statement)
+            .collect::<Result<_>>()?,
+        comment: v.comment,
+        note: v.note,
+        // The pipeline refuses `imports:` when it loads a spec, so the wire never carries one.
+        imports: None,
+    })
+}
+
+pub fn encode_member(value: &spec::member_selectors::Member) -> pb::Member {
+    pb::Member {
+        name: value.name.clone(),
+        selector: Some(encode_raw_member_selector(&value.selector)),
+    }
+}
+
+pub fn decode_member(v: pb::Member) -> Result<spec::member_selectors::Member> {
+    Ok(spec::member_selectors::Member {
+        name: v.name,
+        selector: decode_raw_member_selector(required(v.selector)?)?,
+    })
+}
+
+pub fn encode_raw_member_selector(
+    value: &spec::member_selectors::RawMemberSelector,
+) -> pb::RawMemberSelector {
+    pb::RawMemberSelector {
+        binding: value.binding.as_ref().map(encode_binding_selector),
+    }
+}
+
+pub fn decode_raw_member_selector(
+    v: pb::RawMemberSelector,
+) -> Result<spec::member_selectors::RawMemberSelector> {
+    Ok(spec::member_selectors::RawMemberSelector {
+        binding: v.binding.map(decode_binding_selector).transpose()?,
+    })
+}
+
+pub fn encode_binding_selector(
+    value: &spec::member_selectors::BindingSelector,
+) -> pb::BindingSelector {
+    pb::BindingSelector {
+        name: Some(value.name.clone()),
+        kind: value.kind.map(|kind| kind as i32),
+    }
+}
+
+pub fn decode_binding_selector(
+    v: pb::BindingSelector,
+) -> Result<spec::member_selectors::BindingSelector> {
+    Ok(spec::member_selectors::BindingSelector {
+        name: required(v.name)?,
+        kind: v.kind.map(pb::BindingSourceKind::try_from).transpose()?,
+    })
+}
+
+pub fn encode_source_match_claim(
+    value: &spec::annotations::SourceMatchClaim,
+) -> pb::SourceMatchClaim {
+    pb::SourceMatchClaim {
+        identifiers: Some(value.identifiers as i32),
+        match_source: Some(value.match_source.clone()),
+        bindings: value
+            .bindings
+            .iter()
+            .map(encode_source_match_binding)
+            .collect(),
+        note: value.note.clone(),
+    }
+}
+
+pub fn decode_source_match_claim(
+    v: pb::SourceMatchClaim,
+) -> Result<spec::annotations::SourceMatchClaim> {
+    Ok(spec::annotations::SourceMatchClaim {
+        identifiers: pb::SourceMatchIdentifierMode::try_from(required(v.identifiers)?)?,
+        match_source: required(v.match_source)?,
+        bindings: v
+            .bindings
+            .into_iter()
+            .map(decode_source_match_binding)
+            .collect::<Result<_>>()?,
+        note: v.note,
+    })
+}
+
+pub fn encode_source_match_binding(
+    value: &spec::annotations::SourceMatchBinding,
+) -> pb::SourceMatchBinding {
+    use pb::source_match_binding::Value;
+    pb::SourceMatchBinding {
+        value: Some(match value {
+            spec::annotations::SourceMatchBinding::Local(v) => Value::Local(v.clone()),
+            spec::annotations::SourceMatchBinding::Detailed(v) => Value::Detailed(v.clone()),
+        }),
+    }
+}
+
+pub fn decode_source_match_binding(
+    v: pb::SourceMatchBinding,
+) -> Result<spec::annotations::SourceMatchBinding> {
+    use pb::source_match_binding::Value;
+    Ok(match v.value.context("missing source match binding")? {
+        Value::Local(v) => spec::annotations::SourceMatchBinding::Local(v),
+        Value::Detailed(v) => spec::annotations::SourceMatchBinding::Detailed(v),
+    })
+}
+
+pub fn encode_binding_annotation(
+    value: &spec::annotations::BindingAnnotation,
+) -> pb::BindingAnnotation {
+    pb::BindingAnnotation {
+        retained_record_factory: Some(value.retained_record_factory),
+        purity: Some(value.purity as i32),
+        initializer_purity: Some(value.initializer_purity as i32),
+        initializer_binding_effects: value
+            .initializer_binding_effects
+            .map(|effects| effects as i32),
+        initializer_external_effects: value
+            .initializer_external_effects
+            .map(|effects| effects as i32),
+        effect: Some(value.effect as i32),
+        pure_members: value.pure_members.clone(),
+        no_sync_callback_members: value.no_sync_callback_members.clone(),
+        comment: value.comment.clone(),
+        note: value.note.clone(),
+    }
+}
+
+pub fn decode_binding_annotation(
+    v: pb::BindingAnnotation,
+) -> Result<spec::annotations::BindingAnnotation> {
+    Ok(spec::annotations::BindingAnnotation {
+        retained_record_factory: required(v.retained_record_factory)?,
+        purity: pb::MemberPurity::try_from(v.purity.context("missing member purity")?)?,
+        initializer_purity: pb::InitializerPurity::try_from(
+            v.initializer_purity.context("missing initializer purity")?,
+        )?,
+        initializer_binding_effects: v
+            .initializer_binding_effects
+            .map(pb::InitializerBindingEffects::try_from)
+            .transpose()?,
+        initializer_external_effects: v
+            .initializer_external_effects
+            .map(pb::InitializerExternalEffects::try_from)
+            .transpose()?,
+        effect: pb::MemberEffect::try_from(v.effect.context("missing member effect")?)?,
+        pure_members: v.pure_members,
+        no_sync_callback_members: v.no_sync_callback_members,
+        comment: v.comment,
+        note: v.note,
+    })
+}
+
+pub fn encode_anonymous_statement(
+    value: &spec::annotations::AnonymousStatement,
+) -> pb::AnonymousStatement {
+    pb::AnonymousStatement {
+        match_source: Some(value.match_source.clone()),
+        identifiers: Some(value.identifiers as i32),
+        no_reentry_call: value.no_reentry_call.as_ref().map(encode_no_reentry_call),
+        note: value.note.clone(),
+        comment: value.comment.clone(),
+    }
+}
+
+pub fn decode_anonymous_statement(
+    v: pb::AnonymousStatement,
+) -> Result<spec::annotations::AnonymousStatement> {
+    Ok(spec::annotations::AnonymousStatement {
+        match_source: required(v.match_source)?,
+        identifiers: pb::SourceMatchIdentifierMode::try_from(required(v.identifiers)?)?,
+        no_reentry_call: v.no_reentry_call.map(decode_no_reentry_call).transpose()?,
+        note: v.note,
+        comment: v.comment,
+    })
+}
+
+pub fn encode_source_match(value: &spec::annotations::SourceMatch) -> pb::SourceMatch {
+    pb::SourceMatch {
+        identifiers: Some(value.identifiers as i32),
+        target_binding: value.target_binding.clone(),
+        match_source: Some(value.match_source.clone()),
+    }
+}
+
+pub fn decode_source_match(v: pb::SourceMatch) -> Result<spec::annotations::SourceMatch> {
+    Ok(spec::annotations::SourceMatch {
+        identifiers: pb::SourceMatchIdentifierMode::try_from(required(v.identifiers)?)?,
+        target_binding: v.target_binding,
+        match_source: required(v.match_source)?,
+    })
+}
+
+pub fn encode_no_reentry_call(value: &spec::annotations::NoReentryCall) -> pb::NoReentryCall {
+    pb::NoReentryCall {
+        callback_arguments: value
+            .callback_arguments
+            .iter()
+            .map(|index| *index as u64)
+            .collect(),
+    }
+}
+
+pub fn decode_no_reentry_call(v: pb::NoReentryCall) -> Result<spec::annotations::NoReentryCall> {
+    let result = spec::annotations::NoReentryCall {
+        callback_arguments: v
+            .callback_arguments
+            .into_iter()
+            .map(|index| Ok(usize::try_from(index)?))
+            .collect::<Result<_>>()?,
+    };
+    ensure!(
+        !result.callback_arguments.is_empty(),
+        "no_reentry_call must list at least one callback argument position"
+    );
+    ensure!(
+        result
+            .callback_arguments
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .len()
+            == result.callback_arguments.len(),
+        "duplicate no_reentry_call callback argument position"
+    );
+    Ok(result)
+}

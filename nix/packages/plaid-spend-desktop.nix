@@ -1,13 +1,20 @@
 {
   artifacts,
+  extension,
   lib,
   pkgs,
   python314Packages,
   networkMonitor,
 }:
 let
-  extensionUuid = "plaid-spend@allegedly.works";
-  extensionZip = artifacts."plaid-spend-desktop-extension";
+  # The pinned nixpkgs has 0.7, while the CLI uses the 1.0 scaling API.
+  sparklineLibrary = python314Packages.buildPy3Wheel {
+    pname = "sparklines";
+    version = "1.0.0";
+    hash = "sha256-bT0s162VWwccPwq8teBGYsZcxRqyhzQu0mAvO5VXYDM=";
+    propagatedBuildInputs = [ python314Packages.termcolor ];
+    pythonImportsCheck = [ "sparklines" ];
+  };
 in
 python314Packages.buildPythonApplication {
   pname = "plaid-spend-desktop";
@@ -17,12 +24,17 @@ python314Packages.buildPythonApplication {
 
   propagatedBuildInputs = with python314Packages; [
     aiohttp
+    authlib
     babel
-    dbus-next
+    dbus-fast
     httpx
+    httpx-sse
+    httpx2
+    platformdirs
     pydantic
     pyyaml
     networkMonitor
+    sparklineLibrary
   ];
   pythonImportsCheck = [
     "finance.plaid.spend.desktop.cli"
@@ -32,15 +44,8 @@ python314Packages.buildPythonApplication {
   doCheck = false;
   dontUsePytestCheck = true;
 
-  nativeBuildInputs = [
-    pkgs.makeWrapper
-    pkgs.unzip
-  ];
-  postInstall = ''
-    extensionDir="$out/share/gnome-shell/extensions/${extensionUuid}"
-    mkdir -p "$extensionDir"
-    unzip -o ${extensionZip} -d "$extensionDir"
-
+  nativeBuildInputs = [ pkgs.makeWrapper ] ++ extension.nativeBuildInputs;
+  postInstall = extension.install + ''
     wrapProgram "$out/bin/plaid-spend-daemon" \
       --prefix PATH : ${
         lib.makeBinPath [
@@ -50,7 +55,7 @@ python314Packages.buildPythonApplication {
       }
   '';
 
-  passthru.extensionUuid = extensionUuid;
+  passthru.extensionUuid = extension.uuid;
 
   meta = {
     description = "CLI and GNOME clients for server-computed Plaid spend and allowance";

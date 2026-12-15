@@ -1,0 +1,340 @@
+load("//devinfra/python:defs.bzl", "py_library")
+load(":defs.bzl", "runtime_integration_test")
+
+# gazelle:map_kind py_test runtime_integration_test //agentplane/env/e2e:defs.bzl
+
+package(
+    default_testonly = True,
+    default_visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
+        "//testing:postgres_fixtures",
+        "@pypi//pytest",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_attach",
+    size = "large",
+    srcs = ["test_attach.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_native_resources",
+    size = "medium",
+    srcs = ["test_native_resources.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    shard_count = 2,
+    tags = ["manual"],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_restart",
+    size = "large",
+    srcs = ["test_restart.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
+        "//agentplane/native:pinned_clis",  # keep
+    ],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:claude_transcript",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/native/codex/testing:model_catalog",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_codex_shared_process",
+    # Cold RBE setup for real History's Postgres DB and TokenReview API server exceeds the small budget.
+    size = "medium",
+    srcs = ["test_codex_shared_process.py"],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_turns",
+    size = "large",
+    srcs = ["test_turns.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_codex_code_mode",
+    size = "medium",
+    srcs = ["test_codex_code_mode.py"],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:model_catalog",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_codex_catalog",
+    size = "medium",
+    srcs = ["test_codex_catalog.py"],
+    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/native/codex/testing:model",
+        "//agentplane/native/codex/testing:model_catalog",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_initialize",
+    # Cold RBE runs load the real History test's Postgres image before the 8-case suite.
+    size = "medium",
+    srcs = ["test_initialize.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_instructions",
+    # Two launches per agent harness; 16s on an idle worker.
+    size = "medium",
+    srcs = ["test_instructions.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/native/codex/testing:responses_sse",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_subagents",
+    size = "medium",
+    srcs = ["test_subagents.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/native/claude/testing:anthropic_sse",
+        "//agentplane/native/claude/testing:messages",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/native/codex/testing:responses_sse",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_executor_container",
+    size = "medium",
+    srcs = ["test_executor_container.py"],
+    data = [
+        "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: the companion PID-1 process
+    ],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env:config",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/env/runtime/execution:executor_pb2",
+        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "//agentplane/env/runtime/execution/companion/control:control_pb2",
+        "//agentplane/env/runtime/execution/companion/control:control_pb2_grpc",
+        "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/env/runtime/execution/testing:process_output",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//third_party/containers:debian_slim",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_pid1_container",
+    size = "medium",
+    srcs = ["test_pid1_container.py"],
+    args = [
+        "-p",
+        "agentplane.env.e2e.testing.pid1_diagnostics",
+    ],
+    data = [
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
+        "//agentplane/env/runtime/supervision:runner_pid1_fixture",
+    ],
+    shard_count = 4,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env:config",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:pid1_diagnostics",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2",
+        "//agentplane/history_service/api/ingress:session_ingress_pb2_grpc",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:session_pb2",
+        "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//third_party/containers:debian_slim",
+        "@pypi//grpcio",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@rules_python//python/runfiles",
+    ],
+)

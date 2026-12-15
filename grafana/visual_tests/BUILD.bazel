@@ -1,0 +1,78 @@
+# gazelle:ignore
+
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//visibility:public"],
+)
+
+exports_files(["dashboard_visual_test.py"])
+
+py_library(
+    name = "recorded",
+    srcs = ["recorded.py"],
+    deps = ["@pypi//playwright"],
+)
+
+py_library(
+    name = "visual_browser",
+    srcs = ["visual_browser.py"],
+    deps = [
+        ":visual_harness",
+        "//devinfra/testing:output_writer",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
+        "@pypi//playwright",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "visual_harness",
+    srcs = ["visual_harness.py"],
+    deps = [
+        ":recorded",
+        "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//third_party/containers:grafana_visual",
+        "//third_party/containers:prometheus_visual",
+        "@pypi//docker",
+        "@pypi//httpx",
+        "@pypi//testcontainers",
+    ],
+)
+
+py_test(
+    name = "test_recorded",
+    srcs = ["test_recorded.py"],
+    deps = [
+        ":recorded",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "fixture_codec",
+    srcs = ["fixture_codec.py"],
+)
+
+py_binary(
+    name = "fixture_codec_cli",
+    srcs = ["fixture_codec.py"],
+    main = "fixture_codec.py",
+)
+
+py_test(
+    name = "test_fixture_codec",
+    srcs = ["test_fixture_codec.py"],
+    deps = [
+        ":fixture_codec",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

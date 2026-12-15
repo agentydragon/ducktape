@@ -1,0 +1,205 @@
+use std::collections::VecDeque;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tokio::sync::Notify;
+use tokio::time::timeout;
+
+const HEALTH_WINDOW: Duration = Duration::from_secs(30);
+const HEALTH_MIN_SAMPLES: usize = 10;
+const FAILURE_COOLDOWN: Duration = Duration::from_secs(30);
+const SEVERE_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcquisitionOutcome {
+    Healthy,
+    TransientFailure,
+    RetryAfter(Duration),
+}
+
+#[derive(Debug)]
+struct LimiterEvent {
+    at: Instant,
+    failed: bool,
+}
+
+#[derive(Debug)]
+struct LimiterState {
+    current_limit: usize,
+    in_flight: usize,
+    waiters: usize,
+    backoff_until: Option<Instant>,
+    events: VecDeque<LimiterEvent>,
+}
+
+impl LimiterState {
+    fn retry_after(&self, now: Instant) -> Option<Duration> {
+        self.backoff_until
+            .and_then(|until| until.checked_duration_since(now))
+            .filter(|remaining| !remaining.is_zero())
+    }
+
+    fn prune_events(&mut self, now: Instant) {
+        while self
+            .events
+            .front()
+            .is_some_and(|event| now.duration_since(event.at) > HEALTH_WINDOW)
+        {
+            self.events.pop_front();
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimiterSnapshot {
+    pub current_limit: usize,
+    pub in_flight: usize,
+    pub waiters: usize,
+    pub backoff_seconds: Option<u64>,
+    pub recent_events: usize,
+    pub recent_failures: usize,
+}
+
+#[derive(Debug)]
+pub struct AdaptiveLimiter {
+    max: usize,
+    state: Mutex<LimiterState>,
+    notify: Notify,
+}
+
+#[derive(Debug)]
+#[must_use = "dropping a limiter permit releases its in-flight slot"]
+pub struct LimiterPermit<'a> {
+    limiter: &'a AdaptiveLimiter,
+    outcome: Option<AcquisitionOutcome>,
+}
+
+impl LimiterPermit<'_> {
+    pub fn record(mut self, outcome: AcquisitionOutcome) {
+        self.outcome = Some(outcome);
+    }
+}
+
+impl Drop for LimiterPermit<'_> {
+    fn drop(&mut self) {
+        self.limiter.release(self.outcome);
+    }
+}
+
+struct LimiterWaitGuard<'a>(&'a AdaptiveLimiter);
+
+impl Drop for LimiterWaitGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock_state().waiters -= 1;
+    }
+}
+
+impl AdaptiveLimiter {
+    pub fn new(initial: usize, max: usize) -> Self {
+        Self {
+            state: Mutex::new(LimiterState {
+                current_limit: initial,
+                in_flight: 0,
+                waiters: 0,
+                backoff_until: None,
+                events: VecDeque::new(),
+            }),
+            max,
+            notify: Notify::new(),
+        }
+    }
+
+    pub async fn acquire(&self, queue_wait: Duration) -> Option<LimiterPermit<'_>> {
+        let deadline = Instant::now() + queue_wait;
+        loop {
+            let (wait, notified, _waiter) = {
+                let mut state = self.lock_state();
+                let now = Instant::now();
+                if state.retry_after(now).is_none() && state.in_flight < state.current_limit {
+                    state.in_flight += 1;
+                    return Some(LimiterPermit {
+                        limiter: self,
+                        outcome: None,
+                    });
+                }
+                let wait = deadline.checked_duration_since(now)?;
+                state.waiters += 1;
+                // Subscribe under the same lock as release so a newly free slot cannot go unnoticed.
+                (wait, self.notify.notified(), LimiterWaitGuard(self))
+            };
+            timeout(wait, notified).await.ok()?;
+        }
+    }
+
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.lock_state().retry_after(Instant::now())
+    }
+
+    fn release(&self, outcome: Option<AcquisitionOutcome>) {
+        let mut state = self.lock_state();
+        state.in_flight = state.in_flight.saturating_sub(1);
+        if let Some(outcome) = outcome {
+            self.record_outcome(&mut state, outcome);
+        }
+        self.notify.notify_waiters();
+    }
+
+    fn record_outcome(&self, state: &mut LimiterState, outcome: AcquisitionOutcome) {
+        let now = Instant::now();
+        match outcome {
+            AcquisitionOutcome::Healthy => self.record_health(state, now, false),
+            AcquisitionOutcome::TransientFailure => {
+                self.record_health(state, now, true);
+                state.current_limit = (state.current_limit / 2).max(1);
+                state.backoff_until = Some(now + FAILURE_COOLDOWN);
+            }
+            AcquisitionOutcome::RetryAfter(duration) => {
+                self.record_health(state, now, true);
+                state.current_limit = 1;
+                state.backoff_until = Some(now + duration);
+            }
+        }
+    }
+
+    fn record_health(&self, state: &mut LimiterState, now: Instant, failed: bool) {
+        state.events.push_back(LimiterEvent { at: now, failed });
+        state.prune_events(now);
+        if state.events.len() < HEALTH_MIN_SAMPLES {
+            return;
+        }
+        let failures = state.events.iter().filter(|event| event.failed).count();
+        let failure_rate = failures as f64 / state.events.len() as f64;
+        if failure_rate < 0.05 && state.current_limit < self.max {
+            state.current_limit += 1;
+            state.events.clear();
+        } else if failure_rate >= 0.5 {
+            state.current_limit = 1;
+            state.backoff_until = Some(now + SEVERE_FAILURE_COOLDOWN);
+            state.events.clear();
+        } else if failure_rate >= 0.2 {
+            state.current_limit = (state.current_limit / 2).max(1);
+            state.backoff_until = Some(now + FAILURE_COOLDOWN);
+            state.events.clear();
+        }
+    }
+
+    pub fn snapshot(&self) -> LimiterSnapshot {
+        let mut state = self.lock_state();
+        let now = Instant::now();
+        state.prune_events(now);
+        LimiterSnapshot {
+            current_limit: state.current_limit,
+            in_flight: state.in_flight,
+            waiters: state.waiters,
+            backoff_seconds: state.retry_after(now).map(crate::util::ceil_seconds),
+            recent_events: state.events.len(),
+            recent_failures: state.events.iter().filter(|event| event.failed).count(),
+        }
+    }
+
+    fn lock_state(&self) -> MutexGuard<'_, LimiterState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}

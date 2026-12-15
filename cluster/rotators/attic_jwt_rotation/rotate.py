@@ -1,26 +1,16 @@
 """Attic ops folded into one CLI: token rotation and cache bootstrap.
 
-Two subcommands share the `kubectl exec deploy/attic -- atticadm make-token …`
-pattern so the HS256 signing secret never leaves the attic pod:
-
-  * `rotate`           — mints per-token JWTs into SOPS-encrypted files and
-                         pushes the result to devel.
-  * `bootstrap-caches` — idempotently ensures each named cache exists (creating
-                         via attic's REST API when absent, with a `--keypair-dir`
-                         signing key when one is mounted) and prints its public
-                         key.
+Both commands mint tokens with `atticadm` in the attic pod; its HS256 signing
+secret never leaves. The `rotate` command also publishes configured Kubernetes Secrets.
 
 Deriving `nix/attic-pubkeys.json` from the signing keys is a separate, local-only
 concern (`sync_pubkeys.py` in this package) — it needs SOPS decrypt access to
 cluster secrets, which this file's container image intentionally does not have.
 
-`rotate` reads the unencrypted-by-suffix `expires_unencrypted` field of each
-existing `sops_file` (no SOPS decryption, no in-cluster age key) and skips when
-remaining validity exceeds `rotate_below_hours`. With 1-year validity and a 24h
-threshold, a real mint runs only ~once per token per year, but a failed
-rotation self-heals on the next hourly run. Rotated files land in a single
-combined commit; the whole run operates from the clone root so SOPS creation
-rules (matched on repo-relative paths) resolve.
+`rotate` reads expiry and scope from a configured Kubernetes Secret when present;
+other tokens use the unencrypted-by-suffix stamps in their `sops_file`. It needs
+no SOPS decryption or in-cluster age key. Rotated SOPS files land in one combined
+commit from the clone root so creation rules matched on repo-relative paths resolve.
 """
 
 import base64
@@ -28,6 +18,7 @@ import json
 import logging
 import os
 import subprocess
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -36,43 +27,188 @@ import httpx
 import pygit2
 import typer
 import yaml
+from pydantic import BaseModel, Field, StrictStr, ValidationError
 
-from cluster.rotators.attic_jwt_rotation.config import Config, Token
-from devinfra.prettier_cli import prettier_format_yaml_in_place
+from cluster.rotators.attic_jwt_rotation.config import Config, KubernetesDestination, SopsDestination, Token
+from cluster.rotators.sops import write_sops_yaml
+from cluster.rotators.sops_stamps import remaining_hours, unencrypted_stamps
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
+
+_SECRET_EXPIRY_ANNOTATION = "ducktape.allegedly.works/attic-token-expires"
+_SECRET_PULL_ANNOTATION = "ducktape.allegedly.works/attic-token-pull"
+_SECRET_PUSH_ANNOTATION = "ducktape.allegedly.works/attic-token-push"
+
+
+@dataclass(frozen=True)
+class KubernetesSecret:
+    uid: str
+    resource_version: str
+    jwt: str | None = field(repr=False)
+    annotations: dict[str, str]
+
+
+class _KubernetesSecretMetadata(BaseModel):
+    name: StrictStr
+    namespace: StrictStr
+    uid: StrictStr = Field(min_length=1)
+    resource_version: StrictStr = Field(alias="resourceVersion", min_length=1)
+    annotations: dict[StrictStr, StrictStr] = Field(default_factory=dict)
+
+
+class _KubernetesSecretResponse(BaseModel):
+    metadata: _KubernetesSecretMetadata
+    data: dict[StrictStr, StrictStr] = Field(default_factory=dict)
 
 
 # JWT claims are an untyped external payload; we read a handful of well-known keys.
-def jwt_payload(token: str) -> dict[str, Any]:
-    """Decode a JWT's base64url payload (no signature verification)."""
-    segment = token.split(".")[1]
-    padded = segment + "=" * (-len(segment) % 4)
-    payload: dict[str, Any] = json.loads(base64.urlsafe_b64decode(padded))
-    return payload
-
-
-def unencrypted_stamps(sops_file: Path) -> dict[str, Any]:
-    """The plaintext `*_unencrypted` stamps from a sops file, parsed as YAML.
-
-    A sops-encrypted YAML file is still valid YAML, and the `*_unencrypted`-suffixed
-    keys keep their plaintext values (SOPS leaves them in clear), so the freshness
-    stamp loads straight out without the in-cluster age key. Returns `{}` when the
-    file is absent or empty.
-    """
-    if not sops_file.exists():
-        return {}
-    return yaml.safe_load(sops_file.read_text()) or {}
-
-
-def remaining_hours(sops_file: Path) -> float | None:
-    """Hours until the existing token expires, or None if absent/unstamped."""
-    expires = unencrypted_stamps(sops_file).get("expires_unencrypted")
-    if expires is None:
+def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
+    """Decode a JWT payload without verifying its signature; malformed input is unusable."""
+    segments = token.split(".")
+    if len(segments) != 3 or not segments[1]:
         return None
-    return (datetime.fromisoformat(expires) - datetime.now(UTC)).total_seconds() / 3600
+    padded = segments[1] + "=" * (-len(segments[1]) % 4)
+    try:
+        payload = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
+    except ValueError, UnicodeDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _token_expiry(jwt: str, token: Token) -> datetime:
+    payload = _decode_jwt_payload(jwt)
+    if payload is None:
+        raise RuntimeError(f"{token.name}: invalid JWT payload")
+    if payload.get("sub") != token.sub:
+        raise RuntimeError(f"{token.name}: JWT subject differs from configuration")
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or isinstance(exp, bool):
+        raise RuntimeError(f"{token.name}: JWT payload is missing a valid exp claim")
+    try:
+        return datetime.fromtimestamp(exp, UTC)
+    except OverflowError, OSError, ValueError:
+        raise RuntimeError(f"{token.name}: JWT exp claim is outside the supported range") from None
+
+
+def _iso_expiry(expires: datetime) -> str:
+    return expires.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run_kubectl(description: str, args: list[str], *, input_text: str | None = None) -> str:
+    """Run kubectl without exposing Secret payloads or error streams in exceptions."""
+    result = subprocess.run(["kubectl", *args], capture_output=True, text=True, input=input_text, check=False)
+    if result.returncode:
+        raise RuntimeError(f"kubectl {description} failed (exit status {result.returncode})")
+    return result.stdout
+
+
+def _read_kubernetes_secret(destination: KubernetesDestination) -> KubernetesSecret | None:
+    """Read the configured Secret; missing means it was not provisioned by the owner."""
+    secret_destination = destination.secret
+    output = _run_kubectl(
+        "get Secret",
+        [
+            "-n",
+            secret_destination.namespace,
+            "get",
+            "secret",
+            secret_destination.name,
+            "--ignore-not-found",
+            "-o",
+            "json",
+        ],
+    )
+    if not output.strip():
+        return None
+    try:
+        secret = _KubernetesSecretResponse.model_validate(json.loads(output))
+    except json.JSONDecodeError, ValidationError:
+        raise RuntimeError("kubectl get Secret returned an invalid object or missing metadata") from None
+    metadata = secret.metadata
+    if metadata.name != secret_destination.name or metadata.namespace != secret_destination.namespace:
+        raise RuntimeError("kubectl get Secret returned an object outside the configured destination")
+    encoded_jwt = secret.data.get(secret_destination.key)
+    jwt: str | None = None
+    if encoded_jwt:
+        try:
+            decoded_jwt = base64.b64decode(encoded_jwt, validate=True).decode("utf-8")
+        except ValueError, UnicodeDecodeError:
+            decoded_jwt = ""
+        jwt = decoded_jwt or None
+    return KubernetesSecret(metadata.uid, metadata.resource_version, jwt, dict(metadata.annotations))
+
+
+def _valid_scope_annotation(secret: KubernetesSecret, annotation: str, configured: list[str]) -> bool:
+    value = secret.annotations.get(annotation)
+    if value is None:
+        return False
+    try:
+        scope = json.loads(value)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(scope, list) and all(isinstance(cache, str) for cache in scope) and set(scope) == set(configured)
+
+
+def _secret_rotation_reason(token: Token, secret: KubernetesSecret, rotate_below_hours: int) -> str | None:
+    if secret.jwt is None:
+        return "Secret has no usable token"
+    try:
+        expires = _token_expiry(secret.jwt, token)
+    except RuntimeError as error:
+        return str(error)
+    if secret.annotations.get(_SECRET_EXPIRY_ANNOTATION) != _iso_expiry(expires):
+        return "Secret expiry metadata is missing or inconsistent"
+    if not _valid_scope_annotation(secret, _SECRET_PULL_ANNOTATION, token.pull):
+        return "Secret pull scope differs from configuration"
+    if not _valid_scope_annotation(secret, _SECRET_PUSH_ANNOTATION, token.push):
+        return "Secret push scope differs from configuration"
+    remaining = (expires - datetime.now(UTC)).total_seconds() / 3600
+    if remaining <= rotate_below_hours:
+        return f"{remaining:.0f}h remaining"
+    return None
+
+
+def _secret_patch(token: Token, destination: KubernetesDestination, jwt: str, expires: datetime) -> KubernetesSecret:
+    secret_destination = destination.secret
+    patch = {
+        "data": {secret_destination.key: base64.b64encode(jwt.encode("utf-8")).decode("ascii")},
+        "metadata": {
+            "annotations": {
+                _SECRET_EXPIRY_ANNOTATION: _iso_expiry(expires),
+                _SECRET_PULL_ANNOTATION: json.dumps(sorted(token.pull), separators=(",", ":")),
+                _SECRET_PUSH_ANNOTATION: json.dumps(sorted(token.push), separators=(",", ":")),
+            }
+        },
+    }
+    _run_kubectl(
+        "patch Secret",
+        [
+            "-n",
+            secret_destination.namespace,
+            "patch",
+            "secret",
+            secret_destination.name,
+            "--type=merge",
+            "--patch-file=/dev/stdin",
+        ],
+        input_text=json.dumps(patch),
+    )
+    updated = _read_kubernetes_secret(destination)
+    if updated is None or updated.jwt != jwt:
+        raise RuntimeError(f"{token.name}: Kubernetes Secret patch did not persist the minted token")
+    return updated
+
+
+def _notify_workspace(destination: KubernetesDestination, secret: KubernetesSecret) -> None:
+    notification = destination.notification
+    patch = {"metadata": {"annotations": {notification.annotation_key: f"{secret.uid}/{secret.resource_version}"}}}
+    _run_kubectl(
+        "patch Workspace",
+        ["patch", "workspaces.opentofu.upbound.io", notification.workspace, "--type=merge", "--patch-file=/dev/stdin"],
+        input_text=json.dumps(patch),
+    )
 
 
 def scope_drift(token: Token, stamps: dict[str, Any]) -> str | None:
@@ -82,58 +218,104 @@ def scope_drift(token: Token, stamps: dict[str, Any]) -> str | None:
     malformed (pre-scope-tracking file) counts as drift, so the first run after this
     feature ships re-mints every token once and stamps it.
     """
-    for field, configured in (("pull_unencrypted", token.pull), ("push_unencrypted", token.push)):
-        stamped = stamps.get(field)
-        if not isinstance(stamped, list) or set(stamped) != set(configured):
-            return f"{field}: stamped {stamped!r} != configured {configured!r}"
+    for stamp_key, configured in (("pull_unencrypted", token.pull), ("push_unencrypted", token.push)):
+        stamped = stamps.get(stamp_key)
+        if not isinstance(stamped, list) or not all(isinstance(cache, str) for cache in stamped):
+            return f"{stamp_key}: stamped scope is missing or malformed"
+        if set(stamped) != set(configured):
+            return f"{stamp_key}: stamped {stamped!r} != configured {configured!r}"
     return None
 
 
-def mint_attic_token(token: Token, config: Config) -> str:
-    """Mint a JWT via `kubectl exec deploy/attic -- atticadm make-token …`.
-
-    The HS256 signing secret stays in the attic pod; the rotator only needs
-    `pods/exec` on the attic deployment.
-    """
-    args = [
-        "kubectl",
-        "-n",
-        config.attic_namespace,
-        "exec",
-        config.attic_deployment,
-        "--",
-        "atticadm",
-        "-f",
-        config.server_config,
-        "make-token",
-        "--sub",
-        token.sub,
-        "--validity",
-        token.validity,
-    ]
-    args += [arg for cache in token.pull for arg in ("--pull", cache)]
-    args += [arg for cache in token.push for arg in ("--push", cache)]
-    result = subprocess.run(args, capture_output=True, text=True, check=True)
-    jwt = result.stdout.strip()
-    if not jwt:
-        raise RuntimeError(f"{token.name}: atticadm make-token returned empty output\n{result.stderr}")
+def _mint_jwt(
+    namespace: str, deployment: str, server_config: str, *, subject: str, validity: str, grants: list[str]
+) -> str:
+    """Run atticadm inside the Attic Pod so the signing key stays there."""
+    output = _run_kubectl(
+        f"atticadm make-token for {subject}",
+        [
+            "-n",
+            namespace,
+            "exec",
+            deployment,
+            "--",
+            "atticadm",
+            "-f",
+            server_config,
+            "make-token",
+            "--sub",
+            subject,
+            "--validity",
+            validity,
+            *grants,
+        ],
+    )
+    if not (jwt := output.strip()):
+        raise RuntimeError(f"{subject}: atticadm make-token returned empty output")
     return jwt
 
 
-def encrypt_sops_file(path: Path) -> None:
-    subprocess.run(["sops", "encrypt", "--indent", "2", "--in-place", str(path)], check=True)
+def mint_attic_token(token: Token, config: Config) -> tuple[str, datetime]:
+    grants = [arg for cache in token.pull for arg in ("--pull", cache)]
+    grants.extend(arg for cache in token.push for arg in ("--push", cache))
+    jwt = _mint_jwt(
+        config.attic_namespace,
+        config.attic_deployment,
+        config.server_config,
+        subject=token.sub,
+        validity=token.validity,
+        grants=grants,
+    )
+    return jwt, _token_expiry(jwt, token)
+
+
+def _write_sops_token(token: Token, destination: SopsDestination, config: Config, jwt: str, expires: datetime) -> None:
+    # `*_unencrypted` keys match SOPS's default unencrypted_suffix, so they stay
+    # plaintext after encryption and can be checked without the in-cluster age key.
+    stamps: dict[str, Any] = {
+        "expires_unencrypted": _iso_expiry(expires),
+        "pull_unencrypted": sorted(token.pull),
+        "push_unencrypted": sorted(token.push),
+        config.token_field: jwt,
+    }
+    try:
+        write_sops_yaml(path=destination.sops_file, document=stamps)
+    except subprocess.CalledProcessError, OSError:
+        destination.sops_file.unlink(missing_ok=True)
+        raise RuntimeError(f"{token.name}: failed to write, encrypt or format SOPS token output") from None
+    logger.info("%s: wrote token expiring %s", token.name, _iso_expiry(expires))
+
+
+def _rotate_kubernetes_token(token: Token, destination: KubernetesDestination, config: Config) -> None:
+    secret = _read_kubernetes_secret(destination)
+    if secret is None:
+        raise RuntimeError(
+            f"{token.name}: Kubernetes Secret {destination.secret.namespace}/{destination.secret.name} "
+            "is missing; provision it before rotating"
+        )
+
+    reason = _secret_rotation_reason(token, secret, config.rotate_below_hours)
+    if reason is not None:
+        logger.info("%s: rotating (%s)", token.name, reason)
+        jwt, expires = mint_attic_token(token, config)
+        secret = _secret_patch(token, destination, jwt, expires)
+        if _secret_rotation_reason(token, secret, config.rotate_below_hours) is not None:
+            raise RuntimeError(f"{token.name}: Kubernetes Secret does not match the minted token and configured scope")
+
+    # This is intentionally retried on every run. The Workspace's annotation
+    # watch is the trigger for the existing Crossplane GitOps sync.
+    _notify_workspace(destination, secret)
 
 
 def rotate_one(token: Token, config: Config) -> bool:
-    """Mint + write a fresh JWT for one token. Returns True if it wrote.
+    """Rotate one token; return whether the SOPS file needs the combined commit."""
+    destination = token.destination
+    if isinstance(destination, KubernetesDestination):
+        _rotate_kubernetes_token(token, destination, config)
+        return False
 
-    Rotates when the existing token is near expiry OR its stamped pull/push scope
-    no longer matches the configured one — so a rotators.yaml scope change
-    propagates to the actual JWT on the next run instead of waiting out the
-    remaining (possibly ~1 year) validity.
-    """
-    stamps = unencrypted_stamps(token.sops_file)
-    remaining = remaining_hours(token.sops_file)
+    stamps = unencrypted_stamps(destination.sops_file)
+    remaining = remaining_hours(stamps)
     drift = scope_drift(token, stamps)
     if remaining is not None and remaining > config.rotate_below_hours and drift is None:
         logger.info("%s: %.0fh remaining > %dh threshold; skipping", token.name, remaining, config.rotate_below_hours)
@@ -141,27 +323,8 @@ def rotate_one(token: Token, config: Config) -> bool:
     reason = drift or ("no existing token" if remaining is None else f"{remaining:.0f}h remaining")
     logger.info("%s: rotating (%s)", token.name, reason)
 
-    jwt = mint_attic_token(token, config)
-    payload = jwt_payload(jwt)
-    if "exp" not in payload:
-        raise RuntimeError(f"{token.name}: JWT payload missing exp claim; payload: {payload}")
-    expires_iso = datetime.fromtimestamp(int(payload["exp"]), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    # `*_unencrypted` keys match SOPS's default unencrypted_suffix, so they stay
-    # plaintext after `sops encrypt --in-place` — the next run reads them back
-    # for the freshness and scope-drift checks without decryption. Scope lists are
-    # written sorted for stable diffs; comparison is set-wise either way.
-    stamps = {
-        "expires_unencrypted": expires_iso,
-        "pull_unencrypted": sorted(token.pull),
-        "push_unencrypted": sorted(token.push),
-        config.token_field: jwt,
-    }
-    token.sops_file.parent.mkdir(parents=True, exist_ok=True)
-    token.sops_file.write_text(yaml.safe_dump(stamps, sort_keys=False, width=2**31))
-    encrypt_sops_file(token.sops_file)
-    prettier_format_yaml_in_place(token.sops_file)
-    logger.info("%s: wrote token expiring %s", token.name, expires_iso)
+    jwt, expires = mint_attic_token(token, config)
+    _write_sops_token(token, destination, config, jwt, expires)
     return True
 
 
@@ -193,8 +356,9 @@ def commit_and_push(repo: pygit2.Repository, config: Config, rotated: list[str],
     index = repo.index
     # Stage exactly the SOPS files for tokens that rotated this cycle (no full-tree add).
     for token_entry in config.tokens:
-        if token_entry.name in rotated:
-            index.add(str(token_entry.sops_file))
+        destination = token_entry.destination
+        if token_entry.name in rotated and isinstance(destination, SopsDestination):
+            index.add(str(destination.sops_file))
     index.write()
     tree_id = index.write_tree()
     if tree_id == repo.head.peel(pygit2.Commit).tree_id:
@@ -225,10 +389,8 @@ def rotate_cmd(
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     config = Config.model_validate(yaml.safe_load(config_path.read_text()))
 
-    # The image bakes /etc/ssl/certs/ca-certificates.crt via
-    # //third_party/debian_slim:cacerts; point libgit2 at it (it ignores
-    # GIT_SSL_CAINFO/SSL_CERT_FILE).
-    _configure_ca_trust(Path("/etc/ssl/certs/ca-certificates.crt"))
+    # libgit2 ignores SSL_CERT_FILE, so pass the configured system trust bundle explicitly.
+    _configure_ca_trust(Path(os.environ.get("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")))
 
     repo_dir = Path("/tmp/repo")
     repo_dir.mkdir()
@@ -238,7 +400,7 @@ def rotate_cmd(
     rotated = [t.name for t in config.tokens if rotate_one(t, config)]
 
     if not rotated:
-        logger.info("no rotations needed this cycle")
+        logger.info("no SOPS changes to commit")
         return
     commit_and_push(repo, config, rotated, token)
 
@@ -262,42 +424,14 @@ def _create_body(is_public: bool, keypair: str | None = None) -> dict[str, Any]:
 
 
 def mint_admin_jwt(namespace: str, deployment: str, server_config: str) -> str:
-    """Mint a short-lived admin JWT via `kubectl exec deploy/attic -- atticadm make-token`.
-
-    The HS256 signing secret never leaves the attic pod; this process only needs
-    `pods/exec` on the attic deployment.
-    """
-    result = subprocess.run(
-        [
-            "kubectl",
-            "-n",
-            namespace,
-            "exec",
-            deployment,
-            "--",
-            "atticadm",
-            "-f",
-            server_config,
-            "make-token",
-            "--sub",
-            "bootstrap-admin",
-            "--validity",
-            "5 minutes",
-            "--pull",
-            "*",
-            "--push",
-            "*",
-            "--create-cache",
-            "*",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+    return _mint_jwt(
+        namespace,
+        deployment,
+        server_config,
+        subject="bootstrap-admin",
+        validity="5 minutes",
+        grants=["--pull", "*", "--push", "*", "--create-cache", "*"],
     )
-    jwt = result.stdout.strip()
-    if not jwt:
-        raise RuntimeError(f"atticadm make-token returned empty output\n{result.stderr}")
-    return jwt
 
 
 def ensure_cache(client: httpx.Client, cache: str, is_public: bool = False, keypair: str | None = None) -> str:
@@ -355,7 +489,7 @@ def bootstrap_caches_cmd(
         str, typer.Option(help="Attic server URL reachable in-cluster")
     ] = "http://attic.nix-cache.svc.cluster.local:8080",
     attic_namespace: Annotated[str, typer.Option(help="Namespace of the attic deployment")] = "nix-cache",
-    attic_deployment: Annotated[str, typer.Option(help="Attic Deployment exec'd for atticadm")] = "deploy/attic",
+    attic_deployment: Annotated[str, typer.Option(help="Attic Deployment exec'd for atticadm")] = "deploy/attic-next",
     server_config: Annotated[
         str, typer.Option(help="Attic server config path inside the attic pod")
     ] = "/config/server.toml",

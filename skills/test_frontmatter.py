@@ -1,28 +1,11 @@
-from pathlib import Path
-
 import pytest
 import pytest_bazel
 
-from skills.frontmatter_validation import validate_skill_frontmatter, validate_skill_frontmatter_text
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SKILLS_DIR = REPO_ROOT / "skills"
+from skills.frontmatter_validation import validate_skill_frontmatter_text
 
 
 def _frontmatter_text(*lines: str) -> str:
     return "---\n" + "\n".join(lines) + "\n---\n"
-
-
-@pytest.mark.parametrize(
-    "skill_path",
-    sorted(path for path in SKILLS_DIR.glob("*/SKILL.md") if path.is_file()),
-    ids=lambda path: path.parent.name,
-)
-def test_frontmatter_contract(skill_path: Path) -> None:
-    try:
-        validate_skill_frontmatter(skill_path)
-    except ValueError as exc:
-        raise AssertionError(f"{skill_path}: {exc}") from exc
 
 
 @pytest.mark.parametrize("key", ["name", "description"])
@@ -35,22 +18,13 @@ def test_frontmatter_rejects_missing_required_string(key: str) -> None:
 
 
 @pytest.mark.parametrize("key", ["name", "description"])
-def test_frontmatter_rejects_empty_required_string(key: str) -> None:
+@pytest.mark.parametrize(("value", "reason"), [('"   "', "must not be empty"), ("false", "must be a string")])
+def test_frontmatter_rejects_invalid_required_string(key: str, value: str, reason: str) -> None:
     frontmatter = {"name": "example", "description": "Example skill."}
-    frontmatter[key] = '"   "'
+    frontmatter[key] = value
     text = _frontmatter_text(*(f"{k}: {v}" for k, v in frontmatter.items()))
 
-    with pytest.raises(ValueError, match=f"frontmatter.{key} must not be empty"):
-        validate_skill_frontmatter_text(text, source="regression/SKILL.md")
-
-
-@pytest.mark.parametrize("key", ["name", "description"])
-def test_frontmatter_rejects_non_string_required_value(key: str) -> None:
-    frontmatter = {"name": "example", "description": "Example skill."}
-    frontmatter[key] = "false"
-    text = _frontmatter_text(*(f"{k}: {v}" for k, v in frontmatter.items()))
-
-    with pytest.raises(ValueError, match=f"frontmatter.{key} must be a string"):
+    with pytest.raises(ValueError, match=f"frontmatter.{key} {reason}"):
         validate_skill_frontmatter_text(text, source="regression/SKILL.md")
 
 

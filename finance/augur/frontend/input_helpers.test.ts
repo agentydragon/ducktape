@@ -1,5 +1,5 @@
 // Unit tests for the scenario-set URL codec (Base + per-variant overrides) and for the target
-// allocation the funding policy carries. Runs under vitest; see //augur/frontend:input_helpers_test.
+// allocation the funding policy carries. Runs under vitest; see //finance/augur/frontend:input_helpers_test.
 
 import { test, expect } from "vitest";
 
@@ -16,14 +16,14 @@ import {
   METRIC_OPTIONS,
 } from "./input_helpers";
 
-// `productInputDefaults` only reads `productInputDefaults` (deployment overrides) and
+// `productInputDefaults` only reads `product_input_defaults` (deployment overrides) and
 // `locations[0]?.id`; an empty bootstrap exercises the pure hard-coded defaults.
 const bootstrap: Parameters<typeof productInputDefaults>[0] = {
-  maxRolloutSamples: 500,
-  maxHorizonMonths: 240,
-  productInputDefaults: {},
+  max_rollout_samples: 500,
+  max_horizon_months: 240,
+  product_input_defaults: {},
   models: ["test-model"],
-  defaultModelId: "test-model",
+  default_model_id: "test-model",
   locations: [],
 };
 type ProductInput = ReturnType<typeof productInputDefaults>;
@@ -35,7 +35,7 @@ function baseWith(overrides: Partial<ProductInput>, label = "Base") {
 test("the combined projection builder carries distinct fan and terminal percentiles", () => {
   const request = productProjectionSummaryRequest(
     productInputDefaults(bootstrap),
-    { ...bootstrap, maxRolloutSamples: 100 },
+    { ...bootstrap, max_rollout_samples: 100 },
     METRIC_OPTIONS.find((metric) => metric.value === "cash")!,
     { rolloutCount: 20, firstSeed: 7, model: "test-model", horizonMonths: 12, sellable: [] },
     [5, 50, 95],
@@ -43,11 +43,11 @@ test("the combined projection builder carries distinct fan and terminal percenti
   );
 
   expect(request).toMatchObject({
-    firstSeed: 7,
-    rolloutCount: 20,
+    first_seed: 7,
+    rollout_count: 20,
     metric: "cash",
-    fanPercentiles: [5, 50, 95],
-    terminalPercentiles: [0, 1, 50, 99, 100],
+    fan_percentiles: [5, 50, 95],
+    terminal_percentiles: [0, 1, 50, 99, 100],
   });
 });
 
@@ -123,17 +123,13 @@ test("decoding caps variants at MAX_VARIANTS (untrusted hand-edited link)", () =
   expect(decoded.variants).toHaveLength(MAX_VARIANTS);
 });
 
-test("a malformed ?scenarios= blob falls back to a base with no variants", () => {
-  const decoded = scenarioSetFromSearch("scenarios=not-json", bootstrap);
-  expect(decoded.variants).toHaveLength(0);
-  expect(decoded.base.input.monthlySpend).toBe(productInputDefaults(bootstrap).monthlySpend);
-});
+const scenariosQuery = (blob: unknown): string => new URLSearchParams({ scenarios: JSON.stringify(blob) }).toString();
 
-test("a malformed nested lifecycle value rejects the scenario set", () => {
-  const params = new URLSearchParams();
-  params.set(
-    "scenarios",
-    JSON.stringify({
+test.each([
+  ["a malformed ?scenarios= blob", "scenarios=not-json"],
+  [
+    "a malformed nested lifecycle value",
+    scenariosQuery({
       v: 3,
       base: {
         label: "Edited",
@@ -143,40 +139,19 @@ test("a malformed nested lifecycle value rejects the scenario set", () => {
         },
       },
       variants: [],
-    })
-  );
-
-  const decoded = scenarioSetFromSearch(params.toString(), bootstrap);
+    }),
+  ],
+  [
+    "an obsolete scenario field",
+    scenariosQuery({ v: 3, base: { label: "Edited", input: { horizonMonths: 24 } }, variants: [] }),
+  ],
+  ["an unrecognized ?scenarios= version", scenariosQuery({ v: 999, base: { label: "x", input: {} }, variants: [] })],
+])("%s rejects the scenario set and falls back to the default base with no variants", (_case, query) => {
+  const decoded = scenarioSetFromSearch(query, bootstrap);
   expect(decoded.base.label).toBe("Base");
   expect(decoded.base.input.monthlySpend).toBe(productInputDefaults(bootstrap).monthlySpend);
   expect(decoded.variants).toHaveLength(0);
 });
-
-test("an obsolete scenario field rejects the scenario set", () => {
-  const params = new URLSearchParams();
-  params.set(
-    "scenarios",
-    JSON.stringify({
-      v: 3,
-      base: { label: "Edited", input: { horizonMonths: 24 } },
-      variants: [],
-    })
-  );
-
-  const decoded = scenarioSetFromSearch(params.toString(), bootstrap);
-  expect(decoded.base.label).toBe("Base");
-  expect(decoded.base.input.monthlySpend).toBe(productInputDefaults(bootstrap).monthlySpend);
-  expect(decoded.variants).toHaveLength(0);
-});
-
-test("an unrecognized ?scenarios= version falls back to a base with no variants", () => {
-  const params = new URLSearchParams();
-  params.set("scenarios", JSON.stringify({ v: 999, base: { label: "x", input: {} }, variants: [] }));
-  const decoded = scenarioSetFromSearch(params.toString(), bootstrap);
-  expect(decoded.variants).toHaveLength(0);
-});
-
-// -- Target allocation: seeding, and what reaches the wire ---------------------
 
 const SELLABLE = [
   { key: "security:spy", sleeve: { kind: "security", symbol: "spy" }, label: "S&P 500", valueQuanta: "900000" },
@@ -225,7 +200,7 @@ test("the scenario always carries an explicit sleeve list, never the unedited nu
     12,
     SELLABLE
   );
-  expect(scenario.fundingPolicy?.sleeveWeights).toEqual([
+  expect(scenario.funding_policy?.sleeve_weights).toEqual([
     { kind: "security", symbol: "spy", weight: 90 },
     { kind: "security", symbol: "btc", weight: 10 },
   ]);
@@ -241,5 +216,5 @@ test("the cash ceiling is never below the floor", () => {
     12,
     SELLABLE
   );
-  expect(scenario.fundingPolicy?.cashCeiling).toBe("50000");
+  expect(scenario.funding_policy?.cash_ceiling).toBe("50000");
 });

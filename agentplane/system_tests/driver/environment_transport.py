@@ -1,0 +1,222 @@
+"""Native Controller EnvironmentService transport for system-test lifecycle ownership."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import aclosing, asynccontextmanager
+from datetime import timedelta
+from typing import Any, Self
+
+import grpc
+from google.protobuf.empty_pb2 import Empty
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
+
+from agentplane.environments.testing.environment_inventory import EnvironmentInventory
+from agentplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
+from agentplane.grpc.calls import call_unary, dial, raise_status
+from agentplane.proto import identity_pb2
+
+ENVIRONMENT_SERVICE = "environments"
+ENVIRONMENT_PORT = 8082
+RECONNECT_PAUSE_SECONDS = 2.0
+REQUEST_TIMEOUT_SECONDS = 30.0
+STOPPED_STAGE = "Stopped"
+
+
+def is_ready(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
+    return (
+        view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
+        and view.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
+    )
+
+
+def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
+    return (
+        view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
+        and view.observed_state.stop_stage == STOPPED_STAGE
+    )
+
+
+def sandbox_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
+    """The controller's full status record, for facts the descriptor does not type."""
+    return MessageToDict(view.kubernetes_diagnostics.sandbox_status)
+
+
+class EnvironmentServiceClient:
+    """Keep generated RPCs and complete-target checks at the transport boundary."""
+
+    def __init__(self, channel: grpc.aio.Channel) -> None:
+        self.stub = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
+
+    @classmethod
+    @asynccontextmanager
+    async def connect(
+        cls, target: str, *, channel_credentials: grpc.ChannelCredentials, server_name: str
+    ) -> AsyncIterator[Self]:
+        async with dial(target, channel_credentials=channel_credentials, server_name=server_name) as channel:
+            yield cls(channel)
+
+    async def unary[ResponseT: Message](self, call: Callable[..., Awaitable[ResponseT]], request: Message) -> ResponseT:
+        return await call_unary(call, request, timeout_s=REQUEST_TIMEOUT_SECONDS)
+
+    async def create_environment(
+        self, request: environment_service_pb2.CreateEnvironmentRequest
+    ) -> identity_pb2.EnvironmentTarget:
+        target = await self.unary(self.stub.CreateEnvironment, request)
+        self._require_target(target)
+        return target
+
+    async def get_environment(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> environment_service_pb2.EnvironmentDescriptor:
+        requested = self._copy_target(target)
+        descriptor = await self.unary(
+            self.stub.GetEnvironment,
+            environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(requested)),
+        )
+        if not descriptor.HasField("target") or descriptor.target != requested:
+            raise RuntimeError(f"EnvironmentService returned a different target for {requested}")
+        return descriptor
+
+    async def get_environment_identity_record(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> identity_pb2.Identity | None:
+        request = environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(target))
+        response = await self.unary(self.stub.GetEnvironmentIdentityRecord, request)
+        return response.identity if response.HasField("identity") else None
+
+    async def suspend_environment(self, target: identity_pb2.EnvironmentTarget) -> None:
+        await self.unary(
+            self.stub.SuspendEnvironment,
+            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+        )
+
+    async def resume_environment(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> environment_service_pb2.ResumeEnvironmentResponse:
+        requested = self._copy_target(target)
+        response = await self.unary(
+            self.stub.ResumeEnvironment,
+            environment_service_pb2.ResumeEnvironmentRequest(environment_uid=self._uid(requested)),
+        )
+        if response.target != requested or response.outcome not in (
+            environment_service_pb2.RESUME_OUTCOME_REQUESTED,
+            environment_service_pb2.RESUME_OUTCOME_ALREADY_RUNNING,
+        ):
+            raise RuntimeError(f"EnvironmentService resume was not accepted for {requested}: {response}")
+        return response
+
+    async def delete_environment(self, target: identity_pb2.EnvironmentTarget) -> None:
+        await self.unary(
+            self.stub.DeleteEnvironment,
+            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+        )
+
+    async def set_environment_idle_suspend(
+        self, target: identity_pb2.EnvironmentTarget, after: timedelta | None
+    ) -> None:
+        """Suspend the Environment once its runner has idled for `after`; None clears the policy."""
+        request = environment_service_pb2.SetEnvironmentIdleSuspendRequest(environment_uid=self._uid(target))
+        if after is not None:
+            request.idle_suspend_after.FromTimedelta(after)
+        await self.unary(self.stub.SetEnvironmentIdleSuspend, request)
+
+    async def get_template(self, name: str) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.GetEnvironmentTemplateRequest(name=name)
+        return (await self.unary(self.stub.GetEnvironmentTemplate, request)).template
+
+    async def create_template(self, name: str, spec: dict[str, Any]) -> environment_service_pb2.EnvironmentTemplate:
+        request = environment_service_pb2.CreateEnvironmentTemplateRequest(name=name)
+        request.spec.update(spec)
+        return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
+
+    async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
+        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(name=template.name, uid=template.uid)
+        await self.unary(self.stub.DeleteEnvironmentTemplate, request)
+
+    async def environment_updates(
+        self, target: identity_pb2.EnvironmentTarget
+    ) -> AsyncGenerator[environment_service_pb2.EnvironmentDescriptor]:
+        """Yield the exact target as it changes and return once it is gone; only UNAVAILABLE reconnects."""
+        request = environment_service_pb2.WatchEnvironmentRequest(environment_uid=self._uid(target))
+        while True:
+            stream = self.stub.WatchEnvironment(request, metadata=())
+            try:
+                async for response in stream:
+                    if response.environment.target.uid != request.environment_uid:
+                        raise RuntimeError("EnvironmentService watch returned a different Environment UID")
+                    yield response.environment
+            except grpc.aio.AioRpcError as error:
+                if error.code() == grpc.StatusCode.NOT_FOUND:
+                    return
+                if error.code() != grpc.StatusCode.UNAVAILABLE:
+                    raise_status(error)
+            else:
+                raise RuntimeError(f"EnvironmentService watch of {target.name} ended")
+            finally:
+                stream.cancel()
+            await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
+
+    async def wait_for_environment(
+        self,
+        target: identity_pb2.EnvironmentTarget,
+        predicate: Callable[[environment_service_pb2.EnvironmentDescriptor], bool],
+        *,
+        timeout_s: float,
+    ) -> environment_service_pb2.EnvironmentDescriptor:
+        last: environment_service_pb2.EnvironmentDescriptor | None = None
+        try:
+            async with asyncio.timeout(timeout_s), aclosing(self.environment_updates(target)) as updates:
+                async for view in updates:
+                    if predicate(view):
+                        return view
+                    last = view
+        except TimeoutError as error:
+            error.add_note(f"Last observed state of {target.name}: {None if last is None else last.observed_state}")
+            raise
+        raise RuntimeError(f"Environment {target.name} was deleted while waiting")
+
+    async def wait_for_environment_removal(self, target: identity_pb2.EnvironmentTarget, *, timeout_s: float) -> None:
+        async with asyncio.timeout(timeout_s), aclosing(self.environment_updates(target)) as updates:
+            async for _ in updates:
+                pass
+
+    async def environment_snapshots(self) -> AsyncGenerator[list[environment_service_pb2.EnvironmentDescriptor]]:
+        """Yield complete inventories; only UNAVAILABLE reconnects into a fresh snapshot."""
+        while True:
+            inventory = EnvironmentInventory()
+            reconnect = False
+            stream = self.stub.WatchEnvironments(Empty(), metadata=())
+            try:
+                async for frame in stream:
+                    if (environments := inventory.apply(frame)) is not None:
+                        yield environments
+            except grpc.aio.AioRpcError as error:
+                if error.code() != grpc.StatusCode.UNAVAILABLE:
+                    raise_status(error)
+                reconnect = True
+            finally:
+                stream.cancel()
+            if not reconnect:
+                raise RuntimeError("EnvironmentService inventory stream ended")
+            await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
+
+    @staticmethod
+    def _uid(target: identity_pb2.EnvironmentTarget) -> str:
+        if not target.uid:
+            raise ValueError("Environment UID is required")
+        return target.uid
+
+    @classmethod
+    def _copy_target(cls, target: identity_pb2.EnvironmentTarget) -> identity_pb2.EnvironmentTarget:
+        cls._require_target(target)
+        copied = identity_pb2.EnvironmentTarget()
+        copied.CopyFrom(target)
+        return copied
+
+    @staticmethod
+    def _require_target(target: identity_pb2.EnvironmentTarget) -> None:
+        if not target.namespace or not target.name or not target.uid:
+            raise ValueError("complete EnvironmentService target handle is required")

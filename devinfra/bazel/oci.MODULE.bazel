@@ -1,0 +1,465 @@
+# Python OCI image layering (aspect_rules_py)
+bazel_dep(name = "aspect_rules_py", version = "1.13.0")
+
+# The ownership mutation in py_image_layer drops the common rule attributes
+# forwarded to every other expanded target. Drop the patch when the pinned
+# rules pass tags through to that target.
+single_version_override(
+    module_name = "aspect_rules_py",
+    patch_strip = 1,
+    patches = ["//patches:aspect_rules_py_image_layer_tags.patch"],
+)
+
+# Container images (rules_oci)
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "rules_distroless", version = "0.9.4")
+bazel_dep(name = "rules_pkg", version = "1.3.0")
+
+oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+
+# Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
+oci.pull(
+    name = "grafana_visual",
+    digest = "sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
+    image = "mirror.gcr.io/grafana/grafana",
+    platforms = ["linux/amd64"],
+    tag = "12.4.16",
+)
+oci.pull(
+    name = "prometheus_visual",
+    digest = "sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996",
+    image = "mirror.gcr.io/prom/prometheus",
+    platforms = ["linux/amd64"],
+    tag = "v3.5.0",
+)
+use_repo(oci, "grafana_visual", "grafana_visual_linux_amd64", "prometheus_visual", "prometheus_visual_linux_amd64")
+
+# Validate the log-collector configuration with Alloy's real parser and components.
+oci.pull(
+    name = "alloy_config",
+    digest = "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
+    image = "mirror.gcr.io/grafana/alloy",
+    platforms = ["linux/amd64"],
+    tag = "v1.22.0",
+)
+use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
+
+# Exercise the Talos TCP receiver against Loki's real push/query API.
+oci.pull(
+    name = "loki_test",
+    digest = "sha256:6a705de65df88aa0d90a44779606b0042722c86637335a73858f65f9fe9f9557",
+    image = "mirror.gcr.io/grafana/loki",
+    platforms = ["linux/amd64"],
+    tag = "3.6.0",
+)
+use_repo(oci, "loki_test", "loki_test_linux_amd64")
+
+# Most Docker Hub base images are pulled through mirror.gcr.io (Google's pull-through
+# cache of Docker Hub) instead of docker.io directly: Docker Hub's anonymous
+# per-IP pull-rate limit reliably 429s the shared CI runner during
+# `bazel build //...`. mirror.gcr.io serves the same content-addressed digests
+# with much higher anonymous limits and no credentials. gcr.io/ghcr.io images
+# below are pulled directly (they don't rate-limit).
+
+# Production base image for py_image_layer containers.
+# aspect_rules_py's py_binary generates a bash launcher, so the base needs a
+# shell. Debian slim provides bash + glibc + libstdc++ at ~30 MB compressed.
+# The hermetic Python toolchain is bundled in the interpreter layer.
+oci.pull(
+    name = "debian_trixie_slim",
+    digest = "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    image = "mirror.gcr.io/library/debian",
+    platforms = ["linux/amd64"],
+    tag = "trixie-slim",
+)
+
+# LiteLLM's upstream image includes the proxy runtime's Prisma client,
+# generated query engine, Node.js, and startup entrypoint. The Tana image
+# layers our provider source onto this database-capable image rather than
+# rebuilding that runtime from the Python wheel alone.
+oci.pull(
+    name = "litellm_upstream",
+    digest = "sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2",
+    image = "mirror.gcr.io/litellm/litellm",
+    platforms = ["linux/amd64"],
+    tag = "1.112.1",
+)
+
+# Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
+# its tag with the matching controller release in the HelmRelease image pins.
+oci.pull(
+    name = "tf_runner",
+    digest = "sha256:f355a568c4f803ee4276122f8b661382d058d7dc5cded285fd4616f824295516",
+    image = "ghcr.io/flux-iac/tf-runner",
+    platforms = ["linux/amd64"],
+    tag = "v0.17.0",
+)
+
+# Bare-k3s fixture: published PostgreSQL 18 without LLVM JIT. CNPG supplies the
+# binaries; //agentplane/system_tests/k3s owns standalone initialization and startup.
+oci.pull(
+    name = "postgres_18_minimal",
+    digest = "sha256:e5fffed938c8b55b41d9a6a88a47424d46f90aa15d807aa60348b85ea5bd498f",
+    image = "ghcr.io/cloudnative-pg/postgresql",
+    platforms = ["linux/amd64"],
+    tag = "18.6-minimal-trixie",
+)
+
+# Bare-k3s fixture: the Dex and `mcp-everything` images
+# (//agentplane/system_tests/deployment:{dex,mcp_fixture_servers}) for MCP scenarios.
+oci.pull(
+    name = "dex",
+    digest = "sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462",
+    image = "ghcr.io/dexidp/dex",
+    platforms = ["linux/amd64"],
+    tag = "v2.45.1",
+)
+oci.pull(
+    name = "mcp_everything",
+    digest = "sha256:96c4aa07420dd2a8dee0315763a8ea27de72fd054483c781894f6280cd3f56e7",
+    image = "mirror.gcr.io/tzolov/mcp-everything-server",
+    platforms = ["linux/amd64"],
+)
+
+# Test infrastructure: PostgreSQL with pgvector, for //agentplane/x/indexing and //haku/console
+# tests. The stock postgres image ships no `vector` extension, and the index's search is only
+# testable against the real operator.
+oci.pull(
+    name = "pgvector_pg18",
+    digest = "sha256:1d50c689b0a6511b9ea0a15615281c81a59fd04a08eb35057ec8646fb3a2118a",
+    image = "mirror.gcr.io/pgvector/pgvector",
+    platforms = ["linux/amd64"],
+    tag = "pg18",
+)
+
+# Test infrastructure: Grocy for MCP e2e tests (match `_IMAGE` in cluster/cdk8s/grocy/app.py)
+oci.pull(
+    name = "grocy",
+    digest = "sha256:01036076182f2191e8ac42a3876548bfd3a139a2ada8705212e83806865c1f58",
+    image = "mirror.gcr.io/linuxserver/grocy",
+    platforms = ["linux/amd64"],
+    tag = "v4.6.0-ls318",
+)
+
+# Static Go services need certificates and runtime data, but no shell or libc.
+oci.pull(
+    name = "distroless_static_debian13",
+    digest = "sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5",
+    image = "gcr.io/distroless/static-debian13",
+    platforms = ["linux/amd64"],
+    tag = "nonroot",
+)
+
+# Distroless cc: minimal glibc + libstdc++ + ca-certificates, no shell.
+# Debian 12 (Bookworm) ships glibc 2.36.
+oci.pull(
+    name = "distroless_cc_debian12",
+    digest = "sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa",
+    image = "gcr.io/distroless/cc-debian12",
+    platforms = ["linux/amd64"],
+    tag = "latest",
+)
+
+# InvenTree application base image — for layering in the rai_plugin wheel.
+# To update: docker manifest inspect inventree/inventree:stable | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest'
+oci.pull(
+    name = "inventree_stable",
+    digest = "sha256:e127cb86eedd2c09e81b3543f78738b06943e0343fbc16a43de82939a28f858a",
+    image = "mirror.gcr.io/inventree/inventree",
+    platforms = ["linux/amd64"],
+    tag = "stable",
+)
+
+# Base image for container E2E tests. rules_distroless layers curl + git on top.
+oci.pull(
+    name = "python_3_14_slim",
+    digest = "sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6",
+    image = "mirror.gcr.io/library/python",
+    platforms = ["linux/amd64"],
+    tag = "3.14-slim",
+)
+
+# Stalwart mailserver — base for the haku-mailbox repack (server + stalwart-cli,
+# //cluster/k8s/haku/mailbox/image). To repin:
+#   crane digest --platform linux/amd64 docker.io/stalwartlabs/stalwart:<tag>
+oci.pull(
+    name = "stalwart",
+    digest = "sha256:2c9af6bfccb361b9f286d6cd0bb50acb2aaeffc06f5257354c0ce4dff9f02b58",
+    image = "mirror.gcr.io/stalwartlabs/stalwart",
+    platforms = ["linux/amd64"],
+    tag = "v0.16.27",
+)
+use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "dex_linux_amd64", "distroless_cc_debian12", "distroless_cc_debian12_linux_amd64", "distroless_static_debian13", "distroless_static_debian13_linux_amd64", "grocy", "grocy_linux_amd64", "inventree_stable", "inventree_stable_linux_amd64", "litellm_upstream", "litellm_upstream_linux_amd64", "mcp_everything", "mcp_everything_linux_amd64", "pgvector_pg18", "pgvector_pg18_linux_amd64", "postgres_18_minimal", "postgres_18_minimal_linux_amd64", "python_3_14_slim", "python_3_14_slim_linux_amd64", "stalwart", "stalwart_linux_amd64", "tf_runner", "tf_runner_linux_amd64")
+
+# Container image pins from devinfra/image_pins.json.
+# - Generates @image_pins//:pins.bzl with NAME_IMAGE / NAME_DIGEST constants
+# - Calls oci_pull for images with "platforms" (creates OCI repos for tests)
+# CI workflows update the JSON via devinfra/update_image_pin.py.
+image_pins = use_extension("//devinfra:image_pins.bzl", "image_pins")
+image_pins.from_file(lockfile = "//devinfra:image_pins.json")
+use_repo(image_pins, "blackbox_exporter", "blackbox_exporter_linux_amd64", "cert_manager_cainjector", "cert_manager_cainjector_linux_amd64", "cert_manager_controller", "cert_manager_controller_linux_amd64", "cert_manager_webhook", "cert_manager_webhook_linux_amd64", "electric_1_8_1", "electric_1_8_1_linux_amd64", "excalidraw", "excalidraw_linux_amd64", "freecad_test", "freecad_test_linux_amd64", "image_pins", "k3s_test_node", "k3s_test_node_linux_amd64", "kubevirt_virt_api", "kubevirt_virt_api_linux_amd64", "kubevirt_virt_controller", "kubevirt_virt_controller_linux_amd64", "kubevirt_virt_handler", "kubevirt_virt_handler_linux_amd64", "kubevirt_virt_launcher", "kubevirt_virt_launcher_linux_amd64", "kubevirt_virt_operator", "kubevirt_virt_operator_linux_amd64", "kyverno_kyverno", "kyverno_kyverno_linux_amd64", "kyverno_kyvernopre", "kyverno_kyvernopre_linux_amd64", "nginx_unprivileged", "nginx_unprivileged_linux_amd64", "postgres_18", "postgres_18_linux_amd64", "registry_3", "registry_3_linux_amd64", "ryuk", "ryuk_linux_amd64", "trust_manager", "trust_manager_linux_amd64")
+use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_3_1", "mitmproxy_12_3_1_linux_amd64")
+
+# Hermetic deb packages for container images (rules_distroless).
+# Replaces Dockerfile apt-get with snapshot-pinned deb extraction.
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+
+# Keep all images in one extension so they share a coherent resolution graph.
+# CI retains the generated MODULE.bazel.lock outside the cleaned checkout as a
+# disposable cache; Bazel validates its inputs before reusing the resolution.
+apt.sources_list(
+    architectures = ["amd64"],
+    components = ["main"],
+    suites = ["forky"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20260905T000000Z"],
+)
+apt.sources_list(
+    architectures = ["amd64"],
+    components = ["main"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+    ],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20260301T000000Z"],
+)
+apt.sources_list(
+    architectures = ["amd64"],
+    components = ["updates/main"],
+    suites = ["trixie-security"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian-security/20260301T000000Z"],
+)
+
+# E2E test container: curl + git layered on python:3.14-slim base.
+apt.install(
+    dependency_set = "trixie_e2e",
+    packages = [
+        "curl",
+        "git",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# Firecracker VM pod: nftables on debian:trixie-slim.
+apt.install(
+    dependency_set = "trixie_fc_vm_pod",
+    packages = ["nftables"],
+    suites = [
+        "trixie",
+        "trixie-security",
+    ],
+)
+
+# Minimal Codex `exec_command` environment for the Agentplane runner-layering spike. Keep this
+# separate from the harness and boot artifacts so a shell update does not rebuild either one.
+apt.install(
+    dependency_set = "trixie_runner_tools",
+    # `mawk` is explicit because the shared apt resolver also sees forky's newer
+    # mawk metadata, which evicts trixie's `awk` provider while resolving Bash.
+    packages = [
+        "bash",
+        "mawk",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# git on debian:trixie-slim for the CPAP sync, which pushes to the cpap-data Forgejo repo.
+apt.install(
+    dependency_set = "trixie_cpap_sync",
+    packages = ["git"],
+    suites = [
+        "trixie",
+        "trixie-security",
+    ],
+)
+
+# git on debian:trixie-slim for the authentik-jwt-rotation and forgejo-token-rotation
+# CronJobs, which clone, commit and push with the git CLI.
+apt.install(
+    dependency_set = "trixie_authentik_rotation",
+    packages = ["git"],
+    suites = [
+        "trixie",
+        "trixie-security",
+    ],
+)
+
+# gnome-shell + Xvfb + dbus on debian:trixie-slim for the aiquota
+# extension golden-render tests.
+apt.install(
+    dependency_set = "gnome_shell_test",
+    packages = [
+        "dbus-x11",
+        "fonts-cantarell",
+        "fonts-noto-color-emoji",
+        "gir1.2-secret-1",
+        "gnome-shell",
+        "libgdk-pixbuf2.0-bin",
+        "libglib2.0-bin",
+        "libglib2.0-dev-bin",
+        "librsvg2-common",
+        # Explicit awk provider: forky and trixie share one apt extension,
+        # and forky's newer mawk evicts trixie's Provides:awk entry
+        # (bazel-contrib/rules_distroless#272), so base-files' awk lookup
+        # fails silently otherwise.
+        "mawk",
+        "procps",
+        "scrot",
+        "shared-mime-info",
+        "xauth",
+        "xvfb",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# erofs-utils for //devinfra/erofs: mkfs.erofs and its libraries as a closure that runs on the
+# RBE image's Ubuntu libc (devinfra/erofs/erofs_tool.py).
+apt.install(
+    dependency_set = "trixie_erofs_utils",
+    packages = ["erofs-utils"],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# The k3s fixture's VM guest boots real systemd, with the same runner unit as production.
+# Busybox supplies its initramfs and ACPI listener; the other tools prepare and exercise workspaces.
+apt.install(
+    dependency_set = "trixie_vm_guest",
+    packages = [
+        "acl",
+        "bash",
+        "busybox-static",
+        "dbus",
+        "e2fsprogs",
+        "git",
+        "systemd",
+        "udev",
+        "util-linux",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# Manual VM startup profiling supplies perf as a separate guest-root variant. Ordinary VM tests
+# retain their smaller root image and do not import a profiler they never execute.
+apt.install(
+    dependency_set = "trixie_vm_perf",
+    packages = ["linux-perf"],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+
+# wayback cache service: libssl + CA bundle on debian:trixie-slim for the
+# Rust runtime image.
+apt.install(
+    dependency_set = "trixie_wayback_cache",
+    packages = [
+        "ca-certificates",
+        "libssl3t64",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+    ],
+)
+
+# Exercise wt's Zsh shell function and rsync copy without adding tools to the RBE image.
+apt.install(
+    dependency_set = "wt_shell_test",
+    packages = [
+        "rsync",
+        "zsh",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+apt.install(
+    dependency_set = "trixie_agentplane_firecracker",
+    packages = [
+        "coreutils",
+        "e2fsprogs",
+        "iproute2",
+        "iptables",
+        "util-linux",
+        "xorriso",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+    ],
+)
+apt.install(
+    dependency_set = "trixie_firecracker_guest",
+    packages = [
+        "acl",
+        "bash",
+        "busybox-static",
+        "ca-certificates",
+        "coreutils",
+        "dbus",
+        "mawk",
+        "python3",
+        "systemd",
+        "systemd-resolved",
+        "udev",
+        "util-linux",
+    ],
+    suites = [
+        "trixie",
+        "trixie-security",
+        "trixie-updates",
+    ],
+)
+use_repo(apt, "gnome_shell_test", "trixie_agentplane_firecracker", "trixie_authentik_rotation", "trixie_cpap_sync", "trixie_e2e", "trixie_erofs_utils", "trixie_fc_vm_pod", "trixie_firecracker_guest", "trixie_runner_tools", "trixie_vm_guest", "trixie_vm_perf", "trixie_wayback_cache", "wt_shell_test")
+
+# CDviz collector, migration runner, and TimescaleDB test fixtures.
+oci.pull(
+    name = "cdviz_collector",
+    digest = "sha256:8d0cf38c2fa7e2743d945f69ceae46b2787e46d13acc4dc567d83970c90e85d4",
+    image = "ghcr.io/cdviz-dev/cdviz-collector",
+    platforms = ["linux/amd64"],
+    tag = "0.54.0",
+)
+oci.pull(
+    name = "cdviz_db_migration",
+    digest = "sha256:6bbc4e2b9e3bfbe283571e80eff2d59ca2e9ecb5d50d51f174535af073b2fb1d",
+    image = "ghcr.io/cdviz-dev/cdviz-db-migration",
+    platforms = ["linux/amd64"],
+    tag = "1.5.0",
+)
+oci.pull(
+    name = "timescaledb_pg18",
+    digest = "sha256:cc00b0ede968b0c6e55212bd55a9a195726afe5a9e19dcf8af49a13334e92ff3",
+    image = "mirror.gcr.io/timescale/timescaledb",
+    platforms = ["linux/amd64"],
+    tag = "2.31.0-pg18-oss",
+)
+use_repo(oci, "cdviz_collector", "cdviz_collector_linux_amd64", "cdviz_db_migration", "cdviz_db_migration_linux_amd64", "timescaledb_pg18", "timescaledb_pg18_linux_amd64")
+
+use_repo(image_pins, "generic_device_plugin", "generic_device_plugin_linux_amd64")

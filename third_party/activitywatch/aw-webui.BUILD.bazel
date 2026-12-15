@@ -82,7 +82,7 @@ js_run_binary(
         "NODE_ENV": "production",
         # The source is an archive, not a Git checkout. Inject the exact pinned
         # revision instead of letting vue.config.js shell out to Git.
-        "COMMIT_HASH": "3cbe349",
+        "COMMIT_HASH": "911288b",
     },
     out_dirs = ["dist"],
     tool = ":vue_cli_service",

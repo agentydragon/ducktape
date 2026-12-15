@@ -6,12 +6,11 @@
 # missing Gmail modules in #2669 at PR time, before release.yml
 # publishes a broken artifact and sync-pins.yml rotates the pin onto it.
 #
-# nix-attic-push.yml still does the full-fleet build against pinned artifacts on
-# push to devel/main; this workflow is the fast per-PR gate.
+# Also build the public bootstrap closures against pinned artifacts before merge;
+# nix-attic-push.yml publishes those and the full fleet after pushes.
 #
-# Source of truth for pin → Bazel target + asset filename: devinfra/ci/artifact_targets.json.
-# Keep it in sync with the artifact entries in release.yml's matrix (SYNC
-# comment there points here).
+# Source of truth for pin → Bazel target + asset filename: devinfra/ci/artifact_targets.json,
+# which release.yml also reads for its rows.
 name: Nix wheel check
 
 on:
@@ -20,8 +19,11 @@ on:
       BUILDBUDDY_API_KEY:
         description: "BuildBuddy remote execution and cache credential"
         required: true
-      SOPS_AGE_KEY:
-        description: "SOPS age key, for decrypting the Attic reader token (nix substituter cache)"
+      ATTIC_TOKEN:
+        description: "Attic writer token for runs that upload to the private cache"
+        required: false
+      ATTIC_READ_TOKEN:
+        description: "Attic reader token for private cache access without uploads"
         required: true
     inputs:
       environment:
@@ -99,49 +101,15 @@ jobs:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: python3 devinfra/ci/pr_mergeability.py verify-source
 
-      # setup-nix-attic (not setup-nix-devtools) so the checks below can substitute
-      # from cache.allegedly.works/main instead of building from source. Packages
-      # pinned to nixpkgs-master (e.g. codex, see nix/home/codex/default.nix) have
-      # no cache.nixos.org binary — only Hydra-built release channels get one — so
-      # without the Attic substituter this job source-builds codex's whole Rust
-      # toolchain on every run and blows the timeout (#5749).
-      - uses: ./.github/actions/setup-nix-attic
-        with:
-          sops_age_key: ${{ secrets.SOPS_AGE_KEY }}
-
-      # The remote build only needs bb; use the same pin and checksum as Bazel CI.
-      - name: Install pinned BuildBuddy CLI
+      - name: Install pinned BuildBuddy CLIs
         run: |
-          python3 devinfra/ci/install_bb.py --pins nix/artifact-pins.json \
-            --destination "$RUNNER_TEMP/buildbuddy-cli/bin/bb"
-          echo "$RUNNER_TEMP/buildbuddy-cli/bin" >> "$GITHUB_PATH"
+          python3 devinfra/buildbuddy/ci/install_clis.py \
+            --pins nix/artifact-pins.json --bin-dir "$RUNNER_TEMP/buildbuddy-bin"
+          echo "$RUNNER_TEMP/buildbuddy-bin" >> "$GITHUB_PATH"
 
-      # Derive the Bazel target list + nix package list from the SSOT.
-      # A release is in-gate when its `nixPackage: true`; every pin in an
-      # in-gate release gets its target built and its output overridden.
-      # Non-wheel binaries (bbapi, claude-hook, debundle, skills) go
-      # through mkBinaryArtifact whose nix build is a trivial install/
-      # autoPatchelfHook — bazel-ci already rebuilds them, so the PR gate
-      # skips them to keep wall-time bounded.
       - name: Compute build inputs
         id: inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          spec=devinfra/ci/artifact_targets.json
-          bazel_targets=$(jq -r '
-            . as $doc |
-            [$doc.pins | to_entries[] |
-               select($doc.releases[.value.release].nixPackage) |
-               .value.target] | join(" ")
-          ' "$spec")
-          nix_checks=$(jq -r '
-            [.releases | to_entries[] |
-               select(.value.nixPackage) |
-               ".#checks.x86_64-linux.artifact-\(.key)"] | join(" ")
-          ' "$spec")
-          echo "bazel_targets=$bazel_targets" >> "$GITHUB_OUTPUT"
-          echo "nix_checks=$nix_checks" >> "$GITHUB_OUTPUT"
+        run: python3 -m devinfra.ci.release_assets nix-wheel-inputs >> "$GITHUB_OUTPUT"
 
       # `bb remote build`'s post-run download returns an arbitrary subset of a
       # large request, so "Fetch artifacts" below retrieves every required output
@@ -150,7 +118,7 @@ jobs:
       - name: Choose artifact build invocation
         id: invocation
         run: |
-          invocation_id="$(python3 devinfra/ci/invocation_ids.py \
+          invocation_id="$(python3 devinfra/buildbuddy/ci/invocation_ids.py \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --role nix-wheel-build)"
           echo "id=$invocation_id" >> "$GITHUB_OUTPUT"
 
@@ -160,70 +128,73 @@ jobs:
       # github.sha is the synthetic merge commit, keeping the remote build on
       # the same base+PR tree as the GitHub runner. Same rationale as
       # bazel-ci.yml.
-      - parallel:
-          - name: Check generated command policies
-            run: |
-              nix build --no-link --print-out-paths \
-                .#checks.x86_64-linux.claude-code-permissions \
-                .#checks.x86_64-linux.codex-execpolicy-evaluation \
-                .#checks.x86_64-linux.gemini-cli-integration
+      - name: Build artifacts from source
+        id: artifact_build
+        background: true
+        uses: ./.github/actions/bb-remote
+        with:
+          args: build --invocation_id=${{ steps.invocation.outputs.id }} ${{ steps.inputs.outputs.bazel_targets }}
+          linkage_roles: nix-wheel-build
+          bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
+          # Rotate away from the exhausted workspace while retaining warm
+          # runner reuse for subsequent artifact builds.
+          runner_recycling_key: ducktape-nix-wheel-v2
+          run_from_commit: ${{ steps.source.outputs.sha }}
 
-          - name: Build artifacts from source
-            uses: ./.github/actions/bb-remote
-            with:
-              args: build --invocation_id=${{ steps.invocation.outputs.id }} ${{ steps.inputs.outputs.bazel_targets }}
-              linkage_roles: nix-wheel-build
-              bazel_invocation_ids: ${{ steps.invocation.outputs.id }}
-              # Rotate away from the exhausted workspace while retaining warm
-              # runner reuse for subsequent artifact builds.
-              runner_recycling_key: ducktape-nix-wheel-v2
-              run_from_commit: ${{ steps.source.outputs.sha }}
+      # setup-nix-attic (not setup-nix-devtools) so the checks below can substitute
+      # from cache.allegedly.works/main instead of building from source. Codex
+      # substitutes from cache.nixos.org only while Hydra has built the pinned
+      # nixpkgs-master Codex and flake.nix leaves it unmodified; otherwise this job
+      # compiles Codex's Rust tree, which a hosted runner cannot finish (#5749).
+      - uses: ./.github/actions/setup-nix-attic
+        with:
+          attic_token: ${{ secrets[github.event_name != 'pull_request_target' && 'ATTIC_TOKEN' || 'ATTIC_READ_TOKEN'] }}
+          # Fork revisions (pull_request_target, via trusted-fork-pr-ci.yml) never write
+          # to the shared cache.
+          upload: ${{ github.event_name != 'pull_request_target' }}
 
-      - name: Fetch artifacts
+      # Both Nix builds use the configured store and neither needs the other's outputs.
+      - name: Check shell environment and generated command policies
+        id: policy_checks
+        background: true
+        run: |
+          nix build --no-link --print-out-paths \
+            .#checks.x86_64-linux.agentplane-vm-shell-path \
+            .#checks.x86_64-linux.claude-code-permissions \
+            .#checks.x86_64-linux.codex-execpolicy-evaluation \
+            .#checks.x86_64-linux.gemini-cli-integration
+
+          # The PR checkout is already on the runner. Identify its exact path while
+          # bootstrap runs so the final upload can skip it without skipping other sources.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            nix flake metadata --json --no-write-lock-file . |
+              jq -er '"checkout_source=" + (.path // empty)' >> "$GITHUB_OUTPUT" ||
+              echo "::warning::Could not identify checkout source, keeping all Attic upload roots"
+          fi
+
+      - name: Build public bootstrap closures
+        run: |
+          nix run .#nix-fast-build -- --no-nom --option pure-eval false --skip-cached --fail-fast \
+            --flake .#atticPushTargets.x86_64-linux.public
+
+      - name: Wait for shell and policy checks
+        wait: policy_checks
+
+      - name: Wait for the artifact build
+        wait: artifact_build
+
+      - name: Fetch artifacts and assemble overrides
+        id: overrides
         env:
           INVOCATIONS: ${{ steps.invocation.outputs.id }}
         run: |
           set -euo pipefail
-          overrides_file="$RUNNER_TEMP/nix-wheel-artifact-overrides.tsv"
-          python3 -m devinfra.ci.release_assets nix-overrides \
-            --invocations "$INVOCATIONS" > "$overrides_file"
-          mapfile -t outputs < <(cut -f2 "$overrides_file")
-          python3 -m devinfra.ci.fetch_build_outputs --invocations "$INVOCATIONS" "${outputs[@]}"
-
-      # Emit the JSON blob flake.nix's artifacts logic consumes. Every pin
-      # in an in-gate release gets an override entry (including every asset in
-      # a multi-asset release). The TSV was resolved from the build's stream,
-      # then the fetch step materialized those files from CAS.
-      - name: Assemble artifact overrides
-        id: overrides
-        shell: bash
-        run: |
-          set -euo pipefail
-          json='{}'
-          while IFS=$'\t' read -r pin rel; do
-            if [[ ! -f "$rel" ]]; then
-              echo "::error::missing artifact for pin '$pin' at $rel"
-              exit 1
-            fi
-            abs=$(readlink -f "$rel")
-            json=$(jq -c --arg k "$pin" --arg v "$abs" '. + {($k): $v}' <<<"$json")
-          done < "$RUNNER_TEMP/nix-wheel-artifact-overrides.tsv"
+          overrides="$(python3 -m devinfra.ci.nix_artifact_overrides --invocations "$INVOCATIONS")"
           {
             echo 'overrides<<EOF'
-            echo "$json"
+            echo "$overrides"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
-
-      # Upload every path this run adds to the store as soon as it lands, so a
-      # cold rebuild that times out or fails still leaves its finished paths in
-      # Attic for the next run. Fork revisions (pull_request_target, via
-      # trusted-fork-pr-ci.yml) never write to the shared cache.
-      - name: Start incremental Attic upload
-        if: github.event_name != 'pull_request_target'
-        run: |
-          nix profile install nixpkgs#attic-client
-          attic login ducktape https://cache.allegedly.works "$ATTIC_TOKEN"
-          nohup attic watch-store ducktape:main > "$RUNNER_TEMP/attic-watch-store.log" 2>&1 &
 
       # Each marker depends on the complete source-built package and its checks.
       # Cache hits need only the marker; misses build the package as before.
@@ -236,13 +207,8 @@ jobs:
             ${{ steps.inputs.outputs.nix_checks }} > "$RUNNER_TEMP/artifact-check-paths"
           cat "$RUNNER_TEMP/artifact-check-paths"
 
-      # Publish the source-override results: ordinary pinned-artifact builds can
-      # have different store paths even when they contain the same wheel bytes.
-      # The watcher may still be uploading; this push covers the markers' full
-      # closures before the job ends.
-      - name: Cache source artifact checks in Attic
-        if: github.event_name != 'pull_request_target'
-        run: |
-          mapfile -t checks < "$RUNNER_TEMP/artifact-check-paths"
-          test "${#checks[@]}" -gt 0
-          attic push ducktape:main "${checks[@]}"
+      - name: Finish Attic upload
+        if: always() && github.event_name != 'pull_request_target'
+        uses: ./.github/actions/finish-attic-upload
+        with:
+          checkout_source: ${{ steps.policy_checks.outputs.checkout_source }}

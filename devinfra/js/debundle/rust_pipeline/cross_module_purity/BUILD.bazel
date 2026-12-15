@@ -1,0 +1,40 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//devinfra/js/debundle/rust_pipeline:__subpackages__"])
+
+rust_library(
+    name = "cross_module_purity",
+    srcs = glob(["*.rs"]),
+    crate_root = "mod.rs",
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/rust_pipeline:analysis",
+        "//devinfra/js/debundle/rust_pipeline:progress",
+        "//devinfra/js/debundle/rust_pipeline/analysis_domain",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
+        "//devinfra/js/debundle/rust_pipeline/facts/sync_effects",
+        "//devinfra/js/debundle/rust_pipeline/facts/sync_effects/execution_index",
+        "//devinfra/js/debundle/rust_pipeline/inference",
+        "//devinfra/js/debundle/rust_pipeline/purity",
+        "//devinfra/js/debundle/rust_pipeline/value_flow",
+        "//devinfra/js/debundle/source:binding_targets",
+        "//devinfra/js/debundle/source:js_ast",
+        "//devinfra/js/debundle/source:source_line_index",
+        "//devinfra/js/debundle/spec",
+        "@crates//:anyhow",
+        "@crates//:rayon",
+        "@crates//:swc_common",
+        "@crates//:swc_ecma_ast",
+    ],
+)
+
+rust_test(
+    name = "cross_module_purity_test",
+    crate = ":cross_module_purity",
+    edition = "2024",
+    deps = [
+        "@crates//:swc_ecma_parser",
+        "@crates//:swc_ecma_visit",
+    ],
+)

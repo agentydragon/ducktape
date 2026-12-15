@@ -1,0 +1,13 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "kubefault",
+    srcs = ["kubefault.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/testing/kubefault",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@io_k8s_apimachinery//pkg/watch",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/interceptor",
+    ],
+)

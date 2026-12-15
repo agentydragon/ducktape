@@ -1,0 +1,18 @@
+# Published module: use-sidecar/dist/es2015/exports.js.
+source_matches:
+  - match: |
+      var sidecarExportsReact = toESM(requireReact()),
+        SideCar = AST_CONTAINS_STRING("Sidecar medium not found");
+    bindings: [sidecarExportsReact, SideCar]
+
+  - match: |
+      var sidecarExportsReact = toESM(requireReact()),
+        SideCar = AST_CONTAINS_STRING("Sidecar medium not found");
+      SideCar.isSideCarExport = !0;
+    claim_statement: true
+
+  - match: |
+      function exportSidecar(medium, exported) {
+        return (medium.useMedium(exported), SideCar);
+      }
+    bindings: [exportSidecar]

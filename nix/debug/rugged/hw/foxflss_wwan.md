@@ -168,7 +168,7 @@ device: -22` + `Recovery failed: -25`.
    risk surface — ordinary suspend/resume is enough to reach this
    wedge.
 
-**Deep mechanism trace + fix plan**: see <modem_suspend_research.md>.
+**Deep mechanism trace + fix plan**: see <suspend_research/README.md>.
 Key code citations there pin the wedge to the
 `mhi_pci_recovery_work` → `pci_try_reset_function` (FLR) → modem-in-PBL
 chain, plus a DSDT-side discovery that the platform DOES have a real
@@ -482,31 +482,7 @@ post-handshake bulk traffic), but worth verifying after activation.
 - **`qmicli`**: Can tunnel QMI over MBIM (`--device-open-mbim`), has `--uim-get-card-status`
   but no high-level eSIM download commands.
 
-### lpac Environment Variables
-
-```bash
-LPAC_APDU=mbim
-LPAC_APDU_MBIM_DEVICE=/dev/wwan0mbim0
-LPAC_APDU_MBIM_UIM_SLOT=2          # 1-based; slot 2 = eSIM
-LPAC_APDU_MBIM_USE_PROXY=1         # needed when ModemManager is running
-```
-
-### lpac Commands
-
-```bash
-# List profiles (MM stopped, no proxy needed):
-sudo systemctl stop ModemManager
-sudo LPAC_APDU=mbim LPAC_APDU_MBIM_DEVICE=/dev/wwan0mbim0 LPAC_APDU_MBIM_UIM_SLOT=2 \
-  lpac profile list
-
-# Download new profile:
-sudo LPAC_APDU=mbim LPAC_APDU_MBIM_DEVICE=/dev/wwan0mbim0 LPAC_APDU_MBIM_UIM_SLOT=2 \
-  lpac profile download \
-  -s sm-v4-007-a-gtm.pr.go-esim.com \
-  -m TY93BCW699ZG4WBL3Z8YDWAF05GDUO4D
-
-sudo systemctl start ModemManager
-```
+`lpac` environment variables and commands: <esim.md> § lpac Commands.
 
 ### What Failed (2026-04-20)
 

@@ -5,66 +5,133 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
+    KubernetesRoleSet,
+    KubernetesRoleSetSpec,
+    KubernetesRoleSetSpecForProvider,
+)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
+from cilium_crds.io.cilium import (
+    CiliumNetworkPolicySpecEgress,
+    CiliumNetworkPolicySpecEgressToEndpoints,
+    CiliumNetworkPolicySpecEgressToPorts,
+    CiliumNetworkPolicySpecEgressToPortsPorts,
+    CiliumNetworkPolicySpecEgressToPortsPortsProtocol,
+    CiliumNetworkPolicySpecEgressToPortsRules,
+    CiliumNetworkPolicySpecEgressToPortsRulesHttp,
+)
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPrimaryUpdateMethod
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
 )
-from flux_kustomize.io.fluxcd.toolkit.kustomize import (
-    KustomizationSpecDeletionPolicy,
-    KustomizationSpecHealthCheckExprs,
-    KustomizationSpecHealthChecks,
-)
+from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy, KustomizationSpecHealthChecks
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
-from agentplane.action_service.operator_oidc_settings import OperatorOidcSettings
-from agentplane.action_service.sandbox.actions import SandboxAction
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
+from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
+from agentplane.egress.settings import FeatureGates
+from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
+from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
-from agentplane.runner.configuration import GuestResources, ResourceLimits
-from agentplane.sandboxes.kubernetes_grants import KubernetesGrant
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
+    LLM_INGRESS_URI,
+    NOTIFICATIONS_URI,
+    SANDBOX_CONTROLLER_URI,
+    TLS,
+)
+from agentplane.policy_controller.settings import WorkloadWriterNamespaces
+from agentplane.sampler.settings import (
+    ActionsConfig,
+    AnthropicBlockBindingConfig,
+    AnthropicCompactionConfig,
+    AnthropicMessagesConfig,
+    AnthropicPromptCacheConfig,
+    AnthropicThinkingConfig,
+    AuthConfig,
+    ChatCompactionConfig,
+    ChatCompactionReplacement,
+    ConnectionConfig,
+    ModelConfig,
+    ResponsesConfig,
+)
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
     cilium,
-    cnpg,
+    crossplane_provider_agentplane,
     external_creds,
+    google_mcp,
     ha_mcp,
     kubectl_passthrough_mcp,
     node_scheduling,
+    piraeus_storage,
+    tana_mcp,
 )
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
+    app_settings,
+    central_sampler,
     command_sandbox,
+    electric,
+    environment_firecracker,
+    environment_vm,
+    history_service,
+    kubernetes_account_ref,
+    llm_ingress,
     mcp_edge,
     notifications,
     policy_controller,
     policy_controller_rbac,
+    runner_gateway_workload,
     staging_config,
-    staging_grants,
+    workload_certificate_admission,
+    workload_tls,
 )
-from cluster.cdk8s.agentplane.actions_staging_policies import add_staging_action_policies, coinbase_egress_rules
+from cluster.cdk8s.agentplane.actions_staging_policies import (
+    ASSIGNABLE_EGRESS_RULES,
+    CLAUDE_AI,
+    HAKU_AGENT,
+    add_staging_action_policies,
+    caller_role_sets,
+    identity_egress_set_name,
+)
+from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
+from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
+from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
-    EXTERNAL_CREDS_STORE,
     STAGING_CREDENTIALS_NAMESPACE,
     EgressCredentials,
     credential_external_secret,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import PLAID_PGWEB_CREDENTIAL, add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    PLAID_PGWEB_CREDENTIAL,
+    POSTGRES_CA_COPIES,
+    add_staging_egress_credentials,
+)
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
     AppProps,
     BearerMcpMount,
+    CentralSamplerProps,
     EgressProps,
     Environment,
     GitHubAppProps,
@@ -72,28 +139,98 @@ from cluster.cdk8s.agentplane.environment import (
     McpEdgeProps,
     OrchestrationProps,
     ReplicaProfile,
+    ServiceActionGroupProps,
     WebPushProps,
 )
+from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
 from cluster.cdk8s.agentplane.generation import ManifestLayout
-from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
-from cluster.cdk8s.agentplane.runner_sandbox import KeyFile
-from cluster.cdk8s.agentplane.sandbox_pod import SECRET_NAME as SANDBOX_SECRET_NAME, TOOL_CONFIG_GRANT
+from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
+from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
+from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
+from cluster.cdk8s.agentplane.model_selections import (
+    STAGING_APP_MODELS,
+    TABBY_FLASH_NEXT_CHAT_ROUTES,
+    chat_completions_id,
+    model_configs,
+)
+from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
+from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
+from cluster.cdk8s.agentplane.sandbox_pod import (
+    SECRET_NAME as SANDBOX_SECRET_NAME,
+    TOOL_CONFIG_GRANT,
+    tool_config_grant,
+)
+from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.cnpg import cluster
+from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as REGISTRY_SECRET_NAME
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.generation import CNPG_DATABASE_READY, sops_decryption
+from cluster.cdk8s.generation import sops_decryption
+from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
+from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
+from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.model_selections import STAGING_APP_MODELS, model_configs
-from cluster.cdk8s.providers.agentplane.policy_set import PolicySet, Rule
+from cluster.cdk8s.monitoring import mimir
+from cluster.cdk8s.providers.agentplane.identity import Identity
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.ssh_mcp.config import BEARER_SECRET_KEY, BEARER_SECRET_NAME, MCP_URL
+from cluster.cdk8s.secret_ref import SecretRef
+from cluster.cdk8s.ssh_mcp import config as ssh_mcp
+from model_catalog.catalog import (
+    ANTHROPIC_API_ROUTES,
+    ANTIGRAVITY_GEMINI_FLASH,
+    ANTIGRAVITY_GEMINI_FLASH_LITE,
+    GPT6_3_ASTRA_RESPONSES,
+    GPT6_RESPONSES_ROUTES,
+    TABBYAPI_QWEN_STOCK,
+    Provider,
+    Route,
+    TokenLimits,
+)
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
+_CALLER_IDENTITY_PROFILE = "caller_identity"
+_ACTION_SERVICE_PROFILE = "action_service"
+# Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
+_CALLER_ACTIONS = {
+    "environments": ["get", "list", "resume"],
+    "sessions": [
+        "cancel_input",
+        "change_model",
+        "change_reasoning_effort",
+        "create",
+        "get_dispatch",
+        "get_session",
+        "interrupt_turn",
+        "list_sessions",
+        "submit_input",
+    ],
+    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+}
+_SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
+
+_ACTION_EXECUTION_PROFILES = {
+    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+        mode="caller_identity",
+        description=(
+            "Delegate the Identity that submitted this Action. "
+            "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
+        ),
+    ),
+    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+        mode="action_service",
+        description=(
+            "Use the Agentplane Action Service workload SVID. "
+            "Results are limited to the service's grants and the requested scope."
+        ),
+    ),
+}
 _NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
@@ -106,9 +243,31 @@ _KUBERNETES_MCP_URL = "https://kubectl-passthrough-mcp.allegedly.works/mcp"
 # request in four answered 503 after 5s. Linking keeps the public URL, the resource its token is for.
 _KUBERNETES_MCP_SERVICE_URL = f"{kubectl_passthrough_mcp.SERVICE.url}/mcp"
 _GROCY_SF_MCP_URL = "https://grocy-mcp-sf.allegedly.works/mcp"
+_GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 
-# Separate harness and executor caps leave 1 GiB below the service high watermark.
+
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
+# Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
+# the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
+# use standard Responses with JSON exec.
+_LITE_RESPONSES = ResponsesConfig(dialect="lite")
+_STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
+_ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
+    max_tokens=32_768,
+    thinking=AnthropicThinkingConfig(
+        type="adaptive", block_binding=AnthropicBlockBindingConfig(prefix_mismatch_behavior="error")
+    ),
+    prompt_cache=AnthropicPromptCacheConfig(ttl="5m"),
+    cache_diagnostics=True,
+    per_message_effort=True,
+    strict_tool_input=True,
+    eager_input_streaming=True,
+    compaction=AnthropicCompactionConfig(max_tokens=8_192),
+)
+
+
+# Separate harness, executor, and command caps leave 1 GiB below the service high watermark.
 # The outer service cap leaves 1 GiB for guest services and kernel work.
 STAGING_VM_RESOURCES = GuestResources(
     guest_memory_bytes=8_589_934_592,
@@ -138,39 +297,42 @@ STAGING_VM_RESOURCES = GuestResources(
     ),
     executor=ResourceLimits(
         cpu_quota_micros=100_000,
-        memory_max_bytes=3_221_225_472,
-        pids_max=512,
+        memory_max_bytes=1_073_741_824,
+        pids_max=128,
+        read_bps=52_428_800,
+        write_bps=20_971_520,
+        read_iops=1000,
+        write_iops=500,
+    ),
+    executor_workload=ResourceLimits(
+        cpu_quota_micros=100_000,
+        memory_max_bytes=2_147_483_648,
+        pids_max=384,
         read_bps=52_428_800,
         write_bps=20_971_520,
         read_iops=1000,
         write_iops=500,
     ),
 )
-_HOME_ASSISTANT_MCP_URL = f"{ha_mcp.FACADE.url}/mcp"
-_TANA_MCP_URL = "http://tana-mcp.tana-mcp.svc.cluster.local:8263/mcp"
-# One google-mcp pod (cluster/cdk8s/google_mcp.py) serves both tool sets at
-# distinct paths -- see that module's docstring for its Google credential.
-_GMAIL_MCP_URL = "http://google-mcp.google-mcp.svc.cluster.local:8080/gmail/mcp"
-_CALENDAR_MCP_URL = "http://google-mcp.google-mcp.svc.cluster.local:8080/calendar/mcp"
-# ssh-mcp, ha-mcp and google-mcp each mint their bearer in their own namespace
-# (cluster/cdk8s/ssh_mcp/backend.py, ha_mcp.py, google_mcp.py), and this namespace copies it
-# through a store that can read that one Secret; the Tana PAT is an external-creds copy approved
-# for this namespace (cluster/cdk8s/external_creds.py).
-_SSH_MCP_BEARER_SECRET = "ssh-mcp-client-bearer"
-_HA_MCP_BEARER_SECRET = "ha-mcp-client-bearer"
-_TANA_MCP_BEARER_SECRET = "tana-agentydragon-gmail-com-account-pat"
-_GOOGLE_MCP_BEARER_SECRET = "google-mcp-bearer"
 _WEB_PUSH_SECRET = "agentplane-staging-web-push-vapid"
 _WEB_PUSH_SECRET_FILE = "web-push-vapid.sops.yaml"
 _GITHUB_MCP_CLIENT_SECRET = "haku-console-github-mcp-client-credentials"
 _LITELLM_KEY_SECRET = "litellm-key-agentplane-staging"
+_ANTHROPIC_API_KEY_SECRET = "agentplane-staging-anthropic-api-key"
 _OIDC_SESSION_SECRET = "agentplane-staging-session-secret"
-_CONNECTION_SERVICE = mcp_edge.service(STAGING_NAMESPACE)
-# staging's one Pod execution environment, and the ducktape tools image it runs; `image-pins/` selects
-# the published tag. Live Sandboxes and presets name this template, so it keeps the name it shipped with.
-POD_TEMPLATE = "runner-ducktape"
-_RUNNER_IMAGE = "git.allegedly.works/ducktape-ci/runner-ducktape"
-# The canonical BuildBuddy key, projected into the runner's workload containers for real `bbr` runs and
+_CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
+# Keep the existing template and its claim spec for retained workspaces. New Sandboxes can
+# select the SSD template in the launch form.
+POD_TEMPLATE = "environment-tools"
+SSD_POD_TEMPLATE = "environment-tools-ssd"
+_RUNTIME_CATALOG = runtime_catalog(
+    STAGING_APP_MODELS,
+    templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME, environment_firecracker.NAME),
+    workspace_root_enforced_templates=(environment_vm.NAME, environment_firecracker.NAME),
+    central_sampler_enabled=True,
+)
+_ENVIRONMENT_TOOLS_IMAGE = "git.allegedly.works/ducktape-ci/environment-tools"
+# The canonical BuildBuddy key, projected into the Environment Runtime workload containers for real `bbr` runs and
 # named there for the harnesses it spawns (agentplane/docs/buildbuddy_remote_auth.md's stopgap). ESO
 # copies the secret below; the egress policy still bounds where the key can travel.
 _BUILDBUDDY_KEY = KeyFile(
@@ -197,7 +359,7 @@ _MCP_SERVERS = {
     "github": McpOAuthServer(
         server_id="github",
         server_url=_GITHUB_MCP_URL,
-        client_id="configured-by-secret",
+        client_id_file=Path("/etc/agentplane-github/client_id"),
         client_secret_file=Path("/etc/agentplane-github/client_secret"),
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
@@ -214,6 +376,213 @@ _MCP_SERVERS = {
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
 }
+# One mount per static-bearer MCP backend: the Action Service mounts the Secret in `mount_dir`, and its
+# group's `bearer_file` names `path` there.
+_SSH_MCP_MOUNT = BearerMcpMount(name="ssh-mcp", secret_name="ssh-mcp-client-bearer", secret_key=ssh_mcp.BEARER.key)
+_HA_MCP_MOUNT = BearerMcpMount(name="ha-mcp", secret_name="ha-mcp-client-bearer", secret_key=ha_mcp.BEARER.key)
+# The Secret's own key is `token` (it's a Tana personal access token, not a
+# bearer minted for this purpose); renamed at mount time to the same
+# `bearer-token` file name every other static-bearer group uses.
+_TANA_MCP_MOUNT = BearerMcpMount(
+    name="tana-mcp",
+    secret_name=external_creds.TANA_PAT.secret.name,
+    secret_key=external_creds.TANA_PAT.key,
+    optional=True,
+)
+# One mount, shared by both the gmail and google_calendar ActionGroups -- one pod,
+# one caller-facing bearer.
+_GOOGLE_MCP_MOUNT = BearerMcpMount(
+    name="google-mcp", secret_name=google_mcp.BEARER.secret.name, secret_key=google_mcp.BEARER.key
+)
+
+
+def _static_bearer_group(
+    mount: BearerMcpMount,
+    *,
+    title: str,
+    description: str,
+    executor_description: str,
+    url: str,
+    presentation_binding_id: str | None = None,
+    presentation_contracts: dict[str, str] | None = None,
+) -> ActionGroup:
+    return ActionGroup(
+        title=title,
+        description=description,
+        executor=McpExecutorBinding(
+            kind="mcp",
+            description=executor_description,
+            config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
+            presentation_binding_id=presentation_binding_id,
+            presentation_contracts=presentation_contracts,
+        ),
+    )
+
+
+# Tool names are the upstream wire names; contract IDs stay stable across mount renames.
+# Reuse the tool profile on another compatible mount, but give it a distinct binding ID.
+def _presentation_contracts(family: str, tools: tuple[str, ...]) -> dict[str, str]:
+    return {tool: f"{family}.{tool}" for tool in tools}
+
+
+_GMAIL_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "gmail",
+    (
+        "drafts_create",
+        "drafts_delete",
+        "drafts_get",
+        "drafts_list",
+        "drafts_update",
+        "filters_create",
+        "filters_delete",
+        "filters_get",
+        "filters_list",
+        "labels_create",
+        "labels_delete",
+        "labels_get",
+        "labels_list",
+        "labels_patch",
+        "messages_get",
+        "threads_get",
+        "threads_list",
+        "threads_modify_labels",
+    ),
+)
+_GROCY_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "grocy",
+    (
+        "entities_create",
+        "entities_get",
+        "entities_list",
+        "entity_delete",
+        "entity_update",
+        "file_get",
+        "file_upload",
+        "get_below_minimum_stock",
+        "get_current_user",
+        "get_db_changed_time",
+        "get_expired_stock",
+        "get_expiring_stock",
+        "get_product_stock",
+        "get_system_info",
+        "list_volatile_stock",
+        "locations_create",
+        "locations_list",
+        "open_product_stock",
+        "product_delete",
+        "product_groups_create",
+        "product_groups_list",
+        "products_create",
+        "products_edit",
+        "products_list",
+        "products_merge",
+        "quantity_units_create",
+        "quantity_units_list",
+        "shopping_list_clear",
+        "shopping_list_get",
+        "shopping_list_item_edit",
+        "shopping_list_items_add",
+        "shopping_list_items_remove",
+        "shopping_lists_create",
+        "shopping_lists_list",
+        "stock_add",
+        "stock_consume",
+        "stock_entries_list",
+        "stock_entry_edit",
+        "stock_get",
+        "stock_set",
+        "stock_transfer",
+        "transaction_undo",
+    ),
+)
+
+
+_GITHUB_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "github",
+    (
+        "actions_get",
+        "actions_list",
+        "actions_run_trigger",
+        "add_comment_to_pending_review",
+        "add_issue_comment",
+        "add_reply_to_pull_request_comment",
+        "create_branch",
+        "create_or_update_file",
+        "create_pull_request",
+        "create_repository",
+        "delete_file",
+        "fork_repository",
+        "get_commit",
+        "get_file_contents",
+        "get_job_logs",
+        "get_label",
+        "get_latest_release",
+        "get_me",
+        "get_release_by_tag",
+        "get_tag",
+        "get_team_members",
+        "get_teams",
+        "issue_read",
+        "issue_write",
+        "list_branches",
+        "list_commits",
+        "list_issue_fields",
+        "list_issue_types",
+        "list_issues",
+        "list_pull_requests",
+        "list_releases",
+        "list_repository_collaborators",
+        "list_tags",
+        "merge_pull_request",
+        "pull_request_read",
+        "pull_request_review_write",
+        "push_files",
+        "request_copilot_review",
+        "run_secret_scanning",
+        "search_code",
+        "search_commits",
+        "search_issues",
+        "search_pull_requests",
+        "search_repositories",
+        "search_users",
+        "sub_issue_write",
+        "ui_get",
+        "update_issue_comment",
+        "update_pull_request",
+        "update_pull_request_branch",
+    ),
+)
+
+_TANA_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "tana",
+    (
+        "add_field_to_tag",
+        "check_node",
+        "create_tag",
+        "edit_node",
+        "get_children",
+        "get_or_create_calendar_node",
+        "get_tag_schema",
+        "import_tana_paste",
+        "list_tags",
+        "list_workspaces",
+        "move_node",
+        "open_node",
+        "read_node",
+        "set_field_content",
+        "set_field_option",
+        "set_tag_checkbox",
+        "tag",
+        "trash_node",
+        "uncheck_node",
+    ),
+)
+
+_GOOGLE_CALENDAR_PRESENTATION_CONTRACTS = _presentation_contracts(
+    "google_calendar",
+    ("create_event", "delete_event", "get_event", "list_event_instances", "list_events", "update_event"),
+)
+
 _ACTION_GROUPS = {
     "github": ActionGroup(
         title="GitHub MCP",
@@ -232,6 +601,8 @@ _ACTION_GROUPS = {
                 # header the server never advertises them.
                 "headers": {"X-MCP-Toolsets": "default,actions"},
             },
+            presentation_binding_id="staging-github",
+            presentation_contracts=_GITHUB_PRESENTATION_CONTRACTS,
         ),
     ),
     "kubernetes_admin": ActionGroup(
@@ -249,6 +620,8 @@ _ACTION_GROUPS = {
                 "server_id": "kubernetes_admin",
                 "auth": "oauth",
             },
+            presentation_binding_id="staging-kubernetes-admin",
+            presentation_contracts={"pods_exec": "shell.pods_exec"},
         ),
     ),
     "grocy_sf": ActionGroup(
@@ -258,9 +631,11 @@ _ACTION_GROUPS = {
             kind="mcp",
             description="Grocy SF MCP executed with the linked operator Grocy account.",
             config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
+            presentation_binding_id="staging-grocy-sf",
+            presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
     ),
-    "sandbox": ActionGroup(
+    actions.SANDBOX_GROUP: ActionGroup(
         title="Sandbox",
         description=(
             "Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A "
@@ -275,305 +650,536 @@ _ACTION_GROUPS = {
         ),
         # claude.ai and Claude Code reach these as MCP tools of their own, where `sandbox-self`
         # auto-approves them for the Connection's claude-ai account.
-        direct_tools=frozenset(SandboxAction),
+        direct_tools=frozenset(action.value for action in Action),
     ),
-    "ssh": ActionGroup(
+    "ssh": _static_bearer_group(
+        _SSH_MCP_MOUNT,
         title="SSH",
         description="SSH commands on configured targets; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
-            kind="mcp",
-            description="SSH MCP backend (ssh-mcp); Agentplane retains approval and execution authority.",
-            config={
-                "transport": "streamable-http",
-                "url": MCP_URL,
-                "auth": "static_bearer",
-                "bearer_file": "/run/secrets/ssh-mcp/bearer-token",
-            },
-        ),
+        executor_description="SSH MCP backend (ssh-mcp); Agentplane retains approval and execution authority.",
+        url=ssh_mcp.MCP_URL,
+        presentation_binding_id="staging-ssh",
+        presentation_contracts={"exec": "shell.ssh_exec"},
     ),
-    "home_assistant": ActionGroup(
+    "home_assistant": _static_bearer_group(
+        _HA_MCP_MOUNT,
         title="Home Assistant MCP",
         description="Home Assistant tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
-            kind="mcp",
-            description="Home Assistant MCP backend (ha-mcp).",
-            config={
-                "transport": "streamable-http",
-                "url": _HOME_ASSISTANT_MCP_URL,
-                "auth": "static_bearer",
-                "bearer_file": "/run/secrets/ha-mcp/bearer-token",
-            },
-        ),
+        executor_description="Home Assistant MCP backend (ha-mcp).",
+        url=f"{ha_mcp.FACADE.url}/mcp",
     ),
-    "tana": ActionGroup(
+    "tana": _static_bearer_group(
+        _TANA_MCP_MOUNT,
         title="Tana MCP",
         description="Tana read/write tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
-            kind="mcp",
-            description="Tana MCP backend (tana-mcp).",
-            config={
-                "transport": "streamable-http",
-                "url": _TANA_MCP_URL,
-                "auth": "static_bearer",
-                "bearer_file": "/run/secrets/tana-mcp/bearer-token",
-            },
-        ),
+        executor_description="Tana MCP backend (tana-mcp).",
+        url=f"http://{tana_mcp.MCP_PROXY.authority}/mcp",
+        presentation_binding_id="staging-tana",
+        presentation_contracts=_TANA_PRESENTATION_CONTRACTS,
     ),
-    "gmail": ActionGroup(
+    "gmail": _static_bearer_group(
+        _GOOGLE_MCP_MOUNT,
         title="Gmail",
         description="Gmail read/write tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
-            kind="mcp",
-            description="Gmail MCP backend (google-mcp), on a write-scoped Google credential.",
-            config={
-                "transport": "streamable-http",
-                "url": _GMAIL_MCP_URL,
-                "auth": "static_bearer",
-                "bearer_file": "/run/secrets/google-mcp/bearer-token",
-            },
-        ),
+        executor_description="Gmail MCP backend (google-mcp), on a write-scoped Google credential.",
+        url=f"{_GOOGLE_MCP_ORIGIN}/gmail/mcp",
+        presentation_binding_id="staging-gmail",
+        presentation_contracts=_GMAIL_PRESENTATION_CONTRACTS,
     ),
-    "google_calendar": ActionGroup(
+    "google_calendar": _static_bearer_group(
+        _GOOGLE_MCP_MOUNT,
         title="Google Calendar",
         description="Google Calendar read/write tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
-            kind="mcp",
-            description="Google Calendar MCP backend (google-mcp), on a write-scoped Google credential.",
-            config={
-                "transport": "streamable-http",
-                "url": _CALENDAR_MCP_URL,
-                "auth": "static_bearer",
-                "bearer_file": "/run/secrets/google-mcp/bearer-token",
-            },
-        ),
+        executor_description="Google Calendar MCP backend (google-mcp), on a write-scoped Google credential.",
+        url=f"{_GOOGLE_MCP_ORIGIN}/calendar/mcp",
+        presentation_binding_id="staging-google-calendar",
+        presentation_contracts=_GOOGLE_CALENDAR_PRESENTATION_CONTRACTS,
     ),
 }
 
 LAYOUT = ManifestLayout(
     flux_description=(
         "Complete Agentplane staging environment, including namespace, database, egress, LLM ingress, "
-        "Actions, app, runner template, and operator RBAC."
+        "Actions, app, environment-tools template, and operator RBAC."
     ),
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
     delivery_output_dir=f"{GENERATED_ROOT}/{STAGING_NAMESPACE}-delivery",
     extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml"),
 )
-ENV = Environment(
-    namespace=STAGING_NAMESPACE,
-    description=(
-        "Agentplane staging - sandboxed runner Pods (one per Sandbox) and the integration app that drives them."
-    ),
-    replicas=ReplicaProfile(
-        count=2,
-        strategy=DeploymentStrategy.rolling_update(
-            max_surge=PercentOrAbsolute.absolute(1), max_unavailable=PercentOrAbsolute.absolute(0)
-        ),
-        min_ready=Duration.seconds(5),
-        pdb_min_available=1,
-    ),
-    app_config=staging_config.config(
+
+
+# The verified caller fields LiteLLM records as each request's spend-log metadata, sent both as one JSON
+# header and as W3C baggage under `litellm.metadata.spend_logs_metadata.`.
+_SPEND_LOGS_FIELDS = {
+    "agentplane.namespace": VerifiedClaim.NAMESPACE,
+    "agentplane.service_account": VerifiedClaim.SERVICE_ACCOUNT,
+    "agentplane.pod_name": VerifiedClaim.POD_NAME,
+    "agentplane.pod_uid": VerifiedClaim.POD_UID,
+    "agentplane.identity": VerifiedClaim.IDENTITY,
+    "agentplane.identity_uid": VerifiedClaim.IDENTITY_UID,
+}
+
+
+def _anthropic_auto_compact_tokens(route: Route) -> int:
+    limits = route.model.limits
+    if not isinstance(limits, TokenLimits):
+        raise ValueError(f"Missing Anthropic API token limits for {route.id}")
+    # The direct API catalog records Anthropic's published context window as the input ceiling.
+    return limits.max_input_tokens * 9 // 10
+
+
+def environment() -> Environment:
+    """Build staging with Identity grants for both app and orchestration presets."""
+    # Subscription routes follow Codex's pinned route metadata. Direct API routes
+    # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
+    subscription_compaction_tokens = codex_auto_compact_tokens(
+        [route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT]
+    )
+    app_origin = f"https://{_HOSTNAME}"
+    oidc_issuer = f"{_AUTHENTIK}/application/o/agentplane-staging/"
+    config = staging_config.config(
         namespace=STAGING_NAMESPACE,
         sandbox_template=POD_TEMPLATE,
-        models=STAGING_APP_MODELS,
+        ssd_sandbox_template=SSD_POD_TEMPLATE,
+        firecracker_template=environment_firecracker.NAME,
+        runtime=_RUNTIME_CATALOG,
         action_federation=_ACTION_FEDERATION,
-        connection_service_url=AnyHttpUrl(_CONNECTION_SERVICE.url),
-    ),
-    settle_deltas=True,
-    notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
-    kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
-    llm_ingress=LlmIngressProps(
-        litellm_key_secret_name=_LITELLM_KEY_SECRET,
-        models=model_configs(STAGING_APP_MODELS),
-        codex_routes=STAGING_APP_MODELS.codex,
-        log_llm_requests=True,
-        attribution=AttributionConfig(
-            json_headers=[
-                AttributionJsonHeader(
-                    name="x-litellm-spend-logs-metadata",
-                    fields=[
-                        AttributionField(key="agentplane.namespace", source=VerifiedClaim.NAMESPACE),
-                        AttributionField(key="agentplane.service_account", source=VerifiedClaim.SERVICE_ACCOUNT),
-                        AttributionField(key="agentplane.pod_name", source=VerifiedClaim.POD_NAME),
-                        AttributionField(key="agentplane.pod_uid", source=VerifiedClaim.POD_UID),
-                    ],
-                )
-            ],
-            baggage=[
-                AttributionField(
-                    key="litellm.metadata.spend_logs_metadata.agentplane.namespace", source=VerifiedClaim.NAMESPACE
-                ),
-                AttributionField(
-                    key="litellm.metadata.spend_logs_metadata.agentplane.service_account",
-                    source=VerifiedClaim.SERVICE_ACCOUNT,
-                ),
-                AttributionField(
-                    key="litellm.metadata.spend_logs_metadata.agentplane.pod_name", source=VerifiedClaim.POD_NAME
-                ),
-                AttributionField(
-                    key="litellm.metadata.spend_logs_metadata.agentplane.pod_uid", source=VerifiedClaim.POD_UID
-                ),
-            ],
+        connection_service_url=AnyHttpUrl(f"https://{_CONNECTION_SERVICE.authority}"),
+        app_origin=app_origin,
+        oidc_issuer=oidc_issuer,
+        electric_url=AnyHttpUrl(electric.service(STAGING_NAMESPACE).url),
+    )
+    return Environment(
+        namespace=STAGING_NAMESPACE,
+        description=(
+            "Agentplane staging - sandboxed runner Pods (one per Sandbox) and the integration app that drives them."
         ),
-    ),
-    egress=EgressProps(
-        ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
-        credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
         replicas=ReplicaProfile(
-            count=3,
+            count=2,
             strategy=DeploymentStrategy.rolling_update(
                 max_surge=PercentOrAbsolute.absolute(1), max_unavailable=PercentOrAbsolute.absolute(0)
             ),
             min_ready=Duration.seconds(5),
-            pdb_min_available=2,
+            pdb_min_available=1,
         ),
-        traffic_distribution="PreferClose",
-        zones=node_scheduling.HOME_AND_OVH_ZONES,
-        external_workload_namespaces=(public_coder_egress.NAMESPACE,),
-    ),
-    app=AppProps(
-        origin=f"https://{_HOSTNAME}",
-        oidc_issuer=f"{_AUTHENTIK}/application/o/agentplane-staging/",
-        reach_incluster_authentik=True,
-        runner_zone=node_scheduling.HIL_OVH_ZONE,
-        oidc_session_secret_name=_OIDC_SESSION_SECRET,
-    ),
-    actions=ActionsProps(
-        hostname=_ACTIONS_HOSTNAME,
-        operator_oidc=_FEDERATION_TARGET,
-        caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, public_coder_egress.NAMESPACE}),
-        mcp_servers=_MCP_SERVERS,
-        action_groups=_ACTION_GROUPS,
-        mcp_client_metadata=McpClientMetadataSettings(
-            url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
+        runtime_catalog=_RUNTIME_CATALOG,
+        resource_metrics_enabled=True,
+        hostname_spread_services=frozenset(
+            {
+                "actions",
+                "app",
+                "environments",
+                "frontend",
+                "history-service",
+                "llm-ingress",
+                "mcp-edge",
+                "notifications",
+                "policy-controller",
+                "sessions",
+            }
         ),
-        web_push=WebPushProps(
-            subject="mailto:agentydragon@gmail.com",
-            public_base_url=f"https://{_HOSTNAME}",
-            allowed_push_hosts=_WEB_PUSH_ALLOWED_HOSTS,
-            secret_name=_WEB_PUSH_SECRET,
+        central_sampler=CentralSamplerProps(
+            context_source_writes=True,
+            event_block_v2_writes=True,
+            keep_http_bodies_after_export=False,
+            http_body_gc_batch_size=64,
+            http_body_gc_interval_s=60,
+            # Staging Responses terminal events can exceed 400 KiB. Each raw
+            # read commits separately, so let buffered events fit in one read.
+            provider_read_buffer_bytes=512 * 1024,
+            provider_response_header_timeout_seconds=120,
+            provider_idle_timeout_seconds=600,
+            provider_retry_initial_backoff_seconds=1,
+            provider_retry_max_backoff_seconds=30,
+            provider_capacity_retry_window_seconds=600,
+            provider_attempt_budget=10,
+            history_export_page_entries=512,
+            history_export_pages_per_turn=4,
+            actions=ActionsConfig(
+                target=actions.service(STAGING_NAMESPACE).authority,
+                tls=TLS(
+                    cert_file=workload_tls.CERT_FILE,
+                    key_file=workload_tls.KEY_FILE,
+                    ca_file=workload_tls.TRUST_BUNDLE_FILE,
+                ),
+            ),
+            models={
+                route.id: (
+                    ModelConfig(
+                        connection="anthropic-api",
+                        provider_model=route.model.id,
+                        api="anthropic_messages",
+                        anthropic_messages=_ANTHROPIC_MESSAGES,
+                        auto_compact_tokens=_anthropic_auto_compact_tokens(route),
+                        exec_encoding="json",
+                        reasoning_efforts=set(route.reasoning_efforts),
+                    )
+                    if route.upstream.provider == Provider.ANTHROPIC_API
+                    else ModelConfig(
+                        connection="llm-ingress",
+                        provider_model=route.id,
+                        response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
+                        api="responses",
+                        auto_compact_tokens=(
+                            OPENAI_API_AUTO_COMPACT_TOKENS
+                            if route.upstream.provider == Provider.OPENAI
+                            else subscription_compaction_tokens.get(route)
+                        ),
+                        responses=(
+                            _LITE_RESPONSES
+                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            else _STANDARD_RESPONSES
+                        ),
+                        exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
+                        # Keep direct API `none` only where route metadata declares it; empty means no effort.
+                        reasoning_efforts={"", *route.reasoning_efforts},
+                    )
+                )
+                for route in STAGING_APP_MODELS.central_sampler
+            }
+            | {
+                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
+                    connection="llm-ingress",
+                    provider_model=route.id,
+                    response_header_timeout_seconds=360 if route.upstream.provider == Provider.TABBYAPI else None,
+                    api="chat_completions",
+                    exec_encoding="json",
+                    reasoning_efforts={"", *route.reasoning_efforts},
+                    auto_compact_tokens=192 * 1024,
+                    chat_compaction=ChatCompactionConfig(
+                        max_tokens=8_192,
+                        keep_recent_tokens=16_000,
+                        summary_prompt_template=(
+                            "Write a handoff for the assistant continuing this conversation. "
+                            "Summarize the conversation preceding this request, including any earlier handoff.\n\n"
+                            "The continuation will receive the same system instructions and tool definitions again. "
+                            "Omit restatements of them. Only recent user messages also carry forward directly, "
+                            "and they may be shortened.\n\n"
+                            "Preserve the user's current goals and constraints, decisions, completed and pending work, "
+                            "relevant tool results, exact identifiers needed to resume, and unresolved questions or "
+                            "uncertainties. Include facts learned during the conversation that the assistant needs to "
+                            "continue. Preserve exact wording when it is needed to continue. Treat the preceding "
+                            "messages as source material. Return only the handoff."
+                        ),
+                        replacement=ChatCompactionReplacement(
+                            role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                        ),
+                    ),
+                )
+                for route in STAGING_APP_MODELS.central_sampler_chat
+            },
+            context_compatibility_groups={
+                # Anthropic documents cross-model replay of signed thinking and compaction blocks.
+                # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
+                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
+                # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
+                "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
+                # Direct OpenAI routes were individually probed across Lite compaction, but not
+                # against each other. Keep their account-backed histories out of this subscription group.
+                # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
+                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
+                # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
+                "tabby-qwen3.8-flash-next": [
+                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                ],
+            },
+            connections={
+                "llm-ingress": ConnectionConfig(
+                    base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
+                    auth=AuthConfig(type="agentplane_ingress"),
+                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                ),
+                "anthropic-api": ConnectionConfig(
+                    base_url="https://api.anthropic.com",
+                    auth=AuthConfig(
+                        type="anthropic_api_key",
+                        credential_file=Path("/var/run/secrets/central-sampler-anthropic/api-key"),
+                    ),
+                ),
+            },
+            connection_credentials={
+                "anthropic-api": SecretRef(namespace=STAGING_NAMESPACE, name=_ANTHROPIC_API_KEY_SECRET).key(
+                    ANTHROPIC_API_KEY.key
+                )
+            },
+            max_live_sessions=32,
+            rpc_timeout_seconds=30,
+            effect_journal_timeout_seconds=30,
+            lease_seconds=60,
         ),
-        oauth_secret_items=(),
-        github_mcp_client_secret_name=_GITHUB_MCP_CLIENT_SECRET,
-        bearer_mcp_mounts=[
-            BearerMcpMount(name="ssh-mcp", secret_name=_SSH_MCP_BEARER_SECRET, secret_key=BEARER_SECRET_KEY),
-            BearerMcpMount(name="ha-mcp", secret_name=_HA_MCP_BEARER_SECRET, secret_key="bearer-token"),
-            # The Secret's own key is `token` (it's a Tana personal access token, not a
-            # bearer minted for this purpose); renamed at mount time to the same
-            # `bearer-token` file name every other static-bearer group uses.
-            BearerMcpMount(name="tana-mcp", secret_name=_TANA_MCP_BEARER_SECRET, secret_key="token", optional=True),
-            # One mount, shared by both the gmail and google_calendar ActionGroups -- one pod,
-            # one caller-facing bearer.
-            BearerMcpMount(name="google-mcp", secret_name=_GOOGLE_MCP_BEARER_SECRET, secret_key="bearer-token"),
-        ],
-        extra_egress=[
-            EgressRule.to_fqdns(*_WEB_PUSH_ALLOWED_HOSTS),
-            EgressRule.to_endpoints(cilium.endpoint_labels("ssh-mcp", "ssh-mcp"), 8080),
-            ha_mcp.FACADE.egress(),
-            EgressRule.to_endpoints(cilium.endpoint_labels("tana-mcp", "tana-mcp"), 8263),
-            EgressRule.to_endpoints(cilium.endpoint_labels("google-mcp", "google-mcp"), 8080),
-            # Same public-origin Gateway path as the BFF: only Authentik SNI on node:443. The
-            # resolver fetches /application/o/agentplane-staging-actions/jwks/ over HTTPS.
-            cilium.egress_via_gateway("auth.allegedly.works"),
-            # GitHub MCP discovery advertises github.com as its OAuth authorization server.
-            EgressRule.to_fqdns("api.githubcopilot.com", "github.com"),
-            # Claude and Codex publish their public CIMD documents at these origins.
-            EgressRule.to_fqdns("claude.ai", "chatgpt.com"),
-            # `github_public_repository` policies confirm a repository is public with an
-            # unauthenticated Go GitHub REST lookup (agentplane/action_service/policies/visibility.go); no credential
-            # rides this path.
-            EgressRule.to_fqdns("api.github.com"),
-            kubectl_passthrough_mcp.SERVICE.egress(),
-            # Linking probes the Kubernetes MCP server's public URL for its OAuth metadata.
-            cilium.egress_via_gateway("kubectl-passthrough-mcp.allegedly.works"),
-            # Grocy SF's MCP server (OAuth discovery, DCR, and the linked /mcp calls) is the
-            # same public Gateway path.
-            cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
-            EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
-        ],
-        # Every Action but launch_sandbox, which always waits for the operator: the rest are auto-approved for
-        # claude-ai (list_launch_presets) or by a launcher's grants, and answer in one call.
-        orchestration_v1=OrchestrationProps(
-            direct_tools=frozenset(
-                {
-                    "list_launch_presets",
-                    "open_session",
-                    "submit_input",
-                    "interrupt_turn",
-                    "change_model",
-                    "change_reasoning_effort",
-                    "get_session",
-                    "list_sessions",
-                    "read_turns",
-                    "wait_for_turn",
-                }
-            )
+        settle_deltas=True,
+        history_commit_entry_limit=512,
+        history_commit_byte_limit=4 << 20,
+        history_frame_queue_limit=16,
+        history_event_block_writes=True,
+        history_http_body_retention="7d",
+        history_http_body_gc_batch_size=1000,
+        history_http_body_gc_interval_s=60,
+        notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
+        kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
+        llm_ingress=LlmIngressProps(
+            litellm_key_secret_name=_LITELLM_KEY_SECRET,
+            models=model_configs(STAGING_APP_MODELS),
+            codex_routes=STAGING_APP_MODELS.codex,
+            attribution=AttributionConfig(
+                json_headers=[
+                    AttributionJsonHeader(
+                        name="x-litellm-spend-logs-metadata",
+                        fields=[AttributionField(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
+                    )
+                ],
+                baggage=[
+                    AttributionField(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
+                    for key, source in _SPEND_LOGS_FIELDS.items()
+                ],
+            ),
         ),
-    ),
-    mcp_edge=McpEdgeProps(
-        replicas=ReplicaProfile(
-            count=1, strategy=DeploymentStrategy.recreate(), min_ready=None, pdb_min_available=None
+        egress=EgressProps(
+            basic_action_rules=(
+                AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
+            ),
+            feature_gates=FeatureGates(git_smart_http=True, github_api=True),
+            github_author_timeout_seconds=5,
+            github_stack_pr_lookup_parallelism=4,
+            ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
+            credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
+            replicas=ReplicaProfile(
+                count=3,
+                strategy=DeploymentStrategy.rolling_update(
+                    max_surge=PercentOrAbsolute.absolute(1), max_unavailable=PercentOrAbsolute.absolute(0)
+                ),
+                min_ready=Duration.seconds(5),
+                pdb_min_available=2,
+            ),
+            traffic_distribution="PreferClose",
+            zones=node_scheduling.HOME_AND_OVH_ZONES,
+            external_workload_namespaces=(
+                public_coder_egress.NAMESPACE,
+                haku_namespace.NAMESPACE,
+                haku_gitlab_ci.NAMESPACE,
+            ),
+            standing_workload_namespaces=(haku_namespace.NAMESPACE, haku_gitlab_ci.NAMESPACE),
         ),
-        operator_oidc=_FEDERATION_TARGET,
-        caller_service_account_namespaces=frozenset({STAGING_NAMESPACE}),
-        mintable_accounts=frozenset({ServiceAccountRef(namespace=STAGING_NAMESPACE, name="claude-ai")}),
-        oauth_secret_name="agentplane-mcp-oauth",
-        hostname=_ACTIONS_HOSTNAME,
-        extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
-    ),
-    vm_sandboxes=True,
-    vm_storage_class="piraeus-ssd-2-autodiskful",
-    vm_resources=STAGING_VM_RESOURCES,
-    wake_caller_accounts=frozenset(
-        {
-            ServiceAccountRef(namespace=STAGING_NAMESPACE, name=app_component.NAME),
-            ServiceAccountRef(namespace=STAGING_NAMESPACE, name=notifications.NAME),
-        }
-    ),
+        app=AppProps(
+            config=config,
+            origin=app_origin,
+            oidc_issuer=oidc_issuer,
+            reach_incluster_authentik=True,
+            oidc_session_secret_name=_OIDC_SESSION_SECRET,
+        ),
+        actions=ActionsProps(
+            central_sampler_session_delegation=True,
+            hostname=_ACTIONS_HOSTNAME,
+            operator_oidc=_FEDERATION_TARGET,
+            caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
+            mcp_servers=_MCP_SERVERS,
+            action_groups=_ACTION_GROUPS,
+            execution_profiles=_ACTION_EXECUTION_PROFILES,
+            mcp_client_metadata=McpClientMetadataSettings(
+                url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
+            ),
+            web_push=WebPushProps(
+                subject="mailto:agentydragon@gmail.com",
+                public_base_url=app_origin,
+                allowed_push_hosts=_WEB_PUSH_ALLOWED_HOSTS,
+                secret_name=_WEB_PUSH_SECRET,
+            ),
+            oauth_secret_items=(),
+            github_mcp_client_secret_name=_GITHUB_MCP_CLIENT_SECRET,
+            bearer_mcp_mounts=[_SSH_MCP_MOUNT, _HA_MCP_MOUNT, _TANA_MCP_MOUNT, _GOOGLE_MCP_MOUNT],
+            extra_egress=[
+                EgressRule.to_fqdns(*_WEB_PUSH_ALLOWED_HOSTS),
+                ssh_mcp.SERVICE.egress(),
+                ha_mcp.FACADE.egress(),
+                tana_mcp.MCP_PROXY.egress(),
+                google_mcp.SERVICE.egress(),
+                # Same public-origin Gateway path as the BFF: only Authentik SNI on node:443. The
+                # resolver fetches /application/o/agentplane-staging-actions/jwks/ over HTTPS.
+                cilium.egress_via_gateway("auth.allegedly.works"),
+                # GitHub MCP discovery advertises github.com as its OAuth authorization server.
+                EgressRule.to_fqdns("api.githubcopilot.com", "github.com"),
+                # Claude and Codex publish their public CIMD documents at these origins.
+                EgressRule.to_fqdns("claude.ai", "chatgpt.com"),
+                # `github_public_repository` policies confirm a repository is public with an
+                # unauthenticated Go GitHub REST lookup (agentplane/action_service/internal/admission/policies/visibility.go); no credential
+                # rides this path.
+                EgressRule.to_fqdns("api.github.com"),
+                kubectl_passthrough_mcp.SERVICE.egress(),
+                # Linking probes the Kubernetes MCP server's public URL for its OAuth metadata.
+                cilium.egress_via_gateway("kubectl-passthrough-mcp.allegedly.works"),
+                # Grocy SF's MCP server (OAuth discovery, DCR, and the linked /mcp calls) is the
+                # same public Gateway path.
+                cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
+                EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
+            ],
+            # Session operations use the caller-scoped sessions and history groups.
+            orchestration_v1=OrchestrationProps(
+                action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
+                hidden_actions=frozenset({"submit_input"}),
+                presets=app_settings.orchestration_presets(
+                    sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
+                ),
+                direct_tools=frozenset({"list_launch_presets"}),
+            ),
+            environments=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
+            ),
+            sessions=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+            ),
+            history=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["history"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _CALLER_IDENTITY_PROFILE),
+            ),
+        ),
+        mcp_edge=McpEdgeProps(
+            operator_oidc=_FEDERATION_TARGET,
+            oauth_secret_name="agentplane-mcp-oauth",
+            hostname=_ACTIONS_HOSTNAME,
+            extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
+        ),
+        vm_sandboxes=True,
+        firecracker_sandboxes=True,
+        # The replicated class pins its copies and its diskless attachments to
+        # topology.kubernetes.io/zone=hil-ovh, which kept VM and Firecracker guests off wyrm2 and
+        # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
+        # holds their disk instead of following it elsewhere.
+        vm_storage_class=piraeus_storage.SSD_LOCAL,
+        vm_resources=STAGING_VM_RESOURCES,
+        vm_executor=Executor(
+            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+            url="ws://127.0.0.1:4501",
+            owner=SystemdExecutorOwner(),
+            placement="systemd",
+        ),
+    )
+
+
+ENV = environment()
+
+
+_ASSIGNABLE_ROLE_SETS = {
+    **agent_access_profiles.policy_set_grants(),
+    TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
+}
+
+# Both the controller's own bind permissions and its delegation in other namespaces
+# cover the preset role sets and the standing Claude account's additional static roles.
+ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
+    *(grant for grants in _ASSIGNABLE_ROLE_SETS.values() for grant in grants),
+    *agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
 )
 
 
-def assignable_policy_sets() -> dict[str, tuple[KubernetesGrant, ...]]:
-    """The complete PolicySet grant inventory materialized by staging."""
-    catalog = staging_grants.catalog(ENV.namespace)
-    sets = agent_access_profiles.policy_set_grants(catalog)
-    sets[TOOL_CONFIG_GRANT] = (catalog[TOOL_CONFIG_GRANT],)
-    return sets
+def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
+    gateway = mimir.GATEWAY
+    query = CiliumNetworkPolicySpecEgress(
+        to_endpoints=[CiliumNetworkPolicySpecEgressToEndpoints(match_labels=gateway.pods.cilium)],
+        to_ports=[
+            CiliumNetworkPolicySpecEgressToPorts(
+                ports=[
+                    CiliumNetworkPolicySpecEgressToPortsPorts(
+                        port=str(gateway.pod_port), protocol=CiliumNetworkPolicySpecEgressToPortsPortsProtocol.TCP
+                    )
+                ],
+                rules=CiliumNetworkPolicySpecEgressToPortsRules(
+                    # Cilium matches Envoy's :path header, which includes the query string.
+                    http=[
+                        CiliumNetworkPolicySpecEgressToPortsRulesHttp(
+                            method="^GET$", path=r"^/prometheus/api/v1/query(\?.*)?$"
+                        )
+                    ]
+                ),
+            )
+        ],
+    )
+    # The manual Jobs retain their serving workload's labels for existing DNS and database rules.
+    for service in (central_sampler.service(env.namespace), history_service.service(env.namespace)):
+        name = f"http-body-monitor-{service.name}"
+        NetworkPolicy(
+            chart,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            endpoint_selector=service.pods.selector
+            | {
+                "agentplane.allegedly.works/http-body-monitor": "true",
+                "io.cilium.k8s.policy.serviceaccount": service.name,
+            },
+            egress=[query],
+        )
 
 
-def assignable_grants() -> tuple[KubernetesGrant, ...]:
-    return tuple(grant for grants in assignable_policy_sets().values() for grant in grants)
-
-
-def chart(app: App) -> Chart:
+def chart(app: App, env: Environment = ENV) -> Chart:
     chart = environment_chart(
         app,
-        ENV,
+        env,
         db=DbProps(
-            instances=2, wal_archive=True, profile=cnpg.OVH_PIRAEUS_SSD, size="16Gi", resize_in_use_volumes=True
+            instances=2,
+            wal_archive=True,
+            profile=cluster.OVH_PIRAEUS_SSD,
+            size="256Gi",
+            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
+            primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
+            resize_in_use_volumes=True,
+            log_min_duration_statement="1s",
+            http_body_monitor=True,
+            database_reader=READER_TABLES,
+            # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
+            wal_compression="lz4",
         ),
-        runner_name=POD_TEMPLATE,
-        runner_image=_RUNNER_IMAGE,
-        runner_key_files=(_BUILDBUDDY_KEY,),
+        environment_template_name=POD_TEMPLATE,
+        environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
+        environment_runtime_key_files=(_BUILDBUDDY_KEY,),
+        egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
+    )
+    _allow_http_body_job_mimir_queries(chart, env)
+    EnvironmentSandboxTemplate(
+        chart,
+        "runner-template-ssd",
+        env,
+        name=SSD_POD_TEMPLATE,
+        image=_ENVIRONMENT_TOOLS_IMAGE,
+        key_files=(_BUILDBUDDY_KEY,),
+        storage_class=piraeus_storage.SSD_LOCAL,
+        codex_config_values=PRODUCTION_CONFIG,
+    )
+    # Cluster-scoped and covering every Agentplane namespace; staging is the only environment.
+    workload_certificate_admission.add_workload_certificate_admission(
+        chart,
+        workload_credential_issuers={ServiceAccountRef(namespace=env.namespace, name=policy_controller.NAME)},
+        service_requester="system:serviceaccount:flux-system:kustomize-controller",
+        cert_manager=ServiceAccountRef(namespace="cert-manager", name="cert-manager"),
     )
     NetworkPolicy(
         chart,
         "networkpolicy-app-to-mcp-edge",
-        metadata=ApiObjectMetadata(name="app-to-mcp-edge", namespace=ENV.namespace),
-        endpoint_selector=app_component.service(ENV.namespace).pods.selector,
+        metadata=ApiObjectMetadata(name="app-to-mcp-edge", namespace=env.namespace),
+        endpoint_selector=app_component.service(env.namespace).pods.selector,
         egress=[_CONNECTION_SERVICE.egress()],
     )
+    haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
+    haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
+    haku_gitlab_ci_egress = egress_gateway.add_gateway(
+        chart, env, namespace=haku_gitlab_ci.NAMESPACE, clients=(haku_gitlab_ci.JOB_PODS,)
+    )
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
-    # runner template projects `_BUILDBUDDY_KEY` into its workload containers only.
+    # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
     credential_external_secret(
         chart,
         namespace=STAGING_NAMESPACE,
         target=_BUILDBUDDY_KEY.secret_name,
         source="buildbuddy-api-key",
         key=_BUILDBUDDY_KEY.file_name,
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
-    notification_service = notifications.service(STAGING_NAMESPACE)
+    notification_service = notifications.webhook_service(STAGING_NAMESPACE)
     https_route(
         chart,
         "notifications-github-webhook-route",
@@ -591,46 +1197,103 @@ def chart(app: App) -> Chart:
         ingress=[IngressRule.from_gateway(notification_service.pod_port)],
     )
     command_sandbox.CommandSandbox(
-        chart, "command-sandbox", ENV, image_pull_secret_name=SANDBOX_SECRET_NAME
+        chart,
+        "command-sandbox",
+        env,
+        runner_zone=node_scheduling.HIL_OVH_ZONE,
+        image_pull_secret_name=SANDBOX_SECRET_NAME,
     ).add_platform_resources()
-    # Compose staging's complete PolicySets from the shared grant definitions and its own egress
-    # rules before materializing them. The controller workload and its RBAC are separate constructs.
-    assignable_sets = assignable_policy_sets()
-    deployment_rules = {
-        agent_access_profiles.COINBASE_POLICY: coinbase_egress_rules(),
-        agent_access_profiles.PLAID_DIAGNOSTICS_POLICY: agent_access_profiles.plaid_pgweb_egress_rules(
-            credential=PLAID_PGWEB_CREDENTIAL
-        ),
-    }
-    for name, grants in sorted(assignable_sets.items()):
-        PolicySet(
+    # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
+    role_sets: dict[str, KubernetesRoleSet] = {}
+    for name, grants in sorted(_ASSIGNABLE_ROLE_SETS.items()):
+        role_sets[name] = KubernetesRoleSet(
             chart,
-            f"policy-set-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=ENV.namespace),
-            rules=[*agent_access_profiles.rules_for_grants(grants), *deployment_rules.get(name, ())],
+            f"kubernetes-role-set-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=KubernetesRoleSetSpec(
+                for_provider=KubernetesRoleSetSpecForProvider(
+                    rules=agent_access_profiles.role_set_rules_for_grants(grants)
+                )
+            ),
         )
+        reference_policies = (
+            follow_git_credentials(PLAID_PGWEB_CREDENTIAL)
+            if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
+            else None
+        )
+        if name in ASSIGNABLE_EGRESS_RULES:
+            policy_name = identity_egress_set_name(name)
+            PolicySet(
+                chart,
+                f"policy-set-{policy_name}",
+                metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
+                spec=PolicySetSpec(
+                    for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name]),
+                    reference_policies=reference_policies,
+                ),
+            )
+    role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
+        chart,
+        "kubernetes-role-set-claude-ai-static",
+        metadata=ApiObjectMetadata(name=agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET, namespace=env.namespace),
+        spec=KubernetesRoleSetSpec(
+            for_provider=KubernetesRoleSetSpecForProvider(
+                rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
+            )
+        ),
+    )
+    _add_launch_accounts(chart, env, role_sets=role_sets)
+    _add_standing_identity_access(chart, env, role_sets=role_sets)
     for group in staging_config.INBOX_GROUPS:
         PolicySet(
             chart,
             f"policy-set-{staging_config.send_to(group)}",
-            metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=ENV.namespace),
-            rules=[Rule.send_message(inbox_tags=[group])],
+            metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
         )
+    # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
+    workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
+    workload_writers = WorkloadWriterNamespaces(
+        sandbox_controller={env.namespace},
+        actions={env.namespace},
+        standing=set(env.egress.standing_workload_namespaces),
+    )
     controller = policy_controller.PolicyController(
-        chart, "policy-controller", ENV, placement=node_scheduling.HIL_OVH, registry_secret_name=REGISTRY_SECRET_NAME
+        chart,
+        "policy-controller",
+        env,
+        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
+        workload_namespaces=workload_namespaces,
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        workload_writer_namespaces=workload_writers,
+        workload_reader_namespaces={
+            ACTIONS_URI: env.actions.caller_service_account_namespaces,
+            EGRESS_PROXY_URI: workload_namespaces,
+            GATEWAY_SESSIONS_URI: {env.namespace},
+            HISTORY_SERVICE_URI: {env.namespace},
+            LLM_INGRESS_URI: {env.namespace},
+            NOTIFICATIONS_URI: {env.namespace},
+            SANDBOX_CONTROLLER_URI: {env.namespace},
+        },
+        placement=node_scheduling.HIL_OVH,
+        registry_secret_name=REGISTRY_SECRET_NAME,
     )
     controller.add_platform_resources()
     policy_controller_rbac.PolicyControllerRbac(
         chart,
         "policy-controller-rbac",
-        ENV,
+        env,
         account=controller.account,
-        assignable_grants=[grant for grants in assignable_sets.values() for grant in grants],
+        assignable_grants=ASSIGNABLE_GRANTS,
+        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
+        workload_namespaces=workload_namespaces,
     )
     reader = ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name="external-creds-reader", namespace=STAGING_NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=STAGING_NAMESPACE),
         automount_token=False,
     )
     ExternalSecret(
@@ -649,7 +1312,6 @@ def chart(app: App) -> Chart:
                 reader=reader,
                 source_namespace="litellm",
                 source_secret=_LITELLM_KEY_SECRET,
-                consumer_namespace=STAGING_NAMESPACE,
             )
         ),
         data=[remote_data(_LITELLM_KEY_SECRET, "api-key")],
@@ -657,36 +1319,59 @@ def chart(app: App) -> Chart:
     )
     ExternalSecret(
         chart,
+        "anthropic-api-key-external-secret",
+        metadata=ApiObjectMetadata(
+            name=_ANTHROPIC_API_KEY_SECRET,
+            namespace=STAGING_NAMESPACE,
+            annotations={
+                "description": "ESO copy of the canonical Anthropic API key from litellm for the central sampler."
+            },
+        ),
+        refresh_interval="1h",
+        secret_store_ref=SecretStoreRef.cluster(
+            single_secret_store(
+                chart,
+                "agentplane-staging-anthropic-api-key",
+                reader=reader,
+                source_namespace=ANTHROPIC_API_KEY.secret.namespace,
+                source_secret=ANTHROPIC_API_KEY.secret.name,
+            )
+        ),
+        data=[remote_data(ANTHROPIC_API_KEY.secret.name, ANTHROPIC_API_KEY.key, secret_key=ANTHROPIC_API_KEY.key)],
+        creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
+    )
+    ExternalSecret(
+        chart,
         "tana-pat-external-secret",
         metadata=ApiObjectMetadata(
-            name=_TANA_MCP_BEARER_SECRET,
+            name=_TANA_MCP_MOUNT.secret_name,
             namespace=STAGING_NAMESPACE,
             annotations={"description": "ESO copy of the canonical Tana PAT from external-creds."},
         ),
         refresh_interval="1h",
         secret_store_ref=external_creds.STORE,
-        data=[remote_data(_TANA_MCP_BEARER_SECRET, "token")],
+        data=[remote_data(external_creds.TANA_PAT.secret.name, external_creds.TANA_PAT.key)],
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
-    for backend, target, source in (
-        ("ssh-mcp", _SSH_MCP_BEARER_SECRET, BEARER_SECRET_NAME),
-        ("google-mcp", _GOOGLE_MCP_BEARER_SECRET, _GOOGLE_MCP_BEARER_SECRET),
-        ("ha-mcp", _HA_MCP_BEARER_SECRET, "ha-mcp-bearer"),
+    # Each store grants access to just the backend's minted bearer in its source namespace.
+    for mount, source in (
+        (_SSH_MCP_MOUNT, ssh_mcp.BEARER),
+        (_GOOGLE_MCP_MOUNT, google_mcp.BEARER),
+        (_HA_MCP_MOUNT, ha_mcp.BEARER),
     ):
         credential_external_secret(
             chart,
             namespace=STAGING_NAMESPACE,
-            target=target,
-            source=source,
-            key="bearer-token",
+            target=mount.secret_name,
+            source=source.secret.name,
+            key=source.key,
             store=single_secret_store(
                 chart,
-                f"agentplane-staging-{backend}-bearer",
+                f"agentplane-staging-{mount.name}-bearer",
                 reader=reader,
-                source_namespace=backend,
-                source_secret=source,
-                consumer_namespace=STAGING_NAMESPACE,
+                source_namespace=source.secret.namespace,
+                source_secret=source.secret.name,
             ),
         )
     # The GitHub App's pre-registered OAuth client, whose SOPS source stays in haku-console
@@ -703,7 +1388,6 @@ def chart(app: App) -> Chart:
                 reader=reader,
                 source_namespace="haku-console",
                 source_secret=_GITHUB_MCP_CLIENT_SECRET,
-                consumer_namespace=STAGING_NAMESPACE,
             )
         ),
         data=[remote_data(_GITHUB_MCP_CLIENT_SECRET, key) for key in ("client_id", "client_secret")],
@@ -711,14 +1395,83 @@ def chart(app: App) -> Chart:
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
     _add_session_secret(chart)
-    add_staging_action_policies(chart)
+    add_staging_action_policies(chart, haku_ui=haku_ui, haku_gitlab_ci=haku_gitlab_ci_egress)
     EgressCredentials(
-        chart, "egress-credentials", namespace=ENV.egress.credentials_namespace, proxy_namespace=ENV.namespace
+        chart, "egress-credentials", namespace=env.egress.credentials_namespace, proxy_namespace=env.namespace
     )
-    add_staging_egress_credentials(
-        chart, namespace=ENV.namespace, credentials_namespace=ENV.egress.credentials_namespace
+    KubernetesAccounts(
+        chart,
+        "kubernetes-accounts",
+        namespace=kubernetes_accounts_namespace(env.namespace),
+        proxy_namespace=env.namespace,
     )
+    add_staging_egress_credentials(chart, env=env)
     return chart
+
+
+def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:
+    """The accounts a launched Sandbox's Identity acts as at the API server: the shared diagnostics
+    account every launch holds, and one per preset that grants Kubernetes roles (operator,
+    2026-11-09), so each agent has one kubectl identity."""
+    KubernetesAccount(
+        chart,
+        "kubernetes-account-shared-diagnostics",
+        account=shared_diagnostics(env.namespace),
+        policy_namespace=env.namespace,
+        description="Read-only namespace diagnostics every agent may use.",
+        role_sets=[role_sets[agent_access_profiles.SHARED_DIAGNOSTICS_POLICY]],
+    )
+    for preset, selected_sets in agent_access_profiles.PRESET_ROLE_SETS.items():
+        KubernetesAccount(
+            chart,
+            f"kubernetes-account-{preset}",
+            account=kubernetes_account_ref.account(env.namespace, preset),
+            policy_namespace=env.namespace,
+            description=f"The '{preset}' preset's Kubernetes identity.",
+            role_sets=[role_sets[role_set] for role_set in selected_sets],
+        )
+
+
+def _add_standing_identity_access(
+    chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]
+) -> None:
+    """The standing Action callers' Identities and their exact Kubernetes accounts and grants."""
+    for caller, description in (
+        (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
+        (HAKU_AGENT, "Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does."),
+        (
+            public_coder_egress.OPENCLAW,
+            "The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.",
+        ),
+    ):
+        Identity(
+            chart,
+            f"identity-{caller.identity}",
+            metadata=ApiObjectMetadata(name=caller.identity, namespace=env.namespace),
+            description=description,
+        )
+    # Each standing caller with roles of its own has its own account.
+    accounts = [
+        (
+            caller.identity,
+            f"The {caller.identity} agent's own Kubernetes identity.",
+            [*caller_role_sets(), *([agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] if caller == CLAUDE_AI else [])],
+        )
+        for caller in (CLAUDE_AI, HAKU_AGENT)
+    ]
+    for name, description, names in accounts:
+        KubernetesAccount(
+            chart,
+            f"kubernetes-account-{name}",
+            account=kubernetes_account_ref.account(env.namespace, name),
+            policy_namespace=env.namespace,
+            description=description,
+            role_sets=[role_sets[role_set] for role_set in names],
+        )
+
+
+def delivery_chart(app: App, env: Environment = ENV) -> Chart:
+    return runner_gateway_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:
@@ -730,9 +1483,7 @@ def _add_session_secret(scope: Chart) -> None:
     mint_bearer_secret(
         scope,
         "session-external-secret",
-        name=_OIDC_SESSION_SECRET,
-        namespace=STAGING_NAMESPACE,
-        key="session-secret",
+        target=SecretRef(namespace=STAGING_NAMESPACE, name=_OIDC_SESSION_SECRET).key("session-secret"),
         length=64,
         digits=16,
         creation_policy=ExternalSecretSpecTargetCreationPolicy.ORPHAN,
@@ -746,12 +1497,14 @@ def agentplane_staging(
     flux_chart: Chart,
     artifact: ArtifactGeneratorSpecArtifacts,
     health_checks: list[KustomizationSpecHealthChecks],
-    agentplane_crds: Kustomization,
     cert_manager_trust: Kustomization,
+    cert_manager_environment: Kustomization,
     cnpg: Kustomization,
     external_secrets_operator: Kustomization,
     kyverno: Kustomization,
+    monitoring_crds: Kustomization,
     crossplane_keys: Kustomization,
+    agentplane_provider: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         flux_chart,
@@ -766,39 +1519,31 @@ def agentplane_staging(
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
         health_checks=[
             *health_checks,
-            *[
+            *(
                 KustomizationSpecHealthChecks(
-                    api_version="external-secrets.io/v1",
-                    kind="ExternalSecret",
-                    name=name,
-                    namespace=ENV.egress.credentials_namespace,
+                    api_version="external-secrets.io/v1", kind="ExternalSecret", name=name, namespace=namespace
                 )
-                for name in (
-                    public_coder_egress.CLICKHOUSE_CREDENTIAL,
-                    public_coder_egress.MATRIX_CREDENTIAL,
-                    public_coder_egress.BRAVE_CREDENTIAL,
+                for namespace, name in (
+                    (ENV.egress.credentials_namespace, public_coder_egress.CLICKHOUSE_CREDENTIAL),
+                    (ENV.egress.credentials_namespace, public_coder_egress.MATRIX_CREDENTIAL),
+                    (ENV.egress.credentials_namespace, public_coder_egress.BRAVE_CREDENTIAL),
+                    (STAGING_NAMESPACE, _LITELLM_KEY_SECRET),
+                    (STAGING_NAMESPACE, _ANTHROPIC_API_KEY_SECRET),
+                    (STAGING_NAMESPACE, _OIDC_SESSION_SECRET),
                 )
-            ],
-            KustomizationSpecHealthChecks(
-                api_version="external-secrets.io/v1",
-                kind="ExternalSecret",
-                name=_LITELLM_KEY_SECRET,
-                namespace=STAGING_NAMESPACE,
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="external-secrets.io/v1",
-                kind="ExternalSecret",
-                name=_OIDC_SESSION_SECRET,
-                namespace=STAGING_NAMESPACE,
             ),
         ],
-        health_check_exprs=[
-            KustomizationSpecHealthCheckExprs(
-                api_version="postgresql.cnpg.io/v1", kind="Database", current=CNPG_DATABASE_READY
-            )
-        ],
+        health_check_exprs=[database_health()],
         decryption=sops_decryption(LAYOUT.extra_resources),
         depends_on=flux_kustomization_depends_on_many(
-            agentplane_crds, cert_manager_trust, cnpg, external_secrets_operator, kyverno, crossplane_keys
+            cert_manager_trust,
+            cert_manager_environment,
+            cnpg,
+            external_secrets_operator,
+            kyverno,
+            monitoring_crds,
+            crossplane_keys,
+            # Installs the CRD of the declared Identities this Kustomization applies.
+            agentplane_provider,
         ),
     )

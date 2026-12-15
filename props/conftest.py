@@ -1,71 +1,26 @@
-"""Pytest configuration for props tests.
-
-This conftest.py imports fixtures from the testing package and exposes them
-for pytest auto-discovery. Tests anywhere in props/ will have access
-to these fixtures.
-"""
+"""Shared pytest configuration and tracing for Props tests."""
 
 import os
-from collections.abc import Generator
 
 import pytest
-from opentelemetry import trace
 
-# Import fixtures from testing modules (replaces deprecated pytest_plugins)
-from agent_core.testing.fixtures import *  # noqa: F403
-from agent_core.testing.mcp.fixtures import *  # noqa: F403
-from agent_core.testing.mcp.responses import *  # noqa: F403
-from agent_core.testing.responses import *  # noqa: F403
-from mcp_infra.testing.fixtures import *  # noqa: F403
+from testing.otel_tracing import configure_tracing
+from testing.pytest_otel import pytest_runtest_protocol
 
-# Import fixtures from our testing package for pytest discovery
-# Re-export factory functions (not fixtures, but commonly used in tests)
-# Testcontainers fixtures - imported directly from defining module
-from props.testing.fixtures.db import (
-    TEST_FIXTURES_PATH,
-    db,
-    engine,
-    postgres_base_config,
-    postgres_template,
-    pytest_addoption,
-    session_monkeypatch,
-    synced_db,
-    synced_readonly_session,
-    synced_test_session,
-    test_specimens_base,
-)
-from props.testing.fixtures.ground_truth import (
-    example_multi_tp_orm,
-    example_subtract_orm,
-    fp_id,
-    fp_occurrence,
-    fp_occurrence_id,
-    get_tp_occurrences_for_snapshot,
-    make_fp_occurrence,
-    make_tp_occurrence,
-    tp_occurrence_single,
-    tp_occurrences_multi,
-    tp_single_id,
-    tp_single_occurrence_id,
-)
-from props.testing.fixtures.runs import (
-    test_snapshot,
-    test_train_example_with_runs,
-    test_trivial_snapshot,
-    test_valid_example_with_runs,
-    test_validation_snapshot,
-    test_validation_snapshot_slug,
-)
-from props.testing.fixtures.scopes import all_files_scope, subtract_file_example
-from util.testing.otel_tracing import configure_tracing
-from util.testing.postgres_fixtures import database_names, postgres_container, postgres_image
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--keep-db",
+        action="store_true",
+        default=False,
+        help="Keep each test database for debugging until the PostgreSQL test container stops",
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
-def pytest_configure(config: pytest.Config) -> None:
-    """Configure pytest-asyncio auto mode and register custom markers."""
-    config.option.asyncio_mode = "auto"
-    configure_tracing(config)
+def pytest_configure() -> None:
+    """Configure tracing and the agent password salt."""
+    configure_tracing()
 
     # Agent DB passwords derive from PROPS_AGENT_PASSWORD_SALT, which is required
     # in production (no insecure default). Provide a fixed value for tests; set it
@@ -73,18 +28,3 @@ def pytest_configure(config: pytest.Config) -> None:
     # value and trip the fail-closed path).
     if not os.environ.get("PROPS_AGENT_PASSWORD_SALT"):
         os.environ["PROPS_AGENT_PASSWORD_SALT"] = "test-agent-password-salt"
-
-    config.addinivalue_line("markers", "live_openai_api: marks tests calling real OpenAI API")
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_protocol(item: pytest.Item) -> Generator[None]:
-    """Create a root span for each test to enable hierarchical traces.
-
-    All fixture setup/teardown and test execution runs within this span's context.
-    Child spans (from timed operations like db setup, image loading, etc.) will
-    automatically become children of this root span via OTel context propagation.
-    """
-    tracer = trace.get_tracer(__name__)
-    with tracer.start_as_current_span(f"test: {item.nodeid}"):
-        yield

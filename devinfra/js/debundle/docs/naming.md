@@ -66,13 +66,17 @@ type. Prefer a short, specific name consistent with established siblings:
 | Component                 | `PascalCase`                       | `CommandButton`, `FilterPill`    |
 
 Avoid guesses, generic names such as `processData` or `helper`, names that only
-encode a type, and long names that restate the full call signature. A minified
-name is preferable to a confident-sounding but unsupported name.
+encode a type, and long names that restate the full call signature. Keep the
+existing identifier when source evidence does not support a more descriptive
+name; do not replace it with a confident-sounding guess.
 
 Use `bindings list --modules <modules-dir> --in <module-path>` to find the
-current editable token or explicit readable name. The [identifier reference](cli.md#name-and-identifier-resolution)
-distinguishes these from graph binding names and source-template locals.
-Then rename that spec entry:
+typed spec identity and optional explicit readable name. A direct selector
+identifier and source-match capture local are separate identity kinds; a
+capture local names the selector template and need not match the input binding.
+Structural members are addressed by their explicit readable name. The
+[identifier reference](../rust_pipeline/docs/cli.md#name-and-identifier-resolution) distinguishes
+these spec identities from graph input names. Then rename that spec entry:
 
 ```sh
 debundle bindings rename --modules <modules-dir> <current-name> <new-name>
@@ -80,7 +84,7 @@ debundle bindings rename --modules <modules-dir> <current-name> <new-name>
 
 For a coherent map, use `bindings rename --modules <modules-dir> --batch names.json`
 (or `--batch -` for stdin), with rows `{ "sym": "currentName", "readable": "newName" }`.
-The [names-only batch contract](cli.md#names-only-batches-bindings-rename) allows
+The [names-only batch contract](../rust_pipeline/docs/cli.md#names-only-batches-bindings-rename) allows
 chains and swaps resolved against the pre-edit spec. Aliases resolve anew on a
 retry; replaying a successful map can select different bindings.
 
@@ -107,6 +111,6 @@ path/name should change, record the evidence in the project's designated notes
 or report it to the user as a follow-up. You may write a structure-notes file
 for those suggestions, but tell the user where you put it. Do not implement
 those changes here.
-For coordinated work across roles, see the [shared Debundle workflow](../skills/shared/workflow.md).
+For coordinated work across roles, see the [shared Debundle workflow](../rust_pipeline/skills/shared/workflow.md).
 If the tool cannot express or validate the requested selector, follow the
 [bug reproduction guide](bug_reproductions.md) before proposing a tooling fix.

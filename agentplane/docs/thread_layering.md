@@ -1,12 +1,12 @@
 # Thread, runner, and harness layering
 
 Status: **cross-layer design under review.** The app opens Sessions and submits commands through
-Session Dispatcher; History owns retained Session/Thread views; Runner Gateway owns the reverse
-control stream and authorized live Runner proxy. The materialized Thread projection and Electric-backed
+Session Dispatcher; History owns retained Session/Thread views; Environments owns runner
+state observation and the authorized live Runner proxy. The materialized Thread projection and Electric-backed
 conversation sync described in [Thread view synchronization](thread_view_sync.md) are implemented;
 remaining acceptance gates are in [conversation acceptance](../debug/conversation_acceptance.md).
 This document covers identity, durability, command handling and presentation, while the
-[runner specification](../runner/SPEC.md) describes the implemented runner contract. It does not
+[Runtime session protocol](../env/runtime/docs/session_protocol.md) describes the implemented runner contract. It does not
 claim every recovery case works today. Protocol changes are atomic monorepo cutovers, with no
 old-runner/data compatibility.
 
@@ -14,7 +14,7 @@ old-runner/data compatibility.
 
 The **Sandbox**, not an individual Thread or Session within it, is the security isolation
 boundary. Sessions co-resident in a Sandbox share filesystem, workspace, credentials and the
-Sandbox's ServiceAccount authority. Do not claim confidentiality or independent execution
+Sandbox's bound Identity and its granted authority. Do not claim confidentiality or independent execution
 permissions between them, even if their histories have different read labels or their harnesses
 run as different processes. Admit Sessions with incompatible trust or credential requirements
 only into separate Sandboxes. No sandboxing-within-a-Sandbox is planned; a future change to this
@@ -52,15 +52,17 @@ A **Session** is the raw Event stream: harness messages, protocol reconciliation
 everything else the runner journals. A **Thread** is the conversation-style projection of a
 Session, its messages and the like. Names follow that split wherever the data lives: the fold's
 tables are `thread_*` in the History Service too, although they are keyed by public Session ID.
+**Naming decision:** this projection meaning of "Thread" goes away with the fold; new code does not
+use it ([Journal and Thread](adr_journal_and_thread.md)).
 
 ```mermaid
 flowchart LR
     F[Frontend] -->|Command| A[App]
     A -->|openings and durable commands| SD[Session Dispatcher]
-    SD -->|runner operations through proxy| G[Runner Gateway]
-    A -->|placement and live checks| G
-    A -->|Sandbox desired state and lifecycle| K[Kubernetes Sandbox state]
-    G -->|RunnerControl stream| R[Runner journal and scheduler]
+    SD -->|runner operations through proxy| G[Environments]
+    A -->|inventory and Runtime diagnostics| G
+    A -->|Sandbox lifecycle| G
+    G -->|Runner gRPC| R[Runner journal and scheduler]
     R --> C[Claude adapter]
     R --> D[Codex adapter]
     C <--> H1[Claude native process]
@@ -73,7 +75,6 @@ flowchart LR
     P -->|deterministic fold| V[History Service conversation read model]
     V -->|assembled, plus what an operator sets in the app| T[Thread]
     V -->|Electric snapshot and changes, through the app| F
-    K -->|operational snapshot| A
     A -->|operational snapshot| F
 ```
 
@@ -101,24 +102,20 @@ Raw evidence; the projection does not change runner Events or command admission.
 | Thread                               | Assembled from one Event log: the conversation view projected from its Events, under the log's id and stable URL, plus the name and archive state an operator sets | Its Event log's sequence, as the conversation view presents it                                 |
 | Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
 | Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
-| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID, bound to the pushing ServiceAccount, and persists the same `EventEntry`     | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox and bootstrap state          | Kubernetes desired/observed objects; bootstrap's own log                                                                                                           | Separate operational state, with its own provenance                                            |
+| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
+| Sandbox and bootstrap state          | Environments database record and Kubernetes workload observations; bootstrap's own log                                                                             | Separate operational state, with its own provenance                                            |
 | Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
-One Sandbox can host multiple Threads. A Thread may resume through several harness
-processes on that Sandbox. Current runner storage calls its durable, resumable container
-a “session”; it already spans process restarts. That existing name does not establish
-the target product Thread/incarnation relationship. The Gateway has no Session placement registry;
-it resolves proxy destinations from current Sandbox identity and connection state. History separately
-records the writer's namespace and name.
-App commands use the Thread's stored Sandbox name and send it to Dispatcher, which records the current
-Sandbox UID without checking the Session's earlier association. The complete Session-to-incarnation
-authority across opens, commands and resume remains under review in the
-[service-boundary contract](service_boundaries.md).
+One Sandbox can host multiple Threads. A Session can span native process restarts.
+Dispatcher records the exact Sandbox placement at [Session creation](#session-creation-and-command-ownership).
+Later commands address the Session UUID. Dispatcher checks the caller against that Session
+and uses the recorded placement to fence wake and execution against same-name Sandbox replacement.
+The Environments proxy resolves the live Runtime connection. See
+[destination checks and authority](runner_delivery_and_harness_design.md#destination-checks-and-authority).
 
 A Thread is a view/fold of one durable logical Session's Event log, with its own
 operator-set presentation; it is not a second execution source. Its id is the client-minted public
-Session UUID submitted through Dispatcher `OpenSession`. History materializes an empty Thread view
+Session UUID submitted through Dispatcher `CreateSession`. History materializes an empty Thread view
 once it retains the authenticated runner admission, even before any Event exists. A catalog entry
 or Dispatcher queue receipt alone does not establish that view. At cursor zero there is no Event
 source, native process or effective model/effort to infer. The first real Event binds the fold's
@@ -151,7 +148,7 @@ A runner's Event sequence goes into a Thread but is not itself the Thread. The r
 the Session's Events, with its feed state, to the History Service's ingress, which stores them
 under the public Session ID and folds the conversation view from them. The Thread is assembled
 from that log: the History Service's conversation view under the log's id, plus what an operator
-sets in the app (a name, and whether it is archived).
+sets in the app (a name), plus Dispatcher-owned archive state.
 
 ## What storage guarantees
 
@@ -162,13 +159,15 @@ history while a runner is unreachable and after its Sandbox has gone away.
 
 ### Command protocol: intent, admission, then outcome
 
-| Fact                | Evidence                                                                                                             | Meaning                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Local submission    | Browser retains the exact command and id                                                                             | Awaiting durable Dispatcher confirmation                    |
-| Dispatcher queued   | Committed Dispatcher record returned as a `Dispatch`                                                                 | Sender intent is durable; runner admission is not implied   |
-| Runner admitted     | Durable runner journal and `CommandAdmitted`, which includes the full `Command`                                      | Runner owns processing; no native effect is implied         |
-| Effect              | Causal `HarnessUserMessageConfirmed`, `ModelChanged`, interrupted `TurnCompleted`, or command-caused `HarnessExited` | The specifically evidenced operation took effect            |
-| Terminal non-effect | `CommandFailed` or `CommandNoop`, with reason                                                                        | The command will not subsequently take effect in that scope |
+| Fact                | Evidence                                                                                                      | Meaning                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Local submission    | Browser retains the exact command and id                                                                      | Awaiting durable Dispatcher confirmation                    |
+| Dispatcher queued   | Committed Dispatcher record returned as a `Dispatch`                                                          | Sender intent is durable; runner admission is not implied   |
+| Runner admitted     | Durable runner journal and `CommandAdmitted`, which includes the full `Command`                               | Runner owns processing; no native effect is implied         |
+| Effect              | Causal `HarnessUserMessageConfirmed`, `ModelChanged`, `ReasoningEffortChanged` or interrupted `TurnCompleted` | The specifically evidenced operation took effect            |
+| Terminal non-effect | `CommandFailed` or `CommandNoop`, with reason                                                                 | The command will not subsequently take effect in that scope |
+
+For a submit-input command, a later `CommandFailed` with reason `session blocked by unresolved effects` does not reverse an earlier `HarnessUserMessageConfirmed`. The confirmed effect remains the command outcome, and both observations remain evidence; other contradictory outcomes remain errors.
 
 A network write, timeout, or disconnected attachment is not one of the terminal
 outcomes. Absence of an observed admission means “admission not observed,” not
@@ -247,14 +246,10 @@ History Service has.
 
 ## Command queue ownership
 
-The Session Dispatcher is the sender-facing durable queue for openings and commands. The app server
-stores Thread presentation state; the browser keeps unconfirmed submissions locally. The app sends
-commands to Dispatcher and reads queued/delivering/admitted results. Dispatcher wakes an eligible
-suspended Sandbox, waits for `Ready`, and delivers through the Runner Gateway proxy. A queued
-`Dispatch`, a runner `CommandAdmitted`, a History observation and a native effect remain separate
-facts. The app has no second command queue; the Gateway has no independent command queue.
-See the [Runner Gateway](../runner_gateway/README.md) and
-[Session Dispatcher](../runner_gateway/dispatcher/README.md) for current service ownership and callers.
+The [Session Dispatcher](../session_dispatcher/dispatcher/README.md) owns the durable sender queue.
+For a hosted Session it wakes an eligible suspended Sandbox, waits for readiness and delivers
+through the [Environments Runtime proxy](../environments/runtimeproxy/SPEC.md). The App keeps Thread
+presentation state. The browser keeps unconfirmed submissions locally.
 
 ### Message sketches used below
 
@@ -277,24 +272,19 @@ E(41, command_admitted { command: M }) = EventEntry {
 ```
 
 `E(n, observation)` always carries the full envelope above. `origin.sequence` and `cursor`
-have the same value; they do not advance independently. The app submits the command through the
-Session Dispatcher and receives a durable `Dispatch`; the Dispatcher delivers to the runner through
-the Gateway proxy, and the runner later pushes `CommandAdmitted` and other entries to History with
-`RunnerIngress.Push`. HTTP/SSE carry generated payloads in protobuf JSON. Native sketches omit
-unrelated request fields.
+have the same value. The runner pushes journal entries to History with
+`SessionJournalIngress.Push`. The browser follows the materialized projection through Electric.
+Direct archive readers use History's cursor-based reads or native `FollowSession` gRPC stream.
 
 ### Dispatcher admission, runner result
 
-The browser retains a command id and payload before sending. The app submits it to Dispatcher and
-reports it as queued when the response confirms a durable `Dispatch`. That is sender intent, not
-runner admission; the runner later journals `CommandAdmitted` and pushes it to History. The app reads
-Dispatcher state through its dispatch endpoint and the conversation outcome through History.
-
-A timeout leaves the result uncertain. The browser retries the same command id and payload against
-Dispatcher, which returns the existing record or rejects a conflict. The worker uses the same id
-when delivering to the runner, whose journal deduplicates admitted commands. This provides durable
-queueing while the Sandbox is not ready; it does not preserve an unadmitted command after the
-Dispatcher's Sandbox-deletion outcome or prove native execution.
+The browser saves the command before posting it to the
+[Dispatcher facade](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto).
+The Session UUID goes in the path. The body carries the command ID and operation arguments.
+A returned `Dispatch` confirms durable sender intent. The browser watches queued and delivering
+receipts for changes. History separately records runner admission and the eventual effect.
+See [replica-safe command delivery](../app/README.md#replica-safe-command-delivery) for recovery
+after a lost reply and older browser records.
 
 #### Dispatcher queues a model change
 
@@ -303,49 +293,53 @@ sequenceDiagram
     participant F as Frontend
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Runner Gateway proxy
+    participant G as Environments Runtime proxy
     participant R as Runner and journal
     participant HS as History Service
+    participant E as Electric
     participant H as Codex harness
-    F->>A: POST /threads/T/change-model<br/>commandId:M, model:new-model
-    A->>SD: ChangeModel {command_id:M, session_id:T, model:new-model}
+    F->>A: POST /upstream/dispatcher/v1/sessions/T:changeModel<br/>commandId:M, model:new-model
+    A->>SD: Generated ChangeModel {command_id:M, session_id:T, model:new-model}
     SD->>SD: Persist Dispatch M
     SD-->>A: Dispatch M queued
     A-->>F: HTTP 200, Dispatch M
     F->>A: GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=T&filter.commandIds=M
+    A->>SD: Forward WatchDispatches for T and M
     SD->>G: ChangeModel for T
-    G->>R: ChangeModel over the control stream
+    G->>R: Forward to the bound Runtime
     R->>R: Persist M
     R-->>G: CommandAdmitted M
     G-->>SD: Admission M
     SD->>SD: Mark M runner-admitted
     R->>HS: Push E(41, command_admitted{command:M})
     HS->>HS: Commit E41, fold
-    SD-->>A: WatchDispatches T reports M changed
-    A->>SD: ListDispatches T
-    SD-->>A: Dispatch M runner-admitted
-    A-->>F: SSE snapshot, Dispatch M runner-admitted
-    A-->>F: SSE id:41, data:E41
+    SD-->>A: WatchDispatches frame with admitted Dispatch M
+    A-->>F: Dispatch watch update, M runner-admitted
+    Note over HS,E: Committed projection reaches Electric via logical replication
+    E-->>A: Projected admission for M
+    A-->>F: Electric shape update for M
     Note over F,H: Picker still shows applied old model. M is pending
-    F->>A: POST /threads/T/submit-input<br/>commandId:I, text:Continue the task
-    A->>SD: SubmitInput {command_id:I, session_id:T, text:Continue the task}
+    F->>A: POST /upstream/dispatcher/v1/sessions/T:submitInput<br/>commandId:I, text:Continue the task
+    A->>SD: Generated SubmitInput {command_id:I, session_id:T, text:Continue the task}
     SD->>SD: Persist Dispatch I
     SD->>G: SubmitInput for T
-    G->>R: SubmitInput over the control stream
+    G->>R: HarnessHost.SubmitInput
     R->>R: Persist I
     R-->>G: CommandAdmitted I
     G-->>SD: Admission I
     SD->>SD: Mark I runner-admitted
     R->>HS: Push E(42, command_admitted{command:I})
-    A-->>F: SSE id:42, data:E42
+    Note over HS,F: History folds E42; Electric synchronizes the projected admission
     Note over R,H: Runner schedules when the native turn can start
-    R->>H: method:turn/start, id:rpc-9<br/>params:{threadId:native-T, model:new-model,<br/>input:[{type:text, text:Continue the task}]}
+    R->>H: method:turn/start, id:rpc-9<br/>params:{threadId:native-T, model:new-model, clientUserMessageId:I,<br/>input:[{type:text, text:Continue the task}]}
     H-->>R: id:rpc-9, result:{turn:{id:turn-8, ...}}
     R->>R: Persist native evidence and causal outcomes
     R->>HS: Push E(n, model_changed{command_id:M, model:new-model, ...})
-    R->>HS: Push E(m, harness_user_message_confirmed{<br/>origin_command_ids:[I], harness_message_id:turn-8,<br/>turn_id:turn-8, text:Continue the task})
+    H-->>R: userMessage item U with clientUserMessageId I on turn-8
+    R->>HS: Push E(m, harness_user_message_confirmed{<br/>origin_command_ids:[I], harness_message_id:U,<br/>turn_id:turn-8, text:Continue the task})
     HS->>HS: Commit Events, fold
-    A-->>F: SSE id:n, data:E(n, ...)<br/>intermediate Events, then E(m, ...)
+    E-->>A: Projected model and confirmed input
+    A-->>F: Electric shape updates
 ```
 
 The diagram omits intermediate Native/turn Events; `n` and `m` identify the
@@ -355,18 +349,21 @@ the runner; network arrival order across app replicas is not a global order.
 Effects can occur in a different order. If a client needs model selection before its
 next input, it must establish admission order, not race independent requests.
 
-The app must not withhold that input until `ModelChanged`: Codex's effect depends on the
-next `turn/start`. The runner scheduler handles native dependencies. An interrupt targets the
+Keep input enabled while a setting is pending. See [Runtime commands and effects](../env/runtime/docs/session_protocol.md#commands-and-effects)
+for model and reasoning-effort confirmation on each harness. An interrupt targets the
 clicked turn and must not wait for queued inputs to finish. The Session Dispatcher owns sender
 delivery and ordering; the app does not maintain a second command queue.
 
-## Session opening and command ownership
+## Session creation and command ownership
 
-Sandbox creation and Session opening are separate operations. The app creates and manages the
-Sandbox through Kubernetes; `POST /sandboxes/{name}/sessions` sends a client-minted Session ID and
-resolved spec to Dispatcher `OpenSession`. The Dispatcher records the opening and delivers it when
-the Sandbox is ready. The first input, if any, is a separate command with its own ID and durable
-Dispatcher result; there is no app transaction that queues an initial input with Sandbox creation.
+Sandbox creation and Session creation are separate operations. The app proxies authenticated management
+requests to EnvironmentService in Environments; `POST /sandboxes/{name}/sessions` sends a client-minted Session ID, the
+expected Sandbox UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
+the current Sandbox and commits a minimal Session resource with placement and materialization status;
+it delivers creation to the placement owner when the Sandbox is ready. A returned logical Session does
+not prove owner acceptance, harness readiness or History projection. The first input, if any, is a
+separate command with its own ID and durable Dispatcher result; there is no app transaction that queues
+an initial input with Sandbox creation.
 
 ## Reconnect and catch-up
 
@@ -378,7 +375,7 @@ sequenceDiagram
     participant HS as History Service
     participant DB as History PostgreSQL
     participant A as App
-    participant F as Frontend
+    participant C as Direct archive reader
     R->>HS: Push {announce:Attached}, E1..E80
     HS->>DB: INSERT E1..E80 and checkpoint=80, COMMIT
     HS-->>R: Acknowledgement {cursor:80}
@@ -388,12 +385,11 @@ sequenceDiagram
     HS-->>R: Acknowledgement {cursor:80}
     R->>HS: E81..E90
     HS->>DB: INSERT E81..E90 and checkpoint=90, COMMIT
-    HS-->>A: Wake-up only
-    F->>A: GET /threads/T/events/stream?after=75
-    A->>HS: Read entries with cursor greater than 75
-    HS-->>A: E76..E90
-    A-->>F: SSE id:76, data:E76 ... id:90, data:E90
-    Note over A,F: Wake-up loss is repaired by durable reread
+    C->>A: GET /upstream/history/v1/sessions/T/events<br/>after_cursor=75, limit=100
+    A->>HS: ReadSessionEvents after cursor 75
+    HS-->>A: E76..E90, watermark and correction ranges
+    A-->>C: Typed History page in ProtoJSON
+    Note over A,C: Advance only through a covered prefix; later reads resume there
 ```
 
 Any app replica may relay commands and serve any Thread; none copies history. The ingress
@@ -408,51 +404,46 @@ sequenceDiagram
     participant F as Frontend
     participant A as App
     participant SD as Session Dispatcher
-    participant G as Runner Gateway proxy
-    participant R as Runner
-    participant HS as History Service
     F->>F: Persist typed operation C and id for retry
-    F->>A: POST /threads/T/submit-input, commandId:C and text
+    F->>A: POST /upstream/dispatcher/v1/sessions/T:submitInput<br/>commandId:C and text
     A->>SD: SubmitInput C
-    SD->>SD: Commit Dispatch C
-    SD-->>A: Dispatch C
-    SD->>G: runner operation for C after Sandbox is Ready
-    G->>R: C over the control stream
-    R->>R: Persist C once
-    R-->>G: CommandAdmitted C
-    G-->>SD: Admission C
-    SD->>SD: Mark C runner-admitted
-    A--xF: Connection lost before saved confirmation reaches browser
-    Note over F: Reload
-    F->>A: GET /upstream/dispatcher/v1/dispatches:watch?filter.sessionId=T&filter.commandIds=C
-    A->>SD: the same read over the HTTP/JSON facade
-    alt Dispatcher has the durable Dispatch
-        SD-->>A: Dispatch C, then CaughtUp
-        A-->>F: the same frames; continue watching History for outcomes
-    else No durable Dispatch is found
-        F->>A: POST same Command C with same ID and payload
-        A->>SD: per-operation RPC for C
-        SD->>SD: Create the one durable Dispatch for C
+    A--xF: Connection lost with submission outcome unknown
+    Note over F: Reload with a saved Session-addressed command and no receipt
+    F->>A: GET /upstream/dispatcher/v1/dispatches/C
+    A->>SD: GetDispatch C through the HTTP facade
+    alt Dispatcher returns the matching original
         SD-->>A: Dispatch C
-        A-->>F: Dispatch C
+        A-->>F: Confirm receipt and follow History for effects
+    else Missing live receipt
+        SD-->>A: NOT_FOUND
+        A-->>F: HTTP 404
+        F->>A: Retry the same operation for T with ID C and the original payload
+        A->>SD: SubmitInput C
+        SD->>SD: Deduplicate by command ID and fence new admission by placement
+        SD-->>A: Dispatch C or refusal
+        A-->>F: Submission result
+    else Unreadable or conflicting receipt
+        Note over F: Keep the local copy unconfirmed
     end
-    R->>HS: Push E101 and later Events
-    HS-->>A: Retained event prefix includes E101
-    A-->>F: SSE id:101, data:E(101, command_admitted{command:C})
 ```
 
-A browser may follow from zero on a fresh load. A saved cursor is valid only with the
-corresponding cached prefix/projection; persisting the cursor alone would skip history.
-Duplicate delivery is harmless; missing or conflicting sequence entries are errors.
-Replay hands off to live following without a gap. Notifications are wakeups, never
-the authoritative transport of history.
+A missing live receipt cannot prove the command never ran. Retrying the identical submission
+relies on Dispatcher deduplication and the original Session's immutable placement. It gives
+no permission to repeat a native operation. The separate batch receipt check is read-only.
+
+An archive reader can start from zero or resume from a covered raw cursor. Full pages cover only
+through their final entry; settlement/removal ranges account for intentionally missing cursors.
+The browser instead resumes Electric shapes from their engine-owned tokens and reloads subsets
+when a shape expires. A saved cursor or token is valid only with its corresponding cached state;
+persisting it alone would skip history. Notifications are wakeups, never the authority for history.
 
 ### Runner restarts with its state intact
 
 ```mermaid
 sequenceDiagram
     participant A as App
-    participant G as Runner Gateway per-Sandbox proxy
+    participant SD as Session Dispatcher
+    participant G as Environments Runtime proxy
     participant HS as History Service
     participant R1 as Old runner
     participant S as Runner state volume
@@ -465,7 +456,8 @@ sequenceDiagram
     R2->>HS: Push {announce:Attached{last_cursor:N+loss-events}}
     HS-->>R2: Acknowledgement {cursor:K}
     R2->>HS: E(K+1) onward
-    A->>G: SubmitInput {session_id:T, command_id:C}
+    A->>SD: SubmitInput {session_id:T, command_id:C}
+    SD->>G: Deliver admitted command C
     G->>R2: Runner.SubmitInput {session_id:T, command_id:C}
     R2->>S: Durably admit C before native startup
     R2->>H: Claude argv --resume native-id, or<br/>Codex method:thread/resume, params:{threadId:native-id}
@@ -476,7 +468,7 @@ sequenceDiagram
 A harness-only crash follows the same evidence rules without replacing the runner.
 An app or History Service outage by itself never triggers native resume. A broken control
 stream or push is not a harness stop. Sharing a Thread id and counter does not prove native continuation.
-The app submits input through Dispatcher to the exact Sandbox/Session destination. The runner
+The app addresses input to the Session through Dispatcher. The runner
 validates membership, durably admits work and prepares its retained native conversation. The proxy
 checks the live Sandbox UID and owner; caller reconnect and opening a Thread do not start a harness.
 
@@ -547,7 +539,7 @@ The [Thread view synchronization design](thread_view_sync.md) documents the impl
 conversation records, sync-engine integration, materialization, snapshot/live handoff, long-gap
 catch-up, history/payload hydration, on-demand Raw, frontend ownership and validation.
 It is an explicitly derived read API, not a filtered version of the runner Event
-stream. The HTTP/SSE sequence diagrams above describe the current implementation.
+stream. The sequence diagrams above distinguish raw archive reads from Electric projection updates.
 
 The normal view loads selected assembled state and follows it through Electric. Long content is
 loaded on demand, while the browser store retains loaded rows and bodies until the Thread closes;
@@ -594,7 +586,7 @@ SQLite owns crash recovery; no custom JSONL repair or old-format import remains.
 
 ### Remaining identity and delivery boundaries
 
-The [current runner specification](../runner/SPEC.md) exposes a session-scoped SQLite
+The [Runtime retained-state contract](../env/runtime/docs/retained_state.md) exposes a session-scoped SQLite
 journal with atomic command/Event commits and publication after the storage fence.
 The target runner Thread identity/cursor change and native crash recovery need implementation
 and integration evidence. Canonical Thread pages replay the archived prefix without a live runner;

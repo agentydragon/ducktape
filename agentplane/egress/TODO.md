@@ -7,33 +7,41 @@
       substitution in the egress proxy (<SPEC.md>). Define the endpoint and permission scope,
       and keep raw Authentik tokens out of agent-readable Kubernetes Secrets.
 
-## Evaluate upstream connection reuse
+## Consider an explicit whoami RPC
 
-Benchmark pooled `net/http` transports against the per-request transport in `proxy/proxy.go`.
-Preserve per-request authentication and policy checks, DNS address pinning at the actual dial,
-and the existing streaming, revocation, and WebSocket behavior. Use the
-[Iron reuse spike](https://github.com/agentydragon/ducktape/pull/10980) as comparison input before
-choosing a transport replacement; measure the standard-library option first.
+- [ ] An agent reads its own Identity name and UID from `EgressRules.GetRules`, a rules call that
+      happens to carry the caller (<SPEC.md>). Consider a dedicated caller-introspection RPC
+      (`whoami`: Identity name and UID, and the Sandbox and credential it resolved from), probably
+      on a service every workload already reaches, with an `agentplane whoami` command. Weigh it
+      against keeping the field on `GetRules`: a separate RPC gives the CLI a stable,
+      discoverable surface and lets the rules API stay about rules; the cost is a new method and
+      authorization entry for data the rules call already returns.
 
-## Review where a projected token is substituted
+## Improve GitHub stack test coverage and reuse
 
-`projectedWorkloadToken` has the sidecar carry an audience-scoped token to the central proxy in
-`X-Agentplane-Workload-Token`, and the proxy substitute it after reviewing it (<SPEC.md>). That is
-inconsistent with the sidecar's stated job — it holds no substituted credential or TLS material
-(<SPEC.md> § Identity) — and this source makes it hold two workload identity tokens.
+- [ ] Extend the [proxy test harness](internal/proxy/protocol_rules_test.go) with a fake HTTPS
+      GitHub server for stack operations. Drive list, get, create, and append through the proxy
+      with [go-github v93](https://github.com/google/go-github/blob/v93.0.0/github/pulls_stacks.go),
+      which Notifications already uses. Check credential substitution on lookups and allowed
+      writes, and verify that a denied append to a stack with an ineligible existing member sends
+      no write upstream. Use the same SDK for a live smoke test when a suitable grant is available.
+- [ ] Evaluate reusing go-github response types for stack and PR lookups if they simplify decoding
+      without weakening fail-closed checks. Keep the proxy's route allowlist, strict write-body
+      validation, and bounded lookup transport that does not follow redirects. Share response
+      fixtures or schema helpers with [Notifications](../notification_service/docs/architecture.md)
+      where the tests overlap; keep GitHub App authentication and egress credential substitution
+      separate.
+- [ ] Consider a shared read-side GitHub mirror if consumers duplicate polling or encounter rate
+      limits. Start by evaluating Notifications' existing observations, including their access
+      scope and freshness. Keep live GitHub lookups for stack-write authorization so stale
+      membership, PR state, or auto-merge settings cannot authorize a write.
 
-The alternative is to substitute in the sidecar: it already has the token, so the token would never
-leave the Pod and the proxy would need no second TokenReview per tunnel. What that costs is the
-split the design rests on. Today the sidecar decides nothing and the proxy decides everything, so a
-sandbox's reach is entirely a property of objects on the API server; moving substitution local
-means the sidecar has to know which rule admits which credential at which target, which is the
-enforcement half moving into the Pod the enforcement is against.
+## Extend Git smart HTTP where workflows need it
 
-Neither is obviously right. Settle it before a third credential source picks a side by accident,
-and fold the answer into the SPEC rather than leaving both shapes described.
-
-## Drop the unused `invopop/jsonschema` module
-
-Nothing imports it since the rules route became a generated facade, so its direct `require` in
-`third_party/go.mod` becomes `// indirect` and its `use_repo` entry in `MODULE.bazel` goes. Both are
-graph-wide edits: batch them with the next Go dependency change.
+- [ ] Consider opt-in support for Git push options (`git push -o`). Parse and bound the separate
+      option section and allow only reviewed options for the upstream, since options can change CI
+      behavior or create merge requests. Verify the whole request before forwarding it.
+- [ ] Add Git LFS when a repository needs it. Scope the batch API to the authorized repository
+      and enforce separate destination and credential rules for object transfers, including URLs
+      returned by the server. Test upload and download without forwarding repository credentials
+      to a separate storage host.

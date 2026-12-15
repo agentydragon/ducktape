@@ -3,17 +3,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use readoff_render::kept_spans_for_anchor_set;
 use swc_common::Spanned;
 use swc_ecma_ast::*;
 
-use super::{extend_anchor_cover, finish_minimized_selector, render_var_slots};
-use crate::render::{AnchorSpan, node_holds_anchor, span_key};
-use crate::{
-    ChunkSelectorIndex, IndexedDeclaration, SpecializedSelector, SynthesizedTargetBinding,
-    match_single_member_selector, prove_synthesized_selector,
-};
+use super::{extend_anchor_cover, finish_minimized_selector, push_candidate, render_var_slots};
+use crate::chunk_index::{ChunkSelectorIndex, IndexedDeclaration};
+use crate::group_synthesis::{SpecializedSelector, SynthesizedTargetBinding};
+use crate::minimize::body_item;
+use crate::proof::{match_single_member_selector, prove_synthesized_selector};
+use selector_render::{AnchorSpan, node_holds_anchor, span_key};
 
 /// Ranked anchor spans for an object literal's key-set cover, best-first: each
 /// direct literal/template **value** (a value-level discriminator, tried first)
@@ -82,9 +82,9 @@ fn cover_object_slot(
                 return Ok((true, usize::MAX));
             };
             // Object ranking distinguishes the declaration as well as the binding.
-            let target_unresolved = !matches.iter().any(|m| {
-                m.body_idx == decl.body_idx && m.binding.binding_name == target.runtime_binding
-            });
+            let target_unresolved = !matches
+                .iter()
+                .any(|m| m.body_idx == decl.body_idx && m.binding == target.runtime_binding);
             Ok((target_unresolved, matches.len()))
         },
     )?;
@@ -130,25 +130,12 @@ pub(crate) fn try_object_read_off_candidates(
         render_var_slots(var, &only_target, &export_for, kept, &no_regex)
     };
 
-    let item = index
-        .module
-        .body
-        .get(decl.body_idx)
-        .context("read-off body index no longer in module")?;
+    let item = body_item(index, decl)?;
     let kept_in_slot = |anchor_set: &shape_index::AnchorSet| -> BTreeSet<AnchorSpan> {
         kept_spans_for_anchor_set(item, anchor_set)
             .into_iter()
             .filter(|span| node_holds_anchor(target_decl_span, *span))
             .collect()
-    };
-    let collect = |selector: SpecializedSelector, out: &mut Vec<SpecializedSelector>| -> bool {
-        if !out
-            .iter()
-            .any(|kept| kept.match_source == selector.match_source)
-        {
-            out.push(selector);
-        }
-        out.len() >= limit
     };
     let mut out: Vec<SpecializedSelector> = Vec::new();
 
@@ -158,7 +145,7 @@ pub(crate) fn try_object_read_off_candidates(
         if !kept.is_empty()
             && let Some(selector) =
                 finish_minimized_selector(index, decl, target, render_with(&kept)?)?
-            && collect(selector, &mut out)
+            && push_candidate(&mut out, selector, limit)
         {
             return Ok(out);
         }
@@ -169,7 +156,7 @@ pub(crate) fn try_object_read_off_candidates(
         target,
         &object_anchor_ranking(object),
         &render_with,
-    )? && collect(selector, &mut out)
+    )? && push_candidate(&mut out, selector, limit)
     {
         return Ok(out);
     }
@@ -189,7 +176,7 @@ pub(crate) fn try_object_read_off_candidates(
             continue;
         }
         if let Some(selector) = finish_minimized_selector(index, decl, target, render_with(&kept)?)?
-            && collect(selector, &mut out)
+            && push_candidate(&mut out, selector, limit)
         {
             return Ok(out);
         }

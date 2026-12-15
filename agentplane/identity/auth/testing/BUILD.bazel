@@ -1,0 +1,21 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "testing",
+    testonly = True,
+    srcs = ["svid.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/identity/auth/testing",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/environments/reference",
+        "//agentplane/identity/auth",
+        "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/testing/kubeapiserver",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_apimachinery//pkg/api/meta",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+    ],
+)

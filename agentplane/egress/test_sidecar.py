@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ssl
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -10,13 +11,27 @@ import aiohttp
 import pytest
 import pytest_bazel
 
-from agentplane.egress.sidecar_config import READINESS_PATH
-from agentplane.egress.testing.sidecar_process import SidecarProcess
+from agentplane.egress.sidecar_config import READINESS_PATH, Proxy
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
+from agentplane.testing.tls import (
+    CertificateAuthority,
+    issue_workload_leaf,
+    make_ca,
+    server_tls_context,
+    workload_uri,
+    write_ca,
+)
 from util.net import Listener, listen_tcp
 
 
 @pytest.fixture
-async def central() -> AsyncIterator[Listener]:
+def ca() -> CertificateAuthority:
+    return make_ca("agentplane-egress-sidecar-test")
+
+
+@pytest.fixture
+async def central(ca: CertificateAuthority, tmp_path: Path) -> AsyncIterator[Listener]:
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             await reader.readuntil(b"\r\n\r\n")
@@ -29,17 +44,26 @@ async def central() -> AsyncIterator[Listener]:
             writer.close()
             await writer.wait_closed()
 
+    directory = tmp_path / "central"
+    directory.mkdir()
+    security = server_tls_context(*issue_workload_leaf(ca, EGRESS_PROXY_URI, directory))
+    # The sidecar's hop requires the proxy to ask for its SVID, as the real one does.
+    security.verify_mode = ssl.CERT_REQUIRED
+    security.load_verify_locations(cadata=ca.cert_pem.decode())
     with listen_tcp() as listener:
-        server = await asyncio.start_server(handle, sock=listener.socket)
+        server = await asyncio.start_server(handle, sock=listener.socket, ssl=security)
         async with server:
             yield listener
 
 
 @pytest.fixture
-def token_file(tmp_path: Path) -> Path:
-    path = tmp_path / "token"
-    path.write_text("token-1\n")
-    return path
+def proxy_config(central: Listener, ca: CertificateAuthority, tmp_path: Path) -> Proxy:
+    directory = tmp_path / "sidecar"
+    directory.mkdir()
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), directory)
+    return sidecar_proxy(
+        f"{central.host}:{central.port}", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate
+    )
 
 
 async def get_readiness(listener: Listener, method: str = "GET") -> int:
@@ -50,18 +74,23 @@ async def get_readiness(listener: Listener, method: str = "GET") -> int:
         return response.status
 
 
-async def test_readiness_tracks_listener_startup_and_shutdown(central: Listener, token_file: Path) -> None:
-    relay = SidecarProcess(proxy_host=central.host, proxy_port=central.port, token_file=token_file)
-    async with relay:
+async def test_readiness_tracks_listener_startup_and_shutdown(proxy_config: Proxy) -> None:
+    async with sidecar_process(proxy=proxy_config) as relay:
         assert await get_readiness(relay.readiness_listener) == 200
         assert await get_readiness(relay.readiness_listener, "HEAD") == 200
     with pytest.raises(aiohttp.ClientError):
         await get_readiness(relay.readiness_listener)
 
 
-async def test_sigterm_shutdown_closes_an_active_tunnel(central: Listener, token_file: Path) -> None:
-    relay = SidecarProcess(proxy_host=central.host, proxy_port=central.port, token_file=token_file)
-    async with relay:
+async def test_sidecar_starts_with_future_settings(proxy_config: Proxy) -> None:
+    async with sidecar_process(
+        proxy=proxy_config, extra_settings={"future_listener": {"address": "127.0.0.1:15432"}}
+    ) as relay:
+        assert await get_readiness(relay.readiness_listener) == 200
+
+
+async def test_sigterm_shutdown_closes_an_active_tunnel(proxy_config: Proxy) -> None:
+    async with sidecar_process(proxy=proxy_config) as relay:
         reader, writer = await asyncio.open_connection(relay.proxy_listener.host, relay.proxy_listener.port)
         writer.write(
             b"CONNECT tunnel.test:443 HTTP/1.1\r\nHost: tunnel.test:443\r\nProxy-Connection: Keep-Alive\r\n\r\n"
@@ -71,6 +100,22 @@ async def test_sigterm_shutdown_closes_an_active_tunnel(central: Listener, token
     assert await asyncio.wait_for(reader.read(), timeout=2) == b""
     writer.close()
     await writer.wait_closed()
+
+
+async def test_postgres_listener_relays_raw_startup_and_cancel_packets(proxy_config: Proxy) -> None:
+    startup = (8).to_bytes(4, "big") + (196608).to_bytes(4, "big")
+    cancel = (
+        (16).to_bytes(4, "big") + (80877102).to_bytes(4, "big") + (1234).to_bytes(4, "big") + (5678).to_bytes(4, "big")
+    )
+    async with sidecar_process(proxy=proxy_config) as relay:
+        for packet in (startup, cancel):
+            reader, writer = await asyncio.open_connection(relay.postgres_listener.host, relay.postgres_listener.port)
+            writer.write(packet)
+            await writer.drain()
+            response = await asyncio.wait_for(reader.readexactly(len(b"echo:") + len(packet)), timeout=5)
+            assert response == b"echo:" + packet
+            writer.close()
+            await writer.wait_closed()
 
 
 if __name__ == "__main__":

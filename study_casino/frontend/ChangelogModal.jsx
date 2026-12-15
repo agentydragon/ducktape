@@ -1,6 +1,5 @@
-import React from "react";
-
-import { COLORS, SectionTitle } from "./shared.jsx";
+import { COLORS } from "./shared/theme.js";
+import { SectionTitle } from "./shared/ui.jsx";
 
 // Blocking "what's new" overlay shown while the server reports unacked
 // changelog entries; "Got it" advances the per-user cursor server-side.

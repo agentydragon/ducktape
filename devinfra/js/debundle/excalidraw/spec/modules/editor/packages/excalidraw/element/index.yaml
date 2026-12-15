@@ -1,0 +1,27 @@
+# Original home: packages/excalidraw/element/index.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isNonDeletedElement = element=>!element.isDeleted,
+        _clearElements = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [_clearElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        hashString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = 5381, DECLARATORS_AFTER; STMT_LIST; },
+        getVisibleElements = (arg0) => EXPR.filter(ARGS),
+        DECLARATORS_AFTER;
+    bindings: [hashString, getVisibleElements]
+
+  - match: |
+      var getNonDeletedElements = (elements) => elements.filter((element) => !element.isDeleted);
+    bindings: [getNonDeletedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        isNonDeletedElement = element => !element.isDeleted,
+        _clearElements = elements => getNonDeletedElements(elements).map(element => isLinearElementType(element.type) ? {...element, lastCommittedPoint: null} : element),
+        clearElementsForDatabase = elements => _clearElements(elements),
+        clearElementsForExport = elements => _clearElements(elements), DECLARATORS_AFTER;
+    bindings: [isNonDeletedElement, clearElementsForDatabase, clearElementsForExport]

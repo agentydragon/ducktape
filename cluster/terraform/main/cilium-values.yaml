@@ -18,13 +18,29 @@ k8sServicePort: "7445"
 loadBalancer:
   serviceTopology: true
 
+# Host policies need the host firewall datapath, including for host-network Pods.
+# Enabling it does not itself select any nodes for policy enforcement.
+hostFirewall:
+  enabled: true
+
 # Apply config changes with a deliberate, sequential agent rollout; see
-# cluster/docs/network.md. Disconnected roaming nodes must not block the rollout.
+# cluster/docs/network.md.
 rollOutCiliumPods: false
 # Reloader's autoReloadAll also watches this DaemonSet. Keep one owner for
 # Cilium restarts: roll agents explicitly after a Helm configuration update.
 annotations:
   reloader.stakater.com/auto: "false"
+
+# Every NoSchedule taint (control plane, roaming laptops), but not every NoExecute
+# taint: the chart's default `- operator: Exists` also tolerates the out-of-service
+# taint on an offline laptop, so the agent kept counting it
+# (cluster/roaming_node_controller/README.md). The DaemonSet controller adds the
+# not-ready and unreachable NoExecute tolerations itself.
+tolerations:
+  - operator: Exists
+    effect: NoSchedule
+  - key: node.cilium.io/agent-not-ready
+    operator: Exists
 
 # Host-networked Cilium pods need cluster DNS for Kubernetes service names.
 dnsPolicy: ClusterFirstWithHostNet
@@ -43,9 +59,9 @@ cgroup:
     enabled: false
 
 # MTU = the UNDERLYING network MTU Cilium tunnels VXLAN over (= nebula1, see
-# nebula.tf), NOT the pod MTU. Cilium subtracts the 50-byte VXLAN overhead itself,
-# so MTU=1420 -> 1370 cross-node pod MTU. Do NOT set the desired pod MTU here:
-# MTU=1370 wrongly yields a 1320 pod MTU (measured 2026-06-08).
+# nebula.tf), NOT the cross-node pod route MTU. Cilium subtracts the 50-byte VXLAN
+# overhead itself, so MTU=1420 -> 1370 host route MTU to remote pod CIDRs. Setting
+# MTU=1370 produced a 1320 pod-to-pod DF ceiling (measured 2026-06-08).
 # Full model + layering: cluster/docs/network.md. Helm key is uppercase `MTU`.
 MTU: 1420
 
@@ -81,6 +97,12 @@ envoy:
   # without it. cluster/debug/agentplane_oidc/local_gateway_tls_rca.md.
   useOriginalSourceAddress: false
   dnsPolicy: ClusterFirstWithHostNet
+  # Same as the agent's.
+  tolerations:
+    - operator: Exists
+      effect: NoSchedule
+    - key: node.cilium.io/agent-not-ready
+      operator: Exists
   securityContext:
     capabilities:
       keepCapNetBindService: true
@@ -108,7 +130,7 @@ hubble:
   # ring buffer: visible live in the UI, gone afterwards. Every egress question
   # then has to be asked while the traffic is happening, which is why short
   # captures here have repeatedly "cleared" callers that were merely idle at the
-  # time (devinfra/github_proxy/debug/github_graphql_exhaustion/README.md). These are scraped
+  # time (devinfra/x/github_proxy/debug/github_graphql_exhaustion/README.md). These are scraped
   # into Mimir, so a window can be queried after the fact.
   #
   # Observability plane only: no datapath, MTU, or routing change, so the

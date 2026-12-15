@@ -1,0 +1,18 @@
+# Upstream: roughjs@4.6.4/bin/math.js.
+source_matches:
+  - match: |
+      function randomSeed() {
+        return Math.floor(Math.random() * 2 ** 31);
+      }
+    bindings: [randomSeed]
+
+  - match: |
+      var Random = class {
+        constructor(seed) {
+          this.seed = seed;
+        }
+        next() {
+          return EXPR;
+        }
+      };
+    bindings: [Random]

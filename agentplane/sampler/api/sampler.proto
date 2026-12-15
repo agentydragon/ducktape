@@ -1,0 +1,12 @@
+syntax = "proto3";
+package agentplane.sampler;
+
+// Stored in sampler_command.outcome and returned by SamplerAdmin.GetCommand.
+// Keep the stored numeric values stable across versions.
+enum CommandOutcome {
+  COMMAND_OUTCOME_UNSPECIFIED = 0;
+  COMMAND_OUTCOME_ACCEPTED = 1;
+  COMMAND_OUTCOME_APPLIED = 2;
+  COMMAND_OUTCOME_FAILED = 3;
+  COMMAND_OUTCOME_UNKNOWN = 4;
+}

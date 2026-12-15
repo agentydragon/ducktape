@@ -1,0 +1,221 @@
+"""Home gateway dashboard."""
+
+from grafana_foundation_sdk.models import common, dashboard, logs, loki
+
+from cluster.cdk8s.monitoring.dashboards.foundation import loki_datasource, mimir, mimir_query
+from cluster.cdk8s.monitoring.dashboards.home_network import (
+    gateway_error_queries,
+    link_timeline,
+    stat_panel,
+    up_down_fields,
+    uptime_fields,
+)
+
+
+def build_dashboard() -> dashboard.Dashboard:
+    return dashboard.Dashboard(
+        uid="home-gateway",
+        title="Home gateway",
+        tags=["home-network", "att-gateway"],
+        editable=False,
+        graph_tooltip=dashboard.DashboardCursorSync.CROSSHAIR,
+        time=dashboard.DashboardDashboardTime(from_val="now-24h"),
+        refresh="1m",
+        schema_version=41,
+        panels=[
+            stat_panel(
+                1,
+                "WAN",
+                mimir_query("att_gateway_wan_up", legend=""),
+                grid_pos=dashboard.GridPos(h=4, w=4),
+                field_config=up_down_fields(),
+            ),
+            stat_panel(
+                2,
+                "Fiber link",
+                mimir_query("att_gateway_optical_up", legend=""),
+                grid_pos=dashboard.GridPos(h=4, w=4, x=4),
+                field_config=up_down_fields(),
+            ),
+            stat_panel(
+                3,
+                "ONU state",
+                mimir_query("att_gateway_pon_state", legend=""),
+                description="ITU-T G.984/G.9807 ONU state; only O5 (Operation) carries traffic.",
+                grid_pos=dashboard.GridPos(h=4, w=4, x=8),
+                field_config=dashboard.FieldConfigSource(
+                    defaults=dashboard.FieldConfig(
+                        mappings=[
+                            dashboard.ValueMap(
+                                options={"5": dashboard.ValueMappingResult(text="O5 Operation", color="green")}
+                            ),
+                            dashboard.RangeMap(
+                                options=dashboard.DashboardRangeMapOptions(
+                                    from_val=1, to=4, result=dashboard.ValueMappingResult(text="Ranging", color="red")
+                                )
+                            ),
+                        ],
+                        thresholds=dashboard.ThresholdsConfig(
+                            steps=[dashboard.Threshold(color="red"), dashboard.Threshold(value=5, color="green")]
+                        ),
+                    )
+                ),
+            ),
+            stat_panel(
+                4,
+                "Uptime",
+                mimir_query("att_gateway_uptime_seconds", legend=""),
+                grid_pos=dashboard.GridPos(h=4, w=4, x=12),
+                color_mode=common.BigValueColorMode.VALUE,
+                field_config=uptime_fields(),
+            ),
+            stat_panel(
+                5,
+                "Fiber Rx power",
+                mimir_query("att_gateway_optical_rx_power_dbm", legend=""),
+                description="Gateway warns below -28.5 dBm and alarms below -30 dBm.",
+                grid_pos=dashboard.GridPos(h=4, w=4, x=16),
+                field_config=dashboard.FieldConfigSource(
+                    defaults=dashboard.FieldConfig(
+                        unit="dBm",
+                        decimals=1,
+                        thresholds=dashboard.ThresholdsConfig(
+                            steps=[
+                                dashboard.Threshold(color="red"),
+                                dashboard.Threshold(value=-28.5, color="yellow"),
+                                dashboard.Threshold(value=-25, color="green"),
+                            ]
+                        ),
+                    )
+                ),
+            ),
+            stat_panel(
+                6,
+                "Gateway reachable",
+                mimir_query("min(att_gateway_scrape_success)", legend=""),
+                description="Every status page fetched and parsed on the exporter's last poll.",
+                grid_pos=dashboard.GridPos(h=4, w=4, x=20),
+                field_config=up_down_fields(),
+            ),
+            link_timeline(
+                7,
+                "Link state",
+                (
+                    ("att_gateway_wan_up", "WAN"),
+                    ("att_gateway_optical_up", "Fiber"),
+                    ("att_gateway_pon_state == bool 5", "ONU O5"),
+                    ("min(att_gateway_scrape_success)", "Gateway reachable"),
+                ),
+                description="Gaps mean no data reached Mimir for that time.",
+                grid_pos=dashboard.GridPos(h=6, w=24, y=4),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=8,
+                targets=[
+                    mimir_query("rate(att_gateway_wan_receive_bytes_total[5m]) * 8", legend="Download").build(),
+                    mimir_query(
+                        "rate(att_gateway_wan_transmit_bytes_total[5m]) * 8", legend="Upload", ref_id="B"
+                    ).build(),
+                ],
+                title="WAN throughput",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, y=10),
+                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bps")),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=9,
+                targets=[
+                    mimir_query("att_gateway_optical_rx_power_dbm", legend="Rx power").build(),
+                    mimir_query(
+                        'att_gateway_optical_rx_power_dbm_threshold{bound="low"}', legend="{{level}} (low)", ref_id="B"
+                    ).build(),
+                ],
+                title="Fiber Rx power vs gateway thresholds",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=10),
+                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="dBm", decimals=1)),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=10,
+                targets=[mimir_query("att_gateway_uptime_seconds", legend="Uptime").build()],
+                title="Gateway uptime",
+                description="Each drop to zero is a gateway reboot.",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, y=18),
+                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="s")),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=11,
+                targets=[
+                    mimir_query("att_gateway_optical_tx_power_dbm", legend="Tx power (dBm)").build(),
+                    mimir_query(
+                        "att_gateway_optical_temperature_celsius", legend="Temperature (°C)", ref_id="B"
+                    ).build(),
+                ],
+                title="Fiber Tx power and temperature",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=18),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=12,
+                targets=gateway_error_queries("lan_port", legend_prefix="Port {{port}} "),
+                title="LAN port errors and drops",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, y=26),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=13,
+                targets=gateway_error_queries("wan"),
+                title="WAN errors and drops",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=26),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=14,
+                targets=[
+                    mimir_query("att_gateway_nat_sessions_in_use", legend="All").build(),
+                    mimir_query("att_gateway_nat_ipv4_sessions", legend="{{source}}", ref_id="B").build(),
+                ],
+                title="NAT sessions",
+                description="Entries in the gateway's session table, of att_gateway_nat_sessions_available; IPv4 entries per source address.",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, y=34),
+                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="short")),
+            ),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=15,
+                targets=[mimir_query("att_gateway_speedtest_throughput_bps", legend="{{direction}}").build()],
+                title="Gateway speed tests",
+                description="The gateway's own latest speed test to AT&T's server: line capacity, independent of home traffic.",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=34),
+                field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bps")),
+            ),
+            dashboard.Panel(
+                type_val="logs",
+                id_val=16,
+                targets=[
+                    loki.Dataquery(
+                        expr='{job="home-gateway"}',
+                        editor_mode=loki.QueryEditorMode.CODE,
+                        ref_id="A",
+                        query_type="range",
+                        datasource=loki_datasource(),
+                    )
+                ],
+                title="Firewall log",
+                description="The gateway's firewall log, sent by syslog and set by the att-gateway-exporter-syslog CronJob.",
+                datasource=loki_datasource(),
+                grid_pos=dashboard.GridPos(h=10, w=24, y=42),
+                options=logs.Options(show_time=True, wrap_log_message=True, enable_log_details=True),
+            ),
+        ],
+    )

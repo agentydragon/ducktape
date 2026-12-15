@@ -1,0 +1,244 @@
+# gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2 //agentplane/llm_ingress/v1:model_config_pb2
+# gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2_grpc //agentplane/llm_ingress/v1:model_config_pb2_grpc
+# gazelle:map_kind py_test py_test //devinfra/python:defs.bzl
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    deps = [
+        "//agentplane/env:config",
+        "//agentplane/sandboxes/testing:identity",
+    ],
+)
+
+py_library(
+    name = "model_config",
+    srcs = ["model_config.py"],
+    deps = [
+        "//agentplane/grpc:serving",
+        "//agentplane/llm_ingress/v1:model_config_pb2",
+        "//agentplane/llm_ingress/v1:model_config_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "events",
+    srcs = ["events.py"],
+    deps = [
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "failure_journal",
+    srcs = ["failure_journal.py"],
+    deps = [
+        ":process",
+        "//agentplane/proto:event_log_pb2",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "failure_journal_test",
+    srcs = ["failure_journal_test.py"],
+    deps = [
+        ":failure_journal",
+        "//:conftest",
+        "//agentplane/env/e2e:conftest",
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",  # keep: generated EventEntry stubs use protobuf's own stub chain
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    deps = [
+        ":config",
+        ":driver",
+        ":failure_journal",
+        ":gateway",
+        ":launches",
+        ":process",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/native/claude/testing:messages",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/testing:claude_model",
+        "//agentplane/testing:codex_model",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "launches",
+    srcs = ["launches.py"],
+    deps = [
+        ":config",
+        "//agentplane/env:config",
+        "//agentplane/native/claude/testing:model",
+        "//agentplane/native/codex/testing:model",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:identity",
+        "@pypi//protobuf",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "driver",
+    srcs = ["driver.py"],
+    deps = [
+        ":config",
+        ":gateway",
+        ":history_ingress",
+        ":process",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service:client",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/history_service/testing:unstored_ranges",
+        "//agentplane/proto:environment_runtime_state_pb2",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:session_pb2",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "gateway",
+    srcs = ["gateway.py"],
+    deps = [
+        "//agentplane/env:config",
+        "//agentplane/env/runtime/control:environment_runtime_pb2",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/harness_host:harness_host_pb2_grpc",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:environment_runtime_state_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/testing:tls",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "process_fixtures",
+    srcs = ["process_fixtures.py"],
+    deps = [
+        ":gateway",
+        ":history_ingress",
+        ":launches",
+        ":model_config",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/native/claude/testing:messages",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/proto:session_pb2",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//third_party/containers:debian_slim",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "process",
+    srcs = ["process.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
+    ],
+    deps = [
+        ":config",
+        ":gateway",
+        ":launches",
+        ":model_config",
+        ":process_fixtures",
+        "//agentplane/env:config",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:session_pb2",
+        "@pypi//grpcio",  # keep: mypy follows the generated Runner control stub
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
+    name = "claude_transcript",
+    srcs = ["claude_transcript.py"],
+    deps = [
+        ":events",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "pid1_diagnostics",
+    srcs = ["pid1_diagnostics.py"],
+    deps = [
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "runtime_with_history",
+    srcs = ["runtime_with_history.py"],
+    deps = [
+        ":config",
+        ":gateway",
+        ":history_ingress",
+        ":process",
+        "//agentplane/env:config",
+        "//agentplane/environments/testing:environment_service_process",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/testing:kubernetes_apiserver",
+    ],
+)
+
+py_library(
+    name = "history_ingress",
+    srcs = ["history_ingress.py"],
+    deps = [
+        "//agentplane/env:config",
+        "//agentplane/net/peertls:config",
+        "//agentplane/testing:connect_proxy",
+    ],
+)

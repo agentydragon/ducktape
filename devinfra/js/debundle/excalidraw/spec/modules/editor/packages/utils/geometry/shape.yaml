@@ -1,0 +1,74 @@
+# Upstream owner: packages/utils/geometry/shape.ts (v0.18.1)
+source_matches:
+  - match: |
+      var getCurvePathOps = shape => {
+        if (!shape) return [];
+        for (let set of shape.sets) if (set.type === "path") return set.ops;
+        return shape.sets[0].ops;
+      };
+    bindings:
+      - getCurvePathOps
+
+  - match: |
+      var distanceToEllipse = (point, ellipse) => {
+        let {angle, halfWidth, halfHeight, center} = ellipse, DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - distanceToEllipse
+
+  - match: |
+      var pointOnEllipse = (point, ellipse, threshold = 1e-4) => distanceToEllipse(point, ellipse) <= threshold;
+    bindings:
+      - pointOnEllipse
+
+  - match: |
+      var pointInEllipse = (point, ellipse) => {
+        let {center, angle, halfWidth, halfHeight} = ellipse, DECLARATORS_REST = null;
+        STMT_LIST;
+      };
+    bindings:
+      - pointInEllipse
+  - match: |
+      var getPolygonShape = (element) => { let{angle:angle,width:width,height:height,x:x,y:y}=element,cx=x+width/2,cy=y+height/2,center=pointFrom(cx,cy),data; STMT_LIST; };
+    bindings: [getPolygonShape]
+
+  - match: |
+      var getSelectionBoxShape = (element, elementsMap, padding=10) => { STMT_LIST; };
+    bindings: [getSelectionBoxShape]
+
+  - match: |
+      var getEllipseShape = (element) => { let{width:width,height:height,angle:angle,x:x,y:y}=element; STMT_LIST; };
+    bindings: [getEllipseShape]
+
+  - match: |
+      var getCurveShape = AST_CONTAINS_STRING("Ops data is not a point");
+    bindings: [getCurveShape]
+
+  - match: |
+      var polylineFromPoints = (points) => { let previousPoint=points[0],polyline=[]; STMT_LIST; };
+    bindings: [polylineFromPoints]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getFreedrawShape = EXPR,
+        getClosedCurveShape = AST_CONTAINS_STRING("lineTo"),
+        DECLARATORS_AFTER = null;
+    bindings: [getFreedrawShape]
+
+  - match: |
+      var getClosedCurveShape = AST_CONTAINS_STRING("lineTo");
+    bindings: [getClosedCurveShape]
+
+# Evaluate the font measurement helpers after Fonts setup and before geometry.
+imports:
+  - module: packages/excalidraw/fonts/fonts
+  - module: packages/excalidraw/scene/shapecache
+  - module: vendor/points_on_curve/lib/index
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/math/curve
+  - module: packages/math/polygon
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/bounds

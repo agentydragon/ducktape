@@ -1,7 +1,7 @@
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
 py_library(
     name = "api",
@@ -32,8 +32,6 @@ py_library(
 py_library(
     name = "export_sessions",
     srcs = ["export_sessions.py"],
-    # The page's bundle rides with the CLI that serves it; the OpenAPI exporter the bundle's types come from
-    # imports `:web`, which stays free of it.
     data = ["//devinfra/claude/session_export/frontend:bundle"],
     deps = [
         ":api",
@@ -47,7 +45,8 @@ py_library(
         ":supervisor",
         ":sync",
         ":web",
-        "//util/bazel:workspace",
+        "//devinfra/bazel:workspace",
+        "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//uvicorn",
     ],
@@ -69,33 +68,18 @@ genrule(
     visibility = ["//devinfra/claude/session_export/frontend:__pkg__"],
 )
 
-py_binary(
-    name = "export_sessions_bin",
-    main_module = "devinfra.claude.session_export.export_sessions",
-    deps = [":export_sessions"],
+sh_test(
+    name = "test_cli_launcher",
+    srcs = ["test_cli_launcher.sh"],
+    args = ["$(rlocationpath :export_sessions_bin)"],
+    data = [":export_sessions_bin"],
+    use_bash_launcher = True,
 )
 
-aspect_py_binary(
-    name = "export_sessions_image_bin",
-    main = "export_sessions.py",
-    deps = [":export_sessions"],
-)
-
-py_image_layer(
-    name = "image_layers",
-    binary = ":export_sessions_image_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("export_sessions_image_bin"),
-    env = py_image_env(binary_name = "export_sessions_image_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [":image_layers"],
-    user = "1000:1000",
+    layer_name = "image_layers",
+    module = "export_sessions",
     visibility = ["//visibility:public"],
 )
 
@@ -115,8 +99,8 @@ py_library(
         ":models",
         ":oauth",
         ":store",
-        "//util/testing:postgres_fixtures",
-        "//util/testing:sqlalchemy_engines",
+        "//testing:postgres_fixtures",
+        "//testing:sqlalchemy_engines",
         "@pypi//httpx",
         "@pypi//pydantic",
         "@pypi//pytest",
@@ -165,6 +149,7 @@ py_library(
         ":failures",
         "//devinfra/claude/claude_api:oauth_client",
         "//util:net",
+        "@pypi//authlib",
         "@pypi//httpx",
         "@pypi//pydantic",
     ],
@@ -180,6 +165,7 @@ py_test(
         "//devinfra/claude:conftest",
         "//devinfra/claude/claude_api:oauth_client",
         "//util:net",
+        "@pypi//authlib",
         "@pypi//httpx",
         "@pypi//pydantic",
         "@pypi//pytest",
@@ -241,6 +227,7 @@ py_test(
     name = "test_store",
     size = "medium",
     srcs = ["test_store.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
@@ -248,6 +235,7 @@ py_test(
         ":store",
         "//:conftest",
         "//devinfra/claude:conftest",
+        "//testing:sqlalchemy_engines",
         "@pypi//alembic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -259,6 +247,7 @@ py_test(
     name = "test_sync",
     size = "medium",
     srcs = ["test_sync.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":api",
@@ -277,7 +266,7 @@ py_test(
 py_library(
     name = "settings",
     srcs = ["settings.py"],
-    visibility = ["//cluster/cdk8s/claude_session_sync:__pkg__"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
@@ -304,6 +293,7 @@ py_test(
     name = "test_supervisor",
     size = "medium",
     srcs = ["test_supervisor.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
@@ -328,7 +318,6 @@ py_library(
         ":store",
         ":supervisor",
         "//util:oidc_login",
-        "//util/bazel:runfiles",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pydantic",
@@ -340,9 +329,11 @@ py_test(
     name = "test_web",
     size = "medium",
     srcs = ["test_web.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":conftest",
+        ":export_sessions",
         ":models",
         ":oauth",
         ":settings",
@@ -351,8 +342,8 @@ py_test(
         ":web",
         "//:conftest",
         "//devinfra/claude:conftest",
-        "//util/testing:asgi",
-        "//util/testing:mock_oidc",
+        "//testing:asgi",
+        "//testing:mock_oidc",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -363,13 +354,7 @@ py_test(
 py_library(
     name = "export_schema",
     srcs = ["export_schema.py"],
-    deps = [
-        ":settings",
-        ":store",
-        ":supervisor",
-        ":web",
-        "@pypi//httpx",
-    ],
+    deps = [":web"],
 )
 
 py_library(

@@ -1,0 +1,6 @@
+# Esbuild namespace wrappers for the ColorPicker components.
+source_matches:
+  - match: |
+      var topPicksJsx = toESM(requireJsx()), buttonSeparatorJsx = toESM(requireJsx()), pickerReact = toESM(requireReact());
+      var shadeListReact = toESM(requireReact()), hotkeyLabelJsx = toESM(requireJsx()), shadeListJsx = toESM(requireJsx());
+    bindings: [pickerReact, shadeListReact]

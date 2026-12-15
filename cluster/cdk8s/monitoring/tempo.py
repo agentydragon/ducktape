@@ -3,22 +3,22 @@
 from __future__ import annotations
 
 from cdk8s import App, Chart
-from cdk8s_plus_34 import k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import grafana_helmrepository, mimir
+from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.seaweedfs import s3
+from cluster.cdk8s.seaweedfs.endpoints import S3_AUTHORITY
 
 NAME = "tempo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/tempo"
-_NAMESPACE = "monitoring"
 _CREDENTIALS_SECRET = "tempo-seaweedfs-credentials"
 # The chart's Service exposes OTLP/gRPC on the receiver's port.
 _OTLP_GRPC_PORT = 4317
-OTLP_GRPC_ENDPOINT = f"{NAME}.{_NAMESPACE}.svc.cluster.local:{_OTLP_GRPC_PORT}"
+OTLP_GRPC_ENDPOINT = f"{NAME}.{NAMESPACE}.svc.cluster.local:{_OTLP_GRPC_PORT}"
 
 
 def _storage(chart: Chart) -> None:
@@ -26,22 +26,10 @@ def _storage(chart: Chart) -> None:
         chart,
         "storage",
         name=NAME,
-        tenant=_NAMESPACE,
+        tenant=NAMESPACE,
         adopt_existing=True,
         description="Tempo's tenant-local SeaweedFS trace bucket.",
-        # Not the default `tempo-s3-credentials`: that is the legacy Secret below.
         secret_name=_CREDENTIALS_SECRET,
-    )
-    # Retain the previous credential Secret during the staged handoff. The old
-    # S3Credentials resource is retired separately; revoking its retained key and
-    # removing this rollback Secret is an explicit follow-up.
-    k8s.KubeSecret(
-        chart,
-        "legacy-credentials",
-        metadata=k8s.ObjectMeta(
-            name="tempo-s3-credentials", namespace=_NAMESPACE, annotations={"kustomize.toolkit.fluxcd.io/ssa": "Merge"}
-        ),
-        type="Opaque",
     )
 
 
@@ -51,7 +39,7 @@ def chart(app: App) -> Chart:
     helm_release(
         chart,
         NAME,
-        _NAMESPACE,
+        NAMESPACE,
         repository=grafana_helmrepository.SOURCE_REF,
         chart=NAME,
         version="1.x",
@@ -68,10 +56,7 @@ def chart(app: App) -> Chart:
                     }
                 },
                 "storage": {
-                    "trace": {
-                        "backend": "s3",
-                        "s3": {"endpoint": "seaweedfs-s3.seaweedfs.svc:8333", "bucket": NAME, "insecure": True},
-                    }
+                    "trace": {"backend": "s3", "s3": {"endpoint": S3_AUTHORITY, "bucket": NAME, "insecure": True}}
                 },
                 # Metrics-generator: powers TraceQL metrics queries (rate(), count_over_time(), etc.)
                 # in Grafana's Explore Traces app. Without this, queries over "recent" (not yet
@@ -99,7 +84,12 @@ def chart(app: App) -> Chart:
 
 
 def tempo(
-    chart: Chart, directory: RenderedDirectory, monitoring_crds: Kustomization, seaweedfs_operator: Kustomization
+    chart: Chart,
+    directory: RenderedDirectory,
+    monitoring_crds: Kustomization,
+    seaweedfs_operator: Kustomization,
+    *,
+    health_checks: list[KustomizationSpecHealthChecks],
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -107,17 +97,7 @@ def tempo(
         directory,
         wait=None,
         suspend=False,
-        health_checks=[
-            KustomizationSpecHealthChecks(
-                api_version="seaweed.seaweedfs.com/v1", kind="Bucket", name="tempo", namespace="monitoring"
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="seaweed.seaweedfs.com/v1", kind="S3Credentials", name="tempo", namespace="monitoring"
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="helm.toolkit.fluxcd.io/v2", kind="HelmRelease", name="tempo", namespace="monitoring"
-            ),
-        ],
+        health_checks=health_checks,
         timeout="5m",
         depends_on=flux_kustomization_depends_on_many(
             # the chart's serviceMonitor.enabled

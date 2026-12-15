@@ -96,15 +96,6 @@ def _fqdn_matcher(host: str) -> CiliumNetworkPolicySpecEgressToFqdNs:
     return CiliumNetworkPolicySpecEgressToFqdNs(match_name=host)
 
 
-def _egress_to_fqdns(
-    hosts: Sequence[str], *, port: int, server_names: Sequence[str] | None
-) -> CiliumNetworkPolicySpecEgress:
-    return CiliumNetworkPolicySpecEgress(
-        to_fqd_ns=[_fqdn_matcher(host) for host in hosts],
-        to_ports=[_egress_ports([port], "TCP", server_names=server_names)],
-    )
-
-
 def _proxies_dns(rule: CiliumNetworkPolicySpecEgress) -> bool:
     return any(port_rule.rules is not None and port_rule.rules.dns for port_rule in rule.to_ports or [])
 
@@ -142,10 +133,14 @@ class EgressRule:
         return CiliumNetworkPolicySpecEgress(to_cidr=list(cidrs), to_ports=[_egress_ports(ports, "TCP")])
 
     @staticmethod
-    def to_fqdns(*hosts: str, port: int = 443) -> CiliumNetworkPolicySpecEgress:
-        """`hosts` over TLS on `port`, with the SNI pinned to the same names: a toFQDNs match alone
-        admits any SNI to an address one of them resolved to."""
-        return _egress_to_fqdns(hosts, port=port, server_names=hosts)
+    def to_fqdns(
+        *hosts: str, port: int = 443, protocol: Literal["TCP", "UDP"] = "TCP"
+    ) -> CiliumNetworkPolicySpecEgress:
+        """Allow the resolved addresses on one port. TLS over TCP also requires a matching SNI."""
+        return CiliumNetworkPolicySpecEgress(
+            to_fqd_ns=[_fqdn_matcher(host) for host in hosts],
+            to_ports=[_egress_ports([port], protocol, server_names=hosts if protocol == "TCP" else None)],
+        )
 
 
 class IngressRule:
@@ -156,6 +151,14 @@ class IngressRule:
         """TCP `ports` from Pods matching any of `sources`."""
         return CiliumNetworkPolicySpecIngress(
             from_endpoints=[CiliumNetworkPolicySpecIngressFromEndpoints(match_labels=source) for source in sources],
+            to_ports=[_ingress_ports(ports)],
+        )
+
+    @staticmethod
+    def from_entities(*entities: Entity, ports: Sequence[int]) -> CiliumNetworkPolicySpecIngress:
+        """TCP ports from Cilium reserved identities."""
+        return CiliumNetworkPolicySpecIngress(
+            from_entities=[CiliumNetworkPolicySpecIngressFromEntities[entity.value.name] for entity in entities],
             to_ports=[_ingress_ports(ports)],
         )
 
@@ -177,13 +180,6 @@ def isolate_ingress() -> list[CiliumNetworkPolicySpecIngress]:
 
 def deny_all_egress() -> list[CiliumNetworkPolicySpecEgressDeny]:
     return [CiliumNetworkPolicySpecEgressDeny(to_entities=[CiliumNetworkPolicySpecEgressDenyToEntities.ALL])]
-
-
-def dns_allowlist(*names: str) -> list[str]:
-    """The matchers a DNS rule carries for `names`: patterns first, then exact names, each
-    sorted, so the rule is stable under regrouping the toFQDNs side."""
-    unique = set(names)
-    return sorted(name for name in unique if "*" in name) + sorted(name for name in unique if "*" not in name)
 
 
 def dns_egress(
@@ -210,27 +206,6 @@ def dns_egress(
             )
         ],
     )
-
-
-def fqdn_fence(
-    dns_labels: dict[str, str], *groups: Sequence[str], resolves_also: Sequence[str] = (), port: int = 443
-) -> list[CiliumNetworkPolicySpecEgress]:
-    """An FQDN allowlist's two halves from one host list, resolved through the DNS server matching
-    `dns_labels`: the DNS rule admitting exactly the names `groups` hold plus `resolves_also`, then
-    one toFQDNs rule per group on TCP `port`.
-
-    The DNS rule is not redundant with toFQDNs. The DNS proxy matches the query name before
-    any destination identity exists, so it is the only layer that can fence a name resolving
-    to a node IP, which toFQDNs cannot select; and Cilium has no way to share one list between
-    the two rule kinds, so deriving both here is what keeps them equal. Both halves bound the
-    selected Pod's own resolution and connections, not those of the workloads behind a proxy.
-    SNI is not pinned: serverNames cannot carry the patterns a group may hold.
-    """
-    hosts = [host for group in groups for host in group]
-    return [
-        dns_egress(dns_labels, protocols=["ANY"], resolves=dns_allowlist(*hosts, *resolves_also)),
-        *(_egress_to_fqdns(group, port=port, server_names=None) for group in groups),
-    ]
 
 
 class NetworkPolicy(_CiliumNetworkPolicy):

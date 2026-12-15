@@ -31,7 +31,7 @@ from finance.augur.sim.bills import Biller
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.fixed_point import rate_to_ppb, round_currency_amount
-from finance.augur.sim.ids import AccountId, AgentId, JurisdictionId, LiabilityId, PropertyId
+from finance.augur.sim.ids import AgentId, JurisdictionId, LiabilityId, PropertyId
 from finance.augur.sim.income import (
     ORDINARY_INCOME,
     InterestIncome,
@@ -61,14 +61,15 @@ from finance.augur.sim.session import ActionSession
 from finance.augur.sim.tax_authority import MortgageInterestDeduction, SaltCap, SaltDeduction, TaxAuthority
 from finance.augur.sim.tax_indexation import FixedNominalLaw
 from finance.augur.sim.tax_profile import FilingStatus, TaxProfile, compile_profile
+from finance.augur.sim.testing.accounts import account, ref
+from finance.augur.sim.testing.housing import financing, purchase as housing_purchase
 from finance.augur.sim.testing.rollouts import book, cash
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
-from finance.augur.sim.testing.situs import START_YEAR, UNTAXED, flat_parcel
+from finance.augur.sim.testing.situs import UNTAXED, flat_parcel, property_tax
 from finance.augur.sim.world import World
 
 QUANTUM = Decimal("0.01")
-CHECKING = AccountId("checking")
 OWNER = AgentId("owner")
 TENANT = AgentId("tenant")
 AGENCY = AgentId("property_management_agency")
@@ -89,15 +90,6 @@ HOME_VALUE = HomeValueKey(location_id=LocationId(SF))
 # $500k house, 20% land: the building basis §168 depreciates, and the ceiling on the total.
 BUILDING_BASIS_QUANTA = 400_000 * 100
 MUNI_INTEREST = InterestIncome(character=Municipal(state=CALIFORNIA))
-
-
-def ref(agent_id: AgentId) -> AccountRef:
-    return AccountRef(agent_id=agent_id, account_id=CHECKING)
-
-
-def account(agent_id: AgentId, balance: Decimal | int = 0) -> tuple[AccountRef, int]:
-    """An account and its opening balance."""
-    return ref(agent_id), USD.quanta(balance)
 
 
 def indexed(base_amount: Decimal | int) -> IndexedAmount:
@@ -122,96 +114,6 @@ class Cashflow:
     property_id: PropertyId | None = None
 
 
-def recurring_transfer(
-    cause_id: str,
-    *,
-    start_month: int,
-    end_month: int | None,
-    payer: AgentId,
-    payee: AgentId,
-    amount: Amount,
-    income: TransferIncomeCategory | None = None,
-    deduction: TransferDeductionCategory | None = None,
-) -> Cashflow:
-    return Cashflow(
-        cause_id=cause_id,
-        schedule=Recurring(start_month=start_month, end_month=end_month),
-        payer=payer,
-        payee=payee,
-        amount=amount,
-        income=income,
-        deduction=deduction,
-    )
-
-
-def scheduled_transfer(
-    cause_id: str,
-    *,
-    month: int,
-    payer: AgentId,
-    payee: AgentId,
-    amount: Amount,
-    income: TransferIncomeCategory | None = None,
-    deduction: TransferDeductionCategory | None = None,
-) -> Cashflow:
-    return Cashflow(
-        cause_id=cause_id,
-        schedule=Once(month=month),
-        payer=payer,
-        payee=payee,
-        amount=amount,
-        income=income,
-        deduction=deduction,
-    )
-
-
-def recurring_property_cashflow(
-    cause_id: str,
-    *,
-    property_id: PropertyId,
-    start_month: int,
-    end_month: int | None,
-    payer: AgentId,
-    payee: AgentId,
-    amount: Amount,
-    income: TransferIncomeCategory | None = None,
-    deduction: TransferDeductionCategory | None = None,
-) -> Cashflow:
-    return Cashflow(
-        cause_id=cause_id,
-        schedule=Recurring(start_month=start_month, end_month=end_month),
-        payer=payer,
-        payee=payee,
-        amount=amount,
-        income=income,
-        deduction=deduction,
-        property_id=property_id,
-    )
-
-
-def scheduled_property_cashflow(
-    cause_id: str,
-    *,
-    property_id: PropertyId,
-    month: int,
-    payer: AgentId,
-    payee: AgentId,
-    amount: Amount,
-    income: TransferIncomeCategory | None = None,
-    deduction: TransferDeductionCategory | None = None,
-) -> Cashflow:
-    return Cashflow(
-        cause_id=cause_id,
-        schedule=Once(month=month),
-        payer=payer,
-        payee=payee,
-        amount=amount,
-        income=income,
-        deduction=deduction,
-        property_id=property_id,
-    )
-
-
 @dataclass(frozen=True, kw_only=True)
 class Dues:
     """A monthly bill from month 0, deductible as ordinary expense by `deductible_fraction`."""
@@ -226,67 +128,26 @@ class Dues:
     deductible_fraction: Decimal | int = 1
 
 
-def financing(
-    liability_id: LiabilityId,
-    *,
-    principal: Decimal | int,
-    rate: Decimal | int = Decimal("0.06"),
-    term_months: int = 360,
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=liability_id,
-        lender_agent_id=LENDER,
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(rate),
-        term_months=term_months,
-    )
-
-
 def purchase(
     property_id: PropertyId,
     *,
     buyer: AgentId = OWNER,
-    month: int = 0,
-    price: Decimal | int = 500_000,
     rented_fraction: Decimal | int = 0,
     land_value_fraction: Decimal | int = Decimal("0.20"),
-    closing_cost: Decimal | int = 0,
     mortgage: MortgageFinancing | None = None,
     parcel: Parcel = UNTAXED,
 ) -> ScheduledPurchase:
-    """A property bought outright, or with a loan funding the rest of the price."""
-
-    financed = 0 if mortgage is None else mortgage.principal
-    return ScheduledPurchase(
-        month=month,
-        cause_id=f"{property_id}_purchase",
-        property_id=property_id,
+    return housing_purchase(
+        f"{property_id}_purchase",
+        property_id,
         parcel=parcel,
         market=SF,
-        buyer_agent_id=buyer,
-        buyer_account_id=CHECKING,
-        seller_agent_id=SELLER,
-        seller_account_id=CHECKING,
-        purchase_price=USD.quanta(price),
-        down_payment=USD.quanta(price) - financed,
-        buyer_closing_cost=USD.quanta(closing_cost),
-        rented_fraction_ppb=rate_to_ppb(rented_fraction),
-        land_value_fraction_ppb=rate_to_ppb(land_value_fraction),
+        buyer=buyer,
+        seller=SELLER,
+        price=500_000,
+        rented_fraction=rented_fraction,
+        land_value_fraction=land_value_fraction,
         mortgage=mortgage,
-    )
-
-
-def property_tax(property_id: PropertyId, owner: AgentId, *, end_month: int | None = None) -> PropertyTaxPolicy:
-    return PropertyTaxPolicy(
-        property_id=property_id,
-        owner_agent_id=owner,
-        from_account_id=CHECKING,
-        tax_authority_agent_id=COUNTY,
-        tax_authority_account_id=CHECKING,
-        start_year=START_YEAR,
-        start_month=0,
-        end_month=end_month,
     )
 
 
@@ -330,10 +191,7 @@ class Situation:
     accounts: tuple[tuple[AccountRef, int], ...]
     income_sources: tuple[TransferIncomeCategory, ...] = (ORDINARY_INCOME,)
     tax_profiles: tuple[TaxProfile, ...] = ()
-    recurring_transfers: tuple[Cashflow, ...] = ()
-    scheduled_transfers: tuple[Cashflow, ...] = ()
-    recurring_property_cashflows: tuple[Cashflow, ...] = ()
-    scheduled_property_cashflows: tuple[Cashflow, ...] = ()
+    cashflows: tuple[Cashflow, ...] = ()
     obligations: tuple[Dues, ...] = ()
     housing: Housing = field(default_factory=Housing)
     property_tax_policies: tuple[PropertyTaxPolicy, ...] = ()
@@ -361,12 +219,7 @@ def compose(situation: Situation, rollout_id: int) -> World:
         world.declare_housing(situation.housing, situation.property_tax_policies)
     # Counterparty cashflows rather than actions: the world moves these when their month opens,
     # before the month's claims are assembled.
-    for flow in (
-        *situation.scheduled_transfers,
-        *situation.recurring_transfers,
-        *situation.scheduled_property_cashflows,
-        *situation.recurring_property_cashflows,
-    ):
+    for flow in situation.cashflows:
         world.declare_flow(
             schedule=flow.schedule,
             property_id=flow.property_id,
@@ -513,34 +366,35 @@ def rental(
 
     end_month = horizon_months - 1
     accounts = [account(OWNER, initial_cash), account(TENANT)]
-    recurring = [
-        recurring_transfer(
-            "rental_income:p1",
-            start_month=0,
-            end_month=end_month,
+    cashflows = [
+        Cashflow(
+            cause_id="rental_income:p1",
+            schedule=Recurring(start_month=0, end_month=end_month),
             payer=TENANT,
             payee=OWNER,
             amount=indexed(monthly_rent),
         )
     ]
-    scheduled: list[Cashflow] = []
     if monthly_management_fee is not None or leasing_fees_by_month is not None:
         accounts.append(account(AGENCY))
     if monthly_management_fee is not None:
-        recurring.append(
-            recurring_transfer(
-                "management_fee:p1",
-                start_month=0,
-                end_month=end_month,
+        cashflows.append(
+            Cashflow(
+                cause_id="management_fee:p1",
+                schedule=Recurring(start_month=0, end_month=end_month),
                 payer=OWNER,
                 payee=AGENCY,
                 amount=indexed(monthly_management_fee),
             )
         )
     if leasing_fees_by_month is not None:
-        scheduled.extend(
-            scheduled_transfer(
-                f"leasing_fee:p1:m{month}", month=month, payer=OWNER, payee=AGENCY, amount=indexed(amount)
+        cashflows.extend(
+            Cashflow(
+                cause_id=f"leasing_fee:p1:m{month}",
+                schedule=Once(month=month),
+                payer=OWNER,
+                payee=AGENCY,
+                amount=indexed(amount),
             )
             for month, amount in leasing_fees_by_month.items()
         )
@@ -549,8 +403,7 @@ def rental(
         rollout_count=1,
         series=level_series({RENT: [[1.0] * (horizon_months + 1)]}, horizon_months=horizon_months, rollout_count=1),
         accounts=tuple(accounts),
-        recurring_transfers=tuple(recurring),
-        scheduled_transfers=tuple(scheduled),
+        cashflows=tuple(cashflows),
     )
 
 
@@ -563,11 +416,10 @@ def taxed_rental(*, monthly_rent: Decimal | int, horizon_months: int = 12) -> Si
         series=level_series({RENT: [[1.0] * (horizon_months + 1)]}, horizon_months=horizon_months, rollout_count=1),
         accounts=(account(OWNER, 100_000), account(TENANT), account(IRS)),
         tax_profiles=(taxpayer(),),
-        recurring_transfers=(
-            recurring_transfer(
-                "rental_income:p1",
-                start_month=0,
-                end_month=horizon_months - 1,
+        cashflows=(
+            Cashflow(
+                cause_id="rental_income:p1",
+                schedule=Recurring(start_month=0, end_month=horizon_months - 1),
                 payer=TENANT,
                 payee=OWNER,
                 amount=indexed(monthly_rent),
@@ -588,11 +440,10 @@ def sale_situation(
     """A $500k SF rental bought for cash at month zero and sold at `sale_month` with 6% closing costs."""
 
     accounts = [account(OWNER, 600_000), account(TENANT), account(SELLER), account(IRS)]
-    recurring = [
-        recurring_transfer(
-            "rental_income:p1",
-            start_month=0,
-            end_month=sale_month - 1,
+    cashflows = [
+        Cashflow(
+            cause_id="rental_income:p1",
+            schedule=Recurring(start_month=0, end_month=sale_month - 1),
             payer=TENANT,
             payee=OWNER,
             amount=5_000 * 100,
@@ -601,11 +452,10 @@ def sale_situation(
     ]
     if year2_wage > 0:
         accounts.append(account(EMPLOYER))
-        recurring.append(
-            recurring_transfer(
-                "wages:employer",
-                start_month=12,
-                end_month=23,
+        cashflows.append(
+            Cashflow(
+                cause_id="wages:employer",
+                schedule=Recurring(start_month=12, end_month=23),
                 payer=EMPLOYER,
                 payee=OWNER,
                 amount=USD.quanta(round_currency_amount(Decimal(year2_wage) / Decimal(12), quantum=QUANTUM)),
@@ -621,7 +471,7 @@ def sale_situation(
         ),
         accounts=tuple(accounts),
         tax_profiles=(taxpayer(),),
-        recurring_transfers=tuple(recurring),
+        cashflows=tuple(cashflows),
         housing=Housing(
             purchases=(purchase(PropertyId("p1"), rented_fraction=1 if rented else 0),),
             sales=(
@@ -663,12 +513,11 @@ class TestRentalLifecycleCashflows:
             rollout_count=1,
             series=level_series({RENT: [[1.0] * 13]}, horizon_months=12, rollout_count=1),
             accounts=(account(OWNER, 700_000), account(TENANT), account(AGENCY)),
-            recurring_transfers=(
+            cashflows=(
                 *(
-                    recurring_transfer(
-                        "rental_income:p1",
-                        start_month=start_month,
-                        end_month=end_month,
+                    Cashflow(
+                        cause_id="rental_income:p1",
+                        schedule=Recurring(start_month=start_month, end_month=end_month),
                         payer=TENANT,
                         payee=OWNER,
                         amount=indexed(amount),
@@ -677,10 +526,9 @@ class TestRentalLifecycleCashflows:
                     for start_month, end_month, amount in [(0, 2, 1_500), (3, 5, 4_500), (8, 11, 3_000)]
                 ),
                 *(
-                    recurring_transfer(
-                        "management_fee:p1",
-                        start_month=start_month,
-                        end_month=end_month,
+                    Cashflow(
+                        cause_id="management_fee:p1",
+                        schedule=Recurring(start_month=start_month, end_month=end_month),
                         payer=OWNER,
                         payee=AGENCY,
                         amount=indexed(amount),
@@ -743,12 +591,11 @@ class TestRentalIncomeTaxation:
         situation = replace(
             base,
             accounts=(*base.accounts, account(AGENCY)),
-            recurring_transfers=(
-                *base.recurring_transfers,
-                recurring_transfer(
-                    "management_fee:p1",
-                    start_month=0,
-                    end_month=11,
+            cashflows=(
+                *base.cashflows,
+                Cashflow(
+                    cause_id="management_fee:p1",
+                    schedule=Recurring(start_month=0, end_month=11),
                     payer=OWNER,
                     payee=AGENCY,
                     amount=indexed(500),
@@ -799,9 +646,21 @@ class TestRentalIncomeTaxation:
             ordinary_income, abs=1e-6
         )
 
-    def test_lifecycle_start_renting_starts_depreciation_accrual_mid_horizon(self) -> None:
-        """Letting the property from month 12 accrues depreciation only from month 12 onward:
-        24-month horizon, $400k building basis, year 0 depreciation 0, year 1 $400k / 27.5."""
+    @pytest.mark.parametrize(
+        ("rental_months", "initial_fraction", "new_fraction", "expected_yearends"),
+        [
+            pytest.param((12, 23), 0, 1, ((0, 1e-6), (45_454.55, 0.05)), id="start-renting"),
+            pytest.param((0, 11), 1, 0, ((45_454.55, 0.05), (0, 1e-6)), id="stop-renting"),
+        ],
+    )
+    def test_rental_transition_limits_depreciation_to_rented_year(
+        self,
+        rental_months: tuple[int, int],
+        initial_fraction: int,
+        new_fraction: int,
+        expected_yearends: tuple[tuple[float, float], tuple[float, float]],
+    ) -> None:
+        """Only the rented year has $60k rent minus $400k / 27.5 building depreciation."""
 
         situation = Situation(
             horizon_months=24,
@@ -809,12 +668,10 @@ class TestRentalIncomeTaxation:
             series=level_series({RENT: [[1.0] * 25], HOME_VALUE: [[1.0] * 25]}, horizon_months=24, rollout_count=1),
             accounts=(account(OWNER, 600_000), account(TENANT), account(SELLER), account(IRS)),
             tax_profiles=(taxpayer(),),
-            recurring_transfers=(
-                # Rental income only fires from month 12 — matching the month it is let.
-                recurring_transfer(
-                    "rental_income:p1",
-                    start_month=12,
-                    end_month=23,
+            cashflows=(
+                Cashflow(
+                    cause_id="rental_income:p1",
+                    schedule=Recurring(start_month=rental_months[0], end_month=rental_months[1]),
                     payer=TENANT,
                     payee=OWNER,
                     amount=indexed(5_000),
@@ -822,21 +679,19 @@ class TestRentalIncomeTaxation:
                 ),
             ),
             housing=Housing(
-                purchases=(purchase(PropertyId("p1"), rented_fraction=0),),
+                purchases=(purchase(PropertyId("p1"), rented_fraction=initial_fraction),),
                 rented_fraction_events=(
-                    RentedFraction(month=12, property_id=PropertyId("p1"), rented_fraction_ppb=rate_to_ppb(1)),
+                    RentedFraction(
+                        month=12, property_id=PropertyId("p1"), rented_fraction_ppb=rate_to_ppb(new_fraction)
+                    ),
                 ),
             ),
         )
         [rollout] = run(situation)
-        # Year 0: not rented all year, no rental income, no depreciation → ordinary income $0.
-        assert breakdown(rollout, month=11, jurisdiction=FEDERAL)["ordinary_income_quanta"] / 100 == pytest.approx(
-            0, abs=1e-6
-        )
-        # Year 1: 12 months rent ($60k) minus 12 months depreciation ($14.5k) ≈ $45,454.55.
-        assert breakdown(rollout, month=23, jurisdiction=FEDERAL)["ordinary_income_quanta"] / 100 == pytest.approx(
-            45_454.55, abs=0.05
-        )
+        for month, (ordinary_income, tolerance) in zip((11, 23), expected_yearends, strict=True):
+            assert breakdown(rollout, month=month, jurisdiction=FEDERAL)[
+                "ordinary_income_quanta"
+            ] / 100 == pytest.approx(ordinary_income, abs=tolerance)
 
     def test_lifecycle_start_renting_redirects_mortgage_interest_from_mid_to_schedule_e(self) -> None:
         """At start-of-rental MID drops for the now-rented portion of mortgage interest and
@@ -855,18 +710,17 @@ class TestRentalIncomeTaxation:
         )
 
     def _mortgage_lifecycle_breakdown(self, *, start_renting_at: int | None) -> dict[str, Any]:
-        loan = financing(LiabilityId("p1_mortgage"), principal=Decimal(500_000) * Decimal("0.80"))
+        loan = financing(LiabilityId("p1_mortgage"), LENDER, principal=Decimal(500_000) * Decimal("0.80"))
         situation = Situation(
             horizon_months=12,
             rollout_count=1,
             series=level_series({HOME_VALUE: [[1.0] * 13]}, horizon_months=12, rollout_count=1),
             accounts=(account(OWNER, 700_000), account(TENANT), account(SELLER), account(LENDER), account(IRS)),
             tax_profiles=(taxpayer(),),
-            recurring_transfers=(
-                recurring_transfer(
-                    "paycheck",
-                    start_month=0,
-                    end_month=11,
+            cashflows=(
+                Cashflow(
+                    cause_id="paycheck",
+                    schedule=Recurring(start_month=0, end_month=11),
                     payer=TENANT,
                     payee=OWNER,
                     amount=5_000 * 100,
@@ -891,44 +745,6 @@ class TestRentalIncomeTaxation:
         [rollout] = run(situation)
         return breakdown(rollout, month=11, jurisdiction=FEDERAL)
 
-    def test_lifecycle_stop_renting_halts_depreciation(self) -> None:
-        """Ceasing to let at month 12 accrues depreciation over months 0-11 only.
-        Year 0 ordinary: $60k rent - $14.5k depreciation = $45.5k. Year 1: no rent, no
-        depreciation → $0.
-        """
-
-        situation = Situation(
-            horizon_months=24,
-            rollout_count=1,
-            series=level_series({RENT: [[1.0] * 25], HOME_VALUE: [[1.0] * 25]}, horizon_months=24, rollout_count=1),
-            accounts=(account(OWNER, 600_000), account(TENANT), account(SELLER), account(IRS)),
-            tax_profiles=(taxpayer(),),
-            recurring_transfers=(
-                recurring_transfer(
-                    "rental_income:p1",
-                    start_month=0,
-                    end_month=11,  # rental income only in year 0
-                    payer=TENANT,
-                    payee=OWNER,
-                    amount=indexed(5_000),
-                    income=ORDINARY_INCOME,
-                ),
-            ),
-            housing=Housing(
-                purchases=(purchase(PropertyId("p1"), rented_fraction=1),),
-                rented_fraction_events=(
-                    RentedFraction(month=12, property_id=PropertyId("p1"), rented_fraction_ppb=rate_to_ppb(0)),
-                ),
-            ),
-        )
-        [rollout] = run(situation)
-        assert breakdown(rollout, month=11, jurisdiction=FEDERAL)["ordinary_income_quanta"] / 100 == pytest.approx(
-            45_454.55, abs=0.05
-        )
-        assert breakdown(rollout, month=23, jurisdiction=FEDERAL)["ordinary_income_quanta"] / 100 == pytest.approx(
-            0, abs=1e-6
-        )
-
     def test_capital_improvement_bumps_basis_and_accelerates_depreciation(self) -> None:
         """A $100k capital improvement at month 6 lifts the building basis to $500k, so
         monthly depreciation after month 6 is $500k / 27.5 / 12 ≈ $1,515.15 against
@@ -940,11 +756,10 @@ class TestRentalIncomeTaxation:
             series=level_series({HOME_VALUE: [[1.0] * 13]}, horizon_months=12, rollout_count=1),
             accounts=(account(OWNER, 700_000), account(TENANT), account(SELLER), account(IRS)),
             tax_profiles=(taxpayer(),),
-            recurring_transfers=(
-                recurring_transfer(
-                    "rental_income:p1",
-                    start_month=0,
-                    end_month=11,
+            cashflows=(
+                Cashflow(
+                    cause_id="rental_income:p1",
+                    schedule=Recurring(start_month=0, end_month=11),
                     payer=TENANT,
                     payee=OWNER,
                     amount=5_000 * 100,
@@ -982,11 +797,10 @@ class TestRentalIncomeTaxation:
             series=level_series({HOME_VALUE: [[1.0] * 13]}, horizon_months=12, rollout_count=1),
             accounts=(account(OWNER, 700_000), account(EMPLOYER), account(SELLER), account(IRS)),
             tax_profiles=(taxpayer(),),
-            recurring_transfers=(
-                recurring_transfer(
-                    "wages:employer",
-                    start_month=0,
-                    end_month=11,
+            cashflows=(
+                Cashflow(
+                    cause_id="wages:employer",
+                    schedule=Recurring(start_month=0, end_month=11),
                     payer=EMPLOYER,
                     payee=OWNER,
                     amount=5_000 * 100,
@@ -1079,12 +893,11 @@ class TestRentalIncomeTaxation:
             ),
             accounts=(account(OWNER, 700_000), account(TENANT), account(SELLER), account(LENDER), account(IRS)),
             tax_profiles=(taxpayer(),),
-            recurring_property_cashflows=(
-                recurring_property_cashflow(
-                    "rental_income:p1",
+            cashflows=(
+                Cashflow(
+                    cause_id="rental_income:p1",
                     property_id=PropertyId("p1"),
-                    start_month=0,
-                    end_month=11,
+                    schedule=Recurring(start_month=0, end_month=11),
                     payer=TENANT,
                     payee=OWNER,
                     amount=5_000 * 100,
@@ -1098,8 +911,9 @@ class TestRentalIncomeTaxation:
                         rented_fraction=1,
                         mortgage=financing(
                             LiabilityId("p1_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),
@@ -1186,17 +1000,19 @@ class TestRentalIncomeTaxation:
             ),
             income_sources=(ORDINARY_INCOME, MUNI_INTEREST),
             tax_profiles=(taxpayer(BOB, jurisdiction_ids=(FEDERAL,)), taxpayer(ALICE, jurisdiction_ids=(FEDERAL,))),
-            scheduled_transfers=(
-                scheduled_transfer(
-                    "california_muni_interest", month=0, payer=ISSUER, payee=BOB, amount=100 * 100, income=MUNI_INTEREST
+            cashflows=(
+                Cashflow(
+                    cause_id="california_muni_interest",
+                    schedule=Once(month=0),
+                    payer=ISSUER,
+                    payee=BOB,
+                    amount=100 * 100,
+                    income=MUNI_INTEREST,
                 ),
-            ),
-            recurring_property_cashflows=(
-                recurring_property_cashflow(
-                    "rental_income:alice_rental",
+                Cashflow(
+                    cause_id="rental_income:alice_rental",
                     property_id=PropertyId("alice_rental"),
-                    start_month=0,
-                    end_month=sale_month - 1,
+                    schedule=Recurring(start_month=0, end_month=sale_month - 1),
                     payer=TENANT,
                     payee=ALICE,
                     amount=monthly_rent * 100,
@@ -1212,8 +1028,9 @@ class TestRentalIncomeTaxation:
                         parcel=flat_parcel(annual_property_tax_rate),
                         mortgage=financing(
                             LiabilityId("alice_rental_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),
@@ -1224,8 +1041,9 @@ class TestRentalIncomeTaxation:
                         parcel=flat_parcel(annual_property_tax_rate),
                         mortgage=financing(
                             LiabilityId("bob_home_mortgage"),
+                            LENDER,
                             principal=mortgage_principal,
-                            rate=annual_interest_rate,
+                            annual_rate=annual_interest_rate,
                             term_months=mortgage_term_months,
                         ),
                     ),
@@ -1247,8 +1065,8 @@ class TestRentalIncomeTaxation:
                 initial_residences=(PrimaryResidence(agent_id=BOB, property_id=PropertyId("bob_home")),),
             ),
             property_tax_policies=(
-                property_tax(PropertyId("alice_rental"), ALICE),
-                property_tax(PropertyId("bob_home"), BOB),
+                property_tax(PropertyId("alice_rental"), COUNTY, owner=ALICE),
+                property_tax(PropertyId("bob_home"), COUNTY, owner=BOB),
             ),
             mortgage_interest_policies=(
                 mortgage_interest_deduction(LiabilityId("alice_rental_mortgage"), ALICE),
@@ -1358,52 +1176,45 @@ class TestRentalIncomeTaxation:
         situation = replace(
             base,
             accounts=(*base.accounts, account(AGENCY), account(AgentId("generic_payer"))),
-            recurring_transfers=(
-                recurring_transfer(
-                    "generic_transfer",
-                    start_month=0,
-                    end_month=23,
+            cashflows=(
+                Cashflow(
+                    cause_id="generic_transfer",
+                    schedule=Recurring(start_month=0, end_month=23),
                     payer=AgentId("generic_payer"),
                     payee=OWNER,
                     amount=generic_transfer * 100,
                 ),
-            ),
-            recurring_property_cashflows=(
-                recurring_property_cashflow(
-                    "rental_income:p1",
+                Cashflow(
+                    cause_id="rental_income:p1",
                     property_id=PropertyId("p1"),
-                    start_month=0,
-                    end_month=23,
+                    schedule=Recurring(start_month=0, end_month=23),
                     payer=TENANT,
                     payee=OWNER,
                     amount=monthly_rent * 100,
                     income=ORDINARY_INCOME,
                 ),
-                recurring_property_cashflow(
-                    "management_fee:p1",
+                Cashflow(
+                    cause_id="management_fee:p1",
                     property_id=PropertyId("p1"),
-                    start_month=0,
-                    end_month=23,
+                    schedule=Recurring(start_month=0, end_month=23),
                     payer=OWNER,
                     payee=AGENCY,
                     amount=monthly_management_fee * 100,
                     deduction="ordinary",
                 ),
-            ),
-            scheduled_property_cashflows=(
-                scheduled_property_cashflow(
-                    "leasing_fee:p1:m0",
+                Cashflow(
+                    cause_id="leasing_fee:p1:m0",
                     property_id=PropertyId("p1"),
-                    month=0,
+                    schedule=Once(month=0),
                     payer=OWNER,
                     payee=AGENCY,
                     amount=leasing_fee * 100,
                     deduction="ordinary",
                 ),
-                scheduled_property_cashflow(
-                    f"leasing_fee:p1:m{sale_month}",
+                Cashflow(
+                    cause_id=f"leasing_fee:p1:m{sale_month}",
                     property_id=PropertyId("p1"),
-                    month=sale_month,
+                    schedule=Once(month=sale_month),
                     payer=OWNER,
                     payee=AGENCY,
                     amount=leasing_fee * 100,
@@ -1550,7 +1361,7 @@ class TestRentalIncomeTaxation:
         )
         situation = replace(
             base,
-            recurring_transfers=(),
+            cashflows=(),
             housing=replace(
                 base.housing,
                 residence_events=(

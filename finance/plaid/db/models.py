@@ -224,7 +224,7 @@ class HoldingSnapshotRow(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    capture_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    capture_id: Mapped[int] = mapped_column(Integer, nullable=False)
     account_id: Mapped[str] = mapped_column(String, ForeignKey("accounts.account_id"), nullable=False)
     security_id: Mapped[str] = mapped_column(String, ForeignKey("securities.security_id"), nullable=False)
     item_id: Mapped[str] = mapped_column(String, ForeignKey("links.item_id"), nullable=False)
@@ -317,6 +317,23 @@ class LiabilityStudentSnapshotRow(Base):
     item_id: Mapped[str] = mapped_column(String, ForeignKey("links.item_id"), nullable=False)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     raw_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+
+
+LIABILITY_SNAPSHOT_ROWS = (
+    ("credit", LiabilityCreditSnapshotRow),
+    ("mortgage", LiabilityMortgageSnapshotRow),
+    ("student", LiabilityStudentSnapshotRow),
+)
+
+# Both purge paths delete the same account history before capture coverage and accounts.
+# Item-level capture provenance survives removal of an individual account.
+ACCOUNT_HISTORY_ROWS = (
+    *(row for _, row in LIABILITY_SNAPSHOT_ROWS),
+    HoldingSnapshotRow,
+    InvestmentTransactionRow,
+    TransactionRow,
+    BalanceSnapshotRow,
+)
 
 
 class SyncRunRow(Base):

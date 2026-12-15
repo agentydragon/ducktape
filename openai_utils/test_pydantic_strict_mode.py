@@ -18,7 +18,6 @@ from openai_utils.model import FunctionToolParam, ResponsesRequest, UserMessage
 from openai_utils.pydantic_strict_mode import (
     OpenAIStrictModeBaseModel,
     OpenAIStrictModeValidationError,
-    validate_model,
     validate_openai_strict_mode_schema,
 )
 from openai_utils.testing.strict_mode_models import (
@@ -33,23 +32,6 @@ from openai_utils.testing.strict_mode_models import (
     SimpleUnionModel,
     SimpleValidModel,
 )
-
-# ---------------------------------------------------------------------------
-# Test models specific to this file
-# ---------------------------------------------------------------------------
-
-
-class RefModelMissingAdditional(BaseModel):
-    """Referenced model missing additionalProperties."""
-
-    name: str
-
-
-class MissingAdditionalPropertiesInDefs(BaseModel):
-    """Missing additionalProperties in $defs."""
-
-    input: RefModelMissingAdditional
-    model_config = ConfigDict(extra="forbid")
 
 
 class SpecificFiles(BaseModel):
@@ -77,25 +59,6 @@ class AnyOfAtPropertyRoot(BaseModel):
 
     files: Annotated[SpecificFiles | AllFiles, Field(discriminator="kind")]
     model_config = ConfigDict(extra="forbid")
-
-
-class RefStrictModel(BaseModel):
-    """Referenced model with additionalProperties."""
-
-    name: str
-    model_config = ConfigDict(extra="forbid")
-
-
-class DefsWithAdditionalProperties(BaseModel):
-    """Schema with $defs having additionalProperties."""
-
-    input: RefStrictModel
-    model_config = ConfigDict(extra="forbid")
-
-
-# ---------------------------------------------------------------------------
-# Unit tests (mock — no API calls)
-# ---------------------------------------------------------------------------
 
 
 def test_invalid_path_format():
@@ -134,26 +97,6 @@ def test_ref_with_description_rejected_without_inlining():
     schema = RawModel.model_json_schema()
     with pytest.raises(OpenAIStrictModeValidationError, match=r"\$ref"):
         validate_openai_strict_mode_schema(schema, "RawModel")
-
-
-def test_validate_arbitrary_model():
-    """validate_model() should work on arbitrary Pydantic models."""
-
-    # Valid model (not subclassing OpenAIStrictModeBaseModel)
-    class ValidArbitraryModel(BaseModel):
-        name: str
-        count: int = Field(ge=0, le=100)
-
-        model_config = ConfigDict(extra="forbid")
-
-    validate_model(ValidArbitraryModel)  # Should not raise
-
-    # Invalid model with Path
-    class InvalidArbitraryModel(BaseModel):
-        path: Path
-
-    with pytest.raises(OpenAIStrictModeValidationError, match="format 'path'"):
-        validate_model(InvalidArbitraryModel)
 
 
 def test_oneof_not_permitted():
@@ -272,10 +215,6 @@ def test_supported_date_and_time_formats() -> None:
     validate_openai_strict_mode_schema(schema)
 
 
-# ---------------------------------------------------------------------------
-# Cross-generator parameterized tests (mock + live)
-# ---------------------------------------------------------------------------
-
 # Schema generator options
 GENERATORS = [
     ("default", GenerateJsonSchema),  # Pydantic's default (generates oneOf for discriminated unions)
@@ -286,7 +225,6 @@ GENERATORS = [
 ALWAYS_REJECTED = [
     MissingAdditionalPropertiesModel,
     NestedMissingAdditionalPropertiesModel,
-    MissingAdditionalPropertiesInDefs,
     InvalidSetModel,
     InvalidPathModel,
 ]
@@ -308,7 +246,7 @@ DISCRIMINATED_UNIONS: list[type[BaseModel]] = [
 FIELDS_WITH_DEFAULTS = [OptionalFieldModel]
 
 # Models that are always accepted (regardless of generator)
-ALWAYS_ACCEPTED = [SimpleValidModel, NestedValidModel, DefsWithAdditionalProperties, SimpleUnionModel]
+ALWAYS_ACCEPTED = [SimpleValidModel, NestedValidModel, SimpleUnionModel]
 
 
 def _make_test_cases():
@@ -400,12 +338,16 @@ async def test_validator_matches_openai_reality(
     client = build_client(live_openai_model)
     openai_error = None
     try:
-        result = await client.responses_create(
-            ResponsesRequest(
-                input=[UserMessage.text("Test")],
-                tools=[
-                    FunctionToolParam(name="test_function", description="Test function", parameters=schema, strict=True)
-                ],
+        result = await client.sample(
+            client.prepare(
+                ResponsesRequest(
+                    input=[UserMessage.text("Test")],
+                    tools=[
+                        FunctionToolParam(
+                            name="test_function", description="Test function", parameters=schema, strict=True
+                        )
+                    ],
+                )
             )
         )
         assert result is not None

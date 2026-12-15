@@ -35,8 +35,20 @@ recipients; publishing requires owner-approved write Actions for specific author
 work. Follow the approval workflow. Consult private finance-agent project notes for
 current decisions.
 
-Query live transaction data through the Plaid mirror's read-only SQL endpoint (pgweb).
-The finance preset grants pgweb read access through Agentplane egress.
+Query live transaction data through the Plaid mirror as the read-only database role. Check
+`agentplane egress rules` for the live `plaid-postgres-read` grant. Use the placeholder as the
+password; the egress proxy holds the real one. In a Pod sandbox, probe without reading any rows:
+
+```bash
+PGPASSWORD=agentplane-credential-plaid-postgres-read \
+psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=15432 dbname=plaidmcp user=plaid_ro sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable" \
+  -X -v ON_ERROR_STOP=1 -c 'SELECT 1 AS probe'
+```
+
+Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
+`192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
+read-only pgweb API.
+
 The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
 unprivileged port 8081. Use the Service hostname and default port;
 if a request times out, verify the _live_ Service port (older deployments expose 8081) before
@@ -66,7 +78,7 @@ to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
 current egress rules before either request; no auth token or raw provider payload
 belongs in a public repo. The `finance-agent` sandbox
 preset grants `aiquota-read`, which covers both routes, to new sandboxes;
-verify the actual live `/v1/rules` before using either route. A minimal
+verify the actual live `agentplane egress rules` before using either route. A minimal
 read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via
 GET with URL-encoded `query=`.
 These typed windows report observed **usage against a Claude cap**, not purchases,
@@ -82,7 +94,7 @@ The finance preset has a named `get` grant for the **one** spend-policy Secret
 `config/plaid-spend/spend-policy.yaml` in the private finance-agent repo. Read IDs
 only in process when needed; never print or copy them into notes, analyses, logs,
 tool output, or ducktape. The app's configuration endpoint omits account IDs.
-Flux reads the private repo through a separate Forgejo account with read access to
+Flux reads the private repo through a separate GitLab token with read access to
 that repo only. Its impersonated service account can create Secrets in the isolated
 `finance-spend-config` namespace and can get, patch, or update only the named
 policy Secret; it cannot delete resources, create namespaces, or manage other
@@ -100,3 +112,15 @@ GET `/v2/prices/<asset>-USD/spot` quotes are separate from personal holdings. Ne
 the key, signed JWT, account identifiers, or raw response, and never trade or transfer. Consult
 `cluster/cdk8s/agentplane/actions_staging_policies.py` and `cluster/docs/agent_rbac.md` in ducktape
 for current grant details, and `finance-agent/runbooks/data-access.md` for the private working recipe.
+
+OVH US billing: the finance preset grants `get` on the named read-only Secret
+`agentplane-staging/ovh-billing-credentials` and GET egress to the billing,
+service and signing-clock endpoints on `api.us.ovhcloud.com`. Read the three
+credential fields only in memory. For each GET, read `/1.0/auth/time` to correct
+the clock, then set `X-Ovh-Application`, `X-Ovh-Consumer`, `X-Ovh-Timestamp`,
+and `X-Ovh-Signature`. The signature is `$1$` followed by the hex SHA-1 of
+`application_secret + "+" + consumer_key + "+GET+" + full_url + "++" + timestamp`.
+Invoice reads start with `/1.0/me/bill` and its `/{billId}/details` children.
+Never log or persist the credential, signatures or raw invoice exports. The key
+permits invoice and service reads, not orders, renewals or other writes. Check
+current Agentplane rules and effective Secret access before use.

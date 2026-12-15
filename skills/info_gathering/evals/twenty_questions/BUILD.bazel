@@ -7,6 +7,7 @@ exports_files([
     "first_user_message.txt",
     "scratch_system_note.txt",
     "sim.txt",
+    "variants.json",
 ])
 
 py_library(
@@ -26,11 +27,13 @@ py_library(
         "first_user_message.txt",
         "scratch_system_note.txt",
         "sim.txt",
+        "variants.json",
     ],
     visibility = ["//skills/info_gathering/evals:__subpackages__"],
     deps = [
         "//skills/eval_infra:eval_prompt",
-        "//util/bazel:runfiles",
+        "@pypi//pydantic",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -38,9 +41,8 @@ py_library(
     name = "direct_provider",
     srcs = ["direct_provider.py"],
     deps = [
-        "//agent_core:pydantic_utils",
-        "//agent_core:tool_provider",
         "//openai_utils:json_schema",
+        "//skills/info_gathering/evals/agent_runtime:tool_provider",
         "@pypi//pydantic",
         "@pypi//pydantic_core",
     ],
@@ -53,14 +55,11 @@ py_library(
         ":direct_provider",
         ":prompts",
         ":result_types",
-        "//agent_core:agent",
-        "//agent_core:events",
-        "//agent_core:handler",
-        "//agent_core:loop_control",
-        "//agent_core:tool_provider",
         "//openai_utils:model",
         "//skills/info_gathering/evals:docker_scratch",
         "//skills/info_gathering/evals:harness",
+        "//skills/info_gathering/evals/agent_runtime:agent",
+        "//skills/info_gathering/evals/agent_runtime:tool_provider",
         "@pypi//pydantic",
     ],
 )
@@ -76,10 +75,7 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     visibility = ["//skills/info_gathering/evals/twenty_questions:__subpackages__"],
-    deps = [
-        "//agent_core/testing:fixtures",
-        "//openai_utils/testing:fixtures",
-    ],
+    deps = ["//openai_utils/testing:fixtures"],
 )
 
 py_test(
@@ -91,6 +87,8 @@ py_test(
         ":twenty_questions",
         "//:conftest",
         "//openai_utils:model",
+        "//openai_utils/testing:responses",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -103,12 +101,11 @@ live_openai_py_test(
         ":conftest",
         ":direct_provider",
         "//:conftest",
-        "//agent_core:agent",
-        "//agent_core:loop_control",
-        "//agent_core/testing:handlers",
-        "//agent_core/testing:responses",
         "//openai_utils:model",
         "//openai_utils/testing:fixtures",
+        "//openai_utils/testing:responses",
+        "//skills/info_gathering/evals/agent_runtime:agent",
+        "//skills/info_gathering/evals/agent_runtime/testing:steps",
         "@pypi//pydantic",
         "@pypi//pytest_bazel",
     ],

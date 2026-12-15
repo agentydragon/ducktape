@@ -19,14 +19,27 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-REGISTRY = "git.allegedly.works"
-TAG = re.compile(r"devel-[0-9]{14}-[0-9a-f]{7}")
-TOKEN = re.compile(r"devel-[0-9]{14}-[0-9a-f]{7}|sha256:[0-9a-f]{64}")
-REFERENCE = re.compile(re.escape(REGISTRY) + r"/([\w./-]+)[:@]([\w.:-]+)")
+_REGISTRY_PREFIX = re.escape("git.allegedly.works/")
+_DATED_TAG_SUFFIX = r"[0-9]{14}-[0-9a-f]{7}"
+_DIGEST = r"sha256:[0-9a-f]{64}"
+TAG = re.compile("devel-" + _DATED_TAG_SUFFIX)
+SHAPES = (
+    ("dated-devel", TAG),
+    ("dated-main", re.compile("main-" + _DATED_TAG_SUFFIX)),
+    ("pr-merge", re.compile(r"[0-9]+-merge-" + _DATED_TAG_SUFFIX)),
+    ("digest", re.compile(_DIGEST)),
+    ("bare-hash", re.compile(r"[0-9a-f]{7,40}")),
+    ("latest", re.compile(r"latest")),
+    ("upload-session", re.compile(r"_upload")),
+)
+# Git grep -E and log -G use the same ERE-compatible fragments as the scanner.
+TOKEN = re.compile(f"{TAG.pattern}|{_DIGEST}")
+_SOURCE_PATTERN = f"{_REGISTRY_PREFIX}|{TOKEN.pattern}"
+REFERENCE = re.compile(_REGISTRY_PREFIX + r"([\w./-]+)[:@]([\w.:-]+)")
 WORKLOADS = (
     "pods,deployments,statefulsets,daemonsets,replicasets,replicationcontrollers,"
-    "jobs,cronjobs,podtemplates,sandboxtemplates.agentplane.allegedly.works,"
-    "sandboxes.agentplane.allegedly.works,sandboxtemplates.extensions.agents.x-k8s.io,"
+    "jobs,cronjobs,podtemplates,environmenttemplates.agentplane.m.allegedly.works,"
+    "sandboxtemplates.extensions.agents.x-k8s.io,"
     "sandboxwarmpools.extensions.agents.x-k8s.io,virtualmachines.kubevirt.io,"
     "virtualmachineinstances.kubevirt.io"
 )
@@ -72,9 +85,8 @@ def scan_repo(spec: str, rollback_days: int, protection: Protection) -> dict[str
     repo = str(Path(path).resolve())
     ref = ref if separator else "HEAD"
     sha = run(["git", "-C", repo, "rev-parse", "--verify", f"{ref}^{{commit}}"]).strip()
-    pattern = r"git[.]allegedly[.]works/|devel-[0-9]{14}-[0-9a-f]{7}|sha256:[0-9a-f]{64}"
     result = subprocess.run(
-        ["git", "-C", repo, "grep", "-n", "-I", "-E", pattern, sha, "--", "."],
+        ["git", "-C", repo, "grep", "-n", "-I", "-E", _SOURCE_PATTERN, sha, "--", "."],
         capture_output=True,
         text=True,
         check=False,
@@ -99,7 +111,7 @@ def scan_repo(spec: str, rollback_days: int, protection: Protection) -> dict[str
                 "--unified=0",
                 "-p",
                 "-G",
-                pattern,
+                _SOURCE_PATTERN,
                 "--",
                 ".",
             ],
@@ -128,6 +140,11 @@ def scan_workloads(objects: dict[str, Any], protection: Protection) -> dict[str,
     return dict(counts)
 
 
+def classify_shape(version: str) -> str:
+    """Name of the tag scheme `version` follows, or `unrecognized`."""
+    return next((name for name, pattern in SHAPES if pattern.fullmatch(version)), "unrecognized")
+
+
 def make_report(
     snapshot: dict[str, Any], protection: Protection, *, owner: str, keep: int, days: int, now: datetime
 ) -> dict[str, Any]:
@@ -145,7 +162,9 @@ def make_report(
     for version in versions.values():
         groups[f"{version['owner']}/{version['name']}"].append(version)
     candidates: set[int] = set()
+    out_of_policy_members: dict[tuple[str, str, str, bool], set[int]] = defaultdict(set)
     details = []
+    recent_cutoff = (now - timedelta(days=days)).timestamp()
     for image, group in sorted(groups.items()):
         public = sorted((v for v in group if not v["internal"]), key=lambda v: (v["created"], v["id"]), reverse=True)
         newest = {v["id"] for v in public[:keep]}
@@ -157,9 +176,13 @@ def make_report(
                 reasons.add("internal")
             if not TAG.fullmatch(v["version"]):
                 reasons.add("not-dated-devel-tag")
+            # Only permanent exclusions belong in the out-of-policy inventory.
+            if reasons:
+                group_key = (v["owner"], v["type"], classify_shape(v["version"]), v["internal"])
+                out_of_policy_members[group_key].add(v["id"])
             if v["id"] in newest:
                 reasons.add("newest-N")
-            if v["created"] >= (now - timedelta(days=days)).timestamp():
+            if v["created"] >= recent_cutoff:
                 reasons.add("recent")
             reasons.update(protection.tokens.get(v["version"], set()))
             reasons.update(protection.references.get(f"{image}:{v['version']}", set()))
@@ -179,6 +202,22 @@ def make_report(
                 }
             )
     reclaimable = {b for b, refs in blob_refs.items() if refs and refs <= candidates}
+    out_of_policy = []
+    for (g_owner, g_type, shape, internal), ids in sorted(out_of_policy_members.items()):
+        group_blobs = set().union(*(version_blobs[i] for i in ids))
+        out_of_policy.append(
+            {
+                "owner": g_owner,
+                "type": g_type,
+                "shape": shape,
+                "internal": internal,
+                "versions": len(ids),
+                "packages": len({versions[i]["name"] for i in ids}),
+                "unique_referenced_bytes": sum(blobs[b]["size"] for b in group_blobs),
+                "exclusive_bytes": sum(blobs[b]["size"] for b in group_blobs if blob_refs[b] <= ids),
+                "examples": sorted({versions[i]["version"] for i in ids})[:3],
+            }
+        )
     unreferenced = set(blobs) - blob_refs.keys()
     images = []
     for image, group in sorted(groups.items()):
@@ -207,6 +246,7 @@ def make_report(
             "already_unreferenced_blobs": len(unreferenced),
         },
         "images": images,
+        "out_of_policy": out_of_policy,
         "versions": details,
     }
 
@@ -240,7 +280,7 @@ def markdown(report: dict[str, Any]) -> str:
         "- All listed live workload kinds were read cluster-wide, including dormant templates and old ReplicaSets.",
         "- Git scans use committed revisions; local uncommitted files and unlisted repositories are excluded.",
         "- Split tag fields are protected conservatively wherever a dated tag or digest appears, including docs/tests.",
-        "- Internal records, digest-named versions, non-devel tags and other owners are retained.",
+        "- Internal records, digest-named versions, non-devel tags and other owners are retained; see `Versions outside the policy`.",
         "- Source, cluster and registry reads are separate snapshots. This is not authorization to delete.",
         "- External consumers and custom workload kinds beyond the listed kinds may add protection requirements.",
         "",
@@ -271,6 +311,23 @@ def markdown(report: dict[str, Any]) -> str:
         f"| `{row['image']}` | {gib(row['unique_referenced_bytes'])} | {row['versions']} | {row['candidates']} |"
         for row in sorted(report["images"], key=lambda r: r["unique_referenced_bytes"], reverse=True)[:15]
     )
+    lines += [
+        "",
+        "## Versions outside the policy",
+        "",
+        "Never candidates, whatever their age. `Exclusive` bytes are held only by that group; "
+        "`Referenced` bytes may also be held by other groups. `UNRECOGNIZED` matches no known tag scheme.",
+        "",
+        "| Owner | Type | Shape | Internal | Packages | Versions | Exclusive (GiB) | Referenced (GiB) | Examples |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for g in sorted(report["out_of_policy"], key=lambda g: (g["shape"] == "unrecognized", -g["exclusive_bytes"])):
+        shape = "**UNRECOGNIZED**" if g["shape"] == "unrecognized" else g["shape"]
+        lines.append(
+            f"| {g['owner']} | {g['type']} | {shape} | {g['internal']} | {g['packages']} | {g['versions']} "
+            f"| {gib(g['exclusive_bytes'])} | {gib(g['unique_referenced_bytes'])} "
+            f"| {', '.join(f'`{e}`' for e in g['examples'])} |"
+        )
     lines += [
         "",
         "## Candidate images",

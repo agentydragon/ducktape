@@ -16,14 +16,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/decision"
-	"github.com/agentydragon/ducktape/agentplane/egress/identity"
-	"github.com/agentydragon/ducktape/agentplane/egress/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	transformv1 "github.com/agentydragon/ducktape/agentplane/egress/x/iron_proxy/bridge/proto"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/workload_auth/go/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
 
 const (
@@ -32,11 +33,11 @@ const (
 	tunnelHandleKey = "tunnel_handle"
 
 	proxyAuthorizationHeader = "Proxy-Authorization"
-	egressReasonHeader       = "X-Agentplane-Egress"
+	egressReasonHeader       = diagnostics.Header
 )
 
 // Options are the Agentplane authorities the adapter delegates to. Ready can add a component-local
-// readiness gate; Policy.Freshness.Available remains mandatory regardless of that callback.
+// readiness gate; Policy.Health.Available remains mandatory regardless of that callback.
 type Options struct {
 	Identity *auth.Resolver
 	Policy   *policy.Index
@@ -135,17 +136,8 @@ func (b *Bridge) TransformRequest(ctx context.Context, request *transformv1.Tran
 		return reject(http.StatusServiceUnavailable, decision.Unavailable), nil
 	}
 
-	caller := policyapi.ServiceAccountRef{
-		Namespace: state.principal.Account.Namespace,
-		Name:      state.principal.Account.Name,
-	}
-	workload := &policy.WorkloadContext{
-		Bearer: state.token,
-		Caller: caller,
-		PodUID: state.principal.PodUID,
-		// Projected audience tokens are intentionally unsupported by this bridge prototype.
-	}
-	verdict := b.policy.Evaluate(caller, policyRequest, workload)
+	caller := reader.ServiceAccount{Namespace: state.principal.Account.Namespace, Name: state.principal.Account.Name}
+	verdict := b.policy.Evaluate(caller, policyRequest)
 	allowed, ok := verdict.(policy.Allowed)
 	if !ok {
 		return reject(policyStatus(verdict), deniedReason(verdict)), nil
@@ -194,16 +186,16 @@ func (b *Bridge) available() bool {
 	if b.ready != nil && !b.ready() {
 		return false
 	}
-	return b.policy.Freshness.Available(time.Now())
+	return b.policy.Health.Available()
 }
 
 func (b *Bridge) authenticate(ctx context.Context, headers http.Header, previous *tunnelState) (tunnelState, decision.Reason, int) {
 	values, supplied := headers[textproto.CanonicalMIMEHeaderKey(proxyAuthorizationHeader)]
 	token := ""
 	if supplied {
-		var ok bool
-		token, ok = identity.BearerToken(values)
-		if !ok {
+		var err error
+		token, err = auth.BearerToken(values)
+		if err != nil {
 			return tunnelState{}, decision.TokenRejected, http.StatusForbidden
 		}
 	} else if previous != nil {
@@ -336,7 +328,7 @@ func headersFromProto(input map[string]*transformv1.HeaderValues) (http.Header, 
 
 func stripPrivateHeaders(headers http.Header) bool {
 	changed := false
-	for _, name := range []string{proxyAuthorizationHeader, identity.ProjectedTokenHeader} {
+	for _, name := range []string{proxyAuthorizationHeader, identity.UntrustedWorkloadTokenHeader} {
 		canonical := textproto.CanonicalMIMEHeaderKey(name)
 		if _, ok := headers[canonical]; ok {
 			// iron-proxy applies a modified header map only when it is non-empty. Keep a
@@ -427,7 +419,7 @@ func reject(statusCode int, reason decision.Reason) *transformv1.TransformReques
 			StatusCode: int32(statusCode),
 			Headers: map[string]*transformv1.HeaderValues{
 				"Content-Type":     {Values: []string{"text/plain; charset=utf-8"}},
-				egressReasonHeader: {Values: []string{"denied; reason=" + string(reason)}},
+				egressReasonHeader: {Values: []string{diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: string(reason)})}},
 			},
 			Body: body,
 		},

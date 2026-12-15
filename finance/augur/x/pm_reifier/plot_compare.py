@@ -7,69 +7,31 @@ moving-block bootstrap 95% CIs (mean PIT H0=0.5, tail-escape H0=0.20). Writes re
 results/compare_stats.json. This is the apples-to-apples "is the LLM better or worse than the mechanistic
 model" verdict the README's next-step list asked for.
 
-Run: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python augur/x/pm_reifier/plot_compare.py
+Run: uv run --no-project --python 3.12 --with matplotlib --with scipy --with numpy python finance/augur/x/pm_reifier/plot_compare.py
 """
 
 from __future__ import annotations
 
 import json
-import math
 import pathlib
 import random
 
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
+from calibration import BINS, TAIL_NULL, block_bootstrap_ci, jsd_to_uniform, tail_rate
 
 matplotlib.use("Agg")
 
 HERE = pathlib.Path(__file__).parent
 RESULTS = HERE / "results"
-SERIES = ["inflation", "sp500", "crypto:BTC", "home_value:sf_ca", "rent:sf_ca"]
-BINS = 10
-BLOCK = 4  # months per moving-block bootstrap block (keeps adjacent-month + cross-series dependence)
-REPS = 4000
-TAIL_NULL = 0.2
-random.seed(0)
 
 
-def jsd_to_uniform(vals: list[float], bins: int = BINS) -> float | None:
-    if len(vals) < bins:
-        return None
-    counts = [0.0] * bins
-    for u in vals:
-        counts[min(bins - 1, int(u * bins))] += 1
-    n = sum(counts)
-    p = [c / n for c in counts]
-    q = 1.0 / bins
-    m = [(pi + q) / 2 for pi in p]
-    kl = lambda a, b: sum(ai * math.log2(ai / bi) for ai, bi in zip(a, b, strict=True) if ai > 0)  # noqa: E731
-    return 0.5 * kl(p, m) + 0.5 * kl([q] * bins, m)
-
-
-def tail_rate(vals: list[float]) -> float:
-    return sum(1 for u in vals if u <= 0.1 or u >= 0.9) / len(vals)
-
-
-def block_bootstrap_ci(month_pits: list[list[float]], statfn, reps: int = REPS) -> tuple[float, float]:
-    nblocks = math.ceil(len(month_pits) / BLOCK)
-    out = []
-    for _ in range(reps):
-        sampled: list[list[float]] = []
-        for _ in range(nblocks):
-            start = random.randint(0, len(month_pits) - BLOCK)
-            sampled += month_pits[start : start + BLOCK]
-        pooled = [p for mm in sampled[: len(month_pits)] for p in mm]
-        out.append(statfn(pooled))
-    out.sort()
-    return out[int(0.025 * reps)], out[int(0.975 * reps)]
-
-
-def score(path: pathlib.Path) -> dict:
-    bt = json.loads(path.read_text())
+def score(bt: dict) -> dict:
+    """Score both reports from the series recorded by the backtest, in their original order."""
     steps = sorted(bt["per_step"], key=lambda r: r["month"])
-    by_series = {s: [r["pits"][s] for r in steps if s in r["pits"]] for s in SERIES}
-    pooled = [p for s in SERIES for p in by_series[s]]
+    by_series = {s: [r["pits"][s] for r in steps if s in r["pits"]] for s in bt["n_by_series"]}
+    pooled = [p for values in by_series.values() for p in values]
     month_pits = [list(r["pits"].values()) for r in steps if r["pits"]]
     monthly_mean = [float(np.mean(m)) for m in month_pits]
     rho1 = float(np.corrcoef(monthly_mean[:-1], monthly_mean[1:])[0, 1]) if len(monthly_mean) > 2 else 0.0
@@ -95,31 +57,38 @@ def score(path: pathlib.Path) -> dict:
 
 
 def main() -> None:
-    llm = score(RESULTS / "backtest.json")
-    ss = score(RESULTS / "backtest_statespace.json")
-    runs = [("LLM kernel (glm-4.5)", llm, "#1f5fbf"), ("state-space (log-ret Gaussian)", ss, "#e8820c")]
+    random.seed(0)
+    kernel = json.loads((RESULTS / "backtest.json").read_text())
+    baseline = json.loads((RESULTS / "backtest_statespace.json").read_text())
+    llm = score(kernel)
+    ss = score(baseline)
+    runs = [(f"LLM kernel ({llm['model']})", llm, "#1f5fbf"), ("state-space (log-ret Gaussian)", ss, "#e8820c")]
     fig, axes = plt.subplots(2, 4, figsize=(19, 8.5))
     edges = np.linspace(0, 1, BINS + 1)
     centers = (edges[:-1] + edges[1:]) / 2
     w = 0.5 / BINS  # half a bin: two filled columns sit side by side within each PIT decile
 
-    def grouped_bars(ax, vals_a: list[float], vals_b: list[float], expected: float, *, legend: bool = False) -> None:
+    def grouped_bars(ax, title: str, vals_a: list[float], vals_b: list[float], *, legend: bool = False) -> None:
         ca = np.histogram(vals_a, bins=edges)[0]
         cb = np.histogram(vals_b, bins=edges)[0]
         ax.bar(centers - w / 2, ca, width=w, color=runs[0][2], label=runs[0][0] if legend else None)
         ax.bar(centers + w / 2, cb, width=w, color=runs[1][2], label=runs[1][0] if legend else None)
-        ax.axhline(expected, ls="--", color="crimson", lw=1, label="uniform (calibrated)" if legend else None)
+        if len(vals_a) == len(vals_b):
+            counts = f"{len(vals_a)} each"
+            ax.axhline(
+                len(vals_a) / BINS, ls="--", color="crimson", lw=1, label="uniform (calibrated)" if legend else None
+            )
+        else:
+            counts = f"{len(vals_a)} vs {len(vals_b)}"
+            for values, (_, _, color) in zip((vals_a, vals_b), runs, strict=True):
+                ax.axhline(len(values) / BINS, ls="--", color=color, lw=1, label="uniform" if legend else None)
+        ax.set_title(f"{title} (n={counts})", fontsize=10)
         ax.set_xlim(0, 1)
         ax.set_xlabel("PIT")
 
-    panels = [(axes[0, 0], SERIES[0]), (axes[0, 1], SERIES[1]), (axes[0, 2], SERIES[2]), (axes[0, 3], SERIES[3])]
-    for ax, s in panels:
-        grouped_bars(ax, llm["by_series"][s], ss["by_series"][s], 20 / BINS)
-        ax.set_title(s, fontsize=10)
-    grouped_bars(axes[1, 0], llm["by_series"]["rent:sf_ca"], ss["by_series"]["rent:sf_ca"], 20 / BINS)
-    axes[1, 0].set_title("rent:sf_ca", fontsize=10)
-    grouped_bars(axes[1, 1], llm["pooled"], ss["pooled"], 100 / BINS, legend=True)
-    axes[1, 1].set_title("POOLED (n=100 each)", fontsize=10)
+    for ax, series in zip(axes.flat[:5], llm["by_series"], strict=True):
+        grouped_bars(ax, series, llm["by_series"][series], ss["by_series"][series])
+    grouped_bars(axes[1, 1], "POOLED", llm["pooled"], ss["pooled"], legend=True)
     axes[1, 1].legend(fontsize=7)
 
     for ax, (label, run, color) in zip([axes[1, 2], axes[1, 3]], runs, strict=True):
@@ -133,14 +102,14 @@ def main() -> None:
             f"  H0=0.50 {'EXCLUDED' if run['mean_excludes_half'] else 'included'}"
             f" ({'under' if run['mean_pit'] > 0.5 else 'over'}-predicts)\n\n"
             f"tail-esc  {run['tail_rate']:.2f}  [{t_lo:.2f}, {t_hi:.2f}]\n"
-            f"  H0=0.20 {'EXCLUDED → thin-tailed' if run['tail_excludes_null'] else 'included'}\n\n"
+            f"  H0={TAIL_NULL:.2f} {'EXCLUDED → thin-tailed' if run['tail_excludes_null'] else 'included'}\n\n"
             f"JSD-to-uniform  {run['jsd']:.3f} bits\n"
             f"autocorr rho1={run['rho1']:+.2f}  n_eff≈{run['n_eff']:.0f}"
         )
         ax.text(0.0, 0.98, txt, va="top", ha="left", family="monospace", fontsize=9.5, color=color)
 
     fig.suptitle(
-        "Calibration: LLM kernel vs structured state-space model — same 2024-06 anchor, 20 one-step PITs/series",
+        f"One-step calibration — LLM kernel (anchor {kernel['anchor']}) vs state-space model (anchor {baseline['anchor']})",
         fontsize=13,
     )
     fig.tight_layout(rect=(0, 0, 1, 0.96))

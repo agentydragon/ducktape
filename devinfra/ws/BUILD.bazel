@@ -5,10 +5,7 @@ py_library(
     name = "cli",
     srcs = ["cli.py"],
     visibility = ["//visibility:public"],
-    deps = [
-        "//util:agent_sandbox",
-        "@pypi//typer",
-    ],
+    deps = ["@pypi//typer"],
 )
 
 py_binary(
@@ -28,9 +25,7 @@ py_wheel(
     distribution = "ducktape_ws",
     entry_points = {"console_scripts": ["ws = devinfra.ws.cli:main"]},
     python_requires = ">=3.14",
-    # SYNC: propagatedBuildInputs in nix/packages/default.nix (ws).
     requires = [
-        "ducktape-util",
         "typer",
     ],
     version = "0.1.0",

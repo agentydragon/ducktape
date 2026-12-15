@@ -3,23 +3,21 @@
 #
 # To apply: home-manager switch --flake ~/code/ducktape#atlas --impure
 # (--impure needed for nixGL on non-NixOS systems)
-{
-  config,
-  pkgs,
-  lib,
-  ...
-}:
+_:
 let
   keys = import ../../ssh-keys.nix;
 in
 {
   imports = [
     ../home.nix
+    ../modules/atlas-inference.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
     ../modules/kubeconfig.nix
     ../modules/talosconfig.nix
   ];
+
+  ducktape.atlasInference.machine = "atlas";
 
   ducktape.forgejoSsh.sopsFile = ../../../ssh_keys/atlas-forgejo.sops.key;
   ducktape.githubSsh.sopsFile = ../../../ssh_keys/atlas-github.sops.key;
@@ -47,11 +45,7 @@ in
   # shared dual-recipient write token the cluster write-proxy checks.
   ducktape.activitywatch.sync = {
     enable = true;
-    dest = {
-      url = "https://activitywatch-write.allegedly.works";
-      device = "atlas";
-      tokenSopsFile = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
-    };
+    dest.device = "atlas";
   };
 
   # Atlas-specific configuration (Proxmox host with GUI)

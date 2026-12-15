@@ -2,10 +2,10 @@
 #
 # Creates a dedicated `ducktape-ci` Forgejo user that owns CI-pushed images
 # (git.allegedly.works/ducktape-ci/<image>, e.g. codex-pod). Its password is the
-# shared value in the SOPS-provisioned `forgejo-images-creds` Secret, so CI push
-# (secrets/ci/forgejo-images-registry.sops.yaml) and the kubelet/Flux pull
-# credential (the same Secret, distributed by ESO into consuming namespaces)
-# all authenticate as this user. Deliberately no proxy (unlike props): clients
+# shared value in the SOPS-provisioned `forgejo-images-creds` Secret. The
+# github-secrets-sync module publishes it as GitHub Actions secrets for CI push;
+# ESO distributes the same credential into kubelet/Flux pull namespaces. All
+# consumers authenticate as this user. Deliberately no proxy (unlike props): clients
 # talk to Forgejo directly.
 
 data "kubernetes_secret" "forgejo_admin" {
@@ -82,14 +82,4 @@ resource "restapi_object" "package_webhook" {
   ignore_all_server_changes = true
 
   depends_on = [forgejo_user.images]
-}
-
-# The retired agent-workspaces ExternalSecret previously owned this Secret.
-# CLEANUP(added 2026-09-11): Remove only after every forgejo_images state has
-# forgotten kubernetes_secret.agent_workspaces_pull; this block does not destroy it.
-removed {
-  from = kubernetes_secret.agent_workspaces_pull
-  lifecycle {
-    destroy = false
-  }
 }

@@ -1,24 +1,30 @@
 # Repository TODOs
 
-## Agentplane
-
-- [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
-      subagent operation and safe lookup of past conversations without putting task-specific procedures
-      in the shared prompt.
-
 ## LSP in Claude Code
 
 - [ ] Configure Python LSP (pyright) similarly to rust-analyzer — investigate whether pyright supports repo-local config files that Claude Code's LSP client would pick up, or if the marketplace plugin's default behavior already works with this Bazel repo. See <devinfra/rust/LSP_NOTES.md> for the approach used with rust-analyzer.
 
 ## Linting
 
+- [ ] Consider a standard XML formatter and linter, including D-Bus introspection validation for the GNOME extensions.
+
 - [ ] Catch **over-declared** `ts_library`/`js_library` deps. Under-declaration already fails the
       build — `ts_library` compiles each target's srcs as its own program against its deps' `.d.ts`,
       so a missing dep is a TS2307 — but a dep nothing imports is invisible, and it widens the
-      action's inputs and its cache key. Nothing in the repo checks for it today; gazelle here is
-      Python-only. The candidate is `aspect-build/aspect-gazelle`'s `language/js`, which generates
-      JS/TS deps from the import graph and so would remove the class rather than lint it. Deliberately
-      not hand-rolled — a bespoke import scanner would be a third parser of the same TypeScript.
+      action's inputs and its cache key. No repo check covers it today. Evaluate dependency
+      generation as part of the [TypeScript build refactor](#typescript-build-refactor).
+
+## TypeScript build refactor
+
+**Operator direction, 2026-11-19.** Compare alternatives before choosing a build layout or generator.
+Target granularity, dependency declarations, generated inputs, lint and tests constrain each other.
+
+- [ ] Spike alternatives on the same representative slice. Compare the
+      [Aspect Gazelle JS extension](https://github.com/aspect-build/aspect-gazelle/tree/main/language/js),
+      simpler handwritten rules or macros, and coarser package or feature targets against the current
+      setup. Include generated inputs, assets and tests. Measure manual edits, net maintained code
+      including overrides, affected-target precision and test coverage. Review the results before
+      selecting a tooling or layout change.
 
 ## AWS
 
@@ -33,23 +39,43 @@
 - [ ] Start Signal minimized (difficult: settings in encrypted sqlite)
 - [ ] Combine ActivityWatch + HALinuxCompanion to report: session events (login/logout, lock/unlock, suspend/resume), battery charge level, and other device telemetry
 
+## Agent scratch in `/tmp`
+
+- [ ] Enforce the <AGENTS.md> § Environment **Scratch** rule (one `${TMPDIR:-/tmp}/<slug>/` dir per
+      task) for tools that ignore instructions. On wyrm2 (2026-10-29), about 3,900 top-level
+      per-task dirs (`claude-*`, `tana-*`, `openclaw-*`, `tmp.*`, …) held 318 G, next to 6,200
+      loose files. Nothing scopes or ages them apart from the 14d `/tmp` rule. Candidate levers:
+  - Codex (<nix/home/codex/default.nix>): `exclude_slash_tmp = true`, plus
+    `shell_environment_policy` setting `TMPDIR=/tmp/codex-<uid>`. Hard-coded `/tmp/x` paths then
+    fail inside Codex, and `/tmp/ducktape-worktrees` needs to be a writable root.
+  - Claude Code: export `TMPDIR=<session scratchpad>` from the session-start hook
+    (<devinfra/claude/claude_hook>) via `$CLAUDE_ENV_FILE`. Today all sessions share
+    `/tmp/claude-<uid>`.
+  - Once the roots exist, give them their own short tmpfiles age (e.g. `bcmBM:3d`).
+
 ## Build System
 
 - [ ] Extend trusted fork CI to `main` if it becomes an active PR target. Branch protection
       requires checks there, but <.github/workflows/trusted-fork-pr-ci.yml> currently
       replaces fork checks only for `devel`; keep this deferred while `main` is unused.
-- [ ] File upstream BB issue + revert `--script` workaround in `bazel-ci.yml` once fixed. See <devinfra/debug/bb_remote_peers_exhausted.md> (post-run `downloadOutputs` fails with "Exhausted all peers"). Also audit `push-images.yml` which also uses `bb remote build … --remote_download_regex=…`.
+- [ ] Report `bb remote build`'s missing local BEP-file uploads upstream. Reproduction and prior review: <devinfra/buildbuddy/debug/bb_remote_peers_exhausted.md>. Publication-fetch migration: <devinfra/ci/TODO.md>.
 - [ ] Migrate all Python packages to Bazel monorepo style (colocated tests and flat package structure)
-- [ ] Remove `--per_file_copt=external/or-tools[+]/.*@-Wno-sign-compare` from `.bazelrc` once OR-Tools cleans up signed/unsigned comparisons in `external/or-tools+/`. Currently `or-tools 9.15`.
 - [ ] Pre-commit lint for <devinfra/ci/image_targets.json> completeness: fail if any in-cluster `oci_image` target lacks an entry, and warn on entries whose `target` label points at a non-existent target. Would have caught `airlock`/`fc-vm-pod`-style coverage gaps during the runner-side push rewrite (PR #1290). Easiest implementation: extend `//devinfra/ci:test_plan_image_pushes` to run `bazel query 'kind("oci_image_rule", //...)'` and diff it against `load_images`.
-- [ ] Decide the fate of `secrets/shared/gaffer-private-fetch-pat.yaml` after the private-cache path exists: keep it for another workflow, rotate it, or delete it.
-- [ ] Cache `bazel-diff` base-commit hashes across PR runs. Today `bazel-ci.yml` regenerates the merge-base's Merkle hashes on every PR CI run (checks out the base, runs `bazel-diff generate-hashes` — a `bazel query`, so a chunk of RAM + wall-time per run) even though for a given devel commit the hashes are stable. Add a workflow on devel push that generates + uploads the hashes JSON keyed by SHA (GHA `actions/cache` with `key: bazel-diff-hashes-<sha>` is the simplest fit; SeaweedFS via `AWS_ENDPOINT_URL` or BuildBuddy CAS are alternatives), and have PR CI attempt a fetch before falling back to regeneration. PR CI then only pays the HEAD-hash cost.
+- [ ] Decide whether to reuse, rotate, or delete `secrets/shared/gaffer-private-fetch-pat.yaml`.
+      The [deployed private-cache path](nix/docs/private_flake_inputs.md) no longer uses it.
 - [ ] Revisit Bazel repository-content caching after the Bazel upgrade: evaluate BuildBuddy or another backend for the experimental remote repository-content cache; measure wyrm2 local-cache hits after deployment and test the known output-base symlink cases on Bazel 9; then decide whether to explicitly configure it on my other developer machines. Account for wyrm2's 100G repository-cache mount and age-only garbage collection.
 - [ ] Package `hetzner-vnc-screenshot` with its skill as an independently released tool.
+- [ ] Pick and adopt one naming convention for first-party Rust crates. Today a `rust_library`
+      for `foo/bar/baz/quux.rs` is just `quux::Whatever` unless the BUILD sets `crate_name`. Crate
+      names are single identifiers, so `foo::bar::baz::quux` paths are impossible. Candidates:
+      derive `crate_name` from the package path in a small macro (precedent: `debundle_cli`,
+      `debundle_e2e_support`, `claude_hook_config`), or enable
+      `@rules_rust//rust/settings:rename_first_party_crates` workspace-wide. Per-dependent `aliases`
+      and facade re-export crates conflict with STYLE.md's aliasing rule (a facade also defeats
+      incremental compilation). Pressing since debundle's 2026-11-26 crate split minted many small crates.
 
 ## Dependency patch retirement
 
-- [ ] Remove `pybind11_abseil_rename_pypi_hub.patch` and its `single_version_override` after a released pybind11_abseil version contains [upstream PR #73](https://github.com/pybind/pybind11_abseil/pull/73); bump the dependency and rerun the OR-Tools consumer build together.
 - [ ] Remove the two `rules_tf` provider-mirror exit-code patches after [rules_tf PR #28](https://github.com/yanndegat/rules_tf/pull/28) merges; retain `rules_tf_exclude_dotterraform.patch`, which is a separate source-packaging fix.
 - [ ] Retire the rugged Mutter patch after nixpkgs selects Mutter 51.0 or newer and rugged passes fresh-login, reboot, and external-monitor auto-rotate checks without the local patch. GNOME Mutter [MR !4962](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4962) merged to `main` on 2026-08-04 and its fix is in Mutter 51.0 (GNOME 51, released 2026-09-16). As of 2026-10-22, the lock selects 50.5 from stable and 50.4 from unstable/master; current nixpkgs branch definitions still select 50.5. Reconcile the overlapping patch hunks at the eventual bump before testing rugged.
 - [ ] On the next OpenClaw bump, re-audit the remaining local `2026.9.5` dist patch: retire it only after both images build and the corresponding Nix-mode, plugin, and startup contracts are proven against upstream.
@@ -81,6 +107,13 @@ Not covered — need custom regex managers or restructuring:
 ### LLM-powered update summaries
 
 - [ ] Add a scheduled GitHub Action that collects open Renovate PRs / dashboard state and produces an LLM-generated summary of breaking changes, notable features, and update recommendations. Options: `actions/ai-inference` (free, single LLM call, action must pre-fetch changelogs) or Copilot coding agent (assign `@copilot` to issue, agent can browse, costs premium requests). Consider storing verbose LLM-facing context on a branch to enable incremental analysis across runs.
+
+## Telegram export
+
+- [ ] Make `tgarchive/tg_backup.py` incremental. Today every run re-reads each chat's whole history and
+      rewrites `messages.json`. Fetch only messages newer than the highest saved ID (`min_id`) and merge
+      them into the existing file. Edits and deletions to old messages are not seen by this approach;
+      decide whether that matters before building it.
 
 ## Repository
 

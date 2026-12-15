@@ -1,0 +1,182 @@
+//! Apply exact source-unit assignments after a full graph check.
+
+use graph_provenance::VerifiedGraphSourceContext;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use clap::Args;
+use peel::assignment::{AssignmentPlan, SourceUnitAssignment};
+use peel::output_format::OutputFormat;
+use serde_json::from_slice;
+use spec::ModulePath;
+
+use crate::source_unit_apply::{SourceUnitApplyOptions, run_source_unit_apply};
+use candidate_assessment::{
+    CandidateEffectAssessmentExistingTreeArgs, EffectAssessmentUnavailable,
+};
+use outcome::{MutationVerb, report_edit};
+
+#[derive(Debug, Args)]
+pub struct ModulesApplyArgs {
+    /// JSON array of exact {unit_id, module} changes; `-` reads stdin.
+    #[arg(long, required_unless_present = "plan", conflicts_with = "plan")]
+    assignments: Option<String>,
+    /// Saved exact plan from `modules propose` or `modules check`.
+    #[arg(long, conflicts_with = "assignments")]
+    plan: Option<PathBuf>,
+    /// Complete JSON array of nonentry module paths for an explicit batch.
+    #[arg(long = "import-order", conflicts_with = "plan")]
+    import_order: Option<PathBuf>,
+    /// JSON map from newly claimed binding names to readable names.
+    #[arg(long)]
+    readable_names: Option<PathBuf>,
+    /// JSON object keyed by source-unit ID, then binding name, with reviewed selectors.
+    #[arg(long = "selector-overrides")]
+    selector_overrides: Option<PathBuf>,
+    /// Root directory of per-module YAML files.
+    #[arg(long = "modules", env = "DEBUNDLE_MODULES")]
+    pub(super) modules_root: PathBuf,
+    /// Tree config that scopes this graph-backed edit to its chunk's module roots.
+    #[arg(long = "tree-config", env = "DEBUNDLE_TREE_CONFIG")]
+    pub(super) tree_config: Option<PathBuf>,
+    /// Current dependency graph used to check the resulting assignment.
+    #[arg(long = "graph", env = "DEBUNDLE_GRAPH")]
+    pub(super) graph: PathBuf,
+    /// Root for the chunk's source file.
+    #[arg(long = "source-root", env = "DEBUNDLE_SOURCE_ROOT")]
+    pub(super) source_root: PathBuf,
+    /// Report-only relocation assessment of the exact candidate before an
+    /// optional write, using a staged `--analysis` artifact.
+    #[command(flatten)]
+    effect_assessment: CandidateEffectAssessmentExistingTreeArgs,
+    /// Validate and show the edit without writing YAML.
+    #[arg(long)]
+    pub(super) dry_run: bool,
+    /// Output format. Default text on tty, JSON on pipe.
+    #[arg(long, value_enum)]
+    pub(super) format: Option<OutputFormat>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct ApplyOutcome {
+    #[serde(flatten)]
+    outcome: crate::source_unit_apply::SourceUnitApplyOutcome,
+    /// Why the canonical effect verdict was unavailable for this graph-backed edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect_assessment_unavailable: Option<EffectAssessmentUnavailable>,
+}
+
+pub fn run_modules_apply(
+    output: &mut dyn std::io::Write,
+    stderr: &mut (dyn std::io::Write + Send),
+    args: ModulesApplyArgs,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    analysis_engine_sha256: &'static str,
+) -> Result<()> {
+    let report = (|| {
+        let effect_context = args.effect_assessment.resolve_for_verified_write(
+            &args.modules_root,
+            source_context,
+            args.tree_config.as_deref(),
+            analysis_engine_sha256,
+        )?;
+        let (assignments, import_order) = read_assignment_request(
+            &args.graph,
+            args.plan.as_deref(),
+            args.assignments.as_deref(),
+            args.import_order.as_deref(),
+        )?;
+        let input = graph::DependencyGraphInput::read(&args.graph)?;
+        let readable_names = args
+            .readable_names
+            .as_ref()
+            .map(|path| from_slice(&fs::read(path)?).context("parsing readable names"))
+            .transpose()?
+            .unwrap_or_default();
+        let selector_overrides = args
+            .selector_overrides
+            .as_ref()
+            .map(|path| from_slice(&fs::read(path)?).context("parsing selector overrides"))
+            .transpose()?
+            .unwrap_or_default();
+        let outcome = run_source_unit_apply(
+            stderr,
+            &args.modules_root,
+            &args.graph,
+            input,
+            &args.source_root,
+            source_context,
+            SourceUnitApplyOptions {
+                tree_config: args.tree_config.as_deref(),
+                chunk_logical_destinations: args.plan.is_some(),
+                assignments,
+                import_order,
+                readable_names,
+                selector_overrides,
+                dry_run: args.dry_run,
+                effect_assessment_context: effect_context.as_ref(),
+            },
+        )?;
+        Ok(ApplyOutcome {
+            effect_assessment_unavailable: outcome
+                .effect_relocation_assessment
+                .is_none()
+                .then_some(EffectAssessmentUnavailable::AnalysisNotSupplied),
+            outcome,
+        })
+    })();
+    report_edit(
+        output,
+        stderr,
+        MutationVerb::Apply,
+        args.format,
+        report,
+        |report: &ApplyOutcome| &report.outcome.outcome,
+        |out: &ApplyOutcome, text| {
+            use std::fmt::Write;
+            writeln!(
+                text,
+                "{}: {} residual source unit(s) claimed, {} existing unit(s) moved",
+                out.outcome.outcome.action,
+                out.outcome.residual_source_units_claimed,
+                out.outcome.source_units_reassigned
+            )?;
+            writeln!(
+                text,
+                "{}",
+                serde_yaml::to_string(&out.outcome.synthesized_claims)?
+            )?;
+            Ok(())
+        },
+    )
+}
+
+pub(super) fn read_assignment_request(
+    graph: &Path,
+    plan: Option<&Path>,
+    batch: Option<&str>,
+    import_order: Option<&Path>,
+) -> Result<(Vec<SourceUnitAssignment>, Option<Vec<ModulePath>>)> {
+    if let Some(path) = plan {
+        let plan: AssignmentPlan = from_slice(&fs::read(path)?)?;
+        plan.verify(graph)?;
+        return Ok((plan.changes, Some(plan.import_order)));
+    }
+    let batch = batch.expect("clap requires a batch or plan");
+    let bytes = if batch == "-" {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes)?;
+        bytes
+    } else {
+        fs::read(batch).with_context(|| format!("reading {batch}"))?
+    };
+    let changes = from_slice(&bytes).context("parsing source-unit assignment batch")?;
+    let import_order = import_order
+        .map(|path| {
+            from_slice(&fs::read(path)?)
+                .with_context(|| format!("parsing import order {}", path.display()))
+        })
+        .transpose()?;
+    Ok((changes, import_order))
+}

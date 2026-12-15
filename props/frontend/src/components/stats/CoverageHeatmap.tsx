@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Chart, Tooltip, LinearScale, type ChartDataset, type ScriptableContext, type TooltipItem } from "chart.js";
+import { Chart, Tooltip, LinearScale, type ScriptableContext, type TooltipItem } from "chart.js";
 import { MatrixController, MatrixElement } from "chartjs-chart-matrix";
 import { Group, Paper, Text } from "@mantine/core";
 import { formatDigest } from "../../lib/formatters";
@@ -38,7 +38,7 @@ type MatrixPoint = { x: number; y: number; v: number; best: boolean };
 
 export default function CoverageHeatmap({ definitions, examples, cells }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Chart<"matrix", MatrixPoint[]> | null>(null);
   const definitionsRef = useRef(definitions);
   const examplesRef = useRef(examples);
   definitionsRef.current = definitions;
@@ -57,12 +57,12 @@ export default function CoverageHeatmap({ definitions, examples, cells }: Props)
 
     const currentDefinitions = definitionsRef.current;
     const currentExamples = examplesRef.current;
-    const chart = new Chart(canvas, {
+    const chart = new Chart<"matrix", MatrixPoint[]>(canvas, {
       type: "matrix",
       data: {
         datasets: [
           {
-            data: matrixDataRef.current as unknown as ChartDataset["data"],
+            data: matrixDataRef.current,
             backgroundColor(context: ScriptableContext<"matrix">) {
               const point = context.dataset.data[context.dataIndex] as unknown as MatrixPoint;
               if (!point) return "rgba(243, 244, 246, 1)";
@@ -147,7 +147,7 @@ export default function CoverageHeatmap({ definitions, examples, cells }: Props)
   useEffect(() => {
     const chart = chartRef.current;
     if (chart) {
-      chart.data.datasets[0].data = matrixData as unknown as ChartDataset["data"];
+      chart.data.datasets[0].data = matrixData;
       chart.update("none");
     }
   }, [matrixData]);

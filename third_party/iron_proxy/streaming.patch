@@ -1,6 +1,6 @@
 --- a/internal/proxy/proxy.go
 +++ b/internal/proxy/proxy.go
-@@ -882,18 +882,31 @@
+@@ -1047,18 +1047,31 @@
  			w.Header().Set("Content-Length", strconv.FormatInt(int64(n), 10))
  		}
  		w.WriteHeader(resp.StatusCode)

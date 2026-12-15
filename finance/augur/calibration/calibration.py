@@ -24,8 +24,9 @@ import math
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
+from itertools import pairwise
 
 import numpy as np
 import numpy.typing as npt
@@ -68,12 +69,7 @@ from finance.augur.calibration.resolvers import (
     resolve_valuation_by_date,
     trajectories_from_bundle,
 )
-from finance.augur.model.exogenous import (
-    ExogenousSamplingRequest,
-    SampledExogenousBundle,
-    Sampler,
-    anchor_sampled_series_levels,
-)
+from finance.augur.model.exogenous import SampledExogenousBundle, anchor_sampled_series_levels
 from finance.augur.model.private_equity_bundle import PrivateEquityBundle, PrivateEquityFloatChannel
 from finance.augur.model.series import IssuerId, LevelSeriesKey, parse_level_series_key
 from finance.evidence.markets import Platform
@@ -291,7 +287,7 @@ def _exact_market_counts(
     *,
     trajectories_by_issuer: Mapping[IssuerId, list[RolloutTrajectory]],
     level_paths: Mapping[LevelSeriesKey, npt.NDArray[np.float64]],
-    inflation_history: npt.NDArray[np.float64] | None,
+    inflation_history: Mapping[date, float] | None,
     as_of: date,
     horizon_months: int,
 ) -> tuple[ResolutionCounts, str] | _Unmodeled:
@@ -317,6 +313,7 @@ def _exact_market_counts(
             direction=mapping.direction,
             at_month=months_after(as_of, mapping.at_date),
             horizon_months=horizon_months,
+            as_of=as_of,
             window_months=mapping.window_months,
             history=inflation_history,
         )
@@ -423,7 +420,7 @@ def _threshold_ladder_row(
     live_markets: list[Market | None],
     as_of: date,
     horizon_months: int,
-    inflation_history: npt.NDArray[np.float64] | None,
+    inflation_history: Mapping[date, float] | None,
 ) -> CategoricalRow | None:
     """Convert cumulative threshold contracts into one categorical distribution row.
 
@@ -456,6 +453,7 @@ def _threshold_ladder_row(
                 highs=highs,
                 at_month=at_month,
                 horizon_months=horizon_months,
+                as_of=as_of,
                 window_months=family.window_months,
                 history=inflation_history,
             )
@@ -565,62 +563,31 @@ def _monotone_probabilities(values: list[float], weights: list[float], *, increa
     return [max(0.0, min(1.0, float(value))) for value in fitted]
 
 
+def _ladder_shares(curve: list[float], *, survival: bool) -> list[float]:
+    """Normalized bucket masses a ladder's cumulative `curve` implies: one between each pair of
+    adjacent rungs, then the open-ended last bucket. A `survival` curve falls from 1 (each rung is
+    `P(value > rung)`); any other rises from 0 (a CDF, or an event by each date). Steps clamp at 0."""
+    levels = [1.0 if survival else 0.0, *curve]
+    steps = [max(0.0, earlier - later if survival else later - earlier) for earlier, later in pairwise(levels)]
+    shares = [*steps, max(0.0, levels[-1] if survival else 1.0 - levels[-1])]
+    total = sum(shares)
+    return [share / total for share in shares] if total > 0.0 else shares
+
+
 def _threshold_ladder_buckets(
     family: ThresholdLadderFamily, *, thresholds: list[float], curve: list[float]
 ) -> list[_DerivedBucket]:
-    buckets: list[_DerivedBucket] = []
-    if family.direction is Direction.ABOVE:
-        previous_probability = 1.0
-        previous_threshold: float | None = None
-        for threshold, probability in zip(thresholds, curve, strict=True):
-            buckets.append(
-                _DerivedBucket(
-                    low=previous_threshold,
-                    high=threshold,
-                    label=_threshold_bucket_label(family, previous_threshold, threshold),
-                    market_id=_synthetic_bucket_id(family, previous_threshold, threshold),
-                    p_market=max(0.0, previous_probability - probability),
-                )
-            )
-            previous_probability = probability
-            previous_threshold = threshold
-        buckets.append(
-            _DerivedBucket(
-                low=previous_threshold,
-                high=None,
-                label=_threshold_bucket_label(family, previous_threshold, None),
-                market_id=_synthetic_bucket_id(family, previous_threshold, None),
-                p_market=max(0.0, previous_probability),
-            )
+    shares = _ladder_shares(curve, survival=family.direction is Direction.ABOVE)
+    return [
+        _DerivedBucket(
+            low=low,
+            high=high,
+            label=_threshold_bucket_label(family, low, high),
+            market_id=_synthetic_bucket_id(family, low, high),
+            p_market=share,
         )
-    else:
-        previous_probability = 0.0
-        previous_threshold = None
-        for threshold, probability in zip(thresholds, curve, strict=True):
-            buckets.append(
-                _DerivedBucket(
-                    low=previous_threshold,
-                    high=threshold,
-                    label=_threshold_bucket_label(family, previous_threshold, threshold),
-                    market_id=_synthetic_bucket_id(family, previous_threshold, threshold),
-                    p_market=max(0.0, probability - previous_probability),
-                )
-            )
-            previous_probability = probability
-            previous_threshold = threshold
-        buckets.append(
-            _DerivedBucket(
-                low=previous_threshold,
-                high=None,
-                label=_threshold_bucket_label(family, previous_threshold, None),
-                market_id=_synthetic_bucket_id(family, previous_threshold, None),
-                p_market=max(0.0, 1.0 - previous_probability),
-            )
-        )
-    total = sum(bucket.p_market for bucket in buckets)
-    if total > 0.0:
-        buckets = [replace(bucket, p_market=bucket.p_market / total) for bucket in buckets]
-    return buckets
+        for (low, high), share in zip(pairwise([None, *thresholds, None]), shares, strict=True)
+    ]
 
 
 def _threshold_bucket_label(family: ThresholdLadderFamily, low: float | None, high: float | None) -> str:
@@ -642,34 +609,17 @@ def _synthetic_bucket_id(family: ThresholdLadderFamily, low: float | None, high:
 
 
 def _date_ladder_buckets(family: DateLadderFamily, *, by_dates: list[date], curve: list[float]) -> list[_DerivedBucket]:
-    buckets: list[_DerivedBucket] = []
-    previous_probability = 0.0
-    previous_date: date | None = None
-    for by_date, probability in zip(by_dates, curve, strict=True):
-        buckets.append(
-            _DerivedBucket(
-                low=None,
-                high=None,
-                label=_date_bucket_label(previous_date, by_date),
-                market_id=_synthetic_date_bucket_id(family, previous_date, by_date),
-                p_market=max(0.0, probability - previous_probability),
-            )
-        )
-        previous_probability = probability
-        previous_date = by_date
-    buckets.append(
+    shares = _ladder_shares(curve, survival=False)
+    return [
         _DerivedBucket(
             low=None,
             high=None,
-            label=_date_bucket_label(previous_date, None),
-            market_id=_synthetic_date_bucket_id(family, previous_date, None),
-            p_market=max(0.0, 1.0 - previous_probability),
+            label=_date_bucket_label(earlier, later),
+            market_id=_synthetic_date_bucket_id(family, earlier, later),
+            p_market=share,
         )
-    )
-    total = sum(bucket.p_market for bucket in buckets)
-    if total > 0.0:
-        buckets = [replace(bucket, p_market=bucket.p_market / total) for bucket in buckets]
-    return buckets
+        for (earlier, later), share in zip(pairwise([None, *by_dates, None]), shares, strict=True)
+    ]
 
 
 def _date_bucket_label(low: date | None, high: date | None) -> str:
@@ -787,23 +737,6 @@ def mark_fan(
     return MarkFan(issuer=issuer, channel=channel, percentiles=list(percentiles), months=months)
 
 
-def sample_private_equity_bundle(
-    model: Sampler, *, issuer: IssuerId, horizon_months: int, rollout_seeds: tuple[int, ...]
-) -> PrivateEquityBundle:
-    """Sample `model`'s private-equity bundle for one issuer over a horizon.
-
-    Factored out of `run_calibration` so a caller can reuse the same sampled bundle
-    for both the market scoring and a `mark_fan` (the bundle is the only thing both
-    need), instead of paying for two independent rollouts.
-    """
-    request = ExogenousSamplingRequest(
-        horizon_months=horizon_months,
-        rollout_seeds=rollout_seeds,
-        required_private_equity_issuers=frozenset({IssuerId(issuer)}),
-    )
-    return model.sample(request).private_equity
-
-
 def _unmodeled_row(market: ExactMarket, live: Market, target: str) -> SurfacedRow:
     """Surface an exact market whose bound channel (issuer or level series) the preset doesn't emit."""
     return SurfacedRow(
@@ -827,7 +760,7 @@ async def run_calibration(
     price_clients: Mapping[Platform, PriceClient],
     bundle: PrivateEquityBundle,
     level_paths: Mapping[LevelSeriesKey, npt.NDArray[np.float64]] | None = None,
-    inflation_history: list[float] | None = None,
+    inflation_history: Mapping[date, float] | None = None,
 ) -> CalibrationResult:
     """Score a whole-model rollout against a curated prediction-market catalog.
 
@@ -838,13 +771,13 @@ async def run_calibration(
     surfaces as `unmodeled` rather than failing. Each market's `p_market` is read through
     the corresponding injected client; production reads mirrored evidence snapshots.
 
-    `inflation_history` is the real CPI-U for the months before month 0, anchoring the
-    denominator of near-term `inflation_yoy` markets (see `macro_anchors.resolve_anchors`).
+    `inflation_history` maps real CPI-U observation months to index levels for denominators
+    before month 0. A missing calendar month leaves only outcomes requiring that month unresolved.
     """
     as_of = catalog.metadata.model_anchor_date
     rollout_count = len(rollout_seeds)
     paths = dict(level_paths) if level_paths is not None else {}
-    inflation_history_array = np.array(inflation_history, dtype=np.float64) if inflation_history else None
+    dated_inflation_history = dict(inflation_history) if inflation_history else None
     # Per-issuer trajectory slices for every catalog-referenced issuer the bundle actually carries;
     # markets on an absent issuer surface as `unmodeled`.
     emitted_issuers = {str(issuer) for issuer in bundle.issuer_ids()}
@@ -891,7 +824,7 @@ async def run_calibration(
             market,
             trajectories_by_issuer=trajectories_by_issuer,
             level_paths=paths,
-            inflation_history=inflation_history_array,
+            inflation_history=dated_inflation_history,
             as_of=as_of,
             horizon_months=horizon_months,
         )
@@ -937,7 +870,7 @@ async def run_calibration(
             live_markets=threshold_markets,
             as_of=as_of,
             horizon_months=horizon_months,
-            inflation_history=inflation_history_array,
+            inflation_history=dated_inflation_history,
         )
         if row is None:
             logger.warning(

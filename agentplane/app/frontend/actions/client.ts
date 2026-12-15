@@ -1,18 +1,12 @@
-import { create, fromJson, toJson, type JsonValue as ProtoJsonValue } from "@bufbuild/protobuf";
-import { TimestampSchema, ValueSchema, type Timestamp, type Value } from "@bufbuild/protobuf/wkt";
+import { create, fromJson, fromJsonString, toJson, toJsonString } from "@bufbuild/protobuf";
 
-import { fetchWithLogin, HttpError } from "../client";
-import type { StreamConnection } from "../live_stream";
-import { followWatch } from "../watch_stream";
+import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
+import { required } from "../transport/response_fields";
+import type { StreamConnection } from "../transport/stream_reader";
+import { followWatch } from "../transport/watch_stream";
 import {
-  ActionState as ProtoActionState,
-  ExecutorKind as ProtoExecutorKind,
-  ExecutionState as ProtoExecutionState,
-  McpLifecycle as ProtoMcpLifecycle,
-  McpUnavailableReason as ProtoMcpUnavailableReason,
-  PolicyKind as ProtoPolicyKind,
-  PolicySource as ProtoPolicySource,
-  Verdict as ProtoVerdict,
+  ActionState,
+  Verdict,
   GetActionRequestResponseSchema,
   ListActionGroupsResponseSchema,
   ListActionRequestHistoryResponseSchema,
@@ -20,361 +14,89 @@ import {
   ListActionRequestsResponseSchema,
   WatchActionGroupsResponseSchema,
   WatchActionRequestsResponseSchema,
-  type Action,
+  type WatchActionGroupsResponse,
+  type WatchActionRequestsResponse,
   type ActionGroup,
   type ActionRequest,
-  type BindingEvidence as ProtoBindingEvidence,
-  type Decision as ProtoDecision,
-  type Execution as ProtoExecution,
-  type MatchedPolicy as ProtoMatchedPolicy,
-  type PolicyEvidence as ProtoPolicyEvidence,
-  type PolicySetEvidence as ProtoPolicySetEvidence,
-} from "../../../action_service/action_service_pb";
+  type Decision,
+  type ListActionRequestHistoryResponse,
+} from "../../../action_service/api/contracts/action_service_pb";
 import {
   DecideActionRequestRequestSchema,
   DecideActionRequestResponseSchema,
-} from "../../../action_service/operator_action_service_pb";
-import type {
-  ActionGroupView,
-  ActionHistoryPage,
-  ActionRequestView,
-  ActionState,
-  DecisionView,
-  ExecutionView,
-  JsonValue,
-  McpHealthView,
-  McpLifecycle,
-  McpUnavailableReason,
-  PolicyEvidence,
-  Verdict,
-} from "./types";
-
-export type { ActionGroupView, ActionHistoryPage, ActionRequestView, ActionState, Verdict } from "./types";
-type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  GetGitHubLabelSummariesResponseSchema,
+  type GetGitHubLabelSummariesResponse,
+  GetGitHubPushFilesPreviewResponseSchema,
+  type GetGitHubPushFilesPreviewResponse,
+  GetGmailResourceSummariesResponseSchema,
+  type GetGmailResourceSummariesResponse,
+  GetGmailThreadSummariesResponseSchema,
+  GetGoogleCalendarEventPreviewResponseSchema,
+  type GetGoogleCalendarEventPreviewResponse,
+  GetGrocyReferenceSummariesResponseSchema,
+  type GrocyReferenceSummary,
+  GetShellCommandPreviewResponseSchema,
+  type GetShellCommandPreviewResponse,
+  GetTanaNodeSummariesResponseSchema,
+} from "../../../action_service/api/contracts/operator_action_service_pb";
 
 const ACTIONS_PATH = "/upstream/actions";
-function required<T>(value: T | undefined, field: string): T {
-  if (value === undefined) throw new Error(`The Action Service omitted ${field}.`);
+
+function validateDecision(value: Decision): void {
+  switch (value.verdict) {
+    case Verdict.ALLOW:
+    case Verdict.DENY:
+      break;
+    default:
+      throw new Error(`The Action Service returned an unknown verdict (${value.verdict}).`);
+  }
+  required(value.decidedAt, "Decision.decided_at");
+  switch (value.decider.case) {
+    case "operator":
+      required(value.decider.value.operator, "OperatorDecision.operator");
+      break;
+    case "policy":
+      break;
+    default:
+      throw new Error("The Action Service omitted Decision.decider.");
+  }
+}
+
+function validateActionRequest(value: ActionRequest): ActionRequest {
+  required(value.action, "ActionRequest.action");
+  if (value.caller !== undefined && value.callerIdentity !== undefined) {
+    throw new Error("The Action Service returned an ActionRequest with multiple callers.");
+  }
+  if (value.callerIdentity !== undefined) {
+    if (value.callerIdentity.name === "") {
+      throw new Error("The Action Service returned an Identity caller without a name.");
+    }
+    if (value.callerIdentity.uid === "") {
+      throw new Error("The Action Service returned an Identity caller without a UID.");
+    }
+  }
+  required(value.createdAt, "ActionRequest.created_at");
+  required(value.updatedAt, "ActionRequest.updated_at");
+  switch (value.state) {
+    case ActionState.DECISION_PENDING:
+    case ActionState.ALLOWED:
+    case ActionState.DENIED:
+    case ActionState.DISPATCHING:
+    case ActionState.RUNNING:
+    case ActionState.SUCCEEDED:
+    case ActionState.FAILED:
+    case ActionState.CANCELLED:
+    case ActionState.EXECUTION_UNKNOWN:
+      break;
+    default:
+      throw new Error(`The Action Service returned an unknown request state (${value.state}).`);
+  }
+  if (value.decision !== undefined) validateDecision(value.decision);
+  if (value.execution !== undefined) required(value.execution.createdAt, "Execution.created_at");
   return value;
 }
 
-function structJson(value: { [key: string]: ProtoJsonValue } | undefined): { [key: string]: JsonValue } {
-  if (value === undefined) return {};
-  const result: { [key: string]: JsonValue } = {};
-  for (const [key, child] of Object.entries(value)) result[key] = child;
-  return result;
-}
-
-function valueJson(value: Value | undefined): JsonValue | null {
-  return value === undefined ? null : toJson(ValueSchema, value);
-}
-
-function timestampJson(value: Timestamp | undefined, field: string): string {
-  const json = toJson(TimestampSchema, required(value, field));
-  if (typeof json !== "string") throw new Error(`The Action Service returned an invalid ${field}.`);
-  return json;
-}
-
-function optionalTimestampJson(value: Timestamp | undefined): string | null {
-  return value === undefined ? null : timestampJson(value, "timestamp");
-}
-
-function safeInt64(value: bigint, field: string): number {
-  const number = Number(value);
-  if (!Number.isSafeInteger(number)) throw new Error(`The Action Service returned an unsafe ${field}.`);
-  return number;
-}
-
-function actionState(value: ProtoActionState): ActionState {
-  switch (value) {
-    case ProtoActionState.DECISION_PENDING:
-      return "decision_pending";
-    case ProtoActionState.ALLOWED:
-      return "allowed";
-    case ProtoActionState.DENIED:
-      return "denied";
-    case ProtoActionState.DISPATCHING:
-      return "dispatching";
-    case ProtoActionState.RUNNING:
-      return "running";
-    case ProtoActionState.SUCCEEDED:
-      return "succeeded";
-    case ProtoActionState.FAILED:
-      return "failed";
-    case ProtoActionState.CANCELLED:
-      return "cancelled";
-    case ProtoActionState.EXECUTION_UNKNOWN:
-      return "execution_unknown";
-    default:
-      throw new Error(`The Action Service returned an unknown request state (${value}).`);
-  }
-}
-
-function verdict(value: ProtoVerdict): Verdict {
-  switch (value) {
-    case ProtoVerdict.ALLOW:
-      return "allow";
-    case ProtoVerdict.DENY:
-      return "deny";
-    default:
-      throw new Error(`The Action Service returned an unknown verdict (${value}).`);
-  }
-}
-
-function policySource(value: ProtoPolicySource): string {
-  switch (value) {
-    case ProtoPolicySource.RULES:
-      return "rules";
-    default:
-      throw new Error(`The Action Service returned an unknown policy source (${value}).`);
-  }
-}
-
-function policyKind(value: ProtoPolicyKind): string {
-  switch (value) {
-    case ProtoPolicyKind.EXACT_ACTIONS:
-      return "exact_actions";
-    case ProtoPolicyKind.ARGUMENT_SCHEMA:
-      return "argument_schema";
-    case ProtoPolicyKind.GITHUB_REPOSITORY:
-      return "github_repository";
-    case ProtoPolicyKind.GITHUB_PUBLIC_REPOSITORY:
-      return "github_public_repository";
-    case ProtoPolicyKind.HOME_ASSISTANT_ENTITY_CONTROL:
-      return "home_assistant_entity_control";
-    default:
-      throw new Error(`The Action Service returned an unknown policy kind (${value}).`);
-  }
-}
-
-function requestPolicyEvidence(value: ProtoPolicyEvidence | undefined): PolicyEvidence | null {
-  if (value === undefined) return null;
-  const matched = required(value.matched, "policy evidence match");
-  return {
-    bindings: value.bindings.map(bindingEvidence),
-    policy_sets: value.policySets.map(policySetEvidence),
-    matched: matchedPolicy(matched),
-  };
-}
-
-function bindingEvidence(value: ProtoBindingEvidence): PolicyEvidence["bindings"][number] {
-  return { namespace: value.namespace, name: value.name, resource_version: value.resourceVersion };
-}
-
-function policySetEvidence(value: ProtoPolicySetEvidence): PolicyEvidence["policy_sets"][number] {
-  return { namespace: value.namespace, name: value.name, generation: safeInt64(value.generation, "policy generation") };
-}
-
-function matchedPolicy(value: ProtoMatchedPolicy): PolicyEvidence["matched"] {
-  return {
-    namespace: value.namespace,
-    policy_set: value.policySet,
-    source: policySource(value.source),
-    index: value.index,
-    type: policyKind(value.type),
-    repository:
-      value.repository === undefined
-        ? null
-        : {
-            owner: value.repository.owner,
-            repository: value.repository.repository,
-            confirmed_public: value.repository.confirmedPublic,
-          },
-  };
-}
-
-function decisionView(value: ProtoDecision): DecisionView {
-  return {
-    id: value.id,
-    verdict: verdict(value.verdict),
-    provider: value.provider,
-    operator: value.operator === undefined ? null : { issuer: value.operator.issuer, subject: value.operator.subject },
-    decision_note: value.decisionNote ?? null,
-    reason_code: value.reasonCode ?? null,
-    reason_description: value.reasonDescription ?? null,
-    policy_evidence: requestPolicyEvidence(value.policyEvidence),
-    idempotency_key: value.idempotencyKey,
-    decided_at: timestampJson(value.decidedAt, "Decision.decided_at"),
-  };
-}
-
-function executionState(value: ProtoExecutionState): ExecutionView["state"] {
-  switch (value) {
-    case ProtoExecutionState.PENDING_DISPATCH:
-      return "pending_dispatch";
-    case ProtoExecutionState.DISPATCHING:
-      return "dispatching";
-    case ProtoExecutionState.RUNNING:
-      return "running";
-    case ProtoExecutionState.SUCCEEDED:
-      return "succeeded";
-    case ProtoExecutionState.FAILED:
-      return "failed";
-    case ProtoExecutionState.CANCELLED:
-      return "cancelled";
-    case ProtoExecutionState.EXECUTION_UNKNOWN:
-      return "execution_unknown";
-    default:
-      throw new Error(`The Action Service returned an unknown execution state (${value}).`);
-  }
-}
-
-function executionView(value: ProtoExecution): ExecutionView {
-  return {
-    id: value.id,
-    state: executionState(value.state),
-    result: valueJson(value.result),
-    error: value.error === undefined ? null : structJson(value.error),
-    created_at: timestampJson(value.createdAt, "Execution.created_at"),
-    started_at: optionalTimestampJson(value.startedAt),
-    completed_at: optionalTimestampJson(value.completedAt),
-    reconciled_at: optionalTimestampJson(value.reconciledAt),
-  };
-}
-
-function actionRequestFromMessage(message: ActionRequest): ActionRequestView {
-  const action = required(message.action, "ActionRequest.action");
-  const caller = required(message.caller, "ActionRequest.caller");
-  return {
-    id: message.id,
-    idempotency_key: message.idempotencyKey,
-    action: { group: action.group, name: action.name },
-    arguments: structJson(message.arguments),
-    title: message.title,
-    description: message.description ?? null,
-    caller: { namespace: caller.namespace, name: caller.name },
-    state: actionState(message.state),
-    version: safeInt64(message.version, "request version"),
-    created_at: timestampJson(message.createdAt, "ActionRequest.created_at"),
-    updated_at: timestampJson(message.updatedAt, "ActionRequest.updated_at"),
-    decision: message.decision === undefined ? null : decisionView(message.decision),
-    execution: message.execution === undefined ? null : executionView(message.execution),
-  };
-}
-
-function executorKind(value: ProtoExecutorKind): ActionGroupView["executor_kind"] {
-  switch (value) {
-    case ProtoExecutorKind.MCP:
-      return "mcp";
-    case ProtoExecutorKind.POD:
-      return "pod";
-    case ProtoExecutorKind.ORCHESTRATION_V1:
-      return "orchestration_v1";
-    default:
-      throw new Error(`The Action Service returned an unknown executor kind (${value}).`);
-  }
-}
-
-function mcpLifecycle(value: ProtoMcpLifecycle): McpLifecycle {
-  switch (value) {
-    case ProtoMcpLifecycle.DISCONNECTED:
-      return "disconnected";
-    case ProtoMcpLifecycle.CONNECTING:
-      return "connecting";
-    case ProtoMcpLifecycle.DISCOVERING:
-      return "discovering";
-    case ProtoMcpLifecycle.AVAILABLE:
-      return "available";
-    case ProtoMcpLifecycle.DRAINING:
-      return "draining";
-    case ProtoMcpLifecycle.STOPPED:
-      return "stopped";
-    default:
-      throw new Error(`The Action Service returned an unknown MCP lifecycle state (${value}).`);
-  }
-}
-
-function mcpUnavailableReason(value: ProtoMcpUnavailableReason): McpUnavailableReason | null {
-  switch (value) {
-    case ProtoMcpUnavailableReason.CONNECT_FAILED:
-      return "connect_failed";
-    case ProtoMcpUnavailableReason.DISCOVERY_FAILED:
-      return "discovery_failed";
-    case ProtoMcpUnavailableReason.INVALID_CATALOG:
-      return "invalid_catalog";
-    case ProtoMcpUnavailableReason.LINKAGE_UNAVAILABLE:
-      return "linkage_unavailable";
-    case ProtoMcpUnavailableReason.SESSION_FAILED:
-      return "session_failed";
-    case ProtoMcpUnavailableReason.SUPERVISOR_STOPPED:
-      return "supervisor_stopped";
-    case ProtoMcpUnavailableReason.UNSPECIFIED:
-      return null;
-    default:
-      throw new Error(`The Action Service returned an unknown MCP unavailable reason (${value}).`);
-  }
-}
-
-function mcpHealth(value: ActionGroup["health"]): McpHealthView | null {
-  if (value === undefined) return null;
-  return {
-    state: mcpLifecycle(value.state),
-    reason: value.reason === undefined ? null : mcpUnavailableReason(value.reason),
-    detail: value.detail ?? null,
-    last_discovery_at: optionalTimestampJson(value.lastDiscoveryAt),
-    retry_at: optionalTimestampJson(value.retryAt),
-    failures: value.failures,
-  };
-}
-
-function actionView(value: Action): ActionGroupView["actions"][number] {
-  const annotations = value.annotations;
-  return {
-    group: value.group,
-    name: value.name,
-    description: value.description,
-    input_schema: structJson(value.inputSchema),
-    title: value.title ?? null,
-    annotations:
-      annotations === undefined
-        ? null
-        : {
-            read_only_hint: annotations.readOnlyHint ?? null,
-            destructive_hint: annotations.destructiveHint ?? null,
-            idempotent_hint: annotations.idempotentHint ?? null,
-            open_world_hint: annotations.openWorldHint ?? null,
-          },
-  };
-}
-
-function actionGroupFromMessage(message: ActionGroup): ActionGroupView {
-  return {
-    key: message.key,
-    title: message.title,
-    description: message.description,
-    executor_kind: executorKind(message.executorKind),
-    executor_description: message.executorDescription,
-    available: message.available,
-    health: mcpHealth(message.health),
-    actions: message.actions.map(actionView),
-    direct_tools: message.directTools,
-  };
-}
-
-function protoJson(value: unknown): ProtoJsonValue {
-  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
-  if (Array.isArray(value)) return value.map(protoJson);
-  if (typeof value === "object") {
-    const result: { [key: string]: ProtoJsonValue } = {};
-    for (const [key, child] of Object.entries(value)) result[key] = protoJson(child);
-    return result;
-  }
-  throw new Error("The Action Service returned a non-JSON value.");
-}
-
-async function readJson(
-  url: string,
-  init: RequestInit = {},
-  fetcher: Fetcher = fetchWithLogin
-): Promise<ProtoJsonValue> {
-  const response = await fetcher(url, init);
-  if (!response.ok) throw new HttpError(response, await response.text());
-  return protoJson(await response.json());
-}
-
-function actionStateJson(value: ProtoActionState): string {
+function actionStateJson(value: ActionState): string {
   const json = toJson(ListActionRequestsRequestSchema, create(ListActionRequestsRequestSchema, { state: [value] }));
   if (json === null || Array.isArray(json) || typeof json !== "object") {
     throw new Error("Could not encode the Action state.");
@@ -384,160 +106,213 @@ function actionStateJson(value: ProtoActionState): string {
   return states[0];
 }
 
-function protoVerdict(value: Verdict): ProtoVerdict {
-  switch (value) {
-    case "allow":
-      return ProtoVerdict.ALLOW;
-    case "deny":
-      return ProtoVerdict.DENY;
-  }
-}
-
 export async function listActionRequests(
-  state?: "decision_pending",
+  state?: ActionState,
   fetcher: Fetcher = fetchWithLogin
-): Promise<ActionRequestView[]> {
+): Promise<ActionRequest[]> {
   const query = new URLSearchParams();
-  if (state !== undefined) query.set("state", actionStateJson(ProtoActionState.DECISION_PENDING));
-  const json = await readJson(`${ACTIONS_PATH}/v1/action-requests${query.size ? `?${query}` : ""}`, {}, fetcher);
-  const response = fromJson(ListActionRequestsResponseSchema, json);
-  return response.actionRequests.map(actionRequestFromMessage);
-}
-
-export async function listActionGroups(): Promise<ActionGroupView[]> {
-  const response = fromJson(ListActionGroupsResponseSchema, await readJson(`${ACTIONS_PATH}/v1/action-groups`));
-  return response.actionGroups.map(actionGroupFromMessage);
-}
-
-export async function getAction(requestId: string): Promise<ActionRequestView> {
-  const response = fromJson(
-    GetActionRequestResponseSchema,
-    await readJson(`${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`)
+  if (state !== undefined) query.set("state", actionStateJson(state));
+  const response = fromJsonString(
+    ListActionRequestsResponseSchema,
+    await fetchText(`${ACTIONS_PATH}/v1/action-requests${query.size ? `?${query}` : ""}`, {}, fetcher)
   );
-  if (response.actionRequest === undefined) throw new Error("The Action Service returned no request.");
-  return actionRequestFromMessage(response.actionRequest);
+  return response.actionRequests.map(validateActionRequest);
 }
 
-export async function actionHistory(cursor?: string, includeAutoAllowed = true): Promise<ActionHistoryPage> {
+export async function listActionGroups(): Promise<ActionGroup[]> {
+  const response = fromJsonString(ListActionGroupsResponseSchema, await fetchText(`${ACTIONS_PATH}/v1/action-groups`));
+  return response.actionGroups;
+}
+
+export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
+  const response = fromJsonString(
+    GetActionRequestResponseSchema,
+    await fetchText(
+      `${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`,
+      { cache: "no-store" },
+      fetcher
+    )
+  );
+  return validateActionRequest(required(response.actionRequest, "request"));
+}
+
+/** Live display metadata for a saved receipt. These optional reads never redirect to login. */
+export async function getIntegrationPreviewNames(
+  kind: "gmail" | "tana",
+  requestId: string,
+  signal?: AbortSignal
+): Promise<ReadonlyMap<string, string>> {
+  const timeout = AbortSignal.timeout(3000);
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store" } as const;
+  if (kind === "gmail") {
+    const { threads } = fromJsonString(
+      GetGmailThreadSummariesResponseSchema,
+      await fetchText(`${path}/gmail-thread-summaries`, options, fetch)
+    );
+    return new Map(threads.map(({ threadId, subject }) => [threadId, subject]));
+  }
+  const { nodes, workspace } = fromJsonString(
+    GetTanaNodeSummariesResponseSchema,
+    await fetchText(`${path}/tana-node-summaries`, options, fetch)
+  );
+  const names = new Map(nodes.map(({ nodeId, name }) => [nodeId, name]));
+  if (workspace !== undefined) names.set(workspace.workspaceId, workspace.name);
+  return names;
+}
+
+export async function getGoogleCalendarPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGoogleCalendarEventPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  return fromJsonString(
+    GetGoogleCalendarEventPreviewResponseSchema,
+    await fetchText(
+      `${path}/google-calendar-event-preview`,
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" },
+      fetch
+    )
+  );
+}
+
+export async function getGitHubLabelSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubLabelSummariesResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-label-summaries`;
+  return fromJsonString(
+    GetGitHubLabelSummariesResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGitHubPushFilesPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubPushFilesPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-push-files-preview`;
+  return fromJsonString(
+    GetGitHubPushFilesPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+/** The backend's redrawn shell for a command Action: the same bytes a reviewer can trust, laid
+ * out so a nested `sh -c` payload reads as a script. Absent for a call the backend will not redraw. */
+export async function getShellCommandPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetShellCommandPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/shell-command-preview`;
+  return fromJsonString(
+    GetShellCommandPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGmailResourceSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGmailResourceSummariesResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/gmail-resource-summaries`;
+  return fromJsonString(
+    GetGmailResourceSummariesResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGrocyReferenceSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<ReadonlyMap<string, GrocyReferenceSummary>> {
+  const timeout = AbortSignal.timeout(3000);
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
+  const options = { signal: AbortSignal.any([signal, timeout]), cache: "no-store" } as const;
+  const { references } = fromJsonString(
+    GetGrocyReferenceSummariesResponseSchema,
+    await fetchText(`${path}/grocy-reference-summaries`, options, fetch)
+  );
+  return new Map(references.map((summary) => [summary.key, summary]));
+}
+
+export async function actionHistory(
+  cursor?: string,
+  includeAutoAllowed = true
+): Promise<ListActionRequestHistoryResponse> {
   const query = new URLSearchParams({ limit: "50", includeAutoAllowed: String(includeAutoAllowed) });
   if (cursor !== undefined) query.set("cursor", cursor);
-  const response = fromJson(
+  const response = fromJsonString(
     ListActionRequestHistoryResponseSchema,
-    await readJson(`${ACTIONS_PATH}/v1/action-requests:history?${query}`)
+    await fetchText(`${ACTIONS_PATH}/v1/action-requests:history?${query}`)
   );
-  return {
-    items: response.actionRequests.map(actionRequestFromMessage),
-    next_cursor: response.nextCursor ?? null,
-  };
+  response.actionRequests.forEach(validateActionRequest);
+  return response;
 }
 
 export async function decideActionById(
   requestId: string,
-  expectedVersion: number,
+  expectedVersion: bigint,
   verdict: Verdict,
   fetcher: Fetcher = fetchWithLogin
-): Promise<ActionRequestView> {
-  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-    throw new Error("The reviewed Action version is outside the supported integer range.");
-  }
+): Promise<ActionRequest> {
+  if (expectedVersion < 1n) throw new Error("The reviewed Action version must be positive.");
   const decision = create(DecideActionRequestRequestSchema, {
-    verdict: protoVerdict(verdict),
-    expectedVersion: BigInt(expectedVersion),
+    verdict,
+    expectedVersion,
     idempotencyKey: crypto.randomUUID(),
   });
-  const response = fromJson(
+  const response = fromJsonString(
     DecideActionRequestResponseSchema,
-    await readJson(
+    await fetchText(
       `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/decision`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(DecideActionRequestRequestSchema, decision)),
+        body: toJsonString(DecideActionRequestRequestSchema, decision),
       },
       fetcher
     )
   );
-  if (response.actionRequest === undefined) throw new Error("The Action Service returned no decided request.");
-  return actionRequestFromMessage(response.actionRequest);
+  return validateActionRequest(required(response.actionRequest, "decided request"));
 }
-
-export function decideAction(request: ActionRequestView, verdict: Verdict): Promise<ActionRequestView> {
-  return decideActionById(request.id, request.version, verdict);
-}
-
-export type ActionRequestWatchFrame =
-  | { kind: "snapshot"; requests: ActionRequestView[] }
-  | { kind: "snapshot_complete" }
-  | { kind: "upsert"; request: ActionRequestView }
-  | { kind: "reconnect_required" };
-
-export type ActionGroupWatchFrame =
-  | { kind: "snapshot"; groups: ActionGroupView[] }
-  | { kind: "snapshot_complete" }
-  | { kind: "upsert"; group: ActionGroupView }
-  | { kind: "reconnect_required" };
 
 export function followActionRequests(handlers: {
   onOpen: () => void;
-  onFrame: (frame: ActionRequestWatchFrame) => void;
+  onFrame: (frame: WatchActionRequestsResponse) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  const query = new URLSearchParams({ state: actionStateJson(ProtoActionState.DECISION_PENDING) });
+  const query = new URLSearchParams({ state: actionStateJson(ActionState.DECISION_PENDING) });
   return followWatch(`${ACTIONS_PATH}/v1/action-requests:watch?${query}`, {
     ...handlers,
     onFrame: (result) => {
-      const message = fromJson(WatchActionRequestsResponseSchema, protoJson(result));
+      const message = fromJson(WatchActionRequestsResponseSchema, result);
       switch (message.frame.case) {
         case "snapshot":
-          handlers.onFrame({
-            kind: "snapshot",
-            requests: message.frame.value.actionRequests.map(actionRequestFromMessage),
-          });
-          break;
-        case "snapshotComplete":
-          handlers.onFrame({ kind: "snapshot_complete" });
+          message.frame.value.actionRequests.forEach(validateActionRequest);
           break;
         case "upsert":
-          handlers.onFrame({ kind: "upsert", request: actionRequestFromMessage(message.frame.value) });
-          break;
-        case "reconnectRequired":
-          handlers.onFrame({ kind: "reconnect_required" });
+          validateActionRequest(message.frame.value);
           break;
         case undefined:
           throw new Error("The Action Service returned an empty request watch frame.");
       }
+      handlers.onFrame(message);
     },
   });
 }
 
-export function followActionGroups(handlers: {
+export function followMcpActionGroups(handlers: {
   onOpen: () => void;
-  onFrame: (frame: ActionGroupWatchFrame) => void;
+  onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
+  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`, {
     ...handlers,
     onFrame: (result) => {
-      const message = fromJson(WatchActionGroupsResponseSchema, protoJson(result));
-      switch (message.frame.case) {
-        case "snapshot":
-          handlers.onFrame({
-            kind: "snapshot",
-            groups: message.frame.value.actionGroups.map(actionGroupFromMessage),
-          });
-          break;
-        case "snapshotComplete":
-          handlers.onFrame({ kind: "snapshot_complete" });
-          break;
-        case "upsert":
-          handlers.onFrame({ kind: "upsert", group: actionGroupFromMessage(message.frame.value) });
-          break;
-        case "reconnectRequired":
-          handlers.onFrame({ kind: "reconnect_required" });
-          break;
-        case undefined:
-          throw new Error("The Action Service returned an empty group watch frame.");
-      }
+      const message = fromJson(WatchActionGroupsResponseSchema, result);
+      if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
+      handlers.onFrame(message.frame);
     },
   });
 }

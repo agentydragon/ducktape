@@ -1,4 +1,5 @@
-load("//devinfra/python:defs.bzl", "py_library")
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
     default_testonly = True,
@@ -6,18 +7,24 @@ package(
 )
 
 py_library(
+    name = "identity",
+    srcs = ["identity.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
     name = "kubernetes",
     testonly = True,
     srcs = ["kubernetes.py"],
     deps = [
-        "//agentplane:crd_group",
+        ":identity",
         "//agentplane:sandbox_resource",
-        "//agentplane:subjects",
-        "//agentplane/proto:sandboxes_pb2",
-        "//agentplane/sandboxes:inventory",
-        "//agentplane/sandboxes:launch",
+        "//agentplane/environments/testing:sandbox_records",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/policy_controller/testing:workload_registrations",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes_apiserver",
-        "//util:kubernetes",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
     ],
@@ -27,14 +34,36 @@ py_library(
     name = "sandbox_namespace",
     srcs = ["sandbox_namespace.py"],
     deps = [
-        "//agentplane:crd_group",
-        "//agentplane:policy_sets",
         "//agentplane:sandbox_resource",
         "//agentplane:subjects",
-        "//agentplane/egress:resources",
-        "//agentplane/sandboxes:egress_views",
+        "//agentplane/environments/testing:sandbox_records",
         "//agentplane/testing:kubernetes_apiserver",
-        "//util:kubernetes",
         "@pypi//kubernetes_asyncio",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/policy_controller/testing:fixtures",
+        "//testing:postgres_fixtures",
+    ],
+)
+
+py_test(
+    name = "test_kubernetes",
+    size = "medium",
+    srcs = ["test_kubernetes.py"],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        ":kubernetes",
+        "//:conftest",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

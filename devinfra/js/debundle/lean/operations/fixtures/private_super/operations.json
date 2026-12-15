@@ -1,0 +1,5 @@
+[
+  { "source": "entry.mjs", "target": "log.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "base.mjs", "units": [1] },
+  { "source": "entry.mjs", "target": "child.mjs", "units": [2], "importOrder": ["log.mjs", "base.mjs"] }
+]

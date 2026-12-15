@@ -63,7 +63,7 @@ finds another consumer or source of independently maintained configuration.
 | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cluster/cdk8s/litellm/config.py`                                                                                          | Which logic is necessary LiteLLM serialization, which repeats catalogue facts, and where can the agreed publication contract actually be enforced?                                                    |
 | `cluster/cdk8s/litellm/upstreams.py`                                                                                       | What deployment endpoint/auth binding shape is needed without duplicating account/adapter identity?                                                                                                   |
-| `cluster/cdk8s/litellm/crossplane_keys.py`; `tf/gitops/litellm-keys/main.tf`                                               | Reviewed 2026-10-21: Crossplane reads `KEY_MODEL_LANES` and owns keys/teams; Tofu retains the old state only for the ordered teardown handoff. Key rotation and a brief auth outage are accepted.     |
+| `cluster/cdk8s/litellm/crossplane_keys.py`                                                                                 | Crossplane reads `KEY_MODEL_LANES` and owns keys and teams.                                                                                                                                           |
 | `tana/litellm_proxy/` (including `custom_handler.py`, `provider.py`, `BUILD.bazel`, `requirements.in`, `requirements.txt`) | Does the chosen publication/adapter solution require changes here at all? Avoid an unneeded proxy framework or incidental dependency upgrade.                                                         |
 | `tana/litellm_proxy/model_registry.py`                                                                                     | Which entries are necessary Tana protocol/discovery mappings versus duplicate definitions of our selected models/routes? Do not assume that another “registry” is redundant without tracing its role. |
 
@@ -78,17 +78,17 @@ The settled boundaries are:
   `RUNNER_CONTEXT_OVERRIDES` into ingress-owned configuration, not runner environment
   or guest-config budget maps. `agentplane/llm_ingress/models.py` owns the shared
   `ModelConfig` contract; `settings.py` owns ingress configuration.
-- `agentplane/runner/config.go` performs the authenticated lookup. Runner
+- `agentplane/env/configuration/configuration.go` performs the authenticated lookup. Runner
   configuration selects the harness endpoint/credential, and session handling applies
   the resolved budget in the native adapter's vocabulary. The
   [client-budget description](client_budgets.md#codex-and-agentplane) owns these semantics.
 
 Source disposition and remaining work:
 
-| Files / boundary                                                                   | Disposition / remaining question                                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cluster/cdk8s/model_selections.py`; Agentplane environment and preset definitions | Reviewed 2026-10-10: retain named-route offerings and explicit preset defaults. Staging/testing public-coder defaults select Luna; Haku selects Qwen 256K. No reconstructed default slugs or second roster found. |
-| Ingress `app.py`, `settings.py`; runner lookup and session handling                | Should exposed model IDs differ from LiteLLM IDs? Translation remains a TODO, not an implemented or activated mapping. Coordinate request/response identity, authorization and accounting.                        |
+| Files / boundary                                                                              | Disposition / remaining question                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cluster/cdk8s/agentplane/model_selections.py`; Agentplane environment and preset definitions | Reviewed 2026-10-10: retain named-route offerings and explicit preset defaults. Staging/testing public-coder defaults select Luna; Haku selects Qwen 256K. No reconstructed default slugs or second roster found. |
+| Ingress `app.py`, `settings.py`; runner lookup and session handling                           | Should exposed model IDs differ from LiteLLM IDs? Translation remains a TODO, not an implemented or activated mapping. Coordinate request/response identity, authorization and accounting.                        |
 
 Runtime acceptance remains open: verify new-runner startup/session/model-switch
 behavior and existing-runner inference/stream continuity. Source wiring and template

@@ -1,22 +1,14 @@
-# Required by fastmcp-slim's `server` extra (`fastmcp.server.dependencies` imports
-# `CycleError`, added in 0.4.0). Stable nixpkgs ships 0.3.2; requirements_bazel.txt
-# already pins 0.4.0 for the Bazel-built environment -- this override brings the Nix
-# closure in line with it. A pure wheel with no dependencies, so no source build needed.
+# FastMCP server dependency injection imports CycleError, added in 0.4.0.
 {
   lib,
-  python314Packages,
-  fetchurl,
+  buildPy3Wheel,
 }:
-python314Packages.buildPythonPackage {
+buildPy3Wheel {
   pname = "uncalled-for";
-  version = "0.4.0";
-  format = "wheel";
+  version = "0.6.4";
+  hash = "sha256-QZZ8m1HWf1DpgzH+E3/k19YUNJjA2mZsS3bh8akP3NQ=";
 
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/a2/40/97cec87c077eb3291fc7905e6633e08b7ca593c57d30238444bcb6bb3d53/uncalled_for-0.4.0-py3-none-any.whl";
-    hash = "sha256-FsS7MzdTLkvVVprcGSKFl2861TBUAiVtNMZ6ErXJaL0=";
-  };
-
+  # The published wheel contains no test suite.
   doCheck = false;
 
   pythonImportsCheck = [ "uncalled_for" ];

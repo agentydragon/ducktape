@@ -1,22 +1,315 @@
 # Agentplane frontend
 
+## Agent messages
+
+Links in agent-written Markdown open in a new tab or window, leaving the thread open.
+
+## Notification diagnostics
+
+Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
+
+## Service responses
+
+Action, MCP linkage, and Connection adapters use the generated protobuf readers. Unknown numeric MCP
+display states remain readable as `unknown (value)`; they do not become an allowed decision or
+successful state. Required identities and timestamps, decision verdicts, mutation version checks,
+and nonempty watch frames remain validated.
+
+The MCP servers page explicitly watches MCP executor groups and shows each available group's tool schema warnings. An unvalidated tool remains
+callable under its usual Action policy, but its arguments are not checked against that input schema.
+
+## Action previews
+
+The expanded Actions pane and receipt details show live Gmail subjects beside recorded thread IDs
+for label changes, and live Tana names beside recorded node IDs for node moves. Lookup is optional.
+The view can render the saved arguments immediately and keep showing them if the lookup fails.
+The page and Web Push worker both use the operator-authenticated Action Service facade.
+
+Pending GitHub file pushes show a per-file diff in the expanded Actions card and detail view
+when the old text is available. The comparison identifies the branch commit it read.
+GitHub resolves the branch again when it runs the push. Files always offer their complete
+proposed contents.
+
+Calendar approvals can resolve an event or series title, schedule, scope and Google Calendar link
+through the operator facade. A missing preview leaves the request's calendar and event IDs
+visible. Calendar receipts use recorded results, with the complete request and response available
+from Raw.
+[Notification settings](actions/push/README.md) control whether a browser can show these names
+in a notification.
+
+## Sandbox status
+
+Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
+
+## Environment identity
+
+The Sandbox Status tab shows the currently requested `spec.identity` name. Only a Sandbox whose
+controller-reported stop stage is `Stopped` shows the identity selector and change button. Changing
+or clearing it warns that the next identity can read files earlier agents left in the same
+workspace. The app sends an exact namespace/name/UID target to EnvironmentService through its
+authenticated facade and displays its admission refusal message. The "Retained identity record"
+reads the current Sandbox-owned WorkloadCredential on demand and offers an explicit refresh. An
+empty record is not historical proof: older credentials are revoked, and the UI says this is not
+a complete history. The new-environment identity picker awaits the open creation-contract question.
+
+## Session inventory
+
+List membership, creation order, materialization and required Environment state come from the
+Dispatcher Session watch, including Sessions not yet recorded in History. The browser uses the
+operator-authenticated `/upstream/dispatcher/v1/sessions:watch` proxy and the generated
+SessionDispatcher protobuf-es messages. Each browser stream has its own upstream watch. An empty
+token supplies the snapshot and `CaughtUp`; there is no ListSessions bootstrap. The browser retains
+its inventory and in-memory resume token across reconnects, advancing the token only after applying
+a frame. `INVALID_ARGUMENT` clears the token and starts a fresh snapshot. A page reload starts empty;
+no token crosses a browser login lifetime. Disconnection retains the last view with stale health.
+
+Titles remain App metadata. Archive state and current activity come from Dispatcher Session
+observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
+A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
+show the closure. Last-seen closure is display-only.
+Running marks and active-turn controls follow those observations independently of History and
+Environment inventory health. A disconnected Dispatcher watch dims and labels the last observed activity and closure; before the first observation the mark is neutral. A
+reconnected watch must reach `CaughtUp` before its observations become current. Unknown and
+EnvironmentDown never imply idle. History supplies conversation content and the last completed
+turn's outcome. Materialization never establishes that a harness is running. A Session with no
+History summary appears with its materialization state. History-only records cannot add list
+members. The App metadata watch refreshes cached metadata; the scoped History watch supplies
+summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
+window without refetching App metadata. A replacement summary watch retains the previous view until
+its snapshot is ready. Between snapshots, the browser applies changed summary fields, including
+clears, while retaining unchanged metadata; it also accepts full summary updates. The sidebar watches
+status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
+Thread alone watches model activity and idle timestamps.
+
+The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
+Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
+is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
+
+The open Thread watches the Dispatcher's bounded Session workset. The conversation shows queued,
+delivering, failed, and unknown commands using ordinary input bubbles and control cards. The browser
+can load originals for visible receipts even before History is available. Loaded History owns
+finished commands. A pending History command shows its unresolved delivery status on the same
+row. The message gutter holds the progress dots, short state, and dismissal without changing the
+bubble's maximum width. The dots follow
+submission, Dispatcher delivery, runner admission, and the observed effect. Red identifies a
+confirmed error at its boundary. A recorded delivery-attempt error can be red while the outcome
+remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
+The state opens its reason without resizing the message row. Admissions and cancellations outside
+the conversation are available in Delivery history.
+The browser reports stale delivery updates, clipped active work or issues, and expired receipt
+coverage. When a reason is abbreviated, the browser reads the full retained reason by command ID.
+
+An operator can acknowledge a failed or unknown Dispatcher delivery issue. The App stores the
+preference for the verified OIDC operator, Thread, command ID, and exact receipt revision. Another
+browser signed in as that operator sees it when it opens or returns focus to the Thread. A newer
+receipt revision needs separate attention. When the workset clips issues, Older delivery issues
+opens the paginated receipt history, where retained failures can still be acknowledged.
+The selected Thread shares acknowledgement state between the conversation and Delivery history.
+Opening the archive loads one page at a time, with input excerpts and requested settings from
+retained receipts. Operators can open the full stored command. Dismissing a receipt updates both
+views.
+The browser checks saved local terminal rows against bounded Dispatcher batch reads before
+hiding an equivalent acknowledged notice, including after it leaves the recent workset. Without
+an exact server revision the notice remains visible. History and saved command data are unchanged.
+Delivery history remains available independently of the History projection and includes previous
+acknowledgements. When an exact revision has expired or was superseded, the interface reports that
+loss of evidence.
+
+History's **Execution failed** has its own Dismiss button for both inputs and control commands.
+It acknowledges the exact outcome cursor for the signed-in operator and removes the entire command
+row from the conversation. **Delivery history → Dismissed execution failures** lists these
+acknowledgements and their retained History evidence, including earlier dismissals. This preference
+is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
+In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.
+
+The UI disables archive while it observes unfinished work or unknown activity. Archive calls
+Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
+not authorize that transition. Unarchive leaves the Session closed. The retained History stays
+readable. An archive response does not prove that in-flight execution has stopped.
+
+The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
+for retained History IDs that have no live Session. These rows appear by default, contribute to the
+archived count and filter, and can be archived or unarchived through the historical catalog API.
+They open as explicitly read-only history: the App does not infer a current Sandbox, Identity,
+harness, or Session from the record. If a live Session later appears for the same ID, its Dispatcher
+row takes precedence.
+
 ## Thread creation
 
-When Create thread is disabled, hovering it or focusing its wrapper shows the current reason:
-Sandbox availability, an unconfirmed open attempt, opening in progress, or model availability.
+When Create thread is disabled, the phone form shows the reason beside the action. On desktop,
+hovering the button or focusing its wrapper shows the reason:
+Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
+The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
+wrapping badges. A badge shows when the last binding expires and omits the countdown if any
+binding is permanent. Hover or focus previews the rules and the active bindings that provide
+the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
+in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
+the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+
+The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
+section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps
+policy-watch loading and failures visible. A draft survives switching tabs on the same Sandbox page.
+
+A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
+The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
+already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
+that Identity and its grants unchanged, including when the launch fails. Launch and rebind requests
+carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
+replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
+
+## Sandbox deletion and identity cleanup
+
+Before offering deletion and again on confirmation, the app reads all Dispatcher Session
+pages. It links to hosted and central Sessions using this exact Environment and blocks
+deletion until all are closed. An unavailable Session inventory also blocks deletion.
+Recorded threads remain readable, but hosted Sessions lose their harness data.
+
+The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
+selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
+recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
+incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
+still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
+Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Sandbox alone. A selected cleanup waits for the Sandbox to disappear from the live inventory before
+deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
+
+The browser's paginated Session scan and live watches are advisory, not an atomic reference snapshot.
+The Policy Controller also rejects its known PolicyBinding and WorkloadCredential references, but
+currently does not enforce Sandbox or Session references at DeleteIdentity admission. A concurrent
+new Sandbox or Session reference can race cleanup; launch and delivery must fail closed if the named
+Identity no longer exists. Default-on cleanup requires an agreed app-minted origin marker, which is
+not yet present on Identities.
+
+## Sandbox egress log
+
+The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
+Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
+
+## Langfuse trace links
+
+Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox's bound Identity name and UID. The
+Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
+when the descriptor does not include both Identity fields.
 
 ## Thread names
 
 An operator can set, rename, or clear a Thread name from the thread view. An unnamed Thread displays
 its ID as a placeholder; clearing the name restores that placeholder.
 
+## Thread command outcomes
+
+The thread shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
+outcomes below the command, including the reason when available. For an attempted command without
+a receipt, reload, reconnect and Retry first read its Dispatch by ID. The full command and Session must
+match the saved record. A missing live Dispatch allows the browser to retry a Session-addressed command
+with its original ID and payload. An incomplete or contradictory receipt, or a lookup error, leaves
+the command unconfirmed. Older commands with uncertain or Sandbox-addressed destinations offer
+Check status and retain their original input.
+
+## Composer drafts
+
+- Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
+  chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
+  never the text in an open editor. Tabs that have verified the same account share pending edits
+  for the Thread through the picker even while server sync is unavailable.
+  Returning to a Thread already verified for this operator in this tab restores its selected draft
+  immediately, even while the next server read is pending. The picker stays open when History finishes loading.
+  The button counts nonblank drafts this tab can switch to, excluding the revision in the editor.
+  A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
+  open Session excludes the draft currently visible in its composer, just like the button.
+- Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
+  edits retry sync on reconnect. The browser saves each change locally and can sync several edits
+  together. A stale tab that edits a changed or discarded revision gets a separate draft, including
+  when the tab selected that revision midway through a burst of typing.
+- A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
+  label, and menu explain the status without moving the composer. The dot clears when the App confirms
+  the last pending change and there are no save problems.
+- Emptying the editor discards its revision and offers Undo. Send clears the editor once the browser
+  saves the command. The picker keeps that draft until Dispatcher confirms the same Session, command
+  ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
+  Dispatcher owns delivery.
+
+On phones, the composer has one toolbar below the textbox. The current model and reasoning
+effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
+in that toolbar; Resume Sandbox replaces the two send controls when needed.
+
 ## Composer activity
 
 The composer shows the controller's next idle-suspension deadline from the current live Sandbox
 snapshot, with a client-side countdown and the full deadline on hover. A stale snapshot reports the
 timing as unavailable; a Sandbox that has not appeared yet shows no autosuspend state. Model activity
-and turn completion remain separate signals; when their relative ages match and their timestamps are
-within a minute, the composer combines them while keeping the exact idle timestamp on hover.
+and turn completion remain separate signals; when Dispatcher confirms idle and their relative ages
+match within a minute, the composer combines them while keeping the exact idle timestamp on hover.
+
+History sync failures appear in the conversation with the error and automatic retry status. Saved
+messages remain visible while synchronization recovers. The warning clears when the failed sync
+requests succeed.
+
+## Command delivery updates
+
+When the Dispatch watch disconnects, the thread warns that queued and delivering states may
+be stale. Stream errors appear immediately. Each connection has one minute to reach its
+first checkpoint before the browser reports a timeout and retries. A clean closure gets a
+three-second grace period for expected watch lease renewals. The warning clears when the
+browser applies and saves a `CaughtUp` checkpoint or has no commands left to watch. Previously
+saved receipts remain visible, and History continues to supply command outcomes. A warning
+about expired deletion coverage remains after recovery.
+
+## Sandbox resources
+
+The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
+Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
+Notification counts are colored, outlined digits with no background.
+Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Sandbox without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
+The Sandbox list also spells out the warnings beside status. The Status tab shows
+per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
+expired sample has no gauge or warning. Without a container memory limit the row shows usage
+without a percentage. Launcher and backing filesystem readings do not describe free guest
+RAM or filesystem space inside a guest disk.
+
+## Runtime diagnostics
+
+The Status tab reads the generated EnvironmentService diagnostics facade through the authenticated
+app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
+a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
+
+The Status tab shows the Runtime's desired lifecycle mode and generation alongside the aggregate
+controller's published stage. When progress belongs to the desired generation, it also shows the
+controller's first unmet barrier and its resource/process identity, available admission count,
+journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
+to an older generation, it is labeled as last progress and its blocker and error are withheld.
+
+## Policy binding status
+
+A reader's refusal applies only to the binding generation it observed. A condition for another
+generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
+missing or recreated selected PolicySet still shows "Refused". Binding views follow each ordered
+PolicySet reference by both name and UID; a same-named replacement does not inherit a binding, and
+missing or unpinned references contribute no effective sets or Kubernetes accounts.
+
+The Policies table displays the conditions delivered by the PolicyService binding watch.
+The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
+Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
+UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
+a verified Identity opens neither policy watch. A disconnected watch labels the
+last complete result until a new frame arrives.
+Egress catalog details come from PolicyService diagnostics.
+Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name
+opens that set's full details inline; activating it again or pressing Escape closes the details.
+Only one PolicySet opens at a time, and egress labels apply only to diagnostics matching the
+watched PolicySet UID and generation.
+
+Expanded PolicySet details render each configured rule's scope as structured fields, with the full
+rule JSON available on request. A configured rule does not establish effective access; bindings
+and runtime policy determine which rules apply. Compact previews mark omitted scope and retain the
+caller-supplied egress diagnostic for the matching PolicySet version. Egress details show
+credential metadata and presentation targets, never credential values.
+
+## Tool calls
+
+A lone tool call renders its compact tool summary directly. Only runs of multiple steps have an
+additional group summary. Expanding a tool call reserves room for its arguments and output before
+the next history row.
 
 ## Thread history scrolling
 
@@ -33,14 +326,27 @@ browser on desktop and phone.
   to scroll naturally without a page-by-page wait. A short thread shows its full history.
 - **Older history arrives before it is needed** — scrolling toward the start of the visible history
   reveals earlier messages without stopping at an empty edge.
+- **Returning to a retained thread** shows its saved messages immediately. A status at the end of
+  the history says it is checking for updates until the window catches up.
+- **Reloading or opening a second tab in the same login** resumes a saved window after History
+  confirms its scope. The browser stores the rows, page boundary and Electric resume position
+  together in IndexedDB. Complete payload revisions live separately and load as their rows are
+  displayed. Missing bodies are fetched individually or in batches.
+- **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
+  account, thread and projection epoch. Opening a thread requires a successful scope read. Explicit sign-out removes
+  the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
+  named storage buckets keep history in memory. Storage pressure sheds cold bodies before windows.
+  Settings → Storage reports saved content bytes, window and body counts, and the browser’s
+  estimate of whole-site usage and quota. Refresh takes a new snapshot.
+  Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,
   subpixel rounding) still counts as following.
 - **An appended message, reader scrolled up**: nothing moves. The reader keeps reading exactly
   where they were.
 - **A message actively streaming, reader following, it is the last message**: the view tracks its
-  growth so the growing edge stays visible — the message's own start must never scroll off the top
-  of the screen while it is still generating.
+  growth so the growing edge stays visible. When the message is taller than the viewport, its
+  growing tail takes priority over keeping its start visible.
 - **A message actively streaming or otherwise resizing anywhere else** — off-screen above or below
   the viewport, or while the reader is not following — must not move the reader's scroll position,
   even by a pixel.
@@ -62,3 +368,11 @@ browser on desktop and phone.
   portion currently on screen.
 - None of the above ever produces a visible flash of blank space or a scrollbar that visibly jumps
   and then corrects.
+
+## Thread view recorder
+
+Thread view recorder can record scrolling across Thread switches and download the recording locally.
+The recording includes Thread/view identities, bounded row geometry and virtualizer state, and
+before/after geometry for component scroll corrections. It excludes message bodies and tool
+payloads. Layout sampling runs only while recording; the export reports truncation when its
+snapshot limit is reached.

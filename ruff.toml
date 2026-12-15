@@ -1,26 +1,18 @@
-# Ruff configuration for the entire repository
-# Centralized here (not in pyproject.toml) for clean separation:
-# - Root pyproject.toml: uv overrides and tool config only
-# - ruff.toml: All ruff formatting and linting rules
-# - Bazel's aspect_rules_lint reads this file via Label("//:ruff.toml")
+# Shared Ruff configuration for the devshell, pre-commit and Bazel.
 
 # Prefer one-line formatting when code fits
 line-length = 120
 # Target Python 3.14+ consistently
 target-version = "py314"
 
-# Exclusions: Mirror of .gitattributes rules-lint-ignored patterns for Python files.
-# .gitattributes is the source of truth; this list must stay in sync.
-# Reason: devinfra/format/format.py reads .gitattributes, but ruff check reads ruff.toml.
-# See README.md "Lint/Format Exclusions" section for details.
+# Ruff file exclusions. See devinfra/docs/linting.md for other checks' filters.
 exclude = [  # keep-sorted start
     "cluster/docs/inference/model_comparison",
+    "devinfra/lint/x/py_detectors/rules/**/bad/**",
+    "devinfra/lint/x/py_detectors/rules/**/ok/**",
     "props/specimens/*/*/code",
     "props/testing/fixtures/testdata",
-    "py_detectors/rules/**/bad/**",
-    "py_detectors/rules/**/ok/**",
     "tana/testdata",
-    "x/sysrw/testdata",
 ]  # keep-sorted end
 
 [format]
@@ -73,6 +65,7 @@ select = [
     "TRY203", # useless try-except (just re-raises)
     "TRY400", # logging.error in except → logging.exception
     "DTZ003", # datetime.utcnow() deprecated since Python 3.12
+    "TID251", # banned APIs ([lint.flake8-tidy-imports.banned-api])
     "RUF"    # ruff-specific
 ]
 # Keep these off globally; handled case-by-case or via constants
@@ -115,9 +108,9 @@ extend-ignore = ["COM812"]
 allowed-confusables = ["σ", "α", "β", "γ", "ε", "×"]
 
 # Enforce modern typing
-[lint.pyupgrade]
-# Target Python 3.12+ - no runtime typing imports needed
-keep-runtime-typing = false
+[lint.flake8-tidy-imports.banned-api]
+"cdk8s.Testing.app".msg = "mkdtemps a /tmp/cdk8s.outdir.* per call and never removes it; request the scratch_app fixture (scratch_app_factory in module/session-scoped fixtures; cluster/cdk8s/testing/scratch.py), or use App() outside pytest."
+"cdk8s.Testing.chart".msg = "mkdtemps a /tmp/cdk8s.outdir.* per call and never removes it; request the scratch_chart fixture (cluster/cdk8s/testing/scratch.py)."
 
 [lint.isort]
 # Don't treat same-package imports specially (no local-folder section)
@@ -125,7 +118,7 @@ detect-same-package = false
 # Unknown packages default to third-party (no heuristics)
 default-section = "third-party"
 # Force third-party for packages that have same-named directories in repo
-known-third-party = ["ansible", "docker"]
+known-third-party = ["ansible", "docker", "google"]
 # First-party = our workspace packages (ruff uses heuristics otherwise)
 # TODO(first-party guard): add a CI/pre-commit check that fails when this list drifts
 #   — i.e. a top-level Python package is missing here, or a first-party import root
@@ -135,34 +128,30 @@ known-third-party = ["ansible", "docker"]
 #   `bazel run` validator that scans the tree (or runs `bazel query`) is the shape.
 #   Until then, a missing entry surfaces as a (cryptic) bazel-out I001 from the lint aspect.
 known-first-party = [
+    "ai_session_archive",
     "model_catalog",
     "devinfra",
     "util",
     "agent_core",
+    "attendant",
     "cpap",
     "study_casino",
     "props",
     "difftree",
-    "ducktape_llm_common",
-    "ember",
     "finance",
     "gmail_api",
     "gmail_archiver",
     "gnome",
     "grocy_mcp",
     "homeassistant",
-    "inop",
     "inventree_utils",
     "laser",
-    "llm",
-    "loom",
     "mcp_infra",
     "openai_utils",
-    "py_detectors",
     "ssh_mcp_server",
-    "sysrw",
     "tana",
-    "tests",  # test packages (until colocated under main packages)
+    "testing",
+    "tgarchive",
     # This list must stay COMPLETE: the lint aspect runs ruff from the bazel exec
     # root, where ruff cannot auto-detect first-party packages (it only sees
     # bazel-out/ copies), so any first-party top-level package missing here gets its
@@ -172,12 +161,11 @@ known-first-party = [
     "aiquota",
     "airlock",
     "att_gateway",
-    "augur",
     "cluster",
+    "grafana",
     "haku",
-    "mako_utils",
     "nix",
-    "plaid_utils",
+    "platform_sessions",
     "skills",
     "third_party",
     "x",

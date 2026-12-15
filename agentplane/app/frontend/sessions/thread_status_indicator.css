@@ -1,0 +1,37 @@
+.agentplane-thread-status-indicator {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  outline-offset: 2px;
+}
+
+.agentplane-thread-status-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+/* Every thread mark shares one fixed slot, so a row's name does not move when its thread's mark
+   changes between a dot, chevrons, the warning triangle, the power icon and the archive box. The
+   library icons are a little taller than the slot and overflow it evenly. */
+.agentplane-thread-status-indicator .agentplane-mark {
+  width: 1rem;
+  height: 0.6875rem;
+}
+
+.agentplane-thread-closed-mark {
+  width: 0.65rem;
+  height: 0.65rem;
+  fill: var(--mantine-color-body);
+  stroke: var(--mantine-color-text);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-status-mark,
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-closed-mark {
+  opacity: 0.5;
+}
+.agentplane-thread-status-indicator[data-stale] .agentplane-mark-chevron-track {
+  animation: none;
+}

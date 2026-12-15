@@ -54,9 +54,7 @@ async def test_tool_surface(client):
     }
 
 
-# --- generated reads: one representative round-trip proves the wiring (spec -> FastMCP -> executor
-# -> service call with userId pinned -> verbatim result). Per-tool schema/overlay behavior
-# is covered once in test_google_discovery.py; the surface test above guards the full name set. ---
+# Exercise the generated tool through FastMCP and verify the account constraint at the API boundary.
 async def test_generated_read_round_trip(gmail: Mock, client):
     threads = gmail.service.users.return_value.threads.return_value
     threads.list.return_value.execute.return_value = {"threads": [{"id": "t1"}], "nextPageToken": "N"}
@@ -69,13 +67,28 @@ async def test_generated_read_round_trip(gmail: Mock, client):
     gmail.service.users.return_value.threads.assert_called_once_with()
 
 
-async def test_read_rejects_unknown_argument(client):
-    # generated schema has additionalProperties: False, so the server never reaches the tool body
-    # and returns an error result with no structured content. The mcp-sdk client revalidates every
-    # result against the tool's declared output schema and raises directly on that mismatch --
-    # unconditionally, before FastMCP's own is_error/raise_on_error handling ever sees the result.
-    with pytest.raises(RuntimeError, match="did not return structured content"):
-        await client.call_tool("threads_list", {"q": "x", "unexpected": True})
+async def test_generated_label_lookup_for_action_previews(gmail: Mock, client):
+    labels = gmail.service.users.return_value.labels.return_value
+    label = {"id": "Label_1", "name": "receipts", "type": "user", "threadsTotal": 3}
+    labels.get.return_value.execute.return_value = label
+    result = await client.call_tool("labels_get", {"id": "Label_1"})
+    labels.get.assert_called_once_with(userId="me", id="Label_1")
+    assert result.structured_content == label
+
+
+@pytest.mark.parametrize(
+    ("arguments", "invalid_field"),
+    [
+        ({"q": "x", "unexpected": True}, "unexpected"),
+        ({"userId": "someone-else@example.com"}, "userId"),
+        ({"maxResults": "5"}, "maxResults"),
+    ],
+)
+async def test_read_rejects_invalid_arguments(gmail: Mock, client, arguments, invalid_field):
+    result = await client.call_tool("threads_list", arguments, raise_on_error=False)
+    assert result.is_error
+    assert invalid_field in result.content[0].text
+    gmail.service.users.assert_not_called()
 
 
 # --- hand-written writes: unchanged (GmailToolsClient, friendly args) ---

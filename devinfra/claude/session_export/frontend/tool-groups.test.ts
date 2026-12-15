@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { narrationSessionEvents, noisySessionEvents } from "./fixtures/noisy-session";
+import { narrationSessionEvents, noisySessionEvents } from "./testing/noisy-session";
 import { foldSessionEvents, type TranscriptItem, type TranscriptToolRun } from "./transcript";
 import { groupToolActivity, toolGroupSummary } from "./tool-groups";
 

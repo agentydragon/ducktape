@@ -2,10 +2,6 @@ load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/python:defs.bzl", "py_library")
 load("//props:py_test.bzl", "py_test")
 
-# =============================================================================
-# Library targets
-# =============================================================================
-
 py_library(
     name = "yaml_loader",
     srcs = ["yaml_loader.py"],
@@ -57,10 +53,6 @@ py_library(
     ],
 )
 
-# =============================================================================
-# Boundary enforcement
-# =============================================================================
-
 # yaml_loader is a pure parsing layer — it must not depend on
 # the DB/ORM layer (sqlalchemy, props/db:models).
 assert_no_deps(
@@ -70,30 +62,6 @@ assert_no_deps(
         "//props/db:models",
     ],
     targets = ["//props/db/sync:yaml_loader"],
-)
-
-# =============================================================================
-# Tests
-# =============================================================================
-
-py_test(
-    name = "test_example_generation",
-    # Postgres container startup plus a synced fixture database take over half the
-    # 60s small budget in isolation (34s on RBE) and timed out under the full //...
-    # test sweep.
-    size = "medium",
-    srcs = ["test_example_generation.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//props:conftest",
-        "//props/core:ids",
-        "//props/core/models:examples",
-        "//props/db:database",
-        "//props/db:examples",
-        "//props/db:models",
-        "@pypi//pytest_bazel",
-    ],
 )
 
 py_test(
@@ -109,6 +77,8 @@ py_test(
         "//props/core:ids",
         "//props/core/models:true_positive",
         "//props/db:models",
+        "//props/testing/fixtures:db",
+        "//testing:postgres_fixtures",
         "@pypi//more_itertools",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -129,6 +99,8 @@ py_test(
         "//props:conftest",
         "//props/db:database",
         "//props/db:models",
+        "//props/testing/fixtures:db",
+        "//testing:postgres_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
@@ -151,6 +123,8 @@ py_test(
         "//props/core:splits",
         "//props/db:database",
         "//props/db:models",
+        "//props/testing/fixtures:db",
+        "//testing:postgres_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",

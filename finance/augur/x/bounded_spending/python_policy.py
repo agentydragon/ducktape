@@ -16,13 +16,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from finance.augur.policy.sleeves import withdraw
-from finance.augur.sim.actions import Consume, DecisionActions, PayClaim
-from finance.augur.sim.books import AccountRef
-from finance.augur.sim.ids import AccountId, AgentId, AssetId
+from finance.augur.sim.actions import DecisionActions
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId
 from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import ConsumptionTarget, Finished
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.world import World
+from finance.augur.x.payments import ANNUAL_CONSUMPTION, annual_consumption_cause, annual_payments
 
 
 @dataclass(frozen=True)
@@ -82,7 +82,7 @@ def _checked(value: int) -> int:
 
 
 def _scale(value: int, numerator: int, denominator: int) -> int:
-    # Inputs are integer money and positive CPI/denominators. Match native Money's
+    # Inputs are integer money and positive CPI/denominators. Match `sim.money.mul_div`'s
     # half-away-from-zero rounding and check each intermediate money result.
     rounded = (2 * abs(value) * numerator + denominator) // (2 * denominator)
     return _checked(-rounded if value < 0 else rounded)
@@ -199,44 +199,20 @@ class SpendingPolicy:
         for decision, amount in zip(batch, self.rule(Observations.from_decisions(batch)), strict=True):
             observation = decision.observation
             claims = observation.claims
-            cause = f"annual_consumption_m{observation.month}"
             actions = (
                 withdraw(
                     observation,
                     targets=self.targets,
-                    cash_account_id=AccountId("checking"),
+                    cash_account_id=CHECKING,
                     amount=max(
-                        0,
-                        amount
-                        + sum(claim.amount_due for claim in claims)
-                        - dict(observation.accounts)[AccountId("checking")],
+                        0, amount + sum(claim.amount_due for claim in claims) - dict(observation.accounts)[CHECKING]
                     ),
-                    cause_id=f"fund-{cause}",
+                    cause_id=f"fund-{annual_consumption_cause(observation.month)}",
                 )
                 if self.targets
                 else []
             )
-            actions.extend(
-                PayClaim(
-                    request_id=index,
-                    cause_id=f"pay-{claim.cause_id}",
-                    claim=claim,
-                    from_account=claim.from_account,
-                    amount=claim.amount_due,
-                )
-                for index, claim in enumerate(claims)
-            )
-            if amount:
-                actions.append(
-                    Consume(
-                        request_id=len(claims),
-                        cause_id=cause,
-                        component_id="annual_consumption",
-                        from_account=AccountRef(agent_id=observation.agent_id, account_id=AccountId("checking")),
-                        to_account=AccountRef(agent_id=AgentId("world"), account_id=AccountId("checking")),
-                        amount=amount,
-                    )
-                )
+            actions.extend(annual_payments(observation, amount))
             responses.append(DecisionActions(decision.rollout_id, observation.month, actions))
         return responses
 
@@ -253,8 +229,7 @@ def run(
     """Python owns the loop over a fresh world per path; chunks author one complete response before each advance."""
     if chunk_size is not None and chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
-    session = ActionSession({id_: compose(id_) for id_ in rollout_ids}, AgentId("retiree"), capture=capture)
-    try:
+    with ActionSession({id_: compose(id_) for id_ in rollout_ids}, AgentId("retiree"), capture=capture) as session:
         batch = session.start()
         while not isinstance(batch, Finished):
             if reverse:
@@ -266,8 +241,6 @@ def run(
             ]
             batch = session.advance(responses)
         return batch
-    finally:
-        session.close()
 
 
 def consumption(output: Finished) -> tuple[list[list[int | None]], list[list[int]]]:
@@ -285,7 +258,7 @@ def consumption(output: Finished) -> tuple[list[list[int | None]], list[list[int
             amounts[-1] = None
         for payment in summary.payments:
             receipt = payment.receipt
-            if isinstance(receipt.target, ConsumptionTarget) and receipt.target.component_id == "annual_consumption":
+            if isinstance(receipt.target, ConsumptionTarget) and receipt.target.component_id == ANNUAL_CONSUMPTION:
                 amounts[payment.month] = receipt.amount_requested
                 receipts[payment.month] = receipt.amount_paid
         requested.append(amounts)

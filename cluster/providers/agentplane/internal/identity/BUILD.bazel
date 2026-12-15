@@ -1,0 +1,45 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "identity",
+    srcs = ["identity.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "@agentplane_provider_controller_runtime//:controller-runtime",
+        "@agentplane_provider_crossplane_apis//core/v2:core",
+        "@agentplane_provider_crossplane_runtime//pkg/meta",
+        "@agentplane_provider_crossplane_runtime//pkg/reconciler/managed",
+        "@agentplane_provider_crossplane_runtime//pkg/resource",
+        "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
+    ],
+)
+
+go_test(
+    name = "identity_test",
+    srcs = ["identity_test.go"],
+    embed = [":identity"],
+    deps = [
+        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "@agentplane_provider_controller_runtime//pkg/client",
+        "@agentplane_provider_controller_runtime//pkg/client/fake",
+        "@agentplane_provider_controller_runtime//pkg/manager",
+        "@agentplane_provider_controller_runtime//pkg/reconcile",
+        "@agentplane_provider_crossplane_apis//core/v2:core",
+        "@agentplane_provider_crossplane_runtime//pkg/meta",
+        "@agentplane_provider_crossplane_runtime//pkg/reconciler/managed",
+        "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
+        "@agentplane_provider_k8s_api//core/v1:core",
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
+        "@agentplane_provider_k8s_apimachinery//pkg/types",
+    ],
+)

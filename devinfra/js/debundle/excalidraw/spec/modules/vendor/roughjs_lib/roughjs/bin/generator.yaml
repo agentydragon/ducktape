@@ -1,0 +1,15 @@
+# Upstream: roughjs@4.6.4/bin/generator.js.
+source_matches:
+  - match: |
+      var NOS = "none",
+        RoughGenerator = class {
+        constructor(config) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        static newSeed() {
+          return randomSeed();
+        }
+        ANYTHING;
+      };
+    bindings: [NOS, RoughGenerator]

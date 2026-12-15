@@ -1,0 +1,21 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_testonly = True)
+
+rust_library(
+    name = "servers",
+    srcs = ["servers.rs"],
+    crate_name = "aw_importer_servers",
+    crate_root = "servers.rs",
+    edition = "2024",
+    visibility = ["//importer:__pkg__"],
+    deps = [
+        "//importer:aw_importer",
+        "@aw_server_crates//:chrono",
+        "@aw_server_crates//:serde_json",
+        "@aw_server_crates//:tokio",
+        "@aw_server_rust//:aw_client_rust",
+        "@aw_server_rust//:aw_models",
+        "@rules_rust//rust/runfiles",
+    ],
+)

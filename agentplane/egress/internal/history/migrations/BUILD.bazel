@@ -1,0 +1,10 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "history_migrations",
+    srcs = ["migrations.go"],
+    embedsrcs = glob(["history/*.sql"]),
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = ["//agentplane/postgres/migrate"],
+)

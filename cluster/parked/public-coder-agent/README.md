@@ -1,5 +1,10 @@
 # public-coder-agent
 
+A second OpenClaw agent at <https://public-coder-agent.allegedly.works>, separate
+from the personal agent at `openclaw.allegedly.works`. Its job is opening pull
+requests against **public** repositories as `agentydragon-agent`, which has its
+own GitHub account and pushes to its own forks.
+
 ## Paused
 
 Public Coder OpenClaw is paused while model-limit ownership is being simplified.
@@ -11,45 +16,28 @@ the UI is unavailable while paused.
 Keep the namespace and existing Flux owners. OpenClaw PVC names and specs remain
 unchanged. The VolSync backup's ReplicationSource is paused (`spec.paused`); its
 Restic repository and controller-owned cache PVC are kept. The
-`public-coder-agent-app` Flux owner remains active and annotated
-`ducktape.org/parked`: it keeps the Deployment at zero replicas and preserves the
-declared PVCs. The backup owner stays suspended. The devbox and Public Coder secret
-cleanup inventories were removed after reconciliation in PR #11457. The
-`public-coder-agent-access` owner
+`public-coder-agent-app` Flux owner is annotated `ducktape.org/parked`, suspended, and
+set to `deletionPolicy: Orphan` with its artifact omitted, so the declared PVCs survive. The
+backup owner is suspended too. The `public-coder-agent-access` owner
 (`cluster/generated/agents/public-coder-agent/access/`) stays active: it owns the
-Namespace and Roles that Haku and Agentplane Sandboxes still read. This change removes
-the Haku proxy's cluster-admin binding from that inventory.
-
-The retired Haku proxy's reflected bearer Secret and certificate TLS Secret were
-pruned by Flux after their source owners reconciled and the temporary cleanup
-inventory was removed.
+Namespace and Roles that Haku and Agentplane Sandboxes still read.
 
 To resume, move the app directory back under `cluster/k8s` and drop the parked
 annotation, per `cluster/AGENTS.md`; restore the OpenClaw replica count and
 unsuspend the backup. The OpenClaw image workflow and smoke script are parked in
-`cluster/parked/public-coder-agent/ci/`; move them back and publish a fresh image
-before resuming. The Haku Kubernetes API route and bearer were removed and will not
+`cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`: port
+it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths added to
+`.github/workflows/nix-images.yml`), then publish a fresh image before resuming. Ensure the rebuilt image contains the gRPC-capable `agentplane` CLI and verify
+`agentplane egress rules` through the sidecar route. The Haku Kubernetes API route and bearer were removed and will not
 return with the app. Verify model budgets and credentials first; do not reset retained
 PVCs or change the embedding identity.
 
 ## Kubernetes API access removed
 
-Haku Console's Kubernetes authorization endpoint was retired, so the dedicated Haku
-Kubernetes API proxy failed closed. This change removes that workload, its public route,
-ServiceAccount and cluster-admin ceiling, along with Public Coder's kubeconfig and Haku
-bearer substitution. Resuming OpenClaw does not restore Kubernetes API access. The
-separate narrow Roles that Haku and Agentplane Sandboxes still use remain owned by
-`public-coder-agent-access`.
-
-Promtail scrapes ordinary pod stdout/stderr from the application and Console into Loki. The current
-Loki configuration enables compactor retention but sets no finite `retention_period`, so these
-records are not subject to age-based deletion. Console logs map authorization decisions to the
-Agent and grant, while the durable grant row maps the grant to its source ToolCall.
-
-A second OpenClaw agent at <https://public-coder-agent.allegedly.works>, separate
-from the personal agent at `openclaw.allegedly.works`. Its job is opening pull
-requests against **public** repositories as `agentydragon-agent`, which has its
-own GitHub account and pushes to its own forks.
+The Haku Kubernetes API proxy, its public route, ServiceAccount and cluster-admin
+ceiling, Public Coder's kubeconfig and the Haku bearer substitution are gone;
+resuming OpenClaw does not restore Kubernetes API access. The separate narrow Roles
+that Haku and Agentplane Sandboxes still use remain owned by `public-coder-agent-access`.
 
 ## Layers
 
@@ -58,14 +46,16 @@ own GitHub account and pushes to its own forks.
 | `app/`    | Namespace, OpenClaw Deployment, config, state/diagnostics/retained-recordings PVCs, credentials, and NetworkPolicies |
 | `backup/` | Paused VolSync backup definition and retained repository                                                             |
 
-The repository-owned tooling and approval operating instructions are in <TOOLING.md>. They cover
-which local, GitHub, Kubernetes, Haku, and physical-host surfaces to prefer, how to inspect the live
-authority, and how to handle the approval lifecycle without unnecessary stalls.
+The repository-owned tooling guide is <TOOLING.md>: which local, GitHub, AIQuota and ClickHouse
+surfaces to prefer, and how Agentplane egress mediates them.
 
 The agent also connects to Matrix as `@public-coder-agent:allegedly.works`.
 Matrix is an official plugin baked into the derivative OpenClaw gateway's
 trusted bundled-extension tree; loading it from an arbitrary config path would
-deny the state-store capability it needs before sync. The initial policy is
+deny the state-store capability it needs before sync. `openclaw plugins install`
+cannot supply E2EE's native crypto either: npm runs with `--ignore-scripts`, so
+the `@matrix-org/matrix-sdk-crypto-nodejs` that `@openclaw/matrix` ships never
+downloads its binary (checked on 2026.9.5). The initial policy is
 deliberately DM-only and allowlisted to
 `@agentydragon:allegedly.works`; add explicit room policy/config before using
 it in group rooms.
@@ -77,7 +67,8 @@ Two layers, and the split matters:
 1. **The app's `public-coder-agent-egress` NetworkPolicy is the fence.** The OpenClaw Pod may
    reach DNS, the Agentplane staging gateway on its proxy port, and in-cluster LiteLLM. It has no
    direct Internet or ClickHouse route. The `HTTP_PROXY` variables point to the local relay; the
-   relay alone mounts the projected workload token.
+   relay alone mounts the workload SVID, which needs a standing `WorkloadCredential` rendered
+   before the Deployment is scaled up (`cluster/cdk8s/public_coder/egress.py`).
 2. **Agentplane's `public-coder-openclaw` policy is the egress allowlist.** It scopes destinations
    and credential substitution for the public-coder ServiceAccount. Every widening is a reviewable
    diff in `cluster/cdk8s/public_coder/egress.py` and the Agentplane policy controller.

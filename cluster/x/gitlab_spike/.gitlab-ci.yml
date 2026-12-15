@@ -4,7 +4,7 @@ stages:
 
 default:
   image:
-    name: ghcr.io/ko-build/ko@sha256:8cc63fb82d48708a20ec5055adc41b12bdfb5709f82a49c1b12f25e259760e7f
+    name: ghcr.io/ko-build/ko@sha256:522d203bb1b4dad8d2f10ea06541ae6acccb2182c02e272fd1211eff39678324
     entrypoint: [""]
 
 variables:

@@ -12,16 +12,19 @@ would be for.
 
 ## Open on the Electric design
 
-1. **Pending commands past the newest 200.** The pending subset returns the newest 200 with no
-   older page and no count, and the pending panel has no height cap, so on a phone it can squeeze
-   the history view to nothing. Porting means a subset form such as
-   `… pending = true AND entity_index < $1`, a load-older for it, and the cap. The design doc's
-   "keyset page by admission cursor" describes the page that does not exist yet.
+1. **Older pending History commands.** Electric loads the newest 200 pending projection rows.
+   They render inside the scrolling transcript. Dispatcher delivery has a bounded workset and
+   paginated [Delivery history](../../app/README.md#replica-safe-command-delivery) for receipts.
+   An older admitted command whose effect is still pending in History needs a separate view of
+   that History state. If this workflow warrants paging, start from the current transcript and
+   Dispatcher surfaces. [#7567](https://github.com/agentydragon/ducktape/pull/7567) explored a
+   keyset page against the earlier frontend and schema.
 2. **Electric's server memory** under history growth, a restart and a stalled reader is still an
-   adoption gate (<../../docs/thread_view_sync.md> § Server memory ownership). Probes exist on the
-   closed, unmerged spike PR #7490 (`shape_history_memory_test`, `shape_stalled_reader_test`,
-   `shape_capacity_test`); they need rewriting against `history_service/testing/electric_service.py` and the thread
-   tables.
+   adoption gate (<../../docs/thread_view_sync.md> § Server memory ownership).
+   `agentplane/app/test_electric_window_traffic.py` records Electric's cgroup and RSS counters over
+   one finite workload; it cannot show a long-running bound. `test_electric_wal_recovery.py`
+   covers restart, lost WAL and resnapshot. Memory under sustained growth and a stalled reader
+   still needs measurement (probes were sketched on closed spike PR #7490).
 3. **Compacting completed bodies (D5).** A body completed with the text that streamed keeps the
    generation it streamed in: one chunk per appending batch and one manifest per revision.
    Electric's behaviour is pinned (`test_electric_chunk_compaction.py`). Rewriting chunk 0 to the
@@ -34,14 +37,19 @@ would be for.
    reference.
 4. **Measure it on staging.**
    - The live log's traffic for a reader scrolled away from an active tail (**E5**).
+     `test_electric_window_traffic.py` measures it against a test Electric, without the app proxy
+     or browser compression; no staging number is recorded.
    - Shapes against `ELECTRIC_MAX_SHAPES`: one entity shape per thread, plus one per payload field
      in use.
 
 ## A second implementation
 
-<seams.md> is where one plugs in, so several can live on `devel` at once and a deployment picks
-one. Whether to build one is for the measurements above to decide: if Electric meets them, a second
-implementation is an experiment rather than a replacement. The candidates:
+The [replacement decision](../task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream)
+depends on which History representation the operator selects. The measurements above inform the
+cost of keeping Electric. [Representation timing and standard sync patterns](representation_timing.md)
+compares replacing Electric over the fold now with waiting for the journal decision, and outlines
+protobuf, client-cache and recovery contracts to prototype. <seams.md> describes how the fold-based
+candidates would run beside Electric:
 
 - <option_window_poll.md> — the client long-polls a range of positions and fetches bodies by
   reference. The cheapest to build.

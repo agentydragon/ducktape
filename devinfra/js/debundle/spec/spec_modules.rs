@@ -4,8 +4,6 @@
 //!
 //! * Enumerate emitted-module `*.yaml` files under a spec's
 //!   `modules/` root.
-//! * Deserialize the spec-root `binding_patches.yaml` stream for
-//!   non-emitting binding edits.
 //! * Deserialize each file's body via the canonical `ModuleFile`
 //!   shape (members + anonymous statements).
 //! * Deserialize flat transform specs through their canonical typed schema.
@@ -16,17 +14,15 @@
 //! debundler and the analysis tools always agree on the spec's
 //! on-disk layout.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
 
-use spec::{
-    AnonymousStatementSelector, BindingSourceKind, Member, MemberSelectorSpec, ModulePath,
-    SourceMatchClaim, TransformSpec, is_residual_namespace_path,
-};
+use spec::TransformSpec;
+use spec::annotations::{AnonymousStatementSelector, SourceMatchClaim};
+use spec::member_selectors::MemberSelectorSpec;
 
 /// The on-disk module and the logical module share one canonical schema.
 pub type ModuleFile = spec::LogicalModule;
@@ -72,16 +68,8 @@ pub fn coalesce_source_match_claims(module: &mut ModuleFile) {
     module.source_matches = grouped;
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BindingPatchesFile {
-    #[serde(default)]
-    pub members: Vec<Member>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModuleClaims {
-    pub bindings: BTreeSet<String>,
     /// Members retained for joint selector resolution. Binding pins also serve
     /// as anchors for relational selectors in other modules.
     pub member_selectors: Vec<(String, MemberSelectorSpec)>,
@@ -93,18 +81,16 @@ pub struct ModuleClaims {
 }
 
 impl ModuleClaims {
-    pub fn is_empty(&self) -> bool {
-        self.bindings.is_empty()
-            && self.member_selectors.is_empty()
-            && self.anonymous_selectors.is_empty()
-            && self.source_matches.is_empty()
+    pub fn binding_pins(&self) -> impl Iterator<Item = &str> {
+        self.member_selectors
+            .iter()
+            .map(|(_, MemberSelectorSpec::Binding(binding))| binding.name.as_str())
     }
 
-    pub fn extend(&mut self, other: ModuleClaims) {
-        self.bindings.extend(other.bindings);
-        self.member_selectors.extend(other.member_selectors);
-        self.anonymous_selectors.extend(other.anonymous_selectors);
-        self.source_matches.extend(other.source_matches);
+    pub fn is_empty(&self) -> bool {
+        self.member_selectors.is_empty()
+            && self.anonymous_selectors.is_empty()
+            && self.source_matches.is_empty()
     }
 }
 
@@ -126,30 +112,25 @@ pub fn module_path_from_file(path: &Path, root: &Path) -> String {
         .to_string()
 }
 
-pub fn default_binding_patches_path(modules_root: &Path) -> PathBuf {
-    modules_root
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join("binding_patches.yaml")
-}
-
 pub fn collect_module_files(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    collect_module_files_into(root, &mut out)?;
-    out.sort();
-    graph_provenance::record_yaml_membership(root, &out)?;
-    Ok(out)
+    let mut files = graph_provenance::yaml_files(root)?;
+    files.retain(|file| is_module_yaml(file));
+    Ok(files)
 }
 
-fn collect_module_files_into(root: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
-        let path = entry
-            .with_context(|| format!("walking {}", root.display()))?
-            .path();
-        if path.is_dir() {
-            collect_module_files_into(&path, out)?;
-        } else if is_module_yaml(&path) {
-            out.push(path);
+/// Writing through one alias can change an untouched module's claims, and
+/// deleting a source can strand another alias.
+pub fn ensure_unaliased_module_tree(root: &Path) -> Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        anyhow::ensure!(
+            !kind.is_symlink(),
+            "module tree does not support symlink entries: {}",
+            entry.path().display()
+        );
+        if kind.is_dir() {
+            ensure_unaliased_module_tree(&entry.path())?;
         }
     }
     Ok(())
@@ -162,35 +143,25 @@ pub fn read_module_file(path: &Path) -> Result<ModuleFile> {
 
 /// Read a flat transform spec with the same typed schema used by the pipeline.
 pub fn read_flat_transform_spec(path: &Path) -> Result<TransformSpec> {
-    serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
-        .with_context(|| format!("parsing {}", path.display()))
-}
-
-fn read_binding_patches_file(path: &Path) -> Result<BindingPatchesFile> {
-    serde_yaml::from_str(&graph_provenance::read_to_string(path)?)
-        .with_context(|| format!("parsing {}", path.display()))
+    let spec: TransformSpec = serde_yaml::from_slice(&graph_provenance::read_bytes(path)?)
+        .with_context(|| format!("parsing {}", path.display()))?;
+    spec::validate_module_imports(&spec.logical_modules)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("validating {}", path.display()))?;
+    Ok(spec)
 }
 
 pub fn module_claims(module: ModuleFile) -> Result<ModuleClaims> {
     let mut claims = ModuleClaims::default();
     for member in module.members {
-        let selector = member.selector.selected()?;
-        let name = match (&member.name, &selector) {
-            (Some(name), _) => name.clone(),
-            (None, MemberSelectorSpec::Binding(binding)) => binding.name.clone(),
-            (None, _) => anyhow::bail!(
-                "member using {} requires name",
-                selector.selector_kind_label()
-            ),
-        };
-        if let MemberSelectorSpec::Binding(binding) = &selector {
-            claims.bindings.insert(binding.name.clone());
-        }
+        let selector = member.selector.validate()?;
+        let MemberSelectorSpec::Binding(binding) = &selector;
+        let name = member.name.clone().unwrap_or_else(|| binding.name.clone());
         claims.member_selectors.push((name, selector));
     }
     claims.source_matches = module.source_matches;
     for statement in module.anonymous_statements {
-        claims.anonymous_selectors.insert(statement.selector()?);
+        claims.anonymous_selectors.insert(statement.selector());
     }
     Ok(claims)
 }
@@ -200,67 +171,6 @@ pub fn read_module_claims(path: &Path) -> Result<ModuleClaims> {
         return Ok(ModuleClaims::default());
     }
     module_claims(read_module_file(path)?)
-}
-
-pub fn load_binding_patch_members(modules_root: &Path) -> Result<Vec<Member>> {
-    let path = default_binding_patches_path(modules_root);
-    if !path.exists() {
-        graph_provenance::record_absent(&path)?;
-        return Ok(Vec::new());
-    }
-    let members = read_binding_patches_file(&path)?.members;
-    for (index, member) in members.iter().enumerate() {
-        let selector = member.selector.selected().with_context(|| {
-            format!(
-                "{}: member {index} requires exactly one binding selector",
-                path.display()
-            )
-        })?;
-        anyhow::ensure!(
-            matches!(selector, MemberSelectorSpec::Binding(_)),
-            "{}: member {index} requires a binding selector",
-            path.display(),
-        );
-    }
-    Ok(members)
-}
-
-/// Every chunk-top binding name claimed by an emitted `*.yaml`
-/// file's `selector.binding.name`, mapped to the module path that
-/// owns it. Binding patches are not included because they don't
-/// materialize as modules.
-///
-/// Excludes:
-///
-/// * Members whose binding kind is `ImportSpecifier` (those refer
-///   to upstream symbols, not chunk-local bindings).
-/// * Files under any `residual/` directory (catch-all module that
-///   doesn't represent a permanent home).
-///
-/// Returned map's values are the canonical [`ModulePath`] (the
-/// `*.yaml` file location with the extension stripped) the binding
-/// lives in. The path comes from an on-disk file location, so it is
-/// already the clean spelling — no chunk-id context applies.
-pub fn load_active_claims(modules_root: &Path) -> Result<BTreeMap<String, ModulePath>> {
-    let mut claims = BTreeMap::new();
-    for path in collect_module_files(modules_root)? {
-        let raw_path = module_path_from_file(&path, modules_root);
-        if is_residual_namespace_path(&raw_path) {
-            continue;
-        }
-        let module_path = ModulePath::parse(&raw_path, "")
-            .with_context(|| format!("module path from {}", path.display()))?;
-        for member in read_module_file(&path)?.members {
-            let Some(binding) = member.selector.binding else {
-                continue;
-            };
-            if matches!(binding.kind, Some(BindingSourceKind::ImportSpecifier)) {
-                continue;
-            }
-            claims.insert(binding.name, module_path.clone());
-        }
-    }
-    Ok(claims)
 }
 
 #[cfg(test)]
@@ -298,6 +208,8 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         write(root, "ui/a.yaml", "members: []\n");
+        write(root, "ui/.yaml", "members: []\n");
+        write(root, "ui/b.yml", "ignored\n");
         write(root, "ui/c.txt", "ignored\n");
         write(root, "ui/d.yaml.bak", "ignored\n");
         let files = collect_module_files(root).unwrap();
@@ -305,7 +217,7 @@ mod tests {
             .iter()
             .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().to_string())
             .collect();
-        assert_eq!(names, vec!["ui/a.yaml"]);
+        assert_eq!(names, vec!["ui/.yaml", "ui/a.yaml"]);
     }
 
     #[test]
@@ -325,11 +237,13 @@ mod tests {
             &path,
             r#"members:
   - selector: { binding: { name: Co } }
-anonymous_statements:
+source_matches:
   - match: 'decorate(Co);'
+    claim_statement: true
+    exact: true
     note: "decorator on Co"
-  - source_match:
-      match: 'register(Co);'
+  - match: 'register(Co);'
+    claim_statement: true
     comment: |
       Registers Co before registry consumers run.
 "#,
@@ -337,7 +251,7 @@ anonymous_statements:
         .unwrap();
 
         let claims = read_module_claims(&path).unwrap();
-        assert_eq!(claims.bindings, BTreeSet::from(["Co".to_string()]));
+        assert_eq!(claims.binding_pins().collect::<Vec<_>>(), ["Co"]);
         assert_eq!(
             claims.anonymous_selectors,
             BTreeSet::from([
@@ -353,15 +267,16 @@ anonymous_statements:
 
     #[test]
     fn read_module_file_rejects_unknown_field_with_the_file_path_in_its_context() {
-        // `ModuleFile` and the nested `AnonymousStatement` both carry
+        // The module and each `source_matches[]` entry carry
         // `#[serde(deny_unknown_fields)]`, so a typo on an entry is an error.
         // The outermost context is `read_module_file`'s own `parsing <path>`.
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("bad.yaml");
         fs::write(
             &path,
-            r#"anonymous_statements:
+            r#"source_matches:
   - match: "foo();"
+    claim_statement: true
     bogus_field: oops
 "#,
         )
@@ -372,43 +287,6 @@ anonymous_statements:
         assert!(
             err.to_string().contains(&path.display().to_string()),
             "outermost context should name the offending file, got: {err:#}",
-        );
-    }
-
-    #[test]
-    fn load_active_claims_returns_only_active_yaml_bindings_with_module_paths() {
-        let dir = TempDir::new().unwrap();
-        let root = dir.path();
-        // Active: claimed.
-        write(
-            root,
-            "ui/active.yaml",
-            "members:\n  - selector: { binding: { name: a } }\n",
-        );
-        // Patch backup: ignored and not claimed.
-        write(
-            root,
-            "ui/patches.yaml.bak",
-            "members:\n  - selector: { binding: { name: b } }\n",
-        );
-        // ImportSpecifier: skipped (upstream symbol).
-        write(
-            root,
-            "ui/import.yaml",
-            "members:\n  - selector: { binding: { name: c, kind: import_specifier } }\n",
-        );
-        // Residual catch-all: skipped.
-        write(
-            root,
-            "residual/unhandled.yaml",
-            "members:\n  - selector: { binding: { name: d } }\n",
-        );
-        let claims = load_active_claims(root).unwrap();
-        let claimed_names: BTreeSet<String> = claims.keys().cloned().collect();
-        assert_eq!(claimed_names, BTreeSet::from(["a".to_string()]));
-        assert_eq!(
-            claims.get("a"),
-            Some(&ModulePath::parse("ui/active", "").unwrap()),
         );
     }
 }

@@ -1,4 +1,4 @@
-"""haku-sandbox, Haku's compute namespace, and its one ingress boundary."""
+"""haku-sandbox, Haku's compute namespace, its one ingress boundary and its egress fence."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ from cilium_crds.io.cilium import (
     CiliumNetworkPolicySpecIngressFromEndpoints,
 )
 
-from cluster.cdk8s import namespaces
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization
+from cluster.cdk8s import cilium, namespaces
+from cluster.cdk8s.agentplane import egress
+from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -33,7 +34,7 @@ def chart(app: App) -> Chart:
             # depends on it: baseline forbids hostNetwork/hostPort/host*, which is what stops a
             # pod (Haku has full CRUD here) from escaping the namespace-scoped force-proxy CCNP
             # via the host netns. Making it a visible label documents that load-bearing
-            # assumption and stops it silently drifting to privileged. See haku/workspaces.py.
+            # assumption and stops it silently drifting to privileged.
             "pod-security.kubernetes.io/enforce": "baseline",
         },
     )
@@ -51,8 +52,7 @@ def chart(app: App) -> Chart:
     # admits independently of these rules. A future cross-namespace consumer = one explicit
     # fromEndpoints entry here.
     #
-    # Egress is unchanged -- the mitmproxy CCNP owns that direction. Operator-owned (Haku has no
-    # netpol RBAC). Security model: haku/docs/security.md.
+    # Operator-owned (Haku has no netpol RBAC). Security model: haku/docs/security.md.
     NetworkPolicy(
         chart,
         "ingress",
@@ -74,8 +74,18 @@ def chart(app: App) -> Chart:
             )
         ],
     )
+    # The egress fence: kube-dns, the kube-apiserver, in-cluster Services (which authenticate their
+    # own callers), and Agentplane egress, the only door to the public internet. Workloads reach it
+    # through their egress sidecars, which present standing SVIDs (ui_egress.py); what each may
+    # reach is its account's PolicySets. Named for the proxy it used to force, since renaming would
+    # replace rather than adopt the live policy.
+    cilium.force_proxy_egress(
+        chart,
+        "egress",
+        name="haku-sandbox-force-proxy-egress",
+        namespaces=[NAMESPACE],
+        proxy=egress.proxy(STAGING_NAMESPACE),
+        cluster_ports=None,
+        kube_apiserver=True,
+    )
     return chart
-
-
-def haku_namespace(flux_chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(flux_chart, NAME, directory, retry_interval=None, wait=None, timeout="2m")

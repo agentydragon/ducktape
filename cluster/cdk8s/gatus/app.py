@@ -1,5 +1,5 @@
 """Gatus: the Helm release, its Postgres, network policies, route and ServiceMonitor, and its
-own configuration (`config.py`) in the `gatus-config` ConfigMap."""
+own configuration (`config.py`) in the `config` ConfigMap."""
 
 from __future__ import annotations
 
@@ -16,9 +16,10 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeStrategyName,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecSelector
+from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from cluster.cdk8s import cilium, cnpg, cnpg_backup, namespaces, node_scheduling
+from cluster.cdk8s import cilium, namespaces, node_scheduling
+from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gatus import config
@@ -26,7 +27,6 @@ from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint, ServiceMonitor
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
@@ -34,7 +34,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/gatus"
 _NAME = "gatus"
 _NAMESPACE = "gatus"
 _HOSTNAME = "status.allegedly.works"
-DATABASE = cnpg.PostgresRef.generated(name="gatus-db", namespace=_NAMESPACE)
+DATABASE = cluster.PostgresRef.generated(name="gatus-db", namespace=_NAMESPACE)
 _HELM_REPOSITORY = "twin"
 # The chart's Service: port 80 to the Pods' `http` (8080), selecting `app.kubernetes.io/name`.
 SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=80), pods=cilium.PROBER, target_port=8080)
@@ -46,17 +46,24 @@ def _namespace(scope: Construct) -> None:
 
 
 def _database(scope: Construct) -> None:
-    cnpg.cluster(
+    cluster.cluster(
         scope,
         "database",
         ref=DATABASE,
-        profile=cnpg.OVH_PIRAEUS_SSD,
+        profile=cluster.OVH_PIRAEUS_SSD,
         size="2Gi",
         resize_in_use_volumes=False,
-        initdb=cnpg.same_owner_initdb("gatus"),
+        initdb=cluster.same_owner_initdb("gatus"),
         wal_archive=True,
+        resources=cluster.resource_requests(cpu_millis=100, memory_mib=160),
     )
-    cnpg_backup.CnpgBackup(scope, "db-backup", ref=DATABASE, retention="30d")
+    backup.CnpgBackup(
+        scope,
+        "db-backup",
+        ref=DATABASE,
+        retention="30d",
+        instance_sidecar_configuration=backup.sidecar_resource_requests(cpu_millis=150, memory_mib=192),
+    )
 
 
 def _helm_release(scope: Construct, config_map: ConfigMap) -> None:
@@ -159,7 +166,7 @@ def chart(app: App) -> Chart:
     config_map = ConfigMap(
         chart,
         "config",
-        metadata=ApiObjectMetadata(name="gatus-config", namespace=_NAMESPACE),
+        metadata=ApiObjectMetadata(name="config", namespace=_NAMESPACE),
         data={"config.yaml": config.render(hostname=_HOSTNAME)},
     )
     _helm_release(chart, config_map)
@@ -179,8 +186,7 @@ def chart(app: App) -> Chart:
         chart,
         "service-monitor",
         metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE),
-        selector=ServiceMonitorSpecSelector(match_labels=SERVICE.labels),
-        endpoints=[Endpoint.plain(port=SERVICE.port.name)],
+        spec=SERVICE.service_monitor_spec(),
     )
     return chart
 

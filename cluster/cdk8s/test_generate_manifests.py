@@ -7,18 +7,24 @@ fails; generated files beside hand-written ones under `HAND_WRITTEN_ROOT` or `PA
 are pinned only one way.
 """
 
+import os
 from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
+import pygohcl
 import pytest
 import pytest_bazel
 import yaml
+from python.runfiles import Runfiles
 
-from cluster.cdk8s.generate_manifests import generate_manifests
+from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
-from util.bazel.runfiles import get_required_path, own_repo_rlocation
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
+from cluster.cdk8s.testing.manifests import find_resource
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+
+type ManifestsByPath = dict[Path, list[dict[str, Any]]]
 
 _REGENERATE = "regenerate with `bb run //cluster/cdk8s:generate_manifests` and commit the result"
 
@@ -28,62 +34,268 @@ def _files(root: Path) -> set[str]:
 
 
 @pytest.fixture(scope="module")
-def generated(tmp_path_factory: pytest.TempPathFactory, checkout: Path) -> Path:
-    root = tmp_path_factory.mktemp("generated")
-    generate_manifests(root)
-    # CI uses the same pinned generator as local runs. Preserve its exact drift as an
-    # applyable artifact rather than making authors reconstruct generated YAML by hand.
-    patch: list[str] = []
-    for relative in sorted(_files(root)):
-        committed = checkout / relative
-        before = committed.read_text().splitlines(keepends=True) if committed.is_file() else []
-        after = (root / relative).read_text().splitlines(keepends=True)
-        patch.extend(
-            unified_diff(
-                before, after, fromfile=f"a/{relative}" if committed.is_file() else "/dev/null", tofile=f"b/{relative}"
-            )
-        )
-    if patch:
-        (undeclared_outputs_dir() / "generated-manifests.patch").write_text("".join(patch))
-    return root
+def generated(runfiles: Runfiles) -> Path:
+    root_path = runfiles.Rlocation(os.environ["GENERATED_MANIFESTS_RLOCATION"])
+    assert root_path is not None
+    return Path(root_path)
 
 
 @pytest.fixture(scope="module")
-def parsed_yaml_documents(generated: Path) -> dict[Path, tuple[Any, ...]]:
-    """Cache parsed documents for read-only inspection by manifest assertions."""
-    return {path: tuple(yaml.safe_load_all(path.read_text())) for path in generated.rglob("*.yaml")}
+def manifests_by_path(generated: Path) -> ManifestsByPath:
+    """cdk8s resource documents by repository-relative path, including parked charts."""
+    return {
+        path.relative_to(generated): [
+            doc for doc in yaml.load_all(path.read_text(), Loader=yaml.CSafeLoader) if isinstance(doc, dict)
+        ]
+        for path in generated.rglob("*.k8s.yaml")
+    }
 
 
-def _generated_documents(generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]) -> list[dict[str, Any]]:
-    """Objects written by cdk8s, including generated files beside hand-written inputs."""
-    generated_root = generated / GENERATED_ROOT
-    hand_written_root = generated / HAND_WRITTEN_ROOT
-    return [
-        doc
-        for path, documents in parsed_yaml_documents.items()
-        if path.is_relative_to(generated_root)
-        or (path.is_relative_to(hand_written_root) and path.name.endswith(".k8s.yaml"))
-        for doc in documents
-        if isinstance(doc, dict)
+@pytest.fixture(scope="module")
+def active_manifests_by_path(manifests_by_path: ManifestsByPath) -> ManifestsByPath:
+    """Files written by cdk8s into the active Flux roots."""
+    return {
+        path: docs
+        for path, docs in manifests_by_path.items()
+        if path.is_relative_to(GENERATED_ROOT) or path.is_relative_to(HAND_WRITTEN_ROOT)
+    }
+
+
+@pytest.fixture(scope="module")
+def documents(active_manifests_by_path: ManifestsByPath) -> list[dict[str, Any]]:
+    return [doc for docs in active_manifests_by_path.values() for doc in docs]
+
+
+def test_home_switch_runner_can_use_both_home_zones(documents: list[dict[str, Any]]) -> None:
+    runner = find_resource(documents, "Terraform", "home-switch")["spec"]["runnerPodTemplate"]["spec"]
+    assert "nodeSelector" not in runner
+    terms = runner["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms == [
+        {
+            "matchExpressions": [
+                {"key": "topology.kubernetes.io/zone", "operator": "In", "values": ["home-lan", "atlas"]}
+            ]
+        }
     ]
 
 
+def test_gaffer_archive_reads_app_ids_and_signing_key_from_same_secret(documents: list[dict[str, Any]]) -> None:
+    name = "gaffer-private-archive"
+    generator = find_resource(documents, "GithubAccessToken", name)
+    reconciler = find_resource(documents, "Kustomization", name)
+    key = generator["spec"]["auth"]["privateKey"]["secretRef"]
+    assert reconciler["metadata"]["namespace"] == generator["metadata"]["namespace"]
+    assert reconciler["spec"]["postBuild"]["substituteFrom"] == [{"kind": "Secret", "name": key["name"]}]
+
+
+def test_gitops_variables_match_the_module(documents: list[dict[str, Any]], checkout: Path) -> None:
+    """OpenTofu warns on unknown variables and can silently use an optional input's default."""
+    for obj in documents:
+        if obj["kind"] == "Workspace" and obj["apiVersion"].startswith("opentofu.upbound.io/"):
+            params = obj["spec"]["forProvider"]
+            source = params["module"]
+            supplied = {entry["key"] for entry in params.get("vars", [])}
+        elif obj["kind"] == "Terraform" and obj["spec"]["path"].removeprefix("./").startswith("tf/gitops/"):
+            spec = obj["spec"]
+            source = (checkout / spec["path"] / "variables.tf").read_text()
+            supplied = {entry["name"] for entry in spec.get("vars", [])}
+        else:
+            continue
+        declared = pygohcl.loads(source).get("variable", {})
+        required = {name for name, declaration in declared.items() if "default" not in declaration}
+        assert required <= supplied <= declared.keys(), obj["metadata"]["name"]
+
+
+def test_auto_vpa_namespaces_declare_a_resource_policy(documents: list[dict[str, Any]], checkout: Path) -> None:
+    # Parked third-party applications keep their hand-written manifests. Check those too,
+    # so reviving one does not silently lose the default when the admission rule is retired.
+    parked = [
+        doc
+        for path in (checkout / PARKED_ROOT).rglob("*.yaml")
+        for doc in yaml.load_all(path.read_text(), Loader=yaml.CSafeLoader)
+        if isinstance(doc, dict)
+    ]
+    namespaces = [
+        doc
+        for doc in [*documents, *parked]
+        if doc.get("kind") == "Namespace"
+        and doc.get("metadata", {}).get("labels", {}).get("goldilocks.fairwinds.com/vpa-update-mode") == "auto"
+    ]
+    assert namespaces
+    missing = [
+        doc["metadata"]["name"]
+        for doc in namespaces
+        if "goldilocks.fairwinds.com/vpa-resource-policy" not in doc["metadata"].get("annotations", {})
+    ]
+    assert not missing, f"auto VPA namespaces missing a resource policy: {missing}"
+
+
 @pytest.fixture(scope="module")
-def checkout() -> Path:
+def worker_pool(documents: list[dict[str, Any]]) -> dict[str, Any]:
+    return find_resource(documents, "VirtualMachinePool", "buildbuddy-kvm-worker", namespace="buildbuddy-executor")
+
+
+def test_kvm_worker_pool_members_are_selected_fenced_and_given_their_own_ssd_disk(
+    documents: list[dict[str, Any]], worker_pool: dict[str, Any]
+) -> None:
+    # /scale cannot read the pool if replicas is absent, even though its controller defaults to one.
+    assert "replicas" in worker_pool["spec"]
+    name = worker_pool["metadata"]["name"]
+    namespace = worker_pool["metadata"]["namespace"]
+    scaler = find_resource(documents, "ScaledObject", name, namespace=namespace)
+    target = scaler["spec"]["scaleTargetRef"]
+    assert target == {"apiVersion": worker_pool["apiVersion"], "kind": worker_pool["kind"], "name": name}
+    group, version = target["apiVersion"].split("/", 1)
+    flux = find_resource(documents, "Kustomization", name)
+    assert flux["spec"]["ignore"] == [
+        {
+            "paths": ["/spec/replicas"],
+            "target": {
+                "group": group,
+                "version": version,
+                "kind": target["kind"],
+                "name": name,
+                "namespace": namespace,
+            },
+        }
+    ]
+    template = worker_pool["spec"]["virtualMachineTemplate"]
+    labels = worker_pool["spec"]["selector"]["matchLabels"]
+    # A template change must not replace every worker at once, which would leave the pool without an executor.
+    assert worker_pool["spec"]["maxUnavailable"] == 1
+    assert labels.items() <= template["metadata"]["labels"].items()
+    assert labels.items() <= template["spec"]["template"]["metadata"]["labels"].items()
+    guest = template["spec"]["template"]["spec"]
+    # Wyrm2 is outside the OVH region, but workers still require nested virtualization.
+    assert "topology.kubernetes.io/region" not in guest.get("nodeSelector", {})
+    # A member is ready only once its executor has registered; the readiness endpoint is the executor's own.
+    probe = guest["readinessProbe"]["httpGet"]
+    assert probe["path"] == "/readyz"
+    assert {"name": "server-type", "value": "buildbuddy-executor"} in probe["httpHeaders"]
+    (work,) = template["spec"]["dataVolumeTemplates"]
+    storage = work["spec"]["storage"]
+    assert storage["storageClassName"] == "piraeus-ssd-local-delete"
+    assert storage["volumeMode"] == "Filesystem"
+    (disk_volume,) = [volume for volume in guest["volumes"] if volume["name"] == "work"]
+    assert disk_volume["dataVolume"]["name"] == work["metadata"]["name"]
+    # The egress fence selects pool members by the shared worker label.
+    fence = next(
+        doc
+        for doc in documents
+        if doc["kind"] == "CiliumNetworkPolicy"
+        and doc["metadata"]["name"].startswith("buildbuddy-kvm-worker")
+        and doc["spec"]["endpointSelector"]["matchLabels"] == labels
+    )["spec"]
+    assert fence["egress"], fence
+    assert all(not rule.get("toEntities") and not rule.get("toCIDR") for rule in fence["egress"])
+
+
+def test_kvm_worker_network_fence_admits_alloy_on_the_scraped_ports(
+    documents: list[dict[str, Any]], worker_pool: dict[str, Any]
+) -> None:
+    service = find_resource(documents, "Service", "buildbuddy-kvm-worker-metrics")
+    monitor = find_resource(documents, "ServiceMonitor", "buildbuddy-kvm-worker")
+    ports = {port["name"]: port for port in service["spec"]["ports"]}
+    pod_labels = worker_pool["spec"]["virtualMachineTemplate"]["spec"]["template"]["metadata"]["labels"]
+    assert service["spec"]["selector"].items() <= pod_labels.items()
+    assert monitor["spec"]["selector"]["matchLabels"].items() <= service["metadata"]["labels"].items()
+    assert {endpoint["port"] for endpoint in monitor["spec"]["endpoints"]} == ports.keys()
+    for policy in (
+        doc["spec"]
+        for doc in documents
+        if doc["kind"] == "CiliumNetworkPolicy"
+        and doc["metadata"].get("namespace") == worker_pool["metadata"]["namespace"]
+        and doc["metadata"]["name"].startswith("buildbuddy-kvm-worker")
+    ):
+        (rule,) = policy["ingress"]
+        assert not rule.get("fromEntities")
+        assert not rule.get("fromCIDR")
+        assert rule["fromEndpoints"] == [
+            {"matchLabels": {"app.kubernetes.io/name": "alloy-node", "k8s:io.kubernetes.pod.namespace": "monitoring"}}
+        ]
+        assert all(group.get("ports") for group in rule["toPorts"])
+        assert {(p["port"], p["protocol"]) for group in rule["toPorts"] for p in group["ports"]} == {
+            (str(port["targetPort"]), port["protocol"]) for port in ports.values()
+        }
+
+
+def test_kvm_worker_keeps_privileged_actions_inside_the_guest(
+    documents: list[dict[str, Any]], worker_pool: dict[str, Any]
+) -> None:
+    worker = worker_pool["spec"]["virtualMachineTemplate"]["spec"]
+    guest = worker["template"]["spec"]
+    assert worker["runStrategy"] == "Always"
+    kubevirt = next(doc["spec"] for doc in documents if doc["kind"] == "KubeVirt")
+    control_plane_toleration = {
+        "key": "node-role.kubernetes.io/control-plane",
+        "operator": "Exists",
+        "effect": "NoSchedule",
+    }
+    assert control_plane_toleration in guest["tolerations"]
+    assert control_plane_toleration in kubevirt["infra"]["nodePlacement"]["tolerations"]
+    assert "kubernetes.io/hostname" not in kubevirt["infra"]["nodePlacement"].get("nodeSelector", {})
+    workload_placement = kubevirt["workloads"]["nodePlacement"]
+    assert control_plane_toleration in workload_placement["tolerations"]
+    assert not workload_placement.get("nodeSelector")
+    assert not workload_placement.get("affinity")
+    assert guest["domain"]["cpu"]["model"] == "host-passthrough"
+    features = {f["name"] for f in guest["domain"]["cpu"]["features"] if f["policy"] == "optional"}
+    assert features == {"svm", "vmx"}
+    terms = guest["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    # Separate terms are alternatives: Intel or AMD, never both on the same host.
+    assert len(terms) == len(features)
+    for feature in features:
+        assert {
+            "matchExpressions": [
+                {"key": f"cpu-feature.node.kubevirt.io/{feature}", "operator": "In", "values": ["true"]}
+            ]
+        } in terms
+    assert not guest["domain"]["devices"].get("hostDevices")
+    assert not guest["domain"]["devices"].get("gpus")
+    assert not any("hostDisk" in volume or "serviceAccount" in volume for volume in guest["volumes"])
+    # These serials are the prebuilt guest's mount/credential contract.
+    disks = {disk.get("serial"): disk["name"] for disk in guest["domain"]["devices"]["disks"]}
+    volumes = {volume["name"]: volume for volume in guest["volumes"]}
+    assert volumes[disks["bbkey"]]["secret"]["secretName"] == "buildbuddy-api-key"
+    assert "dataVolume" in volumes[disks["work"]]
+    # Runtime bootstrap belongs in the immutable image; inline cloud-init could
+    # reintroduce package downloads or a configuration reboot during scale-up.
+    assert not any("cloudInitNoCloud" in volume for volume in guest["volumes"])
+    config_map = find_resource(documents, "ConfigMap", "buildbuddy-kvm-worker")
+    assert volumes[disks["bbconfig"]]["configMap"]["name"] == config_map["metadata"]["name"]
+
+
+@pytest.fixture(scope="module")
+def checkout(runfiles: Runfiles) -> Path:
     """The runfiles tree, which holds each committed file the data deps package at its repo path."""
-    return get_required_path(f"_main/{GENERATED_ROOT}").parents[1]
+    return Path(str(runfiles.root() / "ducktape/MODULE.bazel")).parent
 
 
 def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Path) -> None:
     generated_files = _files(generated)
-    committed_files = _files(checkout / GENERATED_ROOT)
-    missing = sorted(relative for relative in generated_files if not (checkout / relative).is_file())
-    stale = sorted(
-        relative
-        for relative in generated_files
-        if (checkout / relative).is_file() and (generated / relative).read_text() != (checkout / relative).read_text()
-    )
-    committed = {f"{GENERATED_ROOT}/{relative}" for relative in committed_files}
+    missing: list[str] = []
+    stale: list[str] = []
+    patch: list[str] = []
+    for relative in sorted(generated_files):
+        committed_path = checkout / relative
+        before = committed_path.read_text(newline="") if committed_path.is_file() else None
+        after = (generated / relative).read_text(newline="")
+        if before == after:
+            continue
+        (missing if before is None else stale).append(relative)
+        patch.extend(
+            unified_diff(
+                (before or "").splitlines(keepends=True),
+                after.splitlines(keepends=True),
+                fromfile="/dev/null" if before is None else f"a/{relative}",
+                tofile=f"b/{relative}",
+            )
+        )
+    # CI uses the pinned generator, so its diff can be applied directly to repair drift.
+    if patch:
+        (undeclared_outputs_dir() / "generated-manifests.patch").write_text("".join(patch))
+
+    committed = {f"{GENERATED_ROOT}/{relative}" for relative in _files(checkout / GENERATED_ROOT)}
     extra = sorted(committed - generated_files)
 
     failures = []
@@ -100,428 +312,81 @@ def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Pa
     assert not failures, "\n\n".join(failures)
 
 
-def test_piraeus_storage_is_confined_to_prepared_nodes(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    release = next(
+def test_private_crossplane_providers_can_pull_from_forgejo(documents: list[dict[str, Any]], checkout: Path) -> None:
+    # The registry tenant owns the credential. Crossplane pulls provider packages in its installation namespace.
+    source = yaml.safe_load((checkout / HAND_WRITTEN_ROOT / "forgejo-images/registry-creds.sops.yaml").read_text())
+    source_name = source["metadata"]["name"]
+    source_namespace = source["metadata"]["namespace"]
+    namespace = find_resource(documents, "HelmRelease", "crossplane")["metadata"]["namespace"]
+    mirror = find_resource(documents, "ExternalSecret", source_name, namespace=namespace)["spec"]
+    assert mirror["dataFrom"] == [{"extract": {"key": source_name}}]
+    assert mirror["target"]["template"]["type"] == source["type"] == "kubernetes.io/dockerconfigjson"
+
+    ref = mirror["secretStoreRef"]
+    store = find_resource(documents, ref["kind"], ref["name"])["spec"]
+    assert store["conditions"] == [{"namespaces": [namespace]}]
+    kubernetes = store["provider"]["kubernetes"]
+    assert kubernetes["remoteNamespace"] == source_namespace
+    reader = kubernetes["auth"]["serviceAccount"]
+    account_namespace = reader.get("namespace", namespace)
+    find_resource(documents, "ServiceAccount", reader["name"], namespace=account_namespace)
+    rbac = Rbac(doc for doc in documents if doc["kind"] in {"Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"})
+    assert rbac.subjects({("ServiceAccount", reader["name"], account_namespace)}) == {
+        Permission(source_namespace, "", "secrets", "get", source_name)
+    }
+
+    private = [
         doc
         for doc in documents
-        if doc.get("kind") == "HelmRelease" and doc["metadata"].get("name") == "linstor-cluster"
-    )
-    values = release["spec"]["values"]
-    controller_selector = {"storage.allegedly.works/piraeus-ready": "true", "topology.kubernetes.io/region": "hil"}
-
-    assert values["createInternalTLS"] == "cert-manager"
-    assert values["createApiTLS"] == "cert-manager"
-    cluster = values["linstorCluster"]
-    assert "nodeSelector" not in cluster
-    assert cluster["nodeAffinity"] == {
-        "nodeSelectorTerms": [
-            {
-                "matchExpressions": [
-                    {"key": "storage.allegedly.works/piraeus-ready", "operator": "In", "values": ["true"]}
-                ]
-            }
-        ]
-    }
-    for component in ("controller", "csiController", "affinityController"):
-        assert cluster[component]["podTemplate"]["spec"]["nodeSelector"] == controller_selector
-    assert cluster["properties"] == [{"name": "TcpPortAutoRange", "value": "7900-7999"}]
-    assert cluster["highAvailabilityController"] == {"enabled": True}
-    assert cluster["nfsServer"] == {"enabled": False}
-
-    (
-        ssd_satellite,
-        next_ssd_satellite,
-        third_ssd_satellite,
-        optiplex_satellite,
-        hdd_satellite,
-        _next_hdd_satellite,
-        _last_hdd_satellite,
-        wyrm2_satellite,
-        rugged_satellite,
-    ) = values["linstorSatelliteConfigurations"]
-    assert ssd_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "ovh-ns1001419",
-    }
-    assert ssd_satellite["deletionPolicy"] == "Retain"
-    [reactor_patch] = ssd_satellite["patches"]
-    assert reactor_patch["target"] == {"version": "v1", "kind": "ConfigMap", "name": "reactor-config"}
-    assert 'address = "127.0.0.1:9942"' in reactor_patch["patch"]
-    assert "satellite-config" not in reactor_patch["patch"]
-    assert "bind_address" not in reactor_patch["patch"]
-    assert "3366" not in reactor_patch["patch"]
-
-    assert next_ssd_satellite["name"] == "ssd-ovh-ns104952"
-    assert next_ssd_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "ovh-ns104952",
-    }
-    assert next_ssd_satellite["deletionPolicy"] == "Retain"
-    assert next_ssd_satellite["podTemplate"] == ssd_satellite["podTemplate"]
-    assert next_ssd_satellite["patches"] == ssd_satellite["patches"]
-    [next_ssd_pool] = next_ssd_satellite["storagePools"]
-    assert next_ssd_pool == {
-        "name": "ssd",
-        "lvmThinPool": {
-            "volumeGroup": "piraeus_ssd",
-            "thinPool": "data",
-            "logicalVolumeCreateArguments": ["--poolmetadatasize", "4G", "--chunksize", "64K"],
-        },
-        "source": {"hostDevices": ["/dev/disk/by-id/nvme-INTEL_SSDPE2MX450G7_BTPF8304019P450RGN"]},
-    }
-
-    assert third_ssd_satellite["name"] == "ssd-ovh-ns104963"
-    assert third_ssd_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "ovh-ns104963",
-    }
-    assert third_ssd_satellite["deletionPolicy"] == "Retain"
-    assert third_ssd_satellite["podTemplate"] == ssd_satellite["podTemplate"]
-    assert third_ssd_satellite["patches"] == ssd_satellite["patches"]
-    [third_ssd_pool] = third_ssd_satellite["storagePools"]
-    assert third_ssd_pool == {
-        "name": "ssd",
-        "lvmThinPool": {
-            "volumeGroup": "piraeus_ssd",
-            "thinPool": "data",
-            "logicalVolumeCreateArguments": ["--poolmetadatasize", "4G", "--chunksize", "64K"],
-        },
-        "source": {"hostDevices": ["/dev/disk/by-id/nvme-INTEL_SSDPE2MX450G7_BTPF8256009U450RGN"]},
-    }
-
-    assert hdd_satellite["name"] == "hdd-ovh-ns103656"
-    assert hdd_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "ovh-ns103656",
-    }
-    assert hdd_satellite["deletionPolicy"] == "Retain"
-    assert hdd_satellite["podTemplate"] == optiplex_satellite["podTemplate"] == ssd_satellite["podTemplate"]
-    assert hdd_satellite["patches"] == ssd_satellite["patches"]
-    [hdd_pool] = hdd_satellite["storagePools"]
-    assert hdd_pool == {
-        "name": "hdd",
-        "lvmThinPool": {
-            "volumeGroup": "piraeus_hdd",
-            "thinPool": "data",
-            "logicalVolumeCreateArguments": ["--poolmetadatasize", "4G", "--chunksize", "64K"],
-        },
-        "source": {"hostDevices": ["/dev/disk/by-id/ata-HGST_HUS726020ALA610_K5H8UMLA"]},
-    }
-
-    # Wyrm2 offers both local classes' pools, laid out like every other node's.
-    assert wyrm2_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "wyrm2",
-    }
-    wyrm2_ssd_pool, wyrm2_hdd_pool = wyrm2_satellite["storagePools"]
-    assert wyrm2_ssd_pool["lvmThinPool"] == ssd_satellite["storagePools"][0]["lvmThinPool"]
-    assert wyrm2_ssd_pool["name"] == "ssd"
-    assert wyrm2_hdd_pool["lvmThinPool"] == hdd_satellite["storagePools"][0]["lvmThinPool"]
-    assert wyrm2_hdd_pool["name"] == "hdd"
-    assert wyrm2_satellite["properties"] == hdd_satellite["properties"]
-    assert wyrm2_satellite["patches"] == ssd_satellite["patches"]
-
-    # Rugged's `ssd` pool is laid out like every other node's, on the NixOS satellite template.
-    assert rugged_satellite["nodeSelector"] == {
-        "storage.allegedly.works/piraeus-ready": "true",
-        "kubernetes.io/hostname": "rugged",
-    }
-    [rugged_pool] = rugged_satellite["storagePools"]
-    assert rugged_pool["name"] == "ssd"
-    assert rugged_pool["lvmThinPool"] == ssd_satellite["storagePools"][0]["lvmThinPool"]
-    assert rugged_satellite["podTemplate"] == wyrm2_satellite["podTemplate"]
-
-    ssd_class, hdd_class, replicated_ssd_class = values["storageClasses"]
-    assert ssd_class == {
-        "name": "piraeus-ssd-local",
-        "reclaimPolicy": "Retain",
-        "volumeBindingMode": "WaitForFirstConsumer",
-        "allowVolumeExpansion": True,
-        "parameters": {
-            "linstor.csi.linbit.com/storagePool": "ssd",
-            "linstor.csi.linbit.com/placementCount": "1",
-            "linstor.csi.linbit.com/allowRemoteVolumeAccess": "false",
-        },
-    }
-    assert hdd_class == {
-        **ssd_class,
-        "name": "piraeus-hdd-local",
-        "parameters": {**ssd_class["parameters"], "linstor.csi.linbit.com/storagePool": "hdd"},
-    }
-    # Replicated copies and remote attachments both stay inside the OVH site: never over the
-    # home/OVH link.
-    assert replicated_ssd_class["name"] == "piraeus-ssd-2-autodiskful"
-    replicated_parameters = replicated_ssd_class["parameters"]
-    assert replicated_parameters["linstor.csi.linbit.com/placementCount"] == "2"
-    assert replicated_parameters["linstor.csi.linbit.com/replicasOnSame"] == "topology.kubernetes.io/zone=hil-ovh"
-    assert yaml.safe_load(replicated_parameters["linstor.csi.linbit.com/allowRemoteVolumeAccess"]) == [
-        {"fromSame": ["topology.kubernetes.io/zone"]}
+        if doc.get("apiVersion") == "pkg.crossplane.io/v1"
+        and doc["kind"] == "Provider"
+        and doc["spec"]["package"].startswith("git.allegedly.works/")
     ]
+    assert private
+    credential = {"name": mirror["target"].get("name", source_name)}
+    for provider in private:
+        assert credential in provider["spec"].get("packagePullSecrets", []), provider["metadata"]["name"]
 
-    operator_flux = next(
-        doc
+
+def test_gitops_roots_have_distinct_opentofu_state(documents: list[dict[str, Any]]) -> None:
+    """Two reconcilers of the same PostgreSQL state can undo each other's applies."""
+    configs = {
+        doc["metadata"]["name"]: doc["spec"]
         for doc in documents
-        if doc.get("kind") == "Kustomization" and doc.get("metadata", {}).get("name") == "piraeus-operator"
-    )
-    cluster_flux = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization" and doc.get("metadata", {}).get("name") == "piraeus-cluster"
-    )
-    assert operator_flux["spec"]["prune"] is False
-    assert operator_flux["spec"]["deletionPolicy"] == "Orphan"
-    assert cluster_flux["spec"]["prune"] is False
-    assert cluster_flux["spec"]["deletionPolicy"] == "Orphan"
-    assert cluster_flux["spec"]["dependsOn"] == [
-        {"name": "piraeus-operator", "namespace": "ducktape-flux"},
-        {"name": "cert-manager", "namespace": "ducktape-flux"},
-        {"name": "monitoring-crds", "namespace": "ducktape-flux"},
-    ]
-
-
-def test_crossplane_core_waits_for_its_controller_and_retains_its_inventory(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    release = next(
-        doc for doc in documents if doc.get("kind") == "HelmRelease" and doc["metadata"].get("name") == "crossplane"
-    )
-    kustomization = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization" and doc.get("metadata", {}).get("name") == "crossplane"
-    )
-
-    assert release["metadata"]["namespace"] == "crossplane-system"
-    assert kustomization["spec"]["dependsOn"] == [{"name": "kyverno", "namespace": "ducktape-flux"}]
-    assert kustomization["spec"]["wait"] is True
-    assert kustomization["spec"]["prune"] is False
-
-
-def test_litellm_provider_waits_for_crossplane_health_before_exposing_its_resources(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    provider = next(
-        doc for doc in documents if doc.get("kind") == "Provider" and doc["metadata"].get("name") == "provider-litellm"
-    )
-    pull_secret = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "ExternalSecret"
-        and doc["metadata"].get("name") == "forgejo-images-creds"
-        and doc["metadata"].get("namespace") == "crossplane-system"
-    )
-    kustomization = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization" and doc.get("metadata", {}).get("name") == "crossplane-provider-litellm"
-    )
-
-    assert provider["apiVersion"] == "pkg.crossplane.io/v1"
-    assert provider["spec"]["revisionActivationPolicy"] == "Automatic"
-    assert provider["spec"]["package"].startswith("git.allegedly.works/ducktape-ci/provider-litellm:")
-    assert provider["spec"]["packagePullSecrets"] == [{"name": "forgejo-images-creds"}]
-    assert pull_secret["apiVersion"] == "external-secrets.io/v1"
-    assert pull_secret["spec"]["secretStoreRef"] == {
-        "kind": "ClusterSecretStore",
-        "name": "kubernetes-crossplane-forgejo-images-creds-secret-store",
+        if doc.get("apiVersion") == "opentofu.upbound.io/v1beta1" and doc["kind"] == "ProviderConfig"
     }
-    assert pull_secret["spec"]["target"]["template"]["type"] == "kubernetes.io/dockerconfigjson"
-    store = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "ClusterSecretStore"
-        and doc["metadata"].get("name") == "kubernetes-crossplane-forgejo-images-creds-secret-store"
-    )
-    assert store["spec"]["conditions"] == [{"namespaces": ["crossplane-system"]}]
-    assert store["spec"]["provider"]["kubernetes"]["remoteNamespace"] == "forgejo-images"
-    assert store["spec"]["provider"]["kubernetes"]["auth"]["serviceAccount"] == {
-        "name": "crossplane-forgejo-images-creds-reader"
-    }
-    reader_role = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "Role" and doc["metadata"].get("name") == "crossplane-forgejo-images-creds-reader"
-    )
-    assert reader_role["metadata"]["namespace"] == "forgejo-images"
-    assert reader_role["rules"] == [
-        {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["forgejo-images-creds"], "verbs": ["get"]}
-    ]
-    reader_binding = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "RoleBinding" and doc["metadata"].get("name") == "crossplane-forgejo-images-creds-reader"
-    )
-    assert reader_binding["subjects"] == [
-        {
-            "apiGroup": "",
-            "kind": "ServiceAccount",
-            "name": "crossplane-forgejo-images-creds-reader",
-            "namespace": "crossplane-system",
-        }
-    ]
-    assert kustomization["spec"]["dependsOn"] == [
-        {"name": "crossplane", "namespace": "ducktape-flux"},
-        {"name": "external-secrets-operator", "namespace": "ducktape-flux"},
-        {"name": "forgejo-images", "namespace": "ducktape-flux"},
-    ]
-    assert kustomization["spec"]["wait"] is True
-    assert kustomization["spec"]["prune"] is False
-    assert kustomization["spec"]["healthCheckExprs"] == [
-        {
-            "apiVersion": "external-secrets.io/v1",
-            "kind": "ExternalSecret",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')",
-        },
-        {
-            "apiVersion": "pkg.crossplane.io/v1",
-            "kind": "Provider",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')",
-        },
-    ]
+    owners: dict[tuple[str, str, str], str] = {}
+    for doc in documents:
+        spec = doc.get("spec", {})
+        if doc.get("apiVersion") == "opentofu.upbound.io/v1beta1" and doc["kind"] == "Workspace":
+            if not {"Create", "Update", "Delete", "*"}.intersection(spec.get("managementPolicies", ["*"])):
+                continue
+            config = configs[spec["providerConfigRef"]["name"]]
+            backend = pygohcl.loads(config["backendFile"])
+            workspace = doc["metadata"]["annotations"]["crossplane.io/external-name"]
+        elif doc.get("apiVersion") == "infra.contrib.fluxcd.io/v1alpha2" and doc["kind"] == "Terraform":
+            if spec.get("planOnly"):
+                continue
+            backend = pygohcl.loads(spec["backendConfig"]["customConfiguration"])["backend"]["pg"]
+            workspace = spec.get("workspace", "default")
+        else:
+            continue
+        state = (backend["conn_str"], backend["schema_name"], workspace)
+        owner = f"{doc['kind']}/{doc['metadata']['name']}"
+        assert state not in owners, f"{owner} and {owners[state]} both manage {state[1]}/{workspace}"
+        owners[state] = owner
 
 
-def test_opentofu_workspace_takes_over_forgejo_root_after_tofu_and_preserves_state(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    provider = next(
-        doc for doc in documents if doc.get("kind") == "Provider" and doc["metadata"].get("name") == "provider-opentofu"
-    )
-    provider_kustomization = next(
-        doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization" and doc.get("metadata", {}).get("name") == "crossplane-provider-opentofu"
-    )
-    provider_config = next(
-        doc
-        for doc in documents
-        if doc.get("apiVersion") == "opentofu.upbound.io/v1beta1"
-        and doc.get("kind") == "ProviderConfig"
-        and doc.get("metadata", {}).get("name") == "crossplane-forgejo-agentydragon"
-    )
-    workspace = next(
-        doc
-        for doc in documents
-        if doc.get("apiVersion") == "opentofu.upbound.io/v1beta1"
-        and doc.get("kind") == "Workspace"
-        and doc.get("metadata", {}).get("name") == "forgejo-agentydragon"
-    )
-    resources_kustomization = next(
-        doc
-        for doc in documents
-        if doc.get("kind", "").lower() == "kustomization"
-        and doc.get("metadata", {}).get("name") == "crossplane-forgejo-agentydragon"
-    )
-    assert provider["spec"]["package"] == "xpkg.upbound.io/upbound/provider-opentofu:v1.1.10"
-    assert provider_kustomization["spec"]["dependsOn"] == [{"name": "crossplane", "namespace": "ducktape-flux"}]
-    assert provider_kustomization["spec"]["wait"] is True
-    assert provider_kustomization["spec"]["prune"] is False
-    assert provider_kustomization["spec"]["healthCheckExprs"] == [
-        {
-            "apiVersion": "pkg.crossplane.io/v1",
-            "kind": "Provider",
-            "current": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')",
-            "failed": "has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')",
-        }
-    ]
-    assert provider_config["spec"]["configuration"] == 'terraform {\n  backend "pg" {}\n}\n'
-    assert 'schema_name = "forgejo_agentydragon"' in provider_config["spec"]["backendFile"]
-    assert "PGPASSWORD" not in provider_config["spec"]["backendFile"]
-    assert workspace["metadata"]["annotations"]["crossplane.io/external-name"] == "default"
-    assert workspace["spec"]["providerConfigRef"] == {"name": "crossplane-forgejo-agentydragon"}
-    assert workspace["spec"]["managementPolicies"] == ["Observe", "Create", "Update"]
-    assert "Delete" not in workspace["spec"]["managementPolicies"]
-    assert workspace["spec"]["deletionPolicy"] == "Orphan"
-    assert workspace["spec"]["forProvider"]["source"] == "Inline"
-    assert "remotePullPolicy" not in workspace["spec"]["forProvider"]
-    root = get_required_path(own_repo_rlocation("tf/gitops/forgejo-agentydragon"))
-    assert workspace["spec"]["forProvider"]["module"] == "\n".join(
-        source.read_text() for source in sorted(root.glob("*.tf"))
-    )
-    assert workspace["spec"]["forProvider"]["planArgs"] == ["-lock-timeout=5m"]
-    assert workspace["spec"]["forProvider"]["env"] == [
-        {
-            "name": "PGPASSWORD",
-            "secretKeyRef": {"name": "tofu-state-db-credentials", "namespace": "flux-system", "key": "password"},
-        }
-    ]
-    assert resources_kustomization["spec"]["dependsOn"] == [
-        {"name": "crossplane-provider-opentofu", "namespace": "ducktape-flux"},
-        {"name": "tofu-state-db", "namespace": "ducktape-flux"},
-    ]
-    assert resources_kustomization["spec"]["wait"] is True
-    assert resources_kustomization["spec"]["prune"] is True
-    assert not any(
-        doc.get("apiVersion") == "infra.contrib.fluxcd.io/v1alpha2"
-        and doc.get("kind") == "Terraform"
-        and doc.get("metadata", {}).get("name") == "forgejo-agentydragon"
-        for doc in documents
-    )
-
-
-def test_litellm_crossplane_keys_retain_publication_after_handoff(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    kustomizations = {
-        doc["metadata"]["name"]: doc
-        for doc in documents
-        if doc.get("kind") == "Kustomization"
-        and doc.get("metadata", {}).get("name")
-        in {"litellm-keys-tf", "litellm-crossplane-keys", "litellm-buildbuddy-sync"}
-    }
-
-    assert kustomizations["litellm-keys-tf"]["spec"]["dependsOn"] == [
-        {"name": "tofu-controller", "namespace": "ducktape-flux"},
-        {"name": "litellm", "namespace": "ducktape-flux"},
-    ]
-    assert kustomizations["litellm-crossplane-keys"]["spec"]["dependsOn"] == [
-        {"name": "crossplane-provider-litellm", "namespace": "ducktape-flux"},
-        {"name": "litellm", "namespace": "ducktape-flux"},
-    ]
-    assert kustomizations["litellm-crossplane-keys"]["spec"]["wait"] is True
-    assert kustomizations["litellm-buildbuddy-sync"]["spec"]["dependsOn"] == [
-        {"name": "tofu-controller", "namespace": "ducktape-flux"},
-        {"name": "litellm-crossplane-keys", "namespace": "ducktape-flux"},
-    ]
-
+def test_litellm_crossplane_keys_are_published_once_each(documents: list[dict[str, Any]]) -> None:
     keys = {
         doc["spec"]["forProvider"]["keyAlias"]: doc
         for doc in documents
         if doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Key"
     }
-    assert set(keys) == {
-        "cheap-experiments",
-        "buildbuddy-live-tests",
-        "agentplane-staging",
-        "codex-pod",
-        "public-coder-agent",
-        "codex-pod-messages",
-        "agent-workspaces-codex",
-        "claude-subscription-clients",
-        "codex-clients",
-        "gemini-clients",
-        "antigravity-clients",
-    }
-    assert not any(
-        doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Organization"
-        for doc in documents
+    assert keys
+    assert len(keys) == sum(
+        doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Key" for doc in documents
     )
-    for alias in ("claude-subscription-clients", "codex-clients", "gemini-clients", "antigravity-clients"):
-        assert keys[alias]["spec"]["forProvider"]["keyWoSecretRef"] == {
-            "name": f"litellm-client-key-{alias}",
-            "key": "api-key",
-        }
-
-    assert all("organizationIdRef" not in key["spec"]["forProvider"] for key in keys.values())
-
     published_key_secrets = [
         doc
         for doc in documents
@@ -532,6 +397,18 @@ def test_litellm_crossplane_keys_retain_publication_after_handoff(
         )
     ]
     assert published_key_secrets
+    published_connections = [
+        data["remoteRef"]["key"]
+        for doc in published_key_secrets
+        for data in doc["spec"]["data"]
+        if data["remoteRef"]["key"].startswith("litellm-crossplane-key-")
+    ]
+    assert len(published_connections) == len(set(published_connections))
+    assert set(published_connections) == {
+        key["spec"]["writeConnectionSecretToRef"]["name"]
+        for key in keys.values()
+        if "writeConnectionSecretToRef" in key["spec"]
+    }
     assert all(
         data["remoteRef"]["property"] == "attribute.key"
         for doc in published_key_secrets
@@ -539,333 +416,34 @@ def test_litellm_crossplane_keys_retain_publication_after_handoff(
         if data["remoteRef"]["key"].startswith("litellm-crossplane-key-")
     )
 
-    teams = {
-        doc["metadata"]["name"]: doc
-        for doc in documents
-        if doc.get("apiVersion") == "litellm.m.crossplane.io/v1alpha1" and doc.get("kind") == "Team"
-    }
-    assert "routerSettings" not in teams["team-antigravity-clients"]["spec"]["forProvider"]
-    assert teams["team-codex-clients"]["spec"]["forProvider"]["routerSettings"]["fallbacks"]
-    assert teams["team-gemini-clients"]["spec"]["forProvider"]["routerSettings"]["fallbacks"]
 
-
-def test_litellm_buildbuddy_terraform_runners_receive_api_key_inputs(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    terraform_resources = {
-        doc["metadata"]["name"]: doc
-        for doc in documents
-        if doc.get("kind") == "Terraform"
-        and doc.get("metadata", {}).get("name") in {"litellm-keys", "litellm-buildbuddy-sync"}
-    }
-    assert set(terraform_resources) == {"litellm-buildbuddy-sync"}
-
-    expected_env = {
-        "name": "BUILDBUDDY_API_KEY",
-        "valueFrom": {"secretKeyRef": {"name": "buildbuddy-org-admin-api-key", "key": "api-key"}},
-    }
-    expected_var = {
-        "name": "buildbuddy_api_key",
-        "valueFrom": {"secretKeyRef": {"name": "buildbuddy-org-admin-api-key", "key": "api-key"}},
-    }
-    for resource in terraform_resources.values():
-        env = resource["spec"]["runnerPodTemplate"]["spec"]["env"]
-        assert expected_env in env
-        assert expected_var in resource["spec"]["vars"]
-        assert not any(variable["name"].startswith("TF_VAR_") for variable in env)
-
-
-def test_piraeus_controller_network_policy_only_admits_api_tls(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    policy = next(
-        document
-        for document in _generated_documents(generated, parsed_yaml_documents)
-        if document.get("kind") == "NetworkPolicy" and document["metadata"].get("name") == "linstor-controller-api"
-    )
-
-    assert policy["metadata"]["namespace"] == "piraeus-datastore"
-    assert policy["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/component": "linstor-controller"}
-    assert policy["spec"]["policyTypes"] == ["Ingress"]
-    assert policy["spec"]["ingress"] == [{"ports": [{"port": 3371, "protocol": "TCP"}]}]
-
-
-def test_ducktape_artifact_copy_sources_are_in_sparse_checkout(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    documents = [
-        document
-        for path in generated.rglob("*.yaml")
-        for document in parsed_yaml_documents[path]
-        if isinstance(document, dict)
+def test_namespace_readers_can_reconcile_before_the_application(manifests_by_path: ManifestsByPath) -> None:
+    # Diagnostics must come up even when the application in the target namespace is unhealthy.
+    graph = manifests_by_path[Path(HAND_WRITTEN_ROOT, "flux/kustomizations.k8s.yaml")]
+    roles = find_resource(graph, "Kustomization", "claude-rbac")["metadata"]
+    root = Path(GENERATED_ROOT, "agents/namespace-rbac")
+    readers = [
+        doc["spec"]
+        for doc in graph
+        if doc["kind"] == "Kustomization" and Path(doc["spec"].get("path", "")).parent == root
     ]
-    source = next(
-        document
-        for document in documents
-        if document["kind"] == "GitRepository"
-        and document["metadata"].get("name") == "ducktape"
-        and document["metadata"].get("namespace") == "ducktape-flux"
-    )
-    sparse_roots = tuple(path.strip("/") for path in source["spec"].get("sparseCheckout", []))
-    generator = next(
-        document
-        for document in documents
-        if document["kind"] == "ArtifactGenerator"
-        and document["metadata"].get("name") == "ducktape-artifacts"
-        and document["metadata"].get("namespace") == "ducktape-flux"
-    )
-    repo_aliases = {
-        artifact_source["alias"]
-        for artifact_source in generator["spec"]["sources"]
-        if artifact_source["kind"] == "GitRepository"
-        and artifact_source["name"] == "ducktape"
-        and artifact_source.get("namespace", "ducktape-flux") == "ducktape-flux"
-    }
-    assert repo_aliases, "ducktape-artifacts must read the ducktape GitRepository"
-
-    missing: list[str] = []
-    for artifact in generator["spec"]["artifacts"]:
-        for copy in artifact["copy"]:
-            alias, separator, pattern = copy["from"].removeprefix("@").partition("/")
-            if alias not in repo_aliases or not separator:
-                continue
-            literal_parts = []
-            for part in pattern.split("/"):
-                if any(character in part for character in "*?[{"):
-                    break
-                literal_parts.append(part)
-            required_root = "/".join(literal_parts)
-            if not any(required_root == root or required_root.startswith(f"{root}/") for root in sparse_roots):
-                missing.append(f"{artifact['name']}: {copy['from']}")
-
-    assert not missing, (
-        "ducktape ArtifactGenerator copy sources must be covered by the ducktape GitRepository sparseCheckout:\n"
-        + "\n".join(missing)
-    )
+    assert {Path(spec["path"]) for spec in readers} == {root / namespace for namespace in NAMESPACE_DIAGNOSTICS}
+    for spec in readers:
+        assert spec["dependsOn"] == [{"name": roles["name"], "namespace": roles["namespace"]}], spec["path"]
 
 
-def test_no_image_automation_markers(generated: Path) -> None:
-    # cdk8s can't emit YAML comments, so this should be unreachable -- but if it ever did,
-    # Flux's image-automation bot would silently fight the generator for ownership of the
-    # file (cluster/docs/cdk8s.md).
-    marked = sorted(relative for relative in _files(generated) if "$imagepolicy" in (generated / relative).read_text())
-    assert not marked, "Generated files must not carry a Flux image-automation marker:\n" + "\n".join(marked)
-
-
-def test_flux_kustomizations_under_parked_path_are_annotated(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    flux_chart = generated / HAND_WRITTEN_ROOT / "flux/kustomizations.k8s.yaml"
-    missing = sorted(
-        doc["metadata"]["name"]
-        for doc in parsed_yaml_documents[flux_chart]
-        if isinstance(doc, dict)
-        and doc.get("kind") == "Kustomization"
-        and Path(doc["spec"]["path"].removeprefix("./")).is_relative_to(PARKED_ROOT)
-        and doc["metadata"].get("annotations", {}).get("ducktape.org/parked") != "true"
-    )
-    assert not missing, f"Kustomizations under {PARKED_ROOT}/ lack the parked annotation: {missing}"
-
-
-def test_goldilocks_explicit_decision(generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]) -> None:
+def test_goldilocks_explicit_decision(active_manifests_by_path: ManifestsByPath) -> None:
     update_mode = "goldilocks.fairwinds.com/vpa-update-mode"
     enabled = "goldilocks.fairwinds.com/enabled"
     missing = sorted(
-        f"{path.relative_to(generated)}: Namespace '{doc['metadata']['name']}'"
-        for path, documents in parsed_yaml_documents.items()
-        if path.is_relative_to(generated / GENERATED_ROOT)
-        or (path.is_relative_to(generated / HAND_WRITTEN_ROOT) and path.name.endswith(".k8s.yaml"))
-        for doc in documents
-        if isinstance(doc, dict)
-        and doc.get("kind") == "Namespace"
+        f"{path}: Namespace '{doc['metadata']['name']}'"
+        for path, docs in active_manifests_by_path.items()
+        for doc in docs
+        if doc.get("kind") == "Namespace"
         and update_mode not in (labels := (doc["metadata"].get("labels") or {}))
         and labels.get(enabled) != "false"
     )
     assert not missing, "Generated Namespaces must label their Goldilocks decision:\n" + "\n".join(missing)
-
-
-def test_policy_bindings_resolve_sets(generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]) -> None:
-    documents = _generated_documents(generated, parsed_yaml_documents)
-    policy_sets = {
-        (doc["metadata"].get("namespace", ""), doc["metadata"]["name"])
-        for doc in documents
-        if doc.get("kind") == "PolicySet"
-    }
-    missing = [
-        f"PolicyBinding '{namespace}/{doc['metadata']['name']}' names PolicySet '{policy_set}', which is not rendered in {namespace}"
-        for doc in documents
-        if doc.get("kind") == "PolicyBinding"
-        for namespace in [doc["metadata"].get("namespace", "")]
-        for policy_set in doc["spec"].get("policySets", [])
-        if (namespace, policy_set) not in policy_sets
-    ]
-    assert not missing, "\n".join(missing)
-
-
-def test_cluster_diagnostics_kustomizations_are_read_only(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    role = next(
-        doc
-        for doc in _generated_documents(generated, parsed_yaml_documents)
-        if doc.get("kind") == "ClusterRole" and doc["metadata"]["name"] == "cluster-diagnostics-reader"
-    )
-    assert "aggregationRule" not in role
-
-    def grants(group: str, resource: str, verb: str) -> bool:
-        return any(
-            not rule.get("resourceNames")
-            and (group in rule.get("apiGroups", []) or "*" in rule.get("apiGroups", []))
-            and (resource in rule.get("resources", []) or "*" in rule.get("resources", []))
-            and (verb in rule.get("verbs", []) or "*" in rule.get("verbs", []))
-            for rule in role["rules"]
-        )
-
-    reads = ("get", "list", "watch")
-    writes = ("create", "update", "patch", "delete", "deletecollection")
-    assert all(grants("kustomize.toolkit.fluxcd.io", "kustomizations", verb) for verb in reads)
-    assert not any(grants("kustomize.toolkit.fluxcd.io", "kustomizations", verb) for verb in writes)
-
-
-def test_haku_spike_is_retired_and_backup_recovery_survives(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    active = [
-        doc
-        for path in generated.rglob("*.k8s.yaml")
-        if "parked" not in path.parts
-        for doc in parsed_yaml_documents[path]
-        if doc
-    ]
-    spike = "haku-openclaw-spike"
-    assert not any(doc["metadata"].get("namespace") == spike for doc in active)
-    assert not any(doc["kind"] == "Namespace" and doc["metadata"]["name"] == spike for doc in active)
-    assert not any(doc["metadata"]["name"] == f"{spike}-proxy" for doc in active)
-    owners = {doc["metadata"]["name"]: doc for doc in active if doc["kind"] == "Kustomization"}
-    assert f"{spike}-backup" not in owners
-    assert f"{spike}-app" not in owners
-    assert not (generated / "cluster/generated/retired/haku-openclaw-spike").exists()
-    tenant_grant = next(
-        doc
-        for doc in active
-        if doc["kind"] == "ResourceReferenceGrant"
-        and doc["metadata"].get("namespace") == "seaweedfs"
-        and doc["metadata"]["name"] == "tenants"
-    )
-    for source in tenant_grant["spec"]["from"]:
-        for expression in source["namespaceSelector"]["matchExpressions"]:
-            assert spike not in expression.get("values", [])
-    # Keep Haku sandbox/CI's shared proxy and the public coder's namespace and access Roles alive.
-    assert {"haku-egress-proxy", "haku-namespace", "public-coder-agent-access"} <= owners.keys()
-    deployments = {
-        (doc["metadata"].get("namespace"), doc["metadata"]["name"]) for doc in active if doc["kind"] == "Deployment"
-    }
-    assert ("haku-egress-proxy", "haku-egress-proxy") in deployments
-    assert any(doc["kind"] == "Namespace" and doc["metadata"]["name"] == "public-coder-agent" for doc in active)
-    # Only the retained backup recovery package remains reproducible outside the live roots.
-    archived = generated / "cluster/parked/haku-openclaw-spike"
-    assert not (archived / "app").exists()
-    assert not (archived / "app-image-pins").exists()
-    backup = parsed_yaml_documents[archived / "backup/backup.k8s.yaml"]
-    bucket = next(doc for doc in backup if doc["kind"] == "Bucket")
-    assert bucket["spec"]["reclaimPolicy"] == "Retain"
-    credentials = next(doc for doc in backup if doc["kind"] == "S3Credentials")
-    assert credentials["spec"]["reclaimPolicy"] == "Retain"
-    assert (archived / "backup/repository.sops.yaml").is_file()
-    assert (archived / "backup/README.md").is_file()
-
-
-def test_retired_mitmproxy_stays_unwired(generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]) -> None:
-    active = [
-        doc
-        for path in generated.rglob("*.k8s.yaml")
-        if "parked" not in path.parts
-        for doc in parsed_yaml_documents[path]
-        if isinstance(doc, dict)
-    ]
-    retired_namespaces = {"agents-mitmproxy"}
-    assert not any(doc["metadata"].get("namespace") in retired_namespaces for doc in active)
-    assert not any(doc["kind"] == "Namespace" and doc["metadata"]["name"] in retired_namespaces for doc in active)
-    owners = {doc["metadata"]["name"]: doc for doc in active if doc["kind"] == "Kustomization"}
-    assert "agents-mitmproxy" not in owners
-    for directory in retired_namespaces:
-        assert not (generated / "cluster/generated/retired" / directory).exists()
-    # Claude's shared roles, identities and credentials survive; ad-hoc compute does not.
-    claude = [doc for doc in active if doc["metadata"].get("namespace") == "claude-sandbox"]
-    quota = next(doc for doc in claude if doc["kind"] == "ResourceQuota")
-    assert str(quota["spec"]["hard"]["pods"]) == "0"
-    fence = next(
-        doc for doc in claude if doc["kind"] == "NetworkPolicy" and doc["metadata"]["name"] == "parked-compute-egress"
-    )
-    assert fence["spec"] == {"podSelector": {}, "policyTypes": ["Egress"], "egress": []}
-    assert {"buildbuddy-api-key", "claude-forgejo-credentials"} <= {
-        doc["metadata"]["name"] for doc in claude if doc["kind"] == "ExternalSecret"
-    }
-    assert not any(doc["kind"] == "ClusterPolicy" and doc["metadata"]["name"] == "inject-mitmproxy" for doc in active)
-    assert any(
-        doc["kind"] == "ClusterPolicy" and doc["metadata"]["name"] == "inject-haku-egress-proxy" for doc in active
-    )
-    assert {
-        "agent-sandbox-controller",
-        "haku-egress-proxy",
-        "public-coder-agent-access",
-        "claude-sandbox-secrets",
-    } <= owners.keys()
-
-
-def test_openclaw_cutover_waits_for_agentplane_credentials(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    owners = {
-        doc["metadata"]["name"]: doc
-        for path in generated.rglob("*.k8s.yaml")
-        for doc in parsed_yaml_documents[path]
-        if isinstance(doc, dict) and doc["kind"] == "Kustomization"
-    }
-    app = owners["public-coder-agent-app"]["spec"]
-    assert "agentplane-staging" in {dependency["name"] for dependency in app["dependsOn"]}
-    assert app["deletionPolicy"] == "Orphan"
-    checks = owners["agentplane-staging"]["spec"]["healthChecks"]
-    assert {c["name"] for c in checks if c["kind"] == "ExternalSecret"} >= {
-        "public-coder-clickhouse",
-        "public-coder-matrix",
-        "brave-search",
-    }
-
-
-def test_public_coder_pause_retains_state_after_devbox_retirement(
-    generated: Path, parsed_yaml_documents: dict[Path, tuple[Any, ...]]
-) -> None:
-    roots = (generated / "cluster/parked/public-coder-agent", generated / "cluster/generated/agents/public-coder-agent")
-    objects = [
-        doc
-        for path, docs in parsed_yaml_documents.items()
-        if path.name.endswith(".k8s.yaml") and any(path.is_relative_to(root) for root in roots)
-        for doc in docs
-        if isinstance(doc, dict)
-    ]
-    deployments = [doc for doc in objects if doc["kind"] == "Deployment"]
-    assert {doc["metadata"]["name"] for doc in deployments} == {"public-coder-agent"}
-    assert all(doc["spec"]["replicas"] == 0 for doc in deployments)
-    assert {doc["metadata"]["name"] for doc in objects if doc["kind"] == "PersistentVolumeClaim"} == {
-        "public-coder-agent-state-v2",
-        "public-coder-agent-diagnostics",
-        "public-coder-agent-sshpiper-recordings",
-    }
-    assert any(doc["kind"] == "Namespace" and doc["metadata"]["name"] == "public-coder-agent" for doc in objects)
-    # VolSync owns its cache PVC; keep the backup source rather than deleting its owner.
-    assert any(doc["kind"] == "ReplicationSource" for doc in objects)
-    owners = {
-        doc["metadata"]["name"]: doc["spec"]
-        for docs in parsed_yaml_documents.values()
-        for doc in docs
-        if isinstance(doc, dict) and doc.get("kind") == "Kustomization" and "spec" in doc
-    }
-    for name in ("public-coder-agent-access", "public-coder-agent-app", "public-coder-agent-backup"):
-        assert owners[name]["deletionPolicy"] == "Orphan"
-    assert owners["public-coder-agent-app"].get("suspend", False) is True
-    assert owners["public-coder-agent-backup"]["suspend"] is True
 
 
 if __name__ == "__main__":

@@ -1,0 +1,292 @@
+package historyexport
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"testing"
+	"time"
+
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/client-go/util/workqueue"
+)
+
+type acknowledgementOutbox struct {
+	cursor      uint64
+	acknowledge func(string, string, uint64) error
+}
+
+func (o acknowledgementOutbox) AcknowledgeHTTPBodies(_ context.Context, sessionID, target string, through uint64) error {
+	return o.acknowledge(sessionID, target, through)
+}
+
+func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
+	return Snapshot{Description: &sampleradminpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
+}
+
+func (o acknowledgementOutbox) CurrentCursor(context.Context, string) (uint64, error) {
+	return o.cursor, nil
+}
+
+func (acknowledgementOutbox) Events(context.Context, string, uint64, int) ([]*eventlogpb.EventEntry, error) {
+	return nil, errors.New("unexpected event read")
+}
+
+func (acknowledgementOutbox) Checkpoint(context.Context, string, string) (*uint64, error) {
+	return nil, errors.New("unexpected checkpoint read")
+}
+
+func (acknowledgementOutbox) CommitCheckpoint(context.Context, string, string, uint64) error {
+	return errors.New("unexpected checkpoint write")
+}
+
+func (acknowledgementOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+	return nil, errors.New("unexpected pending-session read")
+}
+
+// Force the ordering where History rejects the caller before the first Send.
+type rejectedAnnouncementConn struct{ grpc.ClientConnInterface }
+
+func (rejectedAnnouncementConn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+	return rejectedAnnouncementStream{}, nil
+}
+
+type rejectedAnnouncementStream struct{ grpc.ClientStream }
+
+func (rejectedAnnouncementStream) SendMsg(any) error { return io.EOF }
+func (rejectedAnnouncementStream) RecvMsg(any) error {
+	return status.Error(codes.PermissionDenied, "retired Identity")
+}
+
+func TestAnnouncementReadsRejectionAfterSendEOF(t *testing.T) {
+	journal := handoffProbeJournal{acknowledgementOutbox{cursor: 1}}
+	snapshot, err := journal.ExportSnapshot(t.Context(), "8757a27d-7c27-4375-9d16-6cfbf5459c8b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("announcement error = %v, want PermissionDenied", err)
+	}
+}
+
+func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
+	const journalCursor = 4
+	outbox := acknowledgementOutbox{cursor: journalCursor + 1}
+	for _, test := range []struct {
+		name    string
+		ack     *ingresspb.Acknowledgement
+		invalid bool
+	}{
+		{"unchanged", &ingresspb.Acknowledgement{Cursor: journalCursor}, false},
+		{"newer source commit", &ingresspb.Acknowledgement{Cursor: journalCursor + 1}, false},
+		{"backwards", &ingresspb.Acknowledgement{Cursor: journalCursor - 1}, true},
+		{"beyond journal", &ingresspb.Acknowledgement{Cursor: journalCursor + 2}, true},
+		{"sealed", &ingresspb.Acknowledgement{Cursor: journalCursor, Sealed: true}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkExportAcknowledgement(t.Context(), outbox, "session", "target", test.ack, journalCursor, journalCursor)
+			if (err != nil) != test.invalid {
+				t.Fatalf("ack=%v err=%v invalid=%v", test.ack, err, test.invalid)
+			}
+		})
+	}
+}
+
+func TestOnlyValidatedHandoffReleasesHTTPBodies(t *testing.T) {
+	var released []uint64
+	outbox := acknowledgementOutbox{cursor: 8, acknowledge: func(sessionID, target string, through uint64) error {
+		if sessionID != "session" || target != "target" {
+			t.Fatalf("wrong handoff destination %s/%s", sessionID, target)
+		}
+		released = append(released, through)
+		return nil
+	}}
+	for _, ack := range []*ingresspb.Acknowledgement{
+		{Cursor: 6}, // A legacy receiver only acknowledges journal delivery.
+		{Cursor: 6, HttpBodyHandoff: true, Sealed: true},
+		{Cursor: 9, HttpBodyHandoff: true},
+		{Cursor: 4, HttpBodyHandoff: true},
+		{Cursor: 6, HttpBodyHandoff: true},
+		{Cursor: 8, HttpBodyHandoff: true}, // A concurrent export went beyond our snapshot.
+	} {
+		_ = checkExportAcknowledgement(t.Context(), outbox, "session", "target", ack, 5, 6)
+	}
+	if !slices.Equal(released, []uint64{6, 8}) {
+		t.Fatalf("released prefixes %v", released)
+	}
+}
+
+// recordingDelayingQueue stands in for the queue's clock: it records each
+// requested retry delay and makes the item ready at once.
+type recordingDelayingQueue struct {
+	workqueue.TypedDelayingInterface[string]
+	delays []time.Duration
+}
+
+func (q *recordingDelayingQueue) AddAfter(item string, delay time.Duration) {
+	q.delays = append(q.delays, delay)
+	q.Add(item)
+}
+
+type exportOutcome struct {
+	caughtUp bool
+	err      error
+}
+
+func TestExportQueueBacksOffFailuresAndResetsAfterProgress(t *testing.T) {
+	delaying := &recordingDelayingQueue{TypedDelayingInterface: workqueue.NewTypedDelayingQueue[string]()}
+	unavailable := errors.New("History unavailable")
+	outcomes := []exportOutcome{{err: unavailable}, {err: unavailable}, {caughtUp: false}, {err: unavailable}, {caughtUp: true}}
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{DelayingQueue: delaying}, func(context.Context, string) (bool, error) {
+		outcome := outcomes[0]
+		outcomes = outcomes[1:]
+		return outcome.caughtUp, outcome.err
+	})
+	defer queue.queue.ShutDown()
+	queue.queue.Add("backoff-session")
+	for range 5 {
+		if !queue.processNext(t.Context()) {
+			t.Fatal("export queue shut down")
+		}
+	}
+	// Failures double the delay; an exhausted quantum is progress, so the next failure starts over.
+	if expected := []time.Duration{exportRetryBase, 2 * exportRetryBase, exportRetryBase}; !slices.Equal(delaying.delays, expected) {
+		t.Fatalf("retry delays=%v expected=%v", delaying.delays, expected)
+	}
+	if queue.queue.Len() != 0 || queue.queue.NumRequeues("backoff-session") != 0 {
+		t.Fatalf("caught-up Session left queued=%d requeues=%d", queue.queue.Len(), queue.queue.NumRequeues("backoff-session"))
+	}
+}
+
+// flakyScanOutbox fails the first pending-Session scans, then lists one Session and ends the run.
+type flakyScanOutbox struct {
+	acknowledgementOutbox
+	failures int
+	scans    int
+	cancel   context.CancelFunc
+}
+
+func (o *flakyScanOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+	o.scans++
+	if o.scans <= o.failures {
+		return nil, errors.New("database failover")
+	}
+	o.cancel()
+	return []string{"pending-session"}, nil
+}
+
+type periodicScanOutbox struct {
+	acknowledgementOutbox
+	scans chan struct{}
+}
+
+func (o periodicScanOutbox) PendingSessionIDs(context.Context, string, string, int) ([]string, error) {
+	o.scans <- struct{}{}
+	return []string{"pending-session"}, nil
+}
+
+func TestPendingScanSurvivesTransientErrors(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	outbox := &flakyScanOutbox{failures: 2, cancel: cancel}
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (bool, error) {
+		return true, nil
+	})
+	defer queue.queue.ShutDown()
+	queue.scanBackoff = workqueue.NewTypedItemExponentialFailureRateLimiter[string](time.Millisecond, time.Millisecond)
+	if err := queue.scanPending(ctx, outbox, "history", make(chan struct{}), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
+	}
+	if outbox.scans != 3 || queue.queue.Len() != 1 {
+		t.Fatalf("scans=%d queued=%d, expected 3 scans and the pending Session queued", outbox.scans, queue.queue.Len())
+	}
+}
+
+func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	outbox := periodicScanOutbox{scans: make(chan struct{}, 2)}
+	ticks := make(chan time.Time, 1)
+	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(context.Context, string) (bool, error) {
+		return true, nil
+	})
+	defer queue.queue.ShutDown()
+	done := make(chan error, 1)
+	go func() { done <- queue.scanPending(ctx, outbox, "history", make(chan struct{}), ticks) }()
+
+	for scan := 0; scan < 2; scan++ {
+		if scan == 1 {
+			ticks <- time.Now()
+		}
+		select {
+		case <-outbox.scans:
+		case <-time.After(time.Second):
+			t.Fatalf("pending scan %d did not run", scan+1)
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("scanPending err=%v, expected context.Canceled", err)
+	}
+	if queue.queue.Len() != 1 {
+		t.Fatalf("periodic scan did not enqueue the pending Session: queue length=%d", queue.queue.Len())
+	}
+}
+
+type pageRecorder struct {
+	grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	frames []*ingresspb.PushFrame
+}
+
+func (r *pageRecorder) Send(frame *ingresspb.PushFrame) error {
+	r.frames = append(r.frames, frame)
+	return nil
+}
+
+func TestExportPageFraming(t *testing.T) {
+	// Cursors 1–4 each occupy two bytes. The last entry exceeds the byte limit.
+	page := []*eventlogpb.EventEntry{{Cursor: 1}, {Cursor: 2}, {Cursor: 3}, {Cursor: 4}, {Cursor: 5, Origin: &eventlogpb.EventOrigin{SourceId: "oversized"}}}
+	for _, tc := range []struct {
+		name   string
+		limits *ingresspb.BatchLimits
+		want   []int
+	}{
+		{"legacy", nil, []int{1, 1, 1, 1, 1, 0}},
+		{"entry bound", &ingresspb.BatchLimits{MaxEntries: 3, MaxEntryBytes: 100}, []int{3, 2}},
+		{"byte bound and oversized entry", &ingresspb.BatchLimits{MaxEntries: 5, MaxEntryBytes: 4}, []int{2, 2, 1, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &pageRecorder{}
+			if err := sendExportPage(recorder, page, tc.limits); err != nil {
+				t.Fatal(err)
+			}
+			var sizes []int
+			var received []*eventlogpb.EventEntry
+			for _, frame := range recorder.frames {
+				switch body := frame.GetFrame().(type) {
+				case *ingresspb.PushFrame_Batch:
+					sizes = append(sizes, len(body.Batch.Entries))
+					received = append(received, body.Batch.Entries...)
+				case *ingresspb.PushFrame_Entry:
+					sizes = append(sizes, 1)
+					received = append(received, body.Entry)
+				case *ingresspb.PushFrame_Heartbeat:
+					sizes = append(sizes, 0)
+				default:
+					t.Fatalf("unexpected frame %T", body)
+				}
+			}
+			if !slices.Equal(sizes, tc.want) || !slices.Equal(received, page) {
+				t.Fatalf("frame sizes %v, want %v with original entries in order", sizes, tc.want)
+			}
+		})
+	}
+}

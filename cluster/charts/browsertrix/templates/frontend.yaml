@@ -55,9 +55,24 @@ spec:
             - name: RWP_BASE_URL
               value: {{ .Values.rwp_base_url }}
 
+            {{- if .Values.registration_enabled }}
+            - name: REGISTRATION_ENABLED
+              value: {{ .Values.registration_enabled | quote }}
+            {{- end }}
+
+            {{- if .Values.billing_enabled }}
+            - name: BILLING_ENABLED
+              value: {{ .Values.billing_enabled | quote }}
+            {{- end }}
+
             {{- if .Values.docs_url }}
             - name: DOCS_URL
               value: {{ .Values.docs_url }}
+            {{- end }}
+
+            {{- if .Values.sign_up_url }}
+            - name: SIGN_UP_URL
+              value: {{ .Values.sign_up_url }}
             {{- end }}
 
             {{- if .Values.storage_proxy.enabled }}
@@ -69,11 +84,21 @@ spec:
 
             - name: LOCAL_ACCESS_PATH
               value: "{{ .Values.storage_proxy.access_path }}"
-             {{- end }}
+            {{- end }}
 
             {{- if .Values.inject_extra }}
             - name: INJECT_EXTRA
               value: {{ .Values.inject_extra }}
+            {{- end }}
+
+            {{- if .Values.robots_disallow }}
+            - name: ROBOTS_DISALLOW
+              value: {{ .Values.robots_disallow }}
+            {{- end }}
+
+            {{- if .Values.external_url }}
+            - name: APP_ORIGIN
+              value: {{ .Values.external_url | trimSuffix "/" | quote }}
             {{- end }}
 
           resources:

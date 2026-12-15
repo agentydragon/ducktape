@@ -8,11 +8,11 @@
 }:
 pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "anthropic-cli";
-  version = "1.32.0";
+  version = "2.15.0";
 
   src = pkgs.fetchurl {
     url = "https://github.com/anthropics/anthropic-cli/releases/download/v${finalAttrs.version}/ant_${finalAttrs.version}_linux_amd64.tar.gz";
-    hash = "sha256-tyC2dLDR+zc2IHwZmO8hVangxLVFJ9I2V3MgXA1QFJY=";
+    hash = "sha256-5Es28eV1+vrLMlMhQrmjL+LCQt+MQaliXsBsdzOEGu8=";
   };
 
   # Tarball holds `ant` plus completions/ and man/ at the root; the binary is

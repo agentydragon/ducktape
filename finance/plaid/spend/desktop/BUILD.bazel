@@ -13,7 +13,9 @@ py_library(
     deps = [
         ":credentials",
         "@pypi//aiohttp",
+        "@pypi//authlib",
         "@pypi//httpx",
+        "@pypi//httpx2",
     ],
 )
 
@@ -24,6 +26,9 @@ py_test(
         ":oauth",
         "//:conftest",
         "@pypi//aiohttp",
+        "@pypi//authlib",
+        "@pypi//httpx",
+        "@pypi//httpx2",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -36,8 +41,10 @@ py_library(
         ":credentials",
         ":oauth",
         "//util:network_monitor",
-        "@pypi//dbus_next",
+        "@pypi//dbus_fast",
         "@pypi//httpx",
+        "@pypi//httpx_sse",
+        "@pypi//platformdirs",
     ],
 )
 
@@ -47,34 +54,56 @@ py_library(
     deps = [
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
         "@pypi//babel",
-        "@pypi//dbus_next",
+        "@pypi//dbus_fast",
+        "@pypi//sparklines",
     ],
 )
 
 py_test(
     name = "test_cli",
     srcs = ["test_cli.py"],
+    data = ["__snapshots__/test_cli.ambr"],
+    uses_syrupy = True,
     deps = [
         ":cli",
         "//:conftest",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//syrupy",
     ],
 )
 
 py_test(
     name = "test_daemon",
     srcs = ["test_daemon.py"],
+    data = ["//finance/plaid/spend/gnome:plaid_spend_extension"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //finance/plaid/spend/gnome:plaid_spend_extension)"},
     deps = [
+        ":credentials",
         ":daemon",
+        ":oauth",
         "//:conftest",
+        "//gnome/testing:view_daemon",
+        "@pypi//dbus_fast",
         "@pypi//httpx",
+        "@pypi//httpx_sse",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//respx",
+        "@rules_python//python/runfiles",
     ],
+)
+
+py_binary(
+    name = "daemon_bin",
+    main_module = "finance.plaid.spend.desktop.daemon",
+    visibility = ["//finance/plaid/spend/gnome:__pkg__"],
+    deps = [":daemon"],
 )
 
 py_binary(
@@ -106,6 +135,7 @@ py_package(
         ":package_init",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
     ],
 )
 
@@ -123,9 +153,14 @@ py_wheel(
         "aiohttp>=3.13.5",
         "Babel>=2.15.0",
         "ducktape-network-monitor",
-        "dbus-next>=0.2.3",
+        "dbus-fast>=4.0.0",
         "httpx>=0.27.0",
+        "httpx-sse>=0.4.3",
+        "httpx2>=2.13.0",
+        "Authlib>=1.8.0",
+        "platformdirs>=3.0",
         "pydantic>=2.0",
+        "sparklines>=1.0.0",
     ],
     version = "0.1.0",
     visibility = ["//visibility:public"],

@@ -36,11 +36,11 @@ under 1000 fall through to `MCP_TOOL_TIMEOUT` (read), which is effectively unbou
 **Each MCP message is one control request.** The CLI sends
 `control_request {subtype: "mcp_message", server_name, message}` where `message` is a JSON-RPC 2.0
 object, and the driver answers
-`control_response {subtype: "success", response: {mcp_response: <JSON-RPC reply>}}`. **Gotcha:** a
-JSON-RPC _notification_ also needs an `mcp_response` — `{"jsonrpc": "2.0", "result": {}, "id": 0}`.
-Acknowledging `notifications/initialized` with a bare success instead leaves the handshake
-unanswered; the CLI times the `initialize` out, retries, and settles the server at
-`status: "failed"` with no tools. Confirmed.
+`control_response {subtype: "success", response: {mcp_response: <JSON-RPC reply>}}`.
+For `notifications/initialized`, return an empty result inside `mcp_response`. Claude Code
+2.1.252 reached `tools/call` with the reply ID set to zero, null or omitted. A bare control
+success without `mcp_response` leaves the handshake unanswered. The CLI times out, retries
+and settles the server at `status: "failed"` with no tools.
 
 Observed startup, once per connection: `initialize` (`protocolVersion` `2025-11-25`, `clientInfo`
 `claude-code`/`2.1.252`) → `notifications/initialized` → `tools/list`. Confirmed.
@@ -148,7 +148,7 @@ none of this is reachable — while leaving driver-hosted servers working. The s
 The declare/call round trip below is scripted-test-pinned against the pinned binary and a mocked
 model endpoint: `native/codex/testing/dynamic_tools.py`'s `DynamicToolServer` and
 `native/codex/test_dynamic_tools.py`. This is native-driver evidence, not a runner
-capability — nothing in `runner/codex/adapter.go` declares `dynamicTools` or answers `item/tool/call` today.
+capability — nothing in `env/runtime/internal/harnesses/codex/adapter.go` declares `dynamicTools` or answers `item/tool/call` today.
 
 "Dynamic" here means **client-supplied**: definitions the driver hands the app-server at
 `thread/start`, as against the built-in tools compiled into Codex. It does not mean the set mutates.

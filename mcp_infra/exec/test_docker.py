@@ -6,11 +6,9 @@ import pytest
 import pytest_bazel
 from fastmcp.client import Client
 
-from mcp_infra.constants import WORKING_DIR
 from mcp_infra.exec.docker.server import ContainerExecServer
 from mcp_infra.exec.docker.types import AlwaysSetTo, ContainerExecServerConfig, DefaultValue, ModelChooses
-
-# -- CwdPolicy tests: verify each mode runs commands in the expected directory --
+from mcp_infra.testing.fixtures import WORKING_DIR
 
 
 @pytest.fixture
@@ -30,31 +28,24 @@ def make_cwd_server(async_docker_client, debian_slim_image):
     return _factory
 
 
-async def test_cwd_default_value(make_cwd_server) -> None:
-    """DefaultValue: null cwd selects the configured default cwd."""
+@pytest.mark.parametrize(("cwd", "expected"), [(None, str(WORKING_DIR)), ("/tmp", "/tmp")], ids=["default", "override"])
+async def test_cwd_default_value(make_cwd_server, cwd, expected) -> None:
+    """DefaultValue uses its default cwd or the model-provided override."""
     server = make_cwd_server(DefaultValue(value=WORKING_DIR))
     async with Client(server) as c:
-        result = await c.call_tool("exec", {"cmd": ["pwd"], "cwd": None, "timeout_ms": 10000})
+        result = await c.call_tool("exec", {"cmd": ["pwd"], "cwd": cwd, "timeout_ms": 10000})
         text = result.content[0].text if result.content else ""
-        assert str(WORKING_DIR) in text
-
-
-async def test_cwd_default_value_override(make_cwd_server) -> None:
-    """DefaultValue: model can override cwd."""
-    server = make_cwd_server(DefaultValue(value=WORKING_DIR))
-    async with Client(server) as c:
-        result = await c.call_tool("exec", {"cmd": ["pwd"], "cwd": "/tmp", "timeout_ms": 10000})
-        text = result.content[0].text if result.content else ""
-        assert "/tmp" in text
+        assert expected in text
 
 
 async def test_cwd_always_set_to(make_cwd_server) -> None:
-    """AlwaysSetTo: command always runs in the fixed cwd, field hidden from schema."""
+    """AlwaysSetTo: command always runs in the fixed cwd, field hidden from schema, description names it."""
     server = make_cwd_server(AlwaysSetTo(value=Path("/tmp")))
     async with Client(server) as c:
         tools = await c.list_tools()
         exec_tool = next(t for t in tools if t.name == "exec")
         assert "cwd" not in exec_tool.input_schema["properties"]
+        assert "/tmp" in (exec_tool.description or "")
 
         result = await c.call_tool("exec", {"cmd": ["pwd"], "timeout_ms": 10000})
         text = result.content[0].text if result.content else ""
@@ -73,15 +64,6 @@ async def test_cwd_model_chooses(make_cwd_server) -> None:
         result = await c.call_tool("exec", {"cmd": ["pwd"], "cwd": "/tmp", "timeout_ms": 10000})
         text = result.content[0].text if result.content else ""
         assert "/tmp" in text
-
-
-async def test_cwd_always_set_to_description(make_cwd_server) -> None:
-    """AlwaysSetTo: tool description mentions the fixed cwd."""
-    server = make_cwd_server(AlwaysSetTo(value=Path("/var")))
-    async with Client(server) as c:
-        tools = await c.list_tools()
-        exec_tool = next(t for t in tools if t.name == "exec")
-        assert "/var" in (exec_tool.description or "")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load(":inputs_test.bzl", "module_inputs_test")
+
+lean_library(
+    name = "evaluate",
+    srcs = ["Evaluate.lean"],
+    meta_deps = ["//devinfra/js/debundle/lean:plan"],
+    module_system = True,
+    public_meta_deps = ["//devinfra/js/debundle/lean:bundle"],
+)
+
+lean_library(
+    name = "import_evaluate",
+    srcs = ["ImportEvaluate.lean"],
+    module_system = True,
+    deps = [":evaluate"],
+)
+
+build_test(
+    name = "evaluation_test",
+    targets = [":import_evaluate"],
+)
+
+module_inputs_test(
+    name = "ordinary_import_inputs_test",
+    target_under_test = ":import_evaluate",
+)

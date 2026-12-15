@@ -1,10 +1,10 @@
 // Per-bucket "planning adjustments" overlaid on the historical budget snapshot, persisted in the
 // URL so a tweaked view (rent hidden, health insurance set to a known going-forward figure) is
 // bookmarkable. Pure + DOM-free so the encoding and the adjusted-total math are unit-testable;
-// budget.tsx owns reading/writing window.location.
+// budget/workspace.tsx owns reading/writing window.location.
 
 import Decimal from "decimal.js";
-import type { BudgetSummaryCsvRequest } from "./client";
+import type { fetchBudgetSummaryCsv } from "./client";
 
 // Preserve the backend's finite Decimal precision through budget rollups and rate-independent
 // planning arithmetic; the library default of 20 significant digits is too small for the wire.
@@ -18,7 +18,7 @@ export type Adjustment = { kind: "hidden" } | { kind: "override"; monthly: Decim
 // bucketId -> adjustment. Buckets in their default "actual" state are simply absent.
 export type Adjustments = Map<string, Adjustment>;
 
-export interface AdjustableRow {
+interface AdjustableRow {
   bucketId: string;
   kind: string;
   windowAvg: Decimal;
@@ -88,8 +88,10 @@ export function adjustmentsToParams(adjustments: Adjustments): { bhide: string |
 }
 
 /** Convert local Decimal adjustments to the generated string-valued request shape. */
-export function adjustmentsToRequest(adjustments: Adjustments): BudgetSummaryCsvRequest["adjustments"] {
-  const request: BudgetSummaryCsvRequest["adjustments"] = {};
+export function adjustmentsToRequest(
+  adjustments: Adjustments
+): Parameters<typeof fetchBudgetSummaryCsv>[0]["adjustments"] {
+  const request: Parameters<typeof fetchBudgetSummaryCsv>[0]["adjustments"] = {};
   for (const [id, adjustment] of adjustments) {
     request[id] =
       adjustment.kind === "hidden" ? adjustment : { kind: "override", monthly: adjustment.monthly.toString() };

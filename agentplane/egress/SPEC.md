@@ -4,34 +4,112 @@ The central proxy of the secure egress integration: sandbox tools reach the outs
 it decides each request from resources on the API server, and it alone holds the credentials it
 substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gateway.md).
 
+## Configuration
+
+The non-secret deployment contract is the required YAML file named by
+`AGENTPLANE_EGRESS_CONFIG_FILE`. It contains the complete static settings, including `log_levels`;
+unknown keys and additional YAML documents fail startup. Static settings cannot be overridden by
+per-setting environment variables or CLI flags. The history database URL is supplied separately by
+the Secret-backed `AGENTPLANE_EGRESS_DATABASE_URL` input and is excluded from the YAML decoder.
+
+The forward listener is configured by `forward.listen_address`, serving `forward.tls`, and a
+`forward.auth` list naming `spiffe` alone, with its trust roots. These structured settings are
+file-only. The sidecar names its central proxy as `proxy.address` (`host:port`) and its
+`proxy.transport`: `mode: tls` with the CA file and `auth.mode: spiffe` with its certificate and key
+files. Unknown fields, unsupported or duplicate modes, any other `forward.auth` mode and incomplete
+credentials fail startup.
+
+The proxy and sidecar read `read_header_timeout_seconds` and `idle_timeout_seconds` for their
+HTTP listeners. The central proxy also applies them to HTTP served inside an intercepted CONNECT.
+An active response can outlast the idle timeout. The sidecar bounds the CONNECT exchange with
+`proxy.connect_handshake_timeout_seconds` and buffers at most `proxy.max_connect_refusal_body_bytes`
+of a refusal for forwarding. An established tunnel can outlast its handshake timeout.
+
+The sidecar uses Go's `http.Server` parser and `httputil.ReverseProxy` for ordinary HTTP requests.
+Malformed request lines receive the standard `400` response without the sidecar refusal header;
+headers over the configured limit receive `431` or the connection closes before a request reaches
+the handler. These parser outcomes do not use a fallback parser. `CONNECT` remains an opaque tunnel
+after a successful response, and HTTP upgrades are relayed as protocol switches.
+
 ## Identity
 
-- Every CONNECT and every request carries `Proxy-Authorization: Bearer <token>`, the Pod's
-  projected ServiceAccount token with the proxy's audience, added by the sidecar. A tunnel's
-  inner requests inherit the tunnel's authenticated context. The proxy strips the hop header and
-  retains its bearer only after successful verification; malformed or rejected replacement headers
-  clear earlier connection context rather than falling back to it.
-- The token is proven by TokenReview against that audience, which names the Pod the API server
-  bound it to; a deleted or replaced Pod fails there once the proxy's reuse of an acceptance (30 s,
-  <../workload_auth/README.md>) lapses. The subject is the ServiceAccount the Pod runs
-  as, whatever else owns the Pod. Authenticating a workload is not admitting it: a subject no
-  binding names reaches no rule.
-- The connection's source address is not checked. A token copied out of its Pod and presented from
-  elsewhere in the cluster is accepted for as long as it is valid, and is refused the same rules as
-  the Pod it was taken from.
-- Every request reviews its hop bearer with the API server, including requests inside an existing
-  tunnel; an earlier successful review does not authorize a later request.
+- The single forward listener requires mTLS and authenticates SPIFFE alone, trusting the Agentplane
+  workload CA alone; a leaf of the cluster's internal CA naming a Runtime URI does not
+  authenticate. It presents `spiffe://agentplane/egress-proxy`, issued by the workload CA
+  with serverAuth. The sidecar's `proxy.transport.ca_file` holds the workload CA alone; it verifies
+  this SVID and the service SVIDs behind workload and platform routes. Clients require clientAuth and
+  the canonical URI `spiffe://agentplane/<namespace>/<name>/<credential-id>` of a `WorkloadCredential`.
+  Plaintext and a connection without a client certificate are refused. A request carrying
+  `Proxy-Authorization` is refused, whatever certificate the connection presented.
+- Each SVID-authenticated request, including requests inherited through a CONNECT tunnel, checks
+  the leaf's validity and EKU again and resolves it through the shared resolver
+  ([how a verifier resolves a peer](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)):
+  one scoped PolicyService lookup of the current registration, whose credential ID and URI must
+  match, and for an owned record an accepted binding equal to its current one. A Sandbox's deletion
+  timestamp or stop stage does not revoke an otherwise accepted credential: the runner may need to
+  stay authenticated while it quiesces and seals final Session history. Revocation takes effect when
+  the record is removed, with its Sandbox or on stop, or its binding is cleared or replaced.
+  Replaced or stale credentials fail before policy evaluation. There is no cached identity.
+- The resulting policy subject is exactly the record's Identity in the proxy's policy namespace
+  (`rules_namespace`), read live and fenced on the UID the record names. Neither a
+  certificate subject DN nor a caller-supplied header selects the subject, and the proxy does not
+  read Pods or Sandboxes for it. A bound record that names no Pod yet does not authenticate. An
+  Identity's Pod is provenance, never its subject. A subject no binding names reaches no rule.
+- A standing record, with no owner and no binding, authenticates its subject and proves no Pod:
+  every replica presenting its SVID is the same caller, and decisions record no source Pod. No
+  projected Pod token participates in authentication or credential substitution. Deleting the
+  record revokes it.
+- The retired `X-Agentplane-Workload-Token` header is discarded by both the sidecar and central
+  proxy. It cannot select the authenticated subject or supply a destination credential.
+- A copied SVID proves only the live record named by that SVID and, for a bound record, its current binding.
+  Each request, including one inherited through a tunnel, repeats validity and live-state checks.
 
 ## Decision
 
-- A subject's egress rules come from `PolicyBinding`s. A `PolicyBinding` names one namespaced
-  ServiceAccount and `PolicySet` names, and grants the sets' `egress` rules by existing: creating one
-  is the whole act of allowing, deleting it the whole act of taking that back, and the Policy
-  Controller deletes it at its `expiresAt` (`agentplane/policy_controller/SPEC.md`). A set that is
-  missing takes nothing from the binding's other sets. The same name in two namespaces is two subjects. A
-  subject is every Pod running as that account, so bind only an account dedicated to one workload;
-  the integration app gives each sandbox an account of its own, owned by it, so deleting the sandbox
-  collects the account and the bindings naming it alike.
+### PostgreSQL
+
+- PostgreSQL egress is enabled only when the central proxy has a complete `postgres` settings
+  block and the Sandbox relay has a PostgreSQL listener. The listener carries a reserved CONNECT
+  over the relay's workload SVID; it never dials that CONNECT authority.
+- Client TLS must name the upstream host with SNI. The proxy authenticates the client using the
+  declared credential's placeholder, and independently authenticates upstream using the Secret
+  password. It accepts PostgreSQL protocol 3.0 and preserves the requested database, user and
+  ordinary startup parameters; replication startup is refused. The client verifies the interception certificate and the proxy verifies the
+  upstream certificate against its configured roots.
+- A `postgres` rule grants one exact hostname, upstream port and login role, and a set of database
+  names. The credential must be Secret-backed and declare `postgresPassword`. HTTP rules cannot
+  grant PostgreSQL. If matching rules disagree about the port, credential or private-address
+  permission, admission fails. The proxy resolves and pins the authorized destination and records
+  its redacted admission before dialing. SQL operations are governed by the upstream role; the
+  proxy does not inspect queries or log their contents.
+- Each session owns one upstream connection. Revoking its Identity or matching grant, or changing
+  the substituted credential, closes the session under the existing live-policy watch semantics.
+  Separate cancellation connections use identity-bound random handles, never the upstream key.
+  An encrypted database notification routes cancellation to the owning replica, which checks
+  the live grant again and sends the actual key only over verified TLS to the pinned upstream.
+  Cancellation is best-effort during a notification listener outage or while replicas use
+  different interception CA keys. A cancel notification expires after its original budget,
+  including time queued on the receiving replica. No cancellation key or credential is persisted
+  in history. Drain gives PostgreSQL sessions a separate grace period before closing them, even
+  if a query is still active.
+
+- Exact configured first-party TLS authorities use opaque CONNECT after hop authentication.
+  Each destination terminates TLS, resolves the workload SVID and applies its own authorization.
+  Central cannot read these calls or assert their caller. Other destinations retain normal rules
+  and credential substitution.
+
+- A subject's egress rules come from `PolicyBinding`s. A `PolicyBinding` names one subject -- a
+  namespaced ServiceAccount, or `identity: {name}` -- and `PolicySet` names, and grants the sets'
+  `egress` rules while the binding is live. A missing set leaves other sets on the binding
+  effective. The shared policy reader checks expiry even while the Policy Controller is down.
+  [Binding expiry](../policy_controller/SPEC.md#expiry)
+  The forward listener resolves a Sandbox workload to its Identity. Sandboxes that share an
+  Identity share its egress grants. A namespaced ServiceAccount is a distinct policy subject. An
+  Identity binding answers only while the live Identity of its name is the one the caller's record
+  names: a record naming the Identity's UID binds that incarnation, so a credential of a deleted
+  Identity gains nothing from a same-named successor, while a record naming no UID (a standing
+  record rendered from git) follows a same-name replacement
+  ([workload authentication](../docs/workload_authentication.md) § Standing workloads).
 - Hosts admit exact names, `*.` suffix wildcards (not their apex), or `*` for any public
   destination. A blanket `*` rule cannot set `credentialRef` or `clusterInternal`, enforced by
   both CRD admission and runtime parsing. It grants no credential substitution or private-address
@@ -45,21 +123,36 @@ substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gat
   it may be presented in. Its placeholder is `agentplane-credential-<name>`, derived from the
   object's own name and written nowhere, so one placeholder means one credential by construction.
   A rule names a credential; the credential names the targets. Its source is exactly one of
-  `secretRef`, preserving the central-held Secret behavior; `authenticatedWorkloadToken`, the
-  bearer retained from successful authentication of this request or CONNECT tunnel; or
-  `projectedWorkloadToken`, naming the audience of a token the sidecar presented on the hop. The
-  latter two are resolved per request and must still be bound to the caller being decided; absent,
-  stale, or mismatched context refuses with `credential-unavailable`.
-- **A projected token is the caller's own identity minted for somewhere else.** The hop bearer
-  carries this proxy's audience, so a destination validating its own — the API server against
-  `--api-audiences` — refuses it; the sidecar projects a second token per configured audience,
-  presents each as `X-Agentplane-Workload-Token: <audience> <token>`, and the proxy consumes that
-  header rather than forwarding it. A presented token is kept only when a TokenReview for that
-  audience resolves it to the same Pod the hop authenticated, and only for an audience this
-  deployment configured; one that fails either is dropped, so the rule naming it refuses with
-  `credential-unavailable` rather than substituting something else. The sidecar drops a client's own
-  copy of the header, and the workload can read neither token: both are projected into the sidecar
-  alone. A tunnel's inner requests inherit what its CONNECT presented, as they inherit its identity.
+  `secretRef`, preserving the central-held Secret behavior, or `kubernetesServiceAccount`, naming
+  an account the proxy acts as on its own API server.
+  Each credential reference carries an EgressCredential UID pin. The proxy substitutes only when
+  that nonempty, nonzero UID matches the live definition. Missing pins and the zero UUID fail
+  closed, even when the name resolves; `agentplane egress rules` omits presentation details for
+  an unresolved pin.
+- **A Kubernetes account is acted as by impersonation.** A `kubernetesServiceAccount` credential
+  names a namespace and a ServiceAccount on the API server the proxy's own credential reaches. A
+  named API server is the intended extension for remote clusters, not modelled for lack of a use
+  case and additive when one appears. Its only target is `schemeToken` `Bearer` on
+  `Authorization`. Like a credential of any source the proxy cannot read, one
+  that breaks these rules is dropped from its index, so its placeholder is unknown and reaches the
+  API server inert. A request it decides gets the
+  proxy's own bearer for that server in place of the placeholder, read from its token file once
+  per request, and `Impersonate-User: system:serviceaccount:<namespace>:<name>` beside it, in one
+  decision: the proxy's bearer is never forwarded without that header. The API server adds the
+  ServiceAccount groups itself; the proxy never sends `Impersonate-Group`, `Impersonate-Uid` or
+  `Impersonate-Extra-*`. A request decided by such a credential that carries any `Impersonate-*`
+  header of its own is refused with `impersonation-forbidden`. The bearer goes only to the
+  configured local API server host and port over TLS the proxy verifies; plaintext, another
+  admitted host or another port refuses with `credential-unavailable`. No token is minted or cached
+  for the account. What the proxy may impersonate is its RBAC: `impersonate` on `serviceaccounts`
+  in one accounts namespace. Which subjects act as an account is which subjects hold a use rule:
+  a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
+  hold one, each by a binding of its own, and nothing else ties a subject to an account; the
+  account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
+  of a subject's use rule also ends that subject's active requests that depend on it. Other holders
+  continue acting as the account. The account's own roles are revoked when their RoleBindings go.
+  The decision records the impersonated account beside the subject, and the API server's audit log
+  names the proxy as the original user.
 - A **target** is a header and a parse of that header's value: `wholeValue` (the value entire),
   `schemeToken` (`<scheme> <credential>`, the scheme declared and compared case-insensitively),
   `basicUsername` and `basicPassword` (the halves of a `Basic base64(username:password)` payload),
@@ -87,8 +180,9 @@ substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gat
   widens what it may reach; it never takes a credential away from a call that asks for one.
 - Where several matching rules would decide alike — two naming the same credential, two naming
   none — the first in walk order is the one recorded: bindings by name, their
-  egress policies as listed, their rules in order. Which one that is changes neither the verdict nor what
-  is forwarded, and shows only in the decision log.
+  egress policies as listed, their rules in order. The proxy uses the deciding rule's
+  `clusterInternal` flag for address pinning. Among matches with the same routing and credential
+  behavior, order determines which rule the decision log names.
 - Hosts match exactly (case-insensitive) or by `*.` suffix, which never matches the apex. Path
   globs match the path without its query: `*` stays within one segment, `**` crosses segments.
 - Substitution rebuilds each presented value around the real credential, through the same parse
@@ -96,49 +190,53 @@ substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gat
   proxy recognised is never one it forwards. A value of that header the request sent alongside and
   did not present the placeholder in is forwarded untouched. A credential whose Secret or key is
   absent, or whose authenticated workload context is unavailable or unbound, denies with
-  `credential-unavailable` rather than forwarding. Neither token source copies a raw
+  `credential-unavailable` rather than forwarding. No token source copies a raw
   `Proxy-Authorization` value and never appends `Authorization`; the declared target and exact
   placeholder presentation remain the only substitution authority.
 - Nothing else is forwarded: no binding, no rule, an unproven token, a Pod that does not match,
   or any failure to reach the API server all refuse. A refusal is `403`
-  (`502` when the proxy itself could not decide) with an empty body and
-  `x-agentplane-egress: denied; reason=<reason>`, where reason is one of `token-missing`,
+  (`502` when the proxy itself could not decide) with
+  `X-Agentplane-Egress: {"source":"egress","reason":"<reason>"}`, where reason is one of `token-missing`,
   `token-rejected`, `pod-mismatch`, `no-binding`, `no-rule`,
-  `placeholder-unresolved`, `credential-unavailable`, `invalid-body`, `address-forbidden`, `host-unresolved`,
-  `unavailable`.
+  `placeholder-unresolved`, `credential-unavailable`, `impersonation-forbidden`, `invalid-body`,
+  `protocol-rule-forbidden`, `protocol-content-encoding-unsupported`,
+  `git-push-invalid-commands`, `git-push-unsupported-capability`, `git-push-ref-not-allowed`,
+  `git-push-operation-not-allowed`, `git-push-fast-forward-unverified`,
+  `address-forbidden`, `host-unresolved`, `unavailable`. Git protocol refusals with one of the
+  encoding or push reasons also include a short plain-text explanation. The HTTP relay removes any upstream
+  `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
+- The single diagnostic header matches the [refusal schema](diagnostics/refusal.schema.json).
+  A workload CONNECT failure can include additional fields, for example
+  `{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`.
+  Locally generated sidecar refusals use `"source":"sidecar"` in the same header.
+  Proxy-generated refusals also carry a human-readable text body based on the diagnostic; HTTP
+  HEAD responses have no body. CONNECT clients may discard it. Stages are `policy-check`, `destination-resolution`,
+  `admission-or-identity-check`, `identity-check`, `destination-connect`, and `client-handoff`.
+  Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
+  `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns
+  CONNECT success; raw errors, resolved addresses and credentials stay out of the response. The
+  sidecar forwards the central proxy's headers and strips them from service responses.
 
 ## Upstream address
 
-- The rules API publishes `/llms.txt` and linked Markdown guides under `/docs/agents/` for
-  credential presentation and refusal recovery, and the OpenAPI document of `/v1/rules` at
-  `/openapi.json`. They contain no credentials or caller-specific rules;
-  effective access still comes from the authenticated `/v1/rules` view.
-- **A sandbox can read the rules that apply to it**, at
-  `http://egress.agentplane-staging.svc.cluster.local/v1/rules` through the sidecar's
-  existing HTTP(S) proxy, the same path it uses for every other destination. The answer names the
-  subject it is of and the egress policies an active binding grants it: each rule's
-  hosts, methods, paths, and where a credential is substituted, its placeholder, its operator-written
-  `description`, and every target — which is what a client needs to build the value and to know whose
-  credential it is spending, since a header name and a placeholder leave open both whether the value
-  reads `Bearer <placeholder>` or the placeholder bare, and what the token behind it can do. Never
-  the Secret, its key,
-  or its value — the projection is built from its own field list, so a field added to a resource
-  does not appear here until someone writes it in.
-  The caller sends the published inert `agentplane-credential-agentplane-workload` placeholder
-  in ordinary `Authorization: Bearer` through the configured proxy. An active ordinary
-  `basic` egress policy/binding authorizes exact substitution using `agentplane-workload`.
-  Missing or forged destination auth and unbound placeholders fail closed.
-  The destination independently authenticates its Authorization bearer with TokenReview and live
-  Pod resolution, without relying on proxy-hop identity or the caller's source address. The answer
-  is of the subject that bearer proves, projected from the answering replica's enforcement index;
-  this informational snapshot need not come from the replica that admitted the API request.
-  Other request headers and bodies cannot select identity. Service port 80 reaches the distinct
-  API listener, not proxy port 8888; there is no local proxy dispatch or recursive forwarding.
-  Operator admin endpoints are not available through this route.
-  `GET /v1/rules` is the generated HTTP/JSON form of the gRPC `EgressRules.GetRules`
-  (<egress_rules.proto>), which the same listener also serves: proto-JSON answers, and a
-  bearer that proves no workload fails `401` as a `google.rpc.Status` body (`503` when it could not
-  be reviewed), with the same subject and redaction either way.
+- **A sandbox can read its effective egress rules** with `agentplane egress rules`. The CLI calls
+  `EgressRules.GetRules` through the local sidecar gRPC route on shared platform port 3130 (the launcher relay for
+  VM guests). The shared gRPC listener uses the forward listener's authentication policy,
+  certificate and trust roots. The sidecar establishes destination
+  TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
+  Sandbox credential. No caller header selects the subject.
+  The response contains only the caller -- its ServiceAccount, or its Identity by name and current UID -- and its
+  redacted rules: hosts, methods, paths,
+  credential descriptions, placeholders and presentation targets, never Secret names, keys or
+  values. Missing, ambiguous, invalid or stale credentials fail before reading rules; unavailable
+  verification returns gRPC `Unavailable`. The response is an informational snapshot of the
+  answering replica's enforcement index.
+  Rules uses the shared native gRPC port 8081. With forward TLS configured, authenticated Rules
+  calls require TLS on that same port. Probes and independently authorized operator methods use
+  the same TLS gRPC server. Operator callers verify the proxy service SVID and retain their bearer
+  audience/account policy; a Sandbox SVID never authorizes an operator method. Plaintext is refused.
+- `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` read Markdown workflow guides from the shared guide service. Effective access comes from the live
+  authenticated rules response.
 - The admitted host is resolved by the proxy, never by the sandbox. A host with any address that
   is not globally reachable unicast — loopback, private, link-local, carrier-grade NAT, multicast,
   reserved, and the IPv4-mapped IPv6 forms of those — is refused whole with `address-forbidden`;
@@ -154,33 +252,38 @@ substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gat
   not against the interception root, which the proxy issues rather than trusts. That bundle carries
   the public roots plus this cluster's CA, which is what lets a `clusterInternal` rule reach the API
   server; a destination it does not cover fails the connection rather than being carried unverified.
+- The deployment rolls proxy replicas when the public or upstream trust ConfigMap changes. The
+  normal bounded drain applies; requests still active at its deadline may be interrupted.
 - The connection is made to the address that was checked: a name is resolved once per admission
   window (30 seconds) and every dial in it goes to that address, so a name cannot be re-pointed
-  between the check and the connect. A dial for a target the gate did not admit is not made.
-- The operator may exempt networks from the reachability rule (`--exempt-networks`); production
+  between the check and the connect. A dial for a target the gate did not admit is not made. An
+  upstream connection is reused only for a request whose admission pinned the same authority and
+  address.
+- The operator may exempt networks from the reachability rule (`exempt_networks`); production
   exempts none.
 
 ## Resources and status
 
-- The proxy depends on the API server and nothing else. The integration app is a viewer of the
+- The proxy depends on policy/watch sources and the decision history database. The integration app is a viewer of the
   same resources, never a participant: no part of a decision passes through it, so an app that is
   down or broken changes nothing about what a sandbox may reach.
-- The proxy watches egress policies, bindings, policy sets, policy bindings and credentials in its one configured rules namespace, and
-  Secrets in the credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
+- The proxy watches policy sets, policy bindings, identities and credential definitions through
+  PolicyService. It watches Kubernetes Secrets in the configured credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
   of the workload namespaces, and in both deployments it is the only one; the credentials namespace
   is separate, so a workload is never in a namespace holding the Secrets the proxy substitutes. The proxy's picture is kept equal to the API server's, and a
   rotated Secret is substituted from the next request on without a restart. An authenticated
   workload source is request context, not a Secret or another watched object.
-- Each `PolicyBinding` carries an `EgressReady` condition, applied under the proxy's own field
-  manager so other readers' conditions stay: `Enforced`, or `False` with reason
-  `PolicySetUnavailable` naming the missing sets. Every replica writes it from its own picture, so
-  it says what a replica resolved, never that every proxy has.
-- Admission and readiness fail closed until all watched kinds are initially synced and remain
-  within the configured freshness bound. Existing CONNECT/HTTP2 connections do not bypass this
-  check. API/watch changes are independently observed; this is not linearizable revocation.
+- The proxy does not write binding status. PolicyService's opt-in binding diagnostics use the same
+  rule parser and set resolution as the proxy. Missing or invalid sets contribute no egress rules;
+  valid sibling sets still contribute theirs. The diagnostics represent the catalog. Only the
+  proxy can verify credential substitution and access for a particular request.
+- Admission requires a synced, healthy policy index and a confirmed history commit. Readiness
+  requires both the index and admission writes to be available. Existing inspected CONNECT and
+  HTTP/2 connections do not bypass per-request admission. API/watch changes are independently
+  observed; this is not linearizable revocation.
 - Termination refuses new connections and requests/streams while already admitted responses drain
   for a bounded period. Unfinished streams can be interrupted; requests are never replayed and
-  TCP connections are never migrated. Diagnostic database outages do not gate enforcement.
+  TCP connections are never migrated.
 
 ## Decisions
 
@@ -192,46 +295,106 @@ substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gat
   raw exceptions, and Kubernetes object payloads are not recorded. An unauthenticated attempt has
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
-  remove committed history. `ListDecisions` selects one subject (`at` is decision time) or the
-  requests that never authenticated. A lookup spans every workload that has run as that account.
-- `WatchDecisions` sends that list on subscribing and again whenever it differs; a commit by
-  another subject sends nothing. It fails `UNAVAILABLE` when the proxy loses its database connection.
-- The `EgressAdmin` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions` and
-  `GetHealth`. Every call is admitted only for an allowed ServiceAccount proved by a bearer reviewed
-  for that call (an acceptance is reused for 30 s), and a watch ends after a bounded lease so a revoked caller stops reading. The
-  standard gRPC health service beside it reports readiness (the empty service) and liveness
-  (`livez`) to any caller.
+  remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
+  unauthenticated requests, or `exact_identity` with the authenticated name and UID. Exact queries
+  exclude decisions without a recorded UID; legacy attribution stays unknown and is never inferred
+  from a same-named Identity. `at` is decision time.
+- `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
+  IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
+  removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
+  with `UNAVAILABLE`. A reconnect starts with a fresh snapshot, not a replay cursor.
+- The `EgressAdmin` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions`,
+  `WatchCredentials`, and `GetHealth`. A nonempty `admin_grpc_service_callers` enables the API and
+  admits only those exact service SPIFFE IDs over mTLS. It requires the forward listener's TLS and
+  SPIFFE client CA. Service callers gain no Rules, Identity or ServiceAccount authority. Bearers
+  are rejected, including when combined with a certificate. Decision and credential watches
+  revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches send an initial snapshot followed by upserts and UID-fenced removals,
+  and end when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
+  it never exposes sources or Secret values. The standard gRPC health service beside it reports
+  readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event
   ID, oldest first within that window. This is not a global causal or insertion order.
-- Logging is diagnostic and best effort, not a mandatory lossless audit. A bounded asynchronous
-  queue, finite retry budget, and bounded shutdown flush keep database failures off the admission
-  path. Queue overflow, expired events, exhausted retries and shutdown loss are counted explicitly.
-  A retried batch reuses its event IDs and insertion is idempotent on event ID, so an
-  acknowledgement lost after commit can count as a failure but never inserts a duplicate. The
-  counters describe producer knowledge: an event counted lost may still have been committed.
+- Before forwarding HTTP or accepting CONNECT, the proxy waits for PostgreSQL to confirm commit of
+  the redacted admission record. Opaque CONNECT waits before dialing upstream; intercepted CONNECT
+  waits before acknowledging the client, then each inner request needs its own commit. The write
+  budget includes pool wait. A failure, timeout or unknown outcome refuses the attempt without
+  contacting the upstream. The proxy does not retry the admission or bypass history. A committed
+  record may remain even when the upstream never receives the request.
+- Denial records still use a bounded asynchronous queue with finite retry and shutdown budgets.
+  Retries reuse event IDs and insertion is idempotent on event ID. The counters describe producer
+  knowledge: an event without a commit acknowledgement may still have been committed.
 - History is not tamper-evident auditing: the database owner can insert and delete records.
-- `GetHealth` reports `decision_history`: accepted and acknowledged events (acknowledged counts
-  producer events, not newly inserted rows), loss by overflow, unavailability, expiry and shutdown,
-  write and cleanup failures, queue depth, whether the writer is running, and `available`, the
-  outcome of the last write attempt (`null` before one). Counters are per process and reset on
-  restart; none of it changes the enforcement verdict `ready` reports. A failed history
-  read fails `UNAVAILABLE`, never an empty success or a local fallback. A successful read may lag queued
-  admissions.
+- `GetHealth` reports `decision_history`: accepted and acknowledged events, losses by overflow,
+  unavailability, expiry and shutdown, write and cleanup failures, queue depth, whether the denial
+  writer is running, and admission write health (`available`, absent before first result).
+  A failed admission write promptly marks the replica unready. Periodic committed write probes
+  leave no visible history entry and allow a replica to detect or recover from an outage without
+  traffic. Liveness remains independent. History reads fail `UNAVAILABLE` rather than returning
+  empty success or falling back locally; successful reads may still lag queued denials.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
-- Schema changes are Goose-managed and run separately from proxy startup. The migrator preserves
-  existing history when taking over the verified Alembic baseline. Runtime never creates
-  or migrates tables. Deployment gates each new Pod on its migration init container while the
-  proxies it replaces keep enforcing, so a migration must stay compatible with them. Request
-  admission remains independent of diagnostic DB availability.
+- Schema changes are Goose-managed in the serving binary and run before it opens listeners. Goose
+  serializes concurrent migrations. The [history baseline](README.md#decision-history) preserves
+  earlier decisions without inventing Identity UIDs. A startup probe gates readiness, while old
+  replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope
 
-Replicas enforce from independent bounded-fresh watch snapshots and drain independently.
+Replicas enforce from independent local watch views and drain independently.
 Committed diagnostic history is shared; informational rule/binding observations are not a
 cluster-wide acknowledgement. A source change is not deployed evidence: image publication,
 GitOps gates and live rollout acceptance remain separate operational requirements.
+
+### Live revocation
+
+Each replica rechecks admission after DNS and the durable history write. Before forwarding, it
+subscribes to local policy changes and checks again. An update concurrent with this last check
+either affects admission or wakes the check on the newly admitted traffic.
+
+Deletion or replacement of an observed Identity incarnation, loss of a granting rule, and a known
+binding's `expiresAt` trigger re-evaluation of active CONNECTs and requests. The proxy closes an
+intercepted CONNECT that loses its host grant. If the tunnel remains authorized, the proxy resets
+only the affected HTTP/2 streams. HTTP/1 requests and upgrades use a dedicated client connection
+while in flight, so the proxy closes that connection on revocation. Opaque first-party CONNECTs
+depend on the observed Identity and their configured authority. Their destinations authorize the
+traffic inside them.
+
+A surviving grant keeps the flow open if it permits the same forwarding, including the pinned
+address, credential substitution and impersonation. Binding name and rule position are immaterial
+to this check. Kubernetes RBAC changes inside the API server and changes to a WorkloadCredential
+registration or leaf certificate validity are outside the live policy watch. New requests still
+repeat the SVID checks.
+
+Rechecks run on watch notification and on local binding timers, including during a watch outage.
+An unavailable policy view still fails closed for admission under the existing watch-health rules.
+Active traffic uses the last observed policy during an outage, including any locally known
+expiries. The stale-policy cutoff for active traffic remains an operator decision.
+
+PolicyService currently rechecks open watches every five seconds to recover from missed database
+notifications. A delivered notification triggers an immediate re-read. The proxy re-evaluates
+when its local policy view updates and schedules local expiry from the binding's `expiresAt`.
+Operators set that expiration when granting the binding. The shared production freshness policy
+for capability use across services remains an architecture decision.
+
+The [revocation test settings](internal/proxy/testdata/revocation.yaml) specify these test
+budgets. To override the file, set `AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE` for the test
+to a readable path in its execution environment.
+
+- `policy_change_bound` defaults to five seconds. Two independently watched replicas share
+  one deadline starting before the rule update, and a separate deadline starting before the Identity
+  deletion. The test requires the idle impersonated Kubernetes watches to end at both ends and
+  the replicas to refuse new traffic within each deadline. It checks that an equivalent grant
+  keeps a watch streaming on the same HTTP/2 tunnel and that Identity deletion closes opaque CONNECTs.
+- `known_expiry_bound` defaults to two seconds after the fixture binding's `expiresAt`. An idle
+  CONNECT must close within that window during a watch failure. `binding_lifetime` sets the
+  expiry the test puts on that binding, and `setup_timeout` bounds fixture readiness and the
+  initial watch response.
+
+The serving test runs the production watch readers with a Kubernetes-shaped upstream. Production
+latency depends on watch delivery, local clock accuracy and replica scheduling. These tests
+establish fixture bounds. Deployed worst-case latency and any partition cutoff remain open.
+Notification bursts can coalesce to the latest observed view.
 
 ## What the proxy does not decide
 
@@ -255,27 +418,28 @@ GitOps gates and live rollout acceptance remain separate operational requirement
   is request metadata. It does **not** make `bb remote` credentialless: the CLI authenticates its
   local Remote Runner control RPC with the metadata, then also serialises the API key into the
   Bazel command run on a BuildBuddy-hosted runner. That runner is outside this proxy, so a
-  placeholder arrives there unsubstituted. The public-coder KubeVirt devbox that used `bbr` as a
-  `bb remote` client was retired on 2026-10-21, so it no longer needs a BuildBuddy credential or an
-  egress path. This does not change the remote-runner boundary for any future `bb remote` client;
-  the boundary and candidate rewrite are in <../docs/buildbuddy_remote_auth.md>.
+  placeholder arrives there unsubstituted. The remote-runner boundary and candidate rewrite are in <../docs/buildbuddy_remote_auth.md>.
 
 ## Sidecar platform routes
 
-- The sidecar may also serve platform routes. A platform route is a loopback gRPC listener per
-  configured Agentplane service, which forwards each call to that service as `authorization:
-Bearer <token>`. The token is the Pod's projected token for that service's audience, re-read per
-  call. The workload's own `authorization` is dropped; other metadata, the deadline and the status
-  pass through.
-- The central proxy never sees these calls and no egress rule admits them. What may reach the
-  service is network policy, and each service authorizes the token itself. Without a token the
-  sidecar refuses `UNAVAILABLE` and calls nothing.
-- Each route keeps one upstream gRPC connection. While an RPC is active, the sidecar sends an
+- The sidecar's local platform listener routes exact gRPC service prefixes to configured upstreams.
+  Agentplane routes establish verified destination TLS through the central proxy's opaque CONNECT
+  tunnel and present the workload SVID. The proxy authorizes the tunnel; each destination independently
+  authenticates that certificate and authorizes its methods.
+- The relay drops caller `authorization`, `proxy-authorization` and
+  `x-agentplane-workload-token` metadata. SVID routes add no Authorization metadata; other application
+  metadata, deadlines and statuses pass through. There is no bearer fallback after a TLS failure.
+- Explicit plaintext routes remain available for destinations such as Alloy telemetry. The legacy
+  plaintext transport can optionally read a configured token file per call; a missing configured
+  token refuses `UNAVAILABLE`. Agentplane service routes use the certificate transport.
+- Unknown services fail with `UNIMPLEMENTED`. Each configured route keeps one independent upstream gRPC
+  connection, so a failing route does not take down the listener or other routes. With no routes, the
+  sidecar opens no platform listener. While an RPC is active, the sidecar sends an
   HTTP/2 keepalive ping after 60 seconds without transport activity and gives its acknowledgement
   10 seconds. It sends no pings without an active RPC. A silent transport failure ends the affected
   call; later calls reconnect through the same route connection and use the service's current
   endpoint. Runner commands are never replayed by the sidecar.
 - Route receivers accept active-call keepalive pings no more often than every 30 seconds: Gateway
   control, History ingress, and Alloy OTLP gRPC. They do not permit pings without an active RPC.
-- An unexpected exit of a platform route, HTTP proxy, or readiness listener makes the sidecar
-  unready and stops the process. Its other listeners close before the process exits.
+- An unexpected exit of the shared platform listener, HTTP proxy, or readiness listener makes the
+  sidecar unready and stops the process. Its other listeners close before the process exits.

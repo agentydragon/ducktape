@@ -1,7 +1,7 @@
 # Integrate worker results
 
-Use the [adapter contract](../skills/shared/workflow.md#adapter-contract) and
-[execution evidence](../skills/shared/workflow.md#execution-evidence).
+Use the [adapter contract](../rust_pipeline/skills/shared/workflow.md#adapter-contract) and
+[execution evidence](../rust_pipeline/skills/shared/workflow.md#execution-evidence).
 Use dedicated isolated integration state at the selected receiving revision.
 The adapter supplies the expected conflict policy and whether pushing is allowed.
 Record the intended final target ref separately from temporary integration and

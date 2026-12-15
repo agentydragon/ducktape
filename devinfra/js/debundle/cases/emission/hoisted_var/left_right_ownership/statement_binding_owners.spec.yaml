@@ -1,0 +1,15 @@
+logical_modules:
+  static/app:
+    binding_module:
+      members:
+        - { name: left, selector: { binding: { name: left } } }
+        - { name: right, selector: { binding: { name: right } } }
+    statement_module:
+      source_matches:
+        - match: try { var left = 10; var right = 20; } catch (e) {}
+          claim_statement: true
+          exact: true
+import_order:
+  static/app: [binding_module, statement_module]
+unassigned_mode:
+  static/app: { kind: catchall_file }

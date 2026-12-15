@@ -4,17 +4,17 @@ What each harness offers a driver of its JSON protocol when a hook fires, how fa
 has to answer, and what that fixes about a hook capability on the runner protocol. The findings
 come from reading the pinned Claude Code (2.1.252) and Codex at the runner-matched
 `rust-v0.157.0` tag, and from the capture probe's `hooks` and `hooks_deny` scenarios
-([capture README](../capture/README.md)) run against LiteLLM on the cheap-experiments key
+([capture README](../native/capture/README.md)) run against LiteLLM on the cheap-experiments key
 (Haiku 4.5 through the Anthropic messages route, `gpt-5.6-luna` through the responses route):
 one shell tool call per turn, every registered hook answered by the probe as it arrived. Live
 callback timings are probe observations, not protocol guarantees. The
 ordinary scripted tests run with hooks off ([roster § Deliberately unsupported](../native/docs/protocol_roster.md)),
 but `PreToolUse` allow/deny is now also pinned by scripted tests against a mocked model endpoint —
 `native/claude/test_hooks.py` and `native/codex/test_hooks.py` — reusing
-[`capture/codex_hook.py`](../capture/codex_hook.py) verbatim as Codex's spawned hook command. This
+[`capture/codex_hook.py`](../native/capture/codex_hook.py) verbatim as Codex's spawned hook command. This
 confirms live capture's finding in CI: a `PreToolUse` decision, allow or deny, supersedes Claude's
 `can_use_tool` permission prompt entirely. The runner itself still refuses the one callback it
-receives ([SPEC](../runner/SPEC.md) § What the harnesses do not promise); these tests pin native
+receives ([Runtime session protocol](../env/runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise)); these tests pin native
 harness behavior, not a runner capability.
 
 ## Claude Code: the driver is the hook
@@ -34,8 +34,9 @@ harness behavior, not a runner capability.
   model the hook did not answer; the turn continues.
 - **Order**: `PreToolUse` runs before the permission check, so a deny means no `can_use_tool`
   request follows.
-- **Visibility**: `--include-hook-events` adds `hook_started`, `hook_progress`, `hook_response`
-  system frames to the stream.
+- With `--include-hook-events`, a configured Bash `PreToolUse` command running `true` emitted
+  `hook_started` and `hook_response` system frames. With only the driver registration, both
+  allow and deny produced the callback alone, without any `hook_*` system frames.
 - **Gotcha**: `--safe-mode`, which the scenarios use to keep plugins out of the prompt, also
   disables hooks. A hooks scenario has to drop it and rely on `--setting-sources=` alone.
 - **Observed live.** In a turn with one Bash call the callbacks came in this order, each
@@ -43,9 +44,7 @@ harness behavior, not a runner capability.
   and before `system/init`; `PreToolUse` 4 ms after the assistant frame carrying the
   `tool_use`; `PostToolUse` after the command ran and before the `tool_result` user frame;
   `Stop` after the final assistant text and 2 ms before `result`. No `SessionStart` or
-  `SessionEnd` callback fired for a registration made at `initialize`, and no
-  `hook_started`/`hook_progress`/`hook_response` frames appeared under `--include-hook-events`:
-  those report command hooks, not SDK callbacks. Every callback carries a top-level
+  `SessionEnd` callback fired for a registration made at `initialize`. Every callback carries a top-level
   `tool_use_id`, an id per firing even for events without a tool.
 - **`SessionStart` fires on compaction** (measured 2.1.233), with `source: "compact"`: for an
   `initialize` registration that is its only firing, mid-session, just after the context was
@@ -119,8 +118,9 @@ its veto was decorative.
 - **Log before answering.** The hook's request and the client's decision are session-log events
   written before the harness gets its answer, so the thread shows what was asked and decided.
 - **Webhooks sit above the runner.** HTTP callback registration belongs to the app, which holds
-  the client side of the capability and fans out; the runner asks only the Runner Gateway, its one
-  caller.
+  the client side of the capability and fans out; the runner asks only the Environments Runtime
+  proxy, its one command caller ([runner control](runner_control.md); the Controller's peer is
+  observe-only).
 
 The first hook worth wiring is `PreToolUse` for credentialed egress: a deny with a reason is a
 far better signal to the agent than a 403 from the proxy.

@@ -7,14 +7,26 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use relative_path::RelativePath;
 
-pub fn relative_module_specifier(from_dir: &Path, target_path: &Path) -> String {
-    let from = module_path_from_path(from_dir);
-    let to = module_path_from_path(target_path);
-    let mut specifier = relative_module_path(&from, &to);
-    if !specifier.starts_with('.') {
-        specifier = format!("./{specifier}");
+/// Whether a source starts with a path prefix recognized by the artifact resolver.
+pub fn is_path_specifier(source: &str) -> bool {
+    source.starts_with('.') || source.starts_with('/')
+}
+
+fn explicit_relative_specifier(path: String) -> String {
+    if path.is_empty() {
+        ".".to_string()
+    } else if matches!(path.as_str(), "." | "..")
+        || path.starts_with("./")
+        || path.starts_with("../")
+    {
+        path
+    } else {
+        format!("./{path}")
     }
-    specifier
+}
+
+pub fn relative_module_specifier(from_dir: &str, to_path: &str) -> String {
+    explicit_relative_specifier(relative_module_path(from_dir, to_path))
 }
 
 pub fn relative_module_path(from_dir: &str, to_path: &str) -> String {
@@ -35,12 +47,7 @@ pub fn relative_module_path(from_dir: &str, to_path: &str) -> String {
 /// this preserves leading `..` components — they are legal in a relative
 /// import specifier.
 pub fn normalize_relative_module_specifier(value: &str) -> String {
-    let normalized = RelativePath::new(value).normalize().to_string();
-    if normalized.is_empty() {
-        ".".to_string()
-    } else {
-        normalized
-    }
+    explicit_relative_specifier(RelativePath::new(value).normalize().to_string())
 }
 
 pub fn chunk_id_for_js_path(js_path: &str) -> Result<String> {
@@ -152,7 +159,55 @@ pub fn module_path_dirname(path: &str) -> String {
         .to_string()
 }
 
-pub(super) fn resolve_chunk_source_path_reference(
+/// Output-tree-rooted path of an emitted file: `<chunk_dir>/<file_path>`, where
+/// the chunk dir is the chunk's source path with the `.js` suffix dropped.
+/// Imports resolve against this same coordinate system (see
+/// [`resolve_specifier`]).
+pub fn emitted_file_abs_path(chunk_source_path: &str, file_path: &str) -> String {
+    let chunk_dir = chunk_source_path
+        .strip_suffix(".js")
+        .unwrap_or(chunk_source_path);
+    join_module_path(&[chunk_dir, file_path])
+}
+
+/// Resolve a relative module specifier against the importing file's absolute
+/// path, normalizing `.` / `..` so the result is directly comparable to a
+/// target file's [`emitted_file_abs_path`].
+pub fn resolve_specifier(specifier: &str, importer_abs: &str) -> String {
+    let dir = module_path_dirname(importer_abs);
+    join_module_path(&[dir.as_str(), specifier])
+}
+
+/// First segment of a module path; for an app-relative output file, its chunk id.
+pub fn module_path_first_segment(path: &str) -> Option<&str> {
+    RelativePath::new(path).iter().next()
+}
+
+/// The directory containing `path` and each of its ancestors, root (`""`) first.
+pub fn module_path_directory_ancestors(path: &str) -> Vec<String> {
+    let dir = module_path_dirname(path);
+    let mut ancestors: Vec<String> =
+        std::iter::successors(Some(RelativePath::new(&dir)), |dir| dir.parent())
+            .map(|dir| dir.as_str().to_string())
+            .collect();
+    ancestors.reverse();
+    ancestors
+}
+
+/// Whether `path` is `directory` or lies under it, comparing whole segments.
+pub fn module_path_is_within(path: &str, directory: &str) -> bool {
+    RelativePath::new(path).starts_with(directory)
+}
+
+/// The first segment of `path` below `directory`, and whether further segments
+/// follow it (i.e. the child is a directory).
+pub fn module_path_child_of<'a>(directory: &str, path: &'a str) -> Option<(&'a str, bool)> {
+    let mut rest = RelativePath::new(path).strip_prefix(directory).ok()?.iter();
+    let child = rest.next()?;
+    Some((child, rest.next().is_some()))
+}
+
+pub fn resolve_chunk_source_path_reference(
     source: &str,
     caller_source_path: &str,
 ) -> Option<String> {
@@ -166,4 +221,103 @@ pub(super) fn resolve_chunk_source_path_reference(
         .ok()?
     };
     imported_path.ends_with(".js").then_some(imported_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_ancestors_start_at_root() {
+        for (path, expected) in [
+            ("entry.js", vec![""]),
+            ("chunk/entry.js", vec!["", "chunk"]),
+            (
+                "chunk/a/b/file.js",
+                vec!["", "chunk", "chunk/a", "chunk/a/b"],
+            ),
+        ] {
+            assert_eq!(module_path_directory_ancestors(path), expected, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn within_compares_whole_segments() {
+        assert!(module_path_is_within("chunk/a/file.js", ""));
+        assert!(module_path_is_within("chunk/a", "chunk/a"));
+        assert!(module_path_is_within("chunk/a/file.js", "chunk/a"));
+        assert!(!module_path_is_within("chunk/ab/file.js", "chunk/a"));
+    }
+
+    #[test]
+    fn child_of_reports_first_segment_below_directory() {
+        assert_eq!(
+            module_path_child_of("", "chunk/a.js"),
+            Some(("chunk", true))
+        );
+        assert_eq!(
+            module_path_child_of("chunk", "chunk/a.js"),
+            Some(("a.js", false))
+        );
+        assert_eq!(
+            module_path_child_of("chunk", "chunk/sub/a.js"),
+            Some(("sub", true))
+        );
+        assert_eq!(module_path_child_of("chunk", "chunkier/a.js"), None);
+    }
+
+    #[test]
+    fn first_segment_is_chunk_id() {
+        assert_eq!(module_path_first_segment("chunk/a/b.js"), Some("chunk"));
+        assert_eq!(module_path_first_segment("b.js"), Some("b.js"));
+    }
+    #[test]
+    fn module_path_dirname_cases() {
+        for (path, expected) in [
+            ("static\\app\\entry.js", "static/app"),
+            ("static/./app/entry.js", "static/app"),
+            ("entry.js", ""),
+        ] {
+            assert_eq!(module_path_dirname(path), expected, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn parse_js_list_rejects_duplicates() {
+        let err = parse_js_list("a.js\na.js\n").expect_err("expected duplicate rejection");
+        assert!(err.to_string().contains("duplicate"));
+    }
+
+    #[test]
+    fn parse_js_list_ignores_comments_and_blank_lines() {
+        let parsed = parse_js_list("\n# comment\nfoo.js\nbar.js\n").expect("parse list");
+        assert_eq!(
+            parsed,
+            vec![
+                JsListEntry {
+                    path: "foo.js".into(),
+                    source_path: "foo.js".into(),
+                },
+                JsListEntry {
+                    path: "bar.js".into(),
+                    source_path: "bar.js".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_js_list_preserves_aliased_source_path() {
+        let parsed = parse_js_list("provider.js\t$bunfs/root/chunk.js\n").expect("parse alias");
+        assert_eq!(
+            parsed,
+            vec![JsListEntry {
+                path: "provider.js".into(),
+                source_path: "$bunfs/root/chunk.js".into(),
+            }]
+        );
+        let err = parse_js_list("provider.js\toriginal.js\noriginal.js\n")
+            .expect_err("source path must have one canonical chunk");
+        assert!(err.to_string().contains("duplicate source paths"));
+    }
 }

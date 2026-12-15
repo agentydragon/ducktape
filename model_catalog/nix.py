@@ -3,18 +3,18 @@
 import json
 from pathlib import Path
 
+from devinfra.bazel.workspace import get_build_workspace_directory
 from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH,
     GEMINI_FLASH,
     GEMINI_FLASH_LITE,
-    GPT6_ASTRA_MESSAGES,
+    GPT6_2_ASTRA_MESSAGES,
     GPT6_LUNA_MESSAGES,
     HAIKU_SUBSCRIPTION,
     SONNET_SUBSCRIPTION,
     Route,
 )
 from model_catalog.policies import KEY_MODEL_LANES, ModelLaneRoutes
-from util.bazel.workspace import get_build_workspace_directory
 
 OUTPUT_PATH = "model_catalog/claude-wrappers.json"
 
@@ -44,7 +44,7 @@ def claude_wrapper_models() -> dict[str, dict[str, str | int]]:
     # leaves the client's default in place; these wrappers remain paused (#9121).
     return {
         "codex-claude": _wrapper(
-            GPT6_ASTRA_MESSAGES,
+            GPT6_2_ASTRA_MESSAGES,
             GPT6_LUNA_MESSAGES,
             KEY_MODEL_LANES["codex_client_models"],
             max_context_tokens=872_000,

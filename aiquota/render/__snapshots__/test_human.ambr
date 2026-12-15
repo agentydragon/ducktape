@@ -1,112 +1,374 @@
 # serializer version: 1
+# name: test_renders_shared_fixture[anthropic_platform_credits]
+  '''
+  Anthropic API
+    Main org
+      Balance: $123
+      Grant: $85 remaining · expires Jul 1
+      Promo grant: $25 remaining · expires May 1 · scope: Claude API (Sonnet), Claude Code
+    Secondary org
+      Balance: $50
+  '''
+# ---
+# name: test_renders_shared_fixture[banked_resets_exhausted]
+  '''
+  Codex
+    5h:  12% used  ↻ 1m
+    7d: 100% used  ↻ 1h  exhausted
+    Banked resets: 0
+  '''
+# ---
+# name: test_renders_shared_fixture[banked_resets_ordinary]
+  '''
+  Codex
+    5h:  12% used  ↻ 1m
+    7d:  20% used  ↻ 1h
+  '''
+# ---
+# name: test_renders_shared_fixture[banked_resets_pending]
+  '''
+  Codex
+    Reset time passed · awaiting updated usage
+    5h:  12% used  ↻ awaiting update
+    7d: 100% used  ↻ 1h               exhausted
+  '''
+# ---
+# name: test_renders_shared_fixture[banked_resets_unknown]
+  '''
+  Codex
+    5h:  12% used  ↻ 1m
+    7d: 100% used  ↻ 1h  exhausted
+  '''
+# ---
+# name: test_renders_shared_fixture[binding_summary]
+  '''
+  Claude
+    burst (5h)    :  60% used  ↻ 2h 30m  0% left in ~1h 40m
+    weekly (7d)   :  15% used  ↻ 4d 21h  with ~50% unused
+  
+  Codex
+    primary (5h)  :  30% used  ↻ 3h 30m  on pace
+    secondary (7d):  48% used  ↻ 4d 21h  0% left in ~2d 6h
+  
+  z.ai
+    burst (5h)    :  15% used  ↻ 3h 30m  with ~50% unused
+    weekly (7d)   :  30% used  ↻ 4d 21h  on pace
+    1x burn · next 3x window in 18h
+  '''
+# ---
 # name: test_renders_shared_fixture[claude_prepaid_balance]
   '''
-  claude
-    Claude prepaid balance · $123.45
-    5h:  45%  ↻ 2h00m  Δ-15%  leaves ~25% unused at reset
-    7d:  32%  ↻ 4d0h   Δ-11%  leaves ~25% unused at reset
+  Claude
+    5h:  45% used  ↻ 2h  with ~25% unused
+    7d:  32% used  ↻ 4d  with ~25% unused
+    Balance: $123
+  '''
+# ---
+# name: test_renders_shared_fixture[claude_prepaid_balance_stale]
+  '''
+  Claude
+    5h:  45% used  ↻ 2h  with ~25% unused
+    7d:  32% used  ↻ 4d  with ~25% unused
+    Balance: $123 · stale 1h
   '''
 # ---
 # name: test_renders_shared_fixture[claude_prepaid_balance_unavailable]
   '''
-  claude
-    Claude prepaid balance unavailable
-    5h:  45%  ↻ 2h00m  Δ-15%  leaves ~25% unused at reset
-    7d:  32%  ↻ 4d0h   Δ-11%  leaves ~25% unused at reset
+  Claude
+    5h:  45% used  ↻ 2h  with ~25% unused
+    7d:  32% used  ↻ 4d  with ~25% unused
+    Balance: unavailable
+  '''
+# ---
+# name: test_renders_shared_fixture[claude_reset_grants]
+  '''
+  Claude
+    7d:  95% used  ↻ 2d  0% left in ~6h 18m
+    Fable resets: 2 remaining · expires Jan 29, 12:00
+    Full resets: 1 remaining · expires Feb 15 · paused
   '''
 # ---
 # name: test_renders_shared_fixture[empty]
   '''
-  claude
-    no data
-  codex
-    no data
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    no data
+  Claude
+    No quota or credit data available
+  
+  Codex
+    No quota or credit data available
+  
+  z.ai
+    No quota or credit data available
   '''
 # ---
 # name: test_renders_shared_fixture[exhausted]
   '''
-  claude
-    5h:   0%  ↻ 0m
-    7d:  88%  ↻ 3d15h  Δ+40%  exhausts ~3d3h before reset
-  codex
-    7d:  36%  ↻ 5d21h  Δ+20%  exhausts ~3d21h before reset
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    5h: 100%  ↻ 3h01m  exhausted
-    7d:  30%  ↻ 1d19h  Δ-44%  leaves ~60% unused at reset
+  Claude
+    5h:   0% used  ↻ 0m
+    7d:  88% used  ↻ 3d 15h  0% left in ~11h 2m
+  
+  Codex
+    7d:  36% used  ↻ 5d 21h  0% left in ~2d
+  
+  z.ai
+    5h: 100% used  ↻ 3h 1m   exhausted
+    7d:  30% used  ↻ 1d 19h  with ~60% unused
+    1x burn · next 3x window in 18h
+  '''
+# ---
+# name: test_renders_shared_fixture[extra_disabled_positive]
+  '''
+  Claude
+    Extra spend this month: $26 of $100 limit
   '''
 # ---
 # name: test_renders_shared_fixture[extra_enabled_not_burning]
   '''
-  claude
-    5h:   6%  ↻ 2h00m  Δ-54%  leaves ~90% unused at reset
-    7d:   2%  ↻ 5d0h   Δ-27%  leaves ~93% unused at reset
-    extra: $2324.85/$4600 (51%) spent this month
-  codex
-    5h:  30%  ↻ 3h30m  Δ+0%   on pace
-    7d:  30%  ↻ 5d0h   Δ+1%   exhausts ~8h00m before reset
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    5h:  20%  ↻ 3h30m  Δ-10%  leaves ~33% unused at reset
-    7d:  25%  ↻ 5d0h   Δ-4%   leaves ~12% unused at reset
+  Claude
+    5h:   6% used  ↻ 2h      with ~90% unused
+    7d:   2% used  ↻ 5d      with ~93% unused
+    Extra spend this month: $2,325 of $4,600 limit
+  
+  Codex
+    5h:  30% used  ↻ 3h 30m  on pace
+    7d:  30% used  ↻ 5d      0% left in ~4d 16h
+  
+  z.ai
+    5h:  20% used  ↻ 3h 30m  with ~33% unused
+    7d:  25% used  ↻ 5d      with ~12% unused
+    1x burn · next 3x window in 18h
+  '''
+# ---
+# name: test_renders_shared_fixture[extra_spend_fallback]
+  '''
+  Claude
+    Refresh failed · showing available data
+    5h: 100% used  ↻ 1h 55m  exhausted
+    Extra spend this month: $26 of $100 limit · extra usage enabled
   '''
 # ---
 # name: test_renders_shared_fixture[hot]
   '''
-  claude  ⚡ OVER PLAN — extra $3141.59/$5000 (63%) this month
-    5h:  50% ↻ 3h30m  7d: 100% ↻ 4d21h
-  codex · 2 banked resets · known expiries: Sep 20 09:00
-    5h:  30%  ↻ 3h30m  Δ+0%   on pace
-    7d:  30%  ↻ 4d21h  Δ+0%   on pace
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    7d:  40%  ↻ 4d21h  Δ+10%  exhausts ~1d18h before reset
+  Claude
+    5h:  50% used  ↻ 3h 30m  0% left in ~1h 30m
+    7d: 100% used  ↻ 4d 21h  exhausted
+    Extra spend this month: $3,142 of $5,000 limit · extra usage enabled
+  
+  Codex
+    5h:  30% used  ↻ 3h 30m  on pace
+    7d:  30% used  ↻ 4d 21h  on pace
+    Banked resets: 2 · expiry: next known Sep 20, 1 unknown
+  
+  z.ai
+    7d:  40% used  ↻ 4d 21h  0% left in ~3d 3h
+    1x burn · next 3x window in 18h
+  '''
+# ---
+# name: test_renders_shared_fixture[multi_account_live_shape]
+  '''
+  Subscriptions
+  
+  Claude · Example Claude
+    7d:  65% used  ↻ 4d  0% left in ~1d 14h
+    Balance: $13
+    Full resets: 4 remaining · expires Feb 15
+    Extra spend this month: $5 of $100 limit
+  
+  Codex · Example Pro · pro
+    7d:  35% used  ↻ 5d  0% left in ~3d 17h
+    Banked resets: 1 · next expiry Feb 1
+  
+  Codex · Example Max · promax
+    7d:  80% used  ↻ 2d  0% left in ~1d 6h
+    1,235 credits
+    Banked resets: 2 · next expiry Feb 2
+  
+  API balances
+  
+  OpenAI API
+    Balance: $30
+  
+  Anthropic API · Example organization
+    Balance: $125
+    Grant: $95 remaining · expires Jul 1
+    Promo grant: $30 remaining · expires May 1 · scope: api
+  '''
+# ---
+# name: test_renders_shared_fixture[multi_window_reset_pending]
+  '''
+  Claude
+    Reset time passed · awaiting updated usage
+    5h: 100% used  ↻ awaiting update
+    7d: 100% used  ↻ 23h 58m          exhausted
+    Extra spend this month: $26 of $100 limit
+  
+  Codex
+    Reset time passed · awaiting updated usage
+    5h: 100% used  ↻ awaiting update
+    7d: 100% used  ↻ 23h 58m          exhausted
+    500 credits
+  '''
+# ---
+# name: test_renders_shared_fixture[multiple_accounts]
+  '''
+  Codex · main · Pro
+    5h:  35% used  ↻ 3h 30m  0% left in ~2h 47m
+  
+  Codex · alt · Plus
+    Refresh failed · showing available data
+    5h:  80% used  ↻ 3h 15m  0% left in ~26m
+  '''
+# ---
+# name: test_renders_shared_fixture[observed_account_2026_11_04]
+  '''
+  Subscriptions
+  
+  Claude
+    7d:  96% used  ↻ 1d 15h  0% left in ~5h 22m
+    Balance: $0
+  
+  Codex
+    7d:   4% used  ↻ 6d 19h
+    45,191 credits
+    Banked resets: 2 · next expiry Nov 30
+  
+  API balances
+  
+  OpenAI API
+    Balance: $557
+    Grant: $490 remaining · expires Dec 1
+    Grant: $17 remaining · expires Jan 1, 2027
+    Grant: $50 remaining · expires Feb 1, 2027
+  
+  Anthropic API · Wide-scope promo org
+    Balance: $220
+    Grant: $22 remaining · expires Jul 1, 2027
+    Promo grant: $198 remaining · expires Nov 25
+  '''
+# ---
+# name: test_renders_shared_fixture[openai_platform_credits]
+  '''
+  OpenAI API
+    Balance: $126
+    Grant: $100 remaining · expires Feb 1
+    Grant: $26 remaining · expires Dec 1
   '''
 # ---
 # name: test_renders_shared_fixture[paid_credits]
   '''
-  codex · 0 banked resets  ⚡ using paid credits · 2,746 credits left
-    5h: 100% ↻ 1h30m  7d:  38% ↻ 3d14h
+  Codex
+    5h: 100% used  ↻ 1h 30m  exhausted
+    7d:  38% used  ↻ 3d 14h  with ~22% unused
+    2,746 credits
+    Banked resets: 0
+  '''
+# ---
+# name: test_renders_shared_fixture[platform_credits_with_subscription_resets]
+  '''
+  Subscriptions
+  
+  Claude
+    5h:  45% used  ↻ 2h  with ~25% unused
+    7d:  32% used  ↻ 4d  with ~25% unused
+    Balance: $26
+  
+  Codex
+    5h:  36% used  ↻ 2h  with ~40% unused
+    7d:  42% used  ↻ 4d  on pace
+    Banked resets: 3 · expiry: next known Jan 29, 12:00, 1 unknown
+  
+  API balances
+  
+  OpenAI API
+    Balance: $60
+    Grant: $60 remaining · expires Jun 1
+  
+  Anthropic API · Shared org
+    Balance: $75
+    Grant: $50 remaining · expires Jul 1
+    Promo grant: $25 remaining · expires May 1 · scope: Claude API (Sonnet)
   '''
 # ---
 # name: test_renders_shared_fixture[reset_credit_expiry_unavailable]
   '''
-  codex · 2 banked resets · expiry dates unavailable
-    5h:  30%  ↻ 3h30m  Δ+0%  on pace
-    7d:  30%  ↻ 4d21h  Δ+0%  on pace
+  Codex
+    5h:  30% used  ↻ 3h 30m  on pace
+    7d:  30% used  ↻ 4d 21h  on pace
+    Banked resets: 2 · expiry lookup failed
+  '''
+# ---
+# name: test_renders_shared_fixture[reset_pending]
+  '''
+  Codex
+    Reset time passed · awaiting updated usage
+    5h: 100% used  ↻ awaiting update
+    2,746 credits
   '''
 # ---
 # name: test_renders_shared_fixture[stale_fallback]
   '''
-  claude  last refresh failed 2m ago: HTTP 503 Service Unavailable  (stale 1d0h)
-    5h:  35%  ↻ 2h12m  Δ-21%  leaves ~38% unused at reset
-    7d:  72%  ↻ 5d3h   Δ+45%  exhausts ~4d9h before reset
-  codex
-    5h:  30%  ↻ 3h30m  Δ+0%   on pace
-    7d:  30%  ↻ 4d21h  Δ+0%   on pace
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    no data
+  Claude
+    Stale data · last observed 1d ago
+    Refresh failed · showing available data
+    Reset time passed · awaiting updated usage
+    5h:  35% used  ↻ awaiting update
+    7d:  72% used  ↻ 4d 3h
+    Balance: $123
+  
+  Codex
+    5h:  30% used  ↻ 3h 30m           on pace
+    7d:  30% used  ↻ 4d 21h           on pace
+  
+  z.ai
+    No quota or credit data available
+  '''
+# ---
+# name: test_renders_shared_fixture[stale_observation]
+  '''
+  Claude
+    Stale data · last observed 20m ago
+    5h:  45% used  ↻ 1h 40m
+    Balance: $123
+  '''
+# ---
+# name: test_renders_shared_fixture[stale_paid_signals]
+  '''
+  Claude
+    Stale data · last observed 15m ago
+    5h: 100% used  ↻ 1h 45m
+    Extra spend this month: $26 of $100 limit
+  
+  Codex
+    Stale data · last observed 15m ago
+    5h: 100% used  ↻ 1h 45m
+    500 credits
   '''
 # ---
 # name: test_renders_shared_fixture[tints]
   '''
-  claude  check failed 0s ago: HTTP 401 invalid_request: invalid_token
-  codex
-    5h:  60%  ↻ 2h30m  Δ+10%  exhausts ~50m before reset
-    7d:  15%  ↻ 4d21h  Δ-15%  leaves ~50% unused at reset
-  zai
-    1x burn — next 3x window in 18h00m
-      3x windows (local): Fri 06:00-10:00  Mon 06:00-10:00  Tue 06:00-10:00
-    5h:  90%  ↻ 2h30m  Δ+40%  exhausts ~2h13m before reset
-    7d:  30%  ↻ 4d21h  Δ+0%   on pace
+  Claude
+    Authentication failed
+  
+  Codex
+    5h:  60% used  ↻ 2h 30m  0% left in ~1h 40m
+    7d:  15% used  ↻ 4d 21h  with ~50% unused
+  
+  z.ai
+    5h:  90% used  ↻ 2h 30m  0% left in ~16m
+    7d:  30% used  ↻ 4d 21h  on pace
+    1x burn · next 3x window in 18h
+  '''
+# ---
+# name: test_renders_shared_fixture[wire_fields]
+  '''
+  Codex
+    visible (5h):  30% used  ↻ 45m  with ~65% unused
+  '''
+# ---
+# name: test_renders_shared_fixture[zai_peak]
+  '''
+  z.ai
+    5h:  55% used  ↻ 2h  with ~8% unused
+    7d:  40% used  ↻ 5d  0% left in ~3d
+    🔥 3x burn until 10:00 (2h) · GLM-5.3, GLM-5-Turbo
   '''
 # ---

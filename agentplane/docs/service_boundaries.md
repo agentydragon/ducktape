@@ -1,9 +1,6 @@
 # Agentplane service boundaries
 
-The integration app is a user-facing composition layer, not a backend dependency. The former
-Sandbox Service is not deployed: the app submits Sandbox desired state and operator grants through
-Kubernetes as the requesting operator, and the Sandbox Controller reconciles resources and owns
-`Sandbox.status`.
+The integration app is a client of the backend services. Each service owns the records and decisions behind its API.
 
 ## The integration app is a client
 
@@ -12,22 +9,19 @@ and shared infrastructure, never services to the app.
 
 ```mermaid
 flowchart LR
-    App[Integration app] --> Kubernetes[Kubernetes API: Sandbox spec and operator grants]
-    App -->|health probe| Gateway[Runner Gateway]
-    App -->|UID/owner-fenced live inventory and status| Proxy[Per-Sandbox Runner Proxy]
-    App -->|openings and durable commands| Dispatcher[Session Dispatcher]
-    Dispatcher -->|delivery through runner proxy| Gateway
+    App[Integration app] --> Environments
+    Actions[Action Service] --> Environments
+    Environments -->|reconcile workloads and volumes| Kubernetes
+    App --> Policy[Policy Controller]
+    App --> Dispatcher[Session Dispatcher]
     App --> History[History Service]
     App --> Notifications[Notification service]
-    App --> Actions[Action Service]
-    Notifications --> Kubernetes
-    Notifications --> Gateway
-    Notifications --> History
-    Notifications --> Actions
-    Controller[Sandbox Controller] --> Kubernetes
-    Controller --> Gateway
-    Gateway --> Runners[Runners]
-    Proxy --> Runners
+    App --> Actions
+    Notifications -->|append to Session mailbox| Dispatcher
+    Notifications -->|watch Actions| Actions
+    Dispatcher -->|inventory, wake and native delivery| Environments
+    Dispatcher -->|central delivery| Sampler
+    Environments -->|Runtime proxy| Runtime
 ```
 
 The graph shows ownership direction, not every infrastructure dependency.
@@ -46,7 +40,7 @@ A shared helper belongs in an independently owned package. Backend records belon
 owner; a shared database server does not make private tables a supported API. The app can retain
 presentation state and projections, but those must not become hidden sources of backend authority.
 The Sandbox and SandboxTemplate Go API types and scheme live in [`sandboxes/api`](../sandboxes/api/types.go),
-so backend readers and the controller share the same typed Kubernetes contract.
+while [Environments](../environments/README.md) stores Sandbox records in PostgreSQL.
 
 ## HTTP and gRPC boundaries
 
@@ -55,17 +49,18 @@ when both processes expose HTTP listeners. A backend's HTTP/JSON facade is not a
 
 The integration app owns the browser's HTTP/JSON and streaming boundary. It calls each backend's
 generated gRPC client with the credential that backend expects, and returns the generated message's
-ProtoJSON form or a UI-specific composition. The app never forwards browser cookies or browser-supplied upstream credentials. Backend authentication and authorization still run on every RPC; the app neither
-replaces that authority nor turns a browser session into a backend dependency.
+ProtoJSON form or a UI-specific composition. Thread detail is composed in the browser from the app's
+generated ThreadMetadata API and the History Service's generated Session summary API. The app never
+forwards browser cookies or browser-supplied upstream credentials. Backend authentication and
+authorization still run on every RPC; the app neither replaces that authority nor turns a browser
+session into a backend dependency.
 
 A service does not acquire an HTTP facade merely because it serves gRPC. A facade needs an explicit
-direct HTTP-client contract independent of the browser app. Existing published service HTTP APIs
-remain available to such clients: Notifications and egress rules have HTTP CLI consumers; Actions,
-Connections and Dispatcher also publish direct HTTP APIs. The Actions CLI itself uses native gRPC.
-Removing a published API requires its own caller/contract review; the app does not consume those
-facades. Agents and automation must remain able to use backend APIs while the app is unavailable.
-Consolidating their HTTP endpoints would require an independent API gateway, not routing them through
-the integration app.
+direct HTTP-client contract independent of the browser app. The Notifications workload API uses gRPC;
+its proto HTTP annotations generate the App browser facade, while `agentplane notifications` calls gRPC.
+Actions and Connections retain their direct HTTP APIs. Agents and automation can use the Notifications CLI
+while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
+for workload access.
 
 Use generated gateway handlers and protobuf messages instead of a handwritten HTTP-to-RPC
 transcoder or duplicate wire models. A language without a generated gateway may use small typed
@@ -78,36 +73,30 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 
 ## Ownership
 
-- **Integration app:** user-facing composition and interaction. As the requesting operator, it writes
-  Sandbox `spec` and operator-owned `PolicyBinding` grants through Kubernetes. It reads Sandbox
-  projections for the UI, opens Sessions and submits commands through the Session Dispatcher, uses
-  the Runner Gateway for placement, and uses each Sandbox's Runner Proxy for UID/owner-fenced live
-  inventory and process/Session diagnostics. Manual resume is a Sandbox lifecycle request through
-  Kubernetes; the Runner owns native-state recovery after startup. It owns harness startup and
-  reconciliation after command admission. The app reads Session history and Threads from the History
-  Service. See the [Runner Gateway](../runner_gateway/README.md) and
-  [Session Dispatcher](../runner_gateway/dispatcher/README.md) contracts.
-- **Sandbox Controller:** reconciles requested Sandbox state into ServiceAccounts, Pods or VMs,
-  state volumes and controller-owned grants. It owns `Sandbox.status`, including quiescing facts,
-  and asks the Runner Gateway to seal Sessions before stopping or deleting a runner.
-- **Runner Gateway:** runner control stream, verified destination bindings, the per-Sandbox Runner
-  Proxy and read-only Sandbox inventory. It does not own Session records or command admission. The
-  app and Dispatcher use the proxy for live Runner RPCs; the Dispatcher owns sender-facing durable
-  command admission and delivery state. The retired `sandbox_commands` database resource is absent
-  from current manifests.
+- **Integration app:** owns browser sessions and Thread metadata. It calls EnvironmentService for
+  lifecycle requests and Runtime diagnostics, Dispatcher for Sessions and commands, and History for
+  retained events and projections.
+- **[Environments](../environments/README.md):** owns Sandbox records, reconciles workloads and
+  volumes, observes the current Runtime, and serves the [Runtime proxy](../environments/runtimeproxy/SPEC.md).
+  The controller owns suspension and deletion; the [Firecracker backend](firecracker_sandboxes.md)
+  preserves live processes during RAM suspension.
+- **[Session Dispatcher](../session_dispatcher/README.md):** owns Session records, command admission,
+  delivery leases and automatic wake budgets. It requests wake through EnvironmentService and calls
+  HarnessHost through Environments for native delivery or on the sampler for central delivery.
+- **Policy Controller:** owns Identity and grant decisions and reconciles the resulting Kubernetes grants.
 - **History Service:** the Session Event archive, the ingress runners push their journals to, the
   Thread fold of each Session, and the read API over both. It retains the existing `sandbox_service`
   PostgreSQL database and its authored history.
 - **Runner:** native harness scheduling and execution, durable command journal, canonical execution
   Events and causal receipts.
-- **Notification service:** providers, subscriptions, persisted payloads, inbox HWM, notice policy,
-  and notice delivery bookkeeping.
+- **Notification service:** providers, subscriptions and delivery checkpoints. The Dispatcher owns the
+  [Session mailbox](../notification_service/README.md) where the service delivers notices.
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
-`app/threads/` owns only the app's Thread metadata, projections, and browser-facing composition. Its
-session adapter uses the History Service; it does not own Sandbox reconciliation or connect directly
-to runners. Thread identities do not travel in Runner control-stream metadata.
+`app/internal/threads/` owns only the app's Thread metadata and its browser-facing API. The browser combines
+that metadata with History Service summaries; it does not own Sandbox reconciliation or connect
+directly to runners. Thread identities do not travel in Runner control-stream metadata.
 
 ## Invariants
 
@@ -116,40 +105,29 @@ to runners. Thread identities do not travel in Runner control-stream metadata.
 - **One Thread projection:** the History Service fold. No other service derives Thread state from Session
   events, Electric serves only that fold, and the `app` database holds no raw Events or fold tables. Any fold
   table can be dropped and rebuilt from the raw log.
-- **One database per service**, named for it, with its own role. No service reads another's database;
-  Electric's logical replication of the history fold is the one exception.
-- **The Runner Gateway routes and does not provision.** It holds the control stream and serves each runner's
-  own `Runner` service at its Sandbox's control address; it keeps no Session records and creates no Kubernetes
-  objects besides its connection records.
+- **One role per service, and a schema or database of its own.** No service reads another's tables;
+  Electric's logical replication of the history fold is the one exception. **Deviation:** services that
+  need foreign keys or multi-record transactions across their records may share one database, each in its
+  own schema with its own role; the owner of a referenced table grants only `REFERENCES` on the key (decision
+  and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing
+  direction crosses a schema.
+- **Environment management and Session admission have separate owners.** EnvironmentService accepts
+  Sandbox lifecycle changes. Dispatcher accepts commands and tracks their delivery.
 - **The History Service never routes to, reads or manages Sandboxes.** It records which Sandbox wrote each
   Session.
-- **One Session ID everywhere,** minted by the client: runner, Gateway, History Service and app use the same
-  UUID.
-- **Runners only dial out.** No runner listens for connections.
-- **The app is a facade.** It stores browser sessions, operator-set Thread metadata and the Thread → Session
-  link, and asks the History Service where a Session runs.
-- **Coordination lives in Kubernetes** (Leases, Services), except a fence that must commit in the same
-  transaction as the data it guards, the fold's `session_projection_lease`.
+- **One Session ID everywhere:** the same UUID identifies a Session in Dispatcher, its host, History
+  and the app.
+- **Runtime control is private.** App diagnostics use EnvironmentService. The proxy authenticates
+  the caller and checks the current workload binding before forwarding a Runtime call.
+- **Coordination follows the state it guards.** Environments elects a controller leader; Dispatcher
+  holds per-Session delivery leases in PostgreSQL.
 
 ## Session access without the app
 
-The Runner Gateway authenticates proxy callers, resolves the current Sandbox and runner connection,
-and routes Runner RPCs to the replica holding the outbound stream. The app and Notification service
-use it for live Runner inventory; the Sandbox Controller uses its controller-only proxy authorization
-for quiesce. The app requests Sandbox lifecycle changes through Kubernetes. The Session Dispatcher owns durable sender-facing command admission and delivery.
-No backend needs the app process to keep serving these operations.
-
-Notification-triggered wake and durable acceptance for offline destinations are separate features
-with their own rollout gates. Do not create another runner-command queue as a side effect of a
-service-boundary change.
-
-Runner journals remain durable on runner state volumes. Runners push them to the History Service,
-whose Session Event archive outlives the runner volume; the app reads history from that archive and
-keeps its UI projections.
-
-The Runner Gateway is the only production server of the runner control stream. It does not proxy
-runner outbound model, Actions, or egress traffic. Administrative and test exceptions must be explicit;
-there is no production direct-runner fallback in the app or notifications.
+Dispatcher can accept a command and deliver it without a browser session or app process.
+Notifications can append to its mailbox while the Session is offline. An append, a wake request,
+command admission and harness execution are separate outcomes. Keep one owner for each.
+Runtime journals reach History independently of the app; the archive outlives the Runtime volume.
 
 ## Existing staging data
 
@@ -169,24 +147,14 @@ requirement.
   overlapping command authorities or implicit persistence semantics.
 - Exercise notification ingestion/subscription, payload read/ack, command delivery, and receipt replay
   with the app unavailable. Sandbox desired state is an operator request; reconciliation and runner
-  sealing remain owned by the controller and Gateway.
+  sealing remain owned by the Environments controller.
 - Verify restart/recovery does not depend on the app process after desired state has been accepted.
 - Test authorization failures and preserve the distinction between accepted intent, runner admission,
   and harness effect. Human decision requirements stay in their backend authority even if the UI is down.
 
-## Sandbox lifecycle and Runner Gateway callers
-
-The Sandbox Service API, server source, and Deployment are retired. The History Service retains the
-existing `sandbox_service` database and its authored Session history. The app submits Sandbox desired
-state and operator grants through the Kubernetes API as the requesting operator; the Sandbox
-Controller reconciles `spec` and owns `status`.
-
-Shared read-only Sandbox projections may be used by the app, notifications and Runner Gateway. They
-carry no create/delete/grant/session authority. RunnerControl and History protobuf/client types remain
-service-owned APIs; the Gateway-specific Session API and the Sandbox Service API have no client here.
+## Session launch defaults
 
 Thread launch defaults live in the app's configured preset catalog and are selected by the preset
 label on a Sandbox. The shared Sandbox creation request has no per-Sandbox Session defaults. The
 shared Sandbox read model carries the Sandbox's bootstrap script but no launch defaults. The app
-resolves a complete Session spec from the preset before sending its opening to the Dispatcher. No
-database schema, identities, or retained logs change with package renames.
+resolves a complete Session spec from the preset before creating the Session through the Dispatcher.

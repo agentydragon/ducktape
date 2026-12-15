@@ -1,0 +1,75 @@
+# npm package jotai 2.11.0, file esm/vanilla.mjs.
+source_matches:
+  - match: |
+      var keyCount = 0;
+      function atom(read, write) {
+        let key = `atom${++keyCount}`,
+          config = {
+            toString() {
+              STMT_LIST;
+            },
+          };
+        STMT_LIST;
+      }
+      function defaultRead(get) {
+        return get(this);
+      }
+      function defaultWrite(get, set, arg) {
+        return set(this, typeof arg == "function" ? arg(get(this)) : arg);
+      }
+    bindings:
+      - keyCount
+      - atom
+      - defaultRead
+      - defaultWrite
+
+  - match: |
+      var isSelfAtom = (atom, a) => (atom.unstable_is ? atom.unstable_is(a) : a === atom),
+        hasInitialValue = (atom) => "init" in atom,
+        isActuallyWritableAtom = (atom) => !!atom.write,
+        cancelablePromiseMap = new WeakMap(),
+        isPendingPromise = EXPR,
+        cancelPromise = AST_CONTAINS_STRING("[Bug] cancelable promise not found"),
+        patchPromiseForCancelability = EXPR,
+        isPromiseLike = EXPR,
+        isAtomStateInitialized = EXPR,
+        returnAtomValue = AST_CONTAINS_STRING("[Bug] atom state is not initialized"),
+        addPendingPromiseToDependency = EXPR,
+        addDependency = AST_CONTAINS_STRING("[Bug] atom cannot depend on itself"),
+        createBatch = () => ({ D: new Map(), H: new Set(), M: new Set(), L: new Set() }),
+        addBatchFunc = EXPR,
+        registerBatchAtom = EXPR,
+        addBatchAtomDependent = EXPR,
+        getBatchAtomDependents = EXPR,
+        flushBatch = EXPR,
+        buildStore = EXPR,
+        deriveDevStoreRev4 = EXPR,
+        createJotaiStore = AST_CONTAINS_STRING("Atom is undefined or null"),
+        defaultStore,
+        getDefaultStore = AST_CONTAINS_STRING(
+          "Detected multiple Jotai instances. It may cause unexpected behavior with the default store. https://github.com/pmndrs/jotai/discussions/2044"
+        );
+    bindings:
+      - isSelfAtom
+      - hasInitialValue
+      - isActuallyWritableAtom
+      - cancelablePromiseMap
+      - isPendingPromise
+      - cancelPromise
+      - patchPromiseForCancelability
+      - isPromiseLike
+      - isAtomStateInitialized
+      - returnAtomValue
+      - addPendingPromiseToDependency
+      - addDependency
+      - createBatch
+      - addBatchFunc
+      - registerBatchAtom
+      - addBatchAtomDependent
+      - getBatchAtomDependents
+      - flushBatch
+      - buildStore
+      - deriveDevStoreRev4
+      - createJotaiStore
+      - defaultStore
+      - getDefaultStore

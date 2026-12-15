@@ -1,0 +1,167 @@
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(default_testonly = True)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:native_service_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "history",
+    srcs = ["history.py"],
+    deps = [
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_recovery",
+    size = "medium",
+    srcs = ["test_recovery.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
+        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
+    ],
+    deps = [
+        ":conftest",
+        ":history",
+        "//:conftest",
+        "//agentplane/env:config",
+        "//agentplane/env/e2e/testing:claude_transcript",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service:client",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:scripted_model",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_admission_reply_loss",
+    size = "medium",
+    srcs = ["test_admission_reply_loss.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:admission-reply-loss-test-environment-runtime",
+        "//agentplane/native/claude:pinned_cli",
+    ],
+    deps = [
+        ":conftest",
+        ":history",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_quiesce_cutoff",
+    size = "medium",
+    srcs = ["test_quiesce_cutoff.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:deletion-test-environment-runtime",
+        "//agentplane/native/claude:pinned_cli",
+    ],
+    deps = [
+        ":conftest",
+        ":history",
+        "//:conftest",
+        "//agentplane/env:config",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:model_config",
+        "//agentplane/env/e2e/testing:process",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_session_driver",
+    size = "medium",
+    srcs = ["test_session_driver.py"],
+    data = [
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
+        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
+    ],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests/driver:session",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

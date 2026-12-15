@@ -1,0 +1,18 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "storagecodec",
+    srcs = [
+        "action.go",
+        "json.go",
+        "legacy_action.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec",
+    visibility = ["//agentplane/notification_service:__subpackages__"],
+    deps = [
+        "//agentplane/action_service/actionstate",
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/notification_service/model",
+        "//agentplane/proto:identity_go_proto",
+    ],
+)

@@ -1,0 +1,32 @@
+# Upstream owner: packages/excalidraw/components/Stats/FontSize.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        MIN_FONT_SIZE = EXPR,
+        STEP_SIZE = EXPR,
+        handleFontSizeChange = EXPR,
+        FontSize = ({element:element,scene:scene,appState:appState,property:property}) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: MIN_FONT_SIZE
+        name: MIN_FONT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 4,
+        handleFontSizeChange = EXPR,
+        FontSize = EXPR,
+        FontSize_default = FontSize,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: fontSizeSTEP_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        handleFontSizeChange = EXPR,
+        FontSize = ({element:element,scene:scene,appState:appState,property:property}) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleFontSizeChange
+        name: handleFontSizeChange

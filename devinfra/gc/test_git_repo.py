@@ -9,6 +9,11 @@ from devinfra.gc import git_repo
 from devinfra.gc.conftest import GitRepo
 
 
+def test_branch_name_from_ref_preserves_nested_branch_name() -> None:
+    assert git_repo.branch_name_from_ref("origin/release/1") == "release/1"
+    assert git_repo.branch_name_from_ref("main") == "main"
+
+
 @pytest.fixture
 def fresh_repo(tmp_path: Path) -> Callable[[str], GitRepo]:
     """Factory for an independent repo with no remotes — unlike `.worktree()`, which shares
@@ -41,6 +46,18 @@ def test_shares_a_remote_false_for_different_projects(repo: GitRepo, fresh_repo:
     other.set_origin("https://github.com/acme/gadgets")
 
     assert not git_repo.shares_a_remote(repo.pg(), other.pg())
+
+
+def test_pr_head_contains_tip_requires_a_known_head_and_contains_its_tip(repo: GitRepo) -> None:
+    tip = pygit2.Oid(hex=repo.rev("main"))
+    repo.commit("later", "1\n", "advance merged head")
+    pg = repo.pg()
+    merged_head = repo.rev("main")
+
+    assert git_repo.pr_head_contains_tip(pg, tip, merged_head) is True
+    assert git_repo.pr_head_contains_tip(pg, tip, None) is None
+    assert git_repo.pr_head_contains_tip(pg, tip, "not-a-sha") is None
+    assert git_repo.pr_head_contains_tip(pg, tip, "1" * 40) is None
 
 
 def test_shares_a_remote_checks_every_remote_not_just_origin(

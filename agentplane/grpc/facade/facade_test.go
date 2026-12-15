@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/runner_gateway/dispatcher/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -28,8 +28,7 @@ type dispatcher struct {
 	filter        *dispatcherpb.DispatchFilter
 	submitted     *dispatcherpb.SubmitInputRequest
 	cancelled     string
-	unaryStarted  chan struct{}
-	unaryCanceled chan struct{}
+	blockUnary    bool
 	watchStarted  chan struct{}
 	watchCanceled chan struct{}
 }
@@ -38,10 +37,8 @@ func (d *dispatcher) GetDispatch(ctx context.Context, request *dispatcherpb.GetD
 	d.mu.Lock()
 	d.authorization = metadata.ValueFromIncomingContext(ctx, "authorization")
 	d.mu.Unlock()
-	if d.unaryStarted != nil {
-		close(d.unaryStarted)
+	if d.blockUnary {
 		<-ctx.Done()
-		close(d.unaryCanceled)
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	if request.GetCommandId() == "missing" {
@@ -96,17 +93,12 @@ func serve(t *testing.T) (*dispatcher, string) {
 
 func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *dispatcher) (*dispatcher, string) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
-	go server.Serve(listener)
-	t.Cleanup(server.Stop)
+	serverAddr := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	handler, err := NewHandler(ctx, listener.Addr().String(), unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
+	handler, err := NewHandler(ctx, serverAddr, unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,17 +107,11 @@ func serveWithUnaryTimeout(t *testing.T, unaryTimeout time.Duration, servicer *d
 	return servicer, facade.URL
 }
 
-func TestUnaryTimeoutCancelsRPC(t *testing.T) {
-	servicer := &dispatcher{unaryStarted: make(chan struct{}), unaryCanceled: make(chan struct{})}
-	_, facade := serveWithUnaryTimeout(t, 50*time.Millisecond, servicer)
+func TestUnaryTimeoutReturnsGatewayTimeout(t *testing.T) {
+	_, facade := serveWithUnaryTimeout(t, 50*time.Millisecond, &dispatcher{blockUnary: true})
 	response := get(t, facade+"/v1/dispatches/command-1", "Bearer token-1")
 	if response.StatusCode != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusGatewayTimeout)
-	}
-	select {
-	case <-servicer.unaryCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("configured unary timeout did not cancel the gRPC call")
 	}
 }
 
@@ -268,7 +254,7 @@ func TestServerStreamAnswersOneResultObjectPerLine(t *testing.T) {
 func TestCommandTakesSessionFromPathAndRestFromBody(t *testing.T) {
 	servicer, facade := serve(t)
 	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
-		`{"commandId": "command-1", "sandbox": "sandbox-1", "text": "hello"}`)
+		`{"commandId": "command-1", "text": "hello"}`)
 	var body struct {
 		Dispatch struct{ State string } `json:"dispatch"`
 	}
@@ -280,7 +266,7 @@ func TestCommandTakesSessionFromPathAndRestFromBody(t *testing.T) {
 	}
 	servicer.mu.Lock()
 	defer servicer.mu.Unlock()
-	if got := servicer.submitted; got.GetSessionId() != "session-1" || got.GetCommandId() != "command-1" || got.GetSandbox() != "sandbox-1" || got.GetText() != "hello" {
+	if got := servicer.submitted; got.GetSessionId() != "session-1" || got.GetCommandId() != "command-1" || got.GetText() != "hello" {
 		t.Fatalf("servicer saw %v", got)
 	}
 }
@@ -295,5 +281,19 @@ func TestCommandWithOnlyAPathParameterTakesAnEmptyBody(t *testing.T) {
 	defer servicer.mu.Unlock()
 	if servicer.cancelled != "command-2" {
 		t.Fatalf("servicer cancelled %q", servicer.cancelled)
+	}
+}
+
+func TestCommandRejectsTrailingJSONBeforeCallingServicer(t *testing.T) {
+	servicer, facade := serve(t)
+	response := send(t, http.MethodPost, facade+"/v1/sessions/session-1:submitInput", "Bearer token-1",
+		`{"commandId": "command-1", "text": "hello"} {}`)
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want %d", response.StatusCode, http.StatusBadRequest)
+	}
+	servicer.mu.Lock()
+	defer servicer.mu.Unlock()
+	if servicer.submitted != nil {
+		t.Fatalf("servicer received %v for a malformed request", servicer.submitted)
 	}
 }

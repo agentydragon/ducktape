@@ -1,0 +1,254 @@
+package responses
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+)
+
+const (
+	ContentOpenAIItem    content.ContentKind = "openai_item"
+	ContentOpenAIRequest content.ContentKind = "openai_request"
+	ContentOpenAITool    content.ContentKind = "openai_tool"
+)
+
+type storedRequestProfile struct {
+	Model            string              `json:"model"`
+	Stream           bool                `json:"stream"`
+	Store            bool                `json:"store"`
+	Include          []string            `json:"include,omitempty"`
+	PromptCacheKey   string              `json:"prompt_cache_key"`
+	ClientMetadata   *ClientMetadata     `json:"client_metadata,omitempty"`
+	Reasoning        *ReasoningConfig    `json:"reasoning,omitempty"`
+	ParallelToolCall bool                `json:"parallel_tool_calls"`
+	Instructions     content.ContentID   `json:"instructions_ref"`
+	Tools            []content.ContentID `json:"tool_refs,omitempty"`
+}
+
+// StoreRecord stores one complete native Responses item as the deduplication unit.
+// Its message parts, tool arguments and opaque continuation remain inline.
+func StoreRecord(writer content.ContentWriter, record json.RawMessage) (content.ContentID, error) {
+	if writer == nil {
+		return "", errors.New("nil content writer")
+	}
+	if err := validateStoredItem(record); err != nil {
+		return "", err
+	}
+	return writer.PutContent(ContentOpenAIItem, record)
+}
+
+// RestoreRecord loads a complete native item without rebuilding its internal fields.
+func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.RawMessage, error) {
+	payload, err := content.GetPayload(reader, id, ContentOpenAIItem)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateStoredItem(payload); err != nil {
+		return nil, err
+	}
+	return slices.Clone(payload), nil
+}
+
+func validateStoredItem(record json.RawMessage) error {
+	var item struct {
+		Type ItemType `json:"type"`
+	}
+	if err := json.Unmarshal(record, &item); err != nil {
+		return fmt.Errorf("decode Responses item: %w", err)
+	}
+	if item.Type == "" {
+		return fmt.Errorf("Responses item has no type: %w", protocol.ErrInvalid)
+	}
+	return nil
+}
+
+// StoreRequest splits a native request into an immutable profile and ordered
+// item references. Instructions and tools are shared independently of per-call
+// attribution and other profile fields.
+func StoreRequest(writer content.ContentWriter, request Request) (profile content.ContentID, records []content.ContentID, err error) {
+	if writer == nil {
+		return "", nil, errors.New("nil content writer")
+	}
+	records = make([]content.ContentID, 0, len(request.Input))
+	for index, input := range request.Input {
+		raw, marshalErr := json.Marshal(input)
+		if marshalErr != nil {
+			return "", nil, fmt.Errorf("encode request input %d: %w", index, marshalErr)
+		}
+		id, storeErr := StoreRecord(writer, raw)
+		if storeErr != nil {
+			return "", nil, fmt.Errorf("store request input %d: %w", index, storeErr)
+		}
+		records = append(records, id)
+	}
+	profile, err = storeRequestProfile(writer, request)
+	if err != nil {
+		return "", nil, err
+	}
+	return profile, records, nil
+}
+
+// ContentReferences returns a request profile's shared instructions and tools.
+// Native items and tool definitions are leaves; their provider fields are not references.
+func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
+	if kind != ContentOpenAIRequest {
+		return nil, nil
+	}
+	var stored storedRequestProfile
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		return nil, fmt.Errorf("decode stored Responses request references: %w", err)
+	}
+	refs := append([]content.ContentID{stored.Instructions}, stored.Tools...)
+	if slices.Contains(refs, "") {
+		return nil, fmt.Errorf("stored Responses %s has an empty content reference: %w", kind, protocol.ErrInvalid)
+	}
+	return refs, nil
+}
+
+func storeRequestProfile(writer content.ContentWriter, request Request) (content.ContentID, error) {
+	instructionID, err := content.PutJSON(writer, content.ContentText, request.Instructions)
+	if err != nil {
+		return "", fmt.Errorf("store request instructions: %w", err)
+	}
+	toolIDs := make([]content.ContentID, 0, len(request.Tools))
+	for index, tool := range request.Tools {
+		id, err := content.PutJSON(writer, ContentOpenAITool, tool)
+		if err != nil {
+			return "", fmt.Errorf("store request tool %d: %w", index, err)
+		}
+		toolIDs = append(toolIDs, id)
+	}
+	stored := storedRequestProfile{
+		Model: request.Model, Stream: request.Stream, Store: request.Store,
+		Include: request.Include, PromptCacheKey: request.PromptCacheKey, ClientMetadata: request.ClientMetadata,
+		Reasoning: request.Reasoning, ParallelToolCall: request.ParallelToolCalls,
+		Instructions: instructionID, Tools: toolIDs,
+	}
+	return content.PutJSON(writer, ContentOpenAIRequest, stored)
+}
+
+// RestoreRequest restores a request profile and inserts the already-restored
+// native item JSON records in their original order.
+func RestoreRequest(reader content.ContentReader, profile content.ContentID, records []json.RawMessage) ([]byte, error) {
+	stored, err := content.GetJSON[storedRequestProfile](reader, profile, ContentOpenAIRequest)
+	if err != nil {
+		return nil, err
+	}
+	instructions, err := content.GetJSON[string](reader, stored.Instructions, content.ContentText)
+	if err != nil {
+		return nil, fmt.Errorf("restore request instructions: %w", err)
+	}
+	tools := make([]json.RawMessage, 0, len(stored.Tools))
+	for index, id := range stored.Tools {
+		toolPayload, err := content.GetPayload(reader, id, ContentOpenAITool)
+		if err != nil {
+			return nil, fmt.Errorf("restore request tool %d: %w", index, err)
+		}
+		if err := validateObject(toolPayload); err != nil {
+			return nil, fmt.Errorf("decode stored request tool %d: %w", index, err)
+		}
+		tools = append(tools, toolPayload)
+	}
+	if records == nil {
+		records = []json.RawMessage{}
+	}
+	for index, record := range records {
+		if err := validateObject(record); err != nil {
+			return nil, fmt.Errorf("request input %d: %w", index, err)
+		}
+	}
+	request := Request{
+		Model: stored.Model, Instructions: instructions, Stream: stored.Stream, Store: stored.Store,
+		Include: stored.Include, PromptCacheKey: stored.PromptCacheKey, ClientMetadata: stored.ClientMetadata,
+		Reasoning: stored.Reasoning, ParallelToolCalls: stored.ParallelToolCall,
+	}
+	return json.Marshal(requestWithTools{Request: request, Input: records, Tools: tools})
+}
+
+type requestWithTools struct {
+	Request
+	Input []json.RawMessage `json:"input"`
+	Tools []json.RawMessage `json:"tools,omitempty"`
+}
+
+func validateObject(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
+	}
+	if err := json.Unmarshal(trimmed, &struct{}{}); err != nil {
+		return fmt.Errorf("decode JSON object: %w", err)
+	}
+	return nil
+}
+
+// ProjectRecords renders only newly appended records. Earlier outputs establish
+// whether an additional output must become an asynchronous notification.
+func (state *Context) ProjectRecords(start int, config Config, encoding protocol.ExecEncoding) ([]json.RawMessage, error) {
+	if start < 0 || start > len(state.items) {
+		return nil, protocol.ErrInvalid
+	}
+	answered := map[string]bool{}
+	for _, item := range state.items[start:] {
+		if item.IsToolOutput() {
+			_, first, _ := state.calls.Lookup(item.CallID)
+			answered[item.CallID] = first > 0 && first <= start
+		}
+	}
+	input, err := buildInputFrom(state.items[start:], config, encoding, answered)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]json.RawMessage, 0, len(input))
+	for _, item := range input {
+		raw, err := json.Marshal(item)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, raw)
+	}
+	return records, nil
+}
+
+// FreezeRequest retains the authored definitions associated with native continuation.
+func FreezeRequest(reader content.ContentReader, profile content.ContentID, body Request) (Request, error) {
+	raw, err := RestoreRequest(reader, profile, nil)
+	if err != nil {
+		return Request{}, err
+	}
+	var previous Request
+	if err := json.Unmarshal(raw, &previous); err != nil {
+		return Request{}, err
+	}
+	body.Instructions = previous.Instructions
+	body.Tools = previous.Tools
+	return body, nil
+}
+
+// FreezeToolDeclaration preserves Lite's authored tool catalog as an input prefix.
+func FreezeToolDeclaration(reader content.ContentReader, first content.ContentID, body Request) (Request, error) {
+	if len(body.Input) == 0 {
+		return body, nil
+	}
+	item, ok := body.Input[0].(Item)
+	if !ok || item.Type != ItemAdditionalTools {
+		return body, nil
+	}
+	raw, err := RestoreRecord(reader, first)
+	if err != nil {
+		return Request{}, err
+	}
+	var frozen Item
+	if err := json.Unmarshal(raw, &frozen); err != nil {
+		return Request{}, err
+	}
+	if frozen.Type == ItemAdditionalTools {
+		body.Input[0] = frozen
+	}
+	return body, nil
+}

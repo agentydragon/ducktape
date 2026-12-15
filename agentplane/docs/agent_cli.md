@@ -1,17 +1,20 @@
 # Agent CLI
 
 `agentplane` ([`cli/`](../cli/)) is a Go command an agent runs from its shell to call the generated
-Action Service gRPC API and the Notification Service and Egress rules HTTP APIs through the egress proxy.
-It adds no authority, no state and no backend path. What it takes off each agent
-is the part `curl` leaves to every model turn: JSON quoting, the idempotency and recovery protocol, long
-waits, telling an egress refusal from a service refusal, and exit status. `agentplane --help` is what an
+Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service, Notification Service
+and Egress rules gRPC APIs. It adds no authority or state and no backend logic. What it takes off each agent
+is the part `curl` leaves to every model turn: JSON quoting, idempotency keys, long
+waits, and exit status. `agentplane --help` is what an
 agent reads first; each command's `--help` says what it wraps and the exit codes that matter.
+For the end-to-end child Session workflow, read the Actions
+[Session delegation guide](../action_service/docs/agents/session_delegation.md) with
+`agentplane guide /actions/session_delegation.md` or MCP `get_guide(path="/actions/session_delegation.md")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
-authority (the Sandbox's ServiceAccount, through the proxy) and differ in what the caller has to write.
-The Actions proto is the reference for the generated gRPC client and its HTTP/JSON facade; the served
-`/llms.txt` guides and `/openapi.json` are the HTTP reference. The older hand-written Actions route
-reference is removed when this API ships. MCP serves clients that only speak MCP
+authority (the Sandbox's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
+The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
+guides describe workflows; live service APIs determine available operations and schemas. The older
+hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
 ([principles](principles.md#agent-facing-affordances-are-scriptable-apis)); the CLI serves an agent scripting
 from its shell. None owns state the others lack. It is the CLI of the
 [approved transport direction](runner_delivery_and_harness_design.md#api-transports-and-agent-workflows):
@@ -20,40 +23,111 @@ the facades keep these commands' contract, and a service that moves behind one u
 ## Commands
 
 One command group per service, each configured and failing independently: `agentplane actions` needs
-only the Action Service, `notifications` only the Notification Service, `egress` only the Egress rules
-API. A group whose configuration is absent exits `2` naming the missing variables and leaves the others
-usable. Output, configuration, errors and exit codes are shared by every group, so another service
-joins as one more group under them.
+only the Action Service, `environments` calls `EnvironmentService` on Environments, `session-dispatcher`
+uses the Session Dispatcher, `history` uses History, `notifications`
+uses only the Notification Service, and `egress` only the Egress rules API.
+Session commands operate on an existing Sandbox; they do not create an environment. A command whose
+configuration is absent exits `2` naming the missing
+variables and leaves the others usable. Output, configuration, errors and exit codes are shared by every
+group, so another service joins as one more group under them.
 
-| Command                                                                                                                                        | Request                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `actions groups`                                                                                                                               | `ActionService.ListActionGroups`                  |
-| `actions list [GROUP]`                                                                                                                         | the same, one Action per line                     |
-| `actions show GROUP/ACTION`                                                                                                                    | `ActionService.GetAction`                         |
-| `actions policy`                                                                                                                               | `ActionService.GetActionPolicy`                   |
-| `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]` | `SubmitActionRequest`, then optional watch        |
-| `actions get {ID \| --key KEY}`                                                                                                                | `GetActionRequest` or `ListActionRequests` by key |
-| `actions result {ID \| --key KEY}`                                                                                                             | watch to terminal, then the stored result         |
-| `actions wait {ID \| --key KEY} [--until decision\|terminal]`                                                                                  | `GetActionRequest` and `WatchActionRequest`       |
-| `actions requests [--state STATE]...`                                                                                                          | `ListActionRequests`, paged                       |
-| `actions events ID [--after SEQUENCE]`                                                                                                         | `ListActionRequestEvents`, paged                  |
-| `actions cancel ID`                                                                                                                            | `CancelActionRequest`                             |
-| `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--destination JSON]` | `POST /v1/subscriptions`                          |
-| `notifications inbox read ID [--after CURSOR] [--limit N]`                                                                                     | `GET /v1/inboxes/{id}/entries`, one page          |
-| `notifications inbox ack ID --through CURSOR`                                                                                                  | `PUT /v1/inboxes/{id}/acknowledgement`            |
-| `notifications subscriptions`                                                                                                                  | `GET /v1/subscriptions`, paged                    |
-| `notifications subscription ID`                                                                                                                | `GET /v1/subscriptions/{id}`                      |
-| `notifications renew ID [--lifetime-days N]`                                                                                                   | `GET`, then `PATCH` with the read `version`       |
-| `notifications cancel ID`                                                                                                                      | `DELETE /v1/subscriptions/{id}`                   |
-| `notifications send NAMESPACE/SANDBOX SESSION_ID {--body TEXT \| --body-file FILE\|-} [--uid UID] [--from-session ID] [--key KEY]`             | `POST /v1/messages`                               |
-| `notifications message ID`                                                                                                                     | `GET /v1/messages/{id}`                           |
-| `egress rules`                                                                                                                                 | `GET /v1/rules`                                   |
+| Command                                                                                                                                                                                                   | Request                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `actions groups`                                                                                                                                                                                          | `ActionService.ListActionGroups`                                     |
+| `actions list [GROUP]`                                                                                                                                                                                    | the same, one Action per line                                        |
+| `actions show GROUP/ACTION`                                                                                                                                                                               | `ActionService.GetAction`                                            |
+| `actions policy`                                                                                                                                                                                          | `ActionService.GetActionPolicy`                                      |
+| `guide [PATH]`                                                                                                                                                                                            | Read `/index.md` or a listed Markdown path from the docs service.    |
+| `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                            | `SubmitActionRequest`, then optional watch                           |
+| `actions get {ID \| --key KEY}`                                                                                                                                                                           | `GetActionRequest` or `ListActionRequests` by key                    |
+| `actions result {ID \| --key KEY}`                                                                                                                                                                        | watch to terminal, then the stored result                            |
+| `actions wait {ID \| --key KEY} [--until decision\|terminal]`                                                                                                                                             | `GetActionRequest` and `WatchActionRequest`                          |
+| `actions requests [--state STATE]...`                                                                                                                                                                     | `ListActionRequests`, paged                                          |
+| `actions events ID [--after SEQUENCE]`                                                                                                                                                                    | `ListActionRequestEvents`, paged                                     |
+| `actions cancel ID`                                                                                                                                                                                       | `CancelActionRequest`                                                |
+| `session-dispatcher create SESSION_ID [--sandbox NAME] --spec JSON\|@FILE\|- [--sandbox-uid UID] [--identity NAME] [--identity-uid UID] [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcher.CreateSession` and optional Environment discovery |
+| `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                                  | `SessionDispatcher.SubmitInput`                                      |
+| `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                                     | `SessionDispatcher.ListSessions`                                     |
+| `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                              | `SessionDispatcher.GetDispatch`                                      |
+| `session-dispatcher cancel-input COMMAND_ID`                                                                                                                                                              | `SessionDispatcher.CancelDispatch`                                   |
+| `session-dispatcher interrupt-turn SESSION_ID --command-id ID --turn-id ID`                                                                                                                               | `SessionDispatcher.InterruptTurn`                                    |
+| `history get-session-summary SESSION_ID`                                                                                                                                                                  | `HistoryService.GetSessionSummary`                                   |
+| `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                     | `HistoryService.ReadSessionEvents`                                   |
+| `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                |
+| `environments get {NAME \| --uid UID \| [NAMESPACE] NAME UID}`                                                                                                                                            | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
+| `environments resume [[NAMESPACE] NAME] UID --resume-token TOKEN`                                                                                                                                         | `EnvironmentService.ResumeEnvironment`                               |
+| `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe create --request-file FILE\|-`                                                                                                                                                   | `Notifications.CreateSubscription` from protobuf JSON                |
+| `notifications inbox get SESSION_ID`                                                                                                                                                                      | `SessionDispatcher.GetMailboxStatus`                                 |
+| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                        | `SessionDispatcher.ReadMailbox`, one page                            |
+| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                                                                     | `SessionDispatcher.AcknowledgeMailbox`                               |
+| `notifications subscriptions`                                                                                                                                                                             | `Notifications.ListSubscriptions`, paged                             |
+| `notifications subscription ID`                                                                                                                                                                           | `Notifications.GetSubscription`                                      |
+| `notifications renew ID [--lifetime-days N]`                                                                                                                                                              | `GetSubscription`, then `RenewSubscription` with its version         |
+| `notifications cancel ID`                                                                                                                                                                                 | `Notifications.CancelSubscription`                                   |
+| `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                                      | `SessionDispatcher.AppendMailboxMessage`                             |
+| `notifications message ID`                                                                                                                                                                                | `SessionDispatcher.GetMailboxMessage`                                |
+| `egress rules`                                                                                                                                                                                            | `EgressRules.GetRules`                                               |
 
 Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
 
+`environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
+`AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
+`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get --uid UID`
+to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
+`resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
+`resume UID --resume-token TOKEN`. Both commands also accept `[NAMESPACE] NAME UID` to check the name. The token
+checks the observed generation, and the backend independently checks current caller policy.
+`REQUESTED` means desired running state was accepted, not
+readiness. Follow with another `get` to refresh observed readiness before issuing new work. The CLI
+does not retry a resume mutation; an uncertain reply exits `14` (`execution_unknown`) so the caller
+can refresh the exact target and use only a fresh descriptor's token for another explicit request.
+It never replays earlier input or exec.
+
+Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
+are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
+`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
+with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
+command ID.
+
+`create --sandbox NAME --spec SPEC` uses EnvironmentService to discover the target and its pinned
+acting Identity. Include a placement kind in the spec, such as
+`{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
+the selected harness and model. An existing UID in the spec or `--sandbox-uid` pins the exact
+Sandbox. `--identity-uid UID` pins the Identity. Names are optional checks when you supply the UIDs. If you provide both exact UIDs, the CLI only calls the Dispatcher. The Dispatcher checks
+placement and Identity under current caller authority. The CLI shows the UIDs it resolved. If you
+retry a create after reconciling an uncertain reply, reuse the original UIDs and Session ID.
+Send model input separately. For Session reads and turn waits, use
+`agentplane guide /actions/session_delegation.md`.
+
+`sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
+deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
+delivered. Retained conversation answers separately through `history__read_turns`.
+
+The `history` commands expose the backend's typed summary and retained event page directly. Managed
+workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History
+checks the exact Identity incarnation. Event pages include removed ranges and settlements, so callers
+must account for coverage rather than assuming the entries are complete.
+
+`agentplane session-dispatcher list` discovers current Dispatcher Session records, including waiting and failed
+materialization with no History yet. It requires only the Sessions URL and never contacts an
+environment. Results use retained owner authorization; the configured service-caller read scope
+also applies. `--limit` is 1-100 (default 50), and `--after` accepts the returned continuation token.
+Text output prints Sessions and a continuation hint; `--json` returns one page object with `sessions`
+and `nextPageToken`. Ordering is ascending Session UUID, with current reads rather than a frozen
+snapshot. Deleted Session records remain absent even if History is retained. This does not discover
+environment-free central Sessions.
+
+Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
+to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
+outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+look for an offered service profile and `agentplane guide /actions/session_delegation.md` for the read workflow.
+
 Left out on purpose:
 
-- **Other GitHub subjects.** `issue`, `branch` and `commit` would take `subscribe` the same way; only `pr` exists.
 - **Following an Action by subscription,** and operator and cluster-internal routes. The CLI never calls
   `/v1/operator/...` or the egress `/decisions` read side.
 - **Selecting rules by host, method or path.** `egress rules` prints the caller's view and `jq` selects
@@ -67,8 +141,9 @@ Left out on purpose:
 ## Output
 
 - **`--json`** prints one value for a unary command and one value per line for a list, in the service's
-  order. `jq` reads either form, and `jq -s` collects the lines. It adds no envelope. Action commands
-  print canonical ProtoJSON from the generated gRPC messages: protobuf field names are lowerCamelCase,
+  order. `session-dispatcher list` returns the page object, including `nextPageToken`, so scripts can resume.
+  `jq` reads either form, and `jq -s` collects line-oriented lists. Action and Session
+  commands print canonical ProtoJSON from the generated gRPC messages: protobuf field names are lowerCamelCase,
   enum values keep their protobuf names, and 64-bit integers such as `version` are strings. For example,
   ActionRequest fields `idempotency_key`, `created_at` and `updated_at` become `idempotencyKey`,
   `createdAt` and `updatedAt`; nested `decided_at`, `started_at`, `completed_at` and `reconciled_at`
@@ -78,17 +153,24 @@ Left out on purpose:
   `ACTION_STATE_DENIED`, `ACTION_STATE_DISPATCHING`, `ACTION_STATE_RUNNING`, `ACTION_STATE_SUCCEEDED`,
   `ACTION_STATE_FAILED`, `ACTION_STATE_CANCELLED` and `ACTION_STATE_EXECUTION_UNKNOWN`. Other enum
   fields use their generated protobuf value names too (for example, `mcp` becomes `EXECUTOR_KIND_MCP`).
-  Action JSON is therefore a deliberate format change from the previous HTTP client's snake_case fields
-  and lowercase state names; update scripts that read `--json` before using this CLI version.
-- Notifications and Egress keep their service JSON objects. A gRPC-Gateway response wraps each answer in
+  Dispatcher `Session` JSON is the minimal authorized projection: Session ID, placement, timestamps
+  and nested `SessionStatus` with materialization, reason, delivery blocker and wake assessment where
+  present ([contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
+  the full `SessionSpec` nor instructions. Dispatch JSON retains its
+  delivery state, reason and timestamps where present. History commands print the generated History
+  responses as ProtoJSON. Composite Session Action results follow the Action result contract.
+
+- Notifications and Egress emit ProtoJSON. A Notification RPC response wraps each answer in
   a named field (`{"subscription": {...}}`, `{"subscriptions": [...]}`); the `notifications` commands
   generally print that field's value. `notifications inbox read --json` prints the full response with its
   `inbox`, `entries` and optional `notice`; `notifications inbox ack --json` prints the updated inbox.
   Their gateway field names are camelCase, with `int64` values such as cursors and `version` as strings.
-- `notifications inbox read` prints one bounded page and its inbox/notice status in text mode; use `--json`
-  to inspect the complete provider payloads. Reads do not acknowledge. `--after` is exclusive, starts at 0,
-  and can be set to the last cursor you handled. Acknowledgement advances the handled prefix across every
-  subscription in the inbox, so pass `--through` only after processing every entry up to that cursor.
+- `notifications inbox read` prints one bounded page of at most 100 entries, each with its stored content as
+  given (an event's payload or a message's body, quoted in text mode; base64 bytes under `--json`). Reads do not
+  acknowledge. `--after` is exclusive, starts at 0, and can be set to the last cursor you handled.
+  Acknowledgement advances the handled prefix across every subscription in the inbox, so pass `--through` only
+  after processing every entry up to that cursor. The inbox, send and message commands call the Session Dispatcher
+  (`AGENTPLANE_SESSIONS_URL`), not the Notification Service.
 - **`actions groups --json` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line.
 - **Without `--json`** prints concise text, one line per item. Text is not a stable interface; a script
@@ -97,8 +179,8 @@ Left out on purpose:
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
   empty, except for `wait`, `result` and `submit --wait` ending in exit `3` ([Waiting](#waiting)). The
-  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, or the
-  cancellation result.
+  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, Action result,
+  or cancellation result.
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer
@@ -109,44 +191,54 @@ Left out on purpose:
 
 ## Configuration and credentials
 
-The CLI reads the environment of the harness and of every command it runs. There are no config files and
-no discovery calls, so no command depends on a service it does not talk to. Actions use generated gRPC
-over HTTP/2; Notifications and Egress rules use HTTP.
+The CLI reads its service configuration from environment variables. Commands that discover an
+Environment, including Session creation with missing UIDs, use the EnvironmentService URL. Actions,
+Sessions, Environments, Egress, and Notifications use generated gRPC over HTTP/2.
 
-| Variable                                                                                               | Value                                                                                                              |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `AGENTPLANE_ACTIONS_URL`                                                                               | the Action Service origin (`http` or `https`; defaults to port 80 or 443), no credentials, path, query or fragment |
-| `AGENTPLANE_NOTIFICATIONS_URL`, `AGENTPLANE_EGRESS_URL`                                                | the HTTP service's base URL: `http` or `https`, no credentials, query or fragment                                  |
-| `AGENTPLANE_ACTIONS_CREDENTIAL`, `AGENTPLANE_NOTIFICATIONS_CREDENTIAL`, `AGENTPLANE_EGRESS_CREDENTIAL` | the inert placeholder the egress proxy substitutes for that service                                                |
-| `AGENTPLANE_DESTINATION`                                                                               | `{"destination_ref": {...}, "session_id": "..."}`: this Session for `subscribe`, `send`                            |
+| Variable                                                                                                                                                                                                                  | Value                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `AGENTPLANE_ACTIONS_URL`, `AGENTPLANE_SESSIONS_URL`, `AGENTPLANE_ENVIRONMENTS_URL`, `AGENTPLANE_HISTORY_URL`, `AGENTPLANE_EGRESS_GRPC_URL`, `AGENTPLANE_NOTIFICATIONS_GRPC_URL`                                           | the gRPC service origin (`http` or `https`; defaults to port 80 or 443), no credentials, path, query or fragment |
+| `AGENTPLANE_ACTIONS_CREDENTIAL`, `AGENTPLANE_SESSIONS_CREDENTIAL`, `AGENTPLANE_ENVIRONMENTS_CREDENTIAL`, `AGENTPLANE_HISTORY_CREDENTIAL`, `AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL`, `AGENTPLANE_EGRESS_GRPC_CREDENTIAL` | optional inert placeholder for the egress proxy or direct sidecar route                                          |
+| `AGENTPLANE_SESSION_ID`                                                                                                                                                                                                   | this Session's public ID for `subscribe` and the default `fromSession` label on `send`                           |
 
-The HTTP clients use `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` from the harness. The
-Action gRPC client uses `HTTPS_PROXY` for proxy resolution even when its configured service URL is
-`http`; it opens an HTTP CONNECT tunnel, carrying h2c to the egress proxy. `NO_PROXY` excludes targets
-from both clients. `subscribe` also accepts `--destination JSON` (the same object, and it wins over the
-variable) for a Session started without the variable. The object holds
-`destination_ref` (`namespace`, `name`, `uid`) and `session_id` and nothing else; anything else is exit `2`.
+Managed Pod and VM environments supply service URLs through their shared CLI environment and omit
+service bearer credentials on workload SVID routes. When a credential is configured, the CLI sends it
+as bearer Authorization metadata for the service or forwarder to authenticate. Custom environments may
+configure one when required; the CLI itself never projects a token or adds a route. Direct History reads need the History URL and backend authority; the Action-backed delegation tools
+use the Action Service's configured peers instead.
+
+New native and central Sessions receive their public ID as `AGENTPLANE_SESSION_ID`. Older central
+Sessions retain the prompt frozen when they were opened; it may still show a Sandbox-shaped
+destination and refer to `AGENTPLANE_DESTINATION`. The CLI has no compatibility reader for that
+variable. Pass `--session ID` to notification subscription commands in such a Session, or open a new
+Session to receive the current prompt and environment. Stored prompts and History are not rewritten.
+
+The Action and Session gRPC clients use `HTTPS_PROXY` for proxy resolution even when their configured service URL is
+`http`; they open an HTTP CONNECT tunnel, carrying h2c to the egress proxy. `NO_PROXY` excludes targets
+from proxying. Egress rules and Notifications use local sidecar gRPC routes, bypassing the forward proxy. `subscribe` also accepts `--session ID`, which wins over the metadata variable.
+Only that Session ID is sent to the subscription API; the service resolves its exact native placement.
+The CLI reads a raw Session ID; it has no Sandbox identity or destination envelope.
 
 Credential scope:
 
-- The CLI holds only a placeholder. Actions sends it as `authorization: Bearer <placeholder>` gRPC
-  metadata on each RPC; Notifications and Egress send it as an HTTP `Authorization` header. It never
+- A configured placeholder is sent as `authorization: Bearer <placeholder>` gRPC metadata on each
+  RPC. Sandbox SVID routes need no bearer. The CLI never
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
-  verification. The HTTP clients follow no redirect.
-- Authority is whatever the egress proxy substitutes for the placeholder: the Sandbox's ServiceAccount,
-  exactly as for `curl` ([workload authentication](workload_authentication.md)). `actions policy` names
-  that account in `subject`.
+  verification.
+- First-party service calls use the Sandbox's bound Identity via its workload SVID
+  ([workload authentication](workload_authentication.md)). `actions policy` reports that Identity.
+  A separately granted Kubernetes credential lets the egress proxy impersonate its named
+  ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.
 - Variable names avoid `TOKEN`, `KEY` and `SECRET`, which a harness that filters credential-looking
   names might drop.
 
 ## Errors and exit codes
 
-Action RPC failures use the returned gRPC status code and message. HTTP API failures use the HTTP status,
-refusal headers, and, for a gRPC-Gateway service, the response body. The central proxy sets
-`x-agentplane-egress` (`denied; reason=...`) and the Pod sidecar sets `x-agentplane-egress-sidecar`
-(`reason=...`) on their HTTP refusals ([egress spec](../egress/SPEC.md)). Error envelopes use the same
-gRPC status vocabulary across both transports; only HTTP API failures carry `http_status`. They appear
+Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
+The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
+([egress spec](../egress/SPEC.md)). Error envelopes use the same
+gRPC status vocabulary. They appear
 as one line of JSON on stderr under `--json`:
 
 ```json
@@ -154,39 +246,19 @@ as one line of JSON on stderr under `--json`:
   "error": {
     "code": "NOT_FOUND",
     "message": "action request not found",
-    "source": "service",
-    "http_status": null,
-    "reason": null,
+    "source": "grpc",
     "retry_after_seconds": null
   }
 }
 ```
 
-`source` is `service`, `egress`, `sidecar` or `client` (the CLI itself: usage, configuration, or a lost
-connection). `reason` is the `reason=` token of an HTTP refusal header when there is one. In text mode
-the same fields print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay on a gRPC
-status or gateway body, else the HTTP `Retry-After` header. The mapping:
-
-| HTTP                                              | gRPC code                           | Exit |
-| ------------------------------------------------- | ----------------------------------- | ---- |
-| `400`, `422`                                      | `INVALID_ARGUMENT`                  | `1`  |
-| `401`                                             | `UNAUTHENTICATED`                   | `1`  |
-| `403` (service or egress)                         | `PERMISSION_DENIED`                 | `1`  |
-| `404`                                             | `NOT_FOUND`                         | `5`  |
-| `409`                                             | `ALREADY_EXISTS` / `ABORTED`        | `4`  |
-| `429`                                             | `RESOURCE_EXHAUSTED`                | `3`  |
-| `502`, `503`, `504`, connection failure, deadline | `UNAVAILABLE` / `DEADLINE_EXCEEDED` | `3`  |
-| any other status                                  | `INTERNAL` (`500`) / `UNKNOWN`      | `1`  |
-
-A `409` is `ALREADY_EXISTS` for `submit` and `send` (a repeated key) and `ABORTED` elsewhere (a stale
-`version`).
-
-**Deviation:** a gRPC-Gateway service answers an error with a `google.rpc.Status` body, whose numeric
-`code` names the gRPC code and replaces the guess above, because the HTTP status only approximates it
-(`FAILED_PRECONDITION` and `OUT_OF_RANGE` arrive as `400`, `ALREADY_EXISTS` and `ABORTED` as `409`).
-`NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` `4`; `RESOURCE_EXHAUSTED`, `UNAVAILABLE` and
-`DEADLINE_EXCEEDED` `3`; every other code `1`. Today that is the `notifications` group. A refusal
-carrying a platform header keeps its own source and code whatever the body says.
+`source` is `grpc` for gRPC failures, whose status and message may originate in the service or
+its transport, or `client` for CLI errors. Direct HTTP callers can decode the diagnostic header
+as JSON. grpc-go can embed a CONNECT refusal, including headers and body, in its transport error
+message. The CLI preserves that message. In text mode the same fields
+print as one line. `retry_after_seconds` is the `google.rpc.RetryInfo` delay.
+`NOT_FOUND` exits `5`; `ALREADY_EXISTS` and `ABORTED` exit `4`; `RESOURCE_EXHAUSTED`,
+`UNAVAILABLE` and `DEADLINE_EXCEEDED` exit `3`; other service errors exit `1`.
 
 Exit codes say what the caller should do next. `0` and `128 + signal` follow shell convention; no code
 is `126` or `127`.
@@ -208,29 +280,28 @@ Propagating a payload verdict would be a new code after `17`, without renumberin
 
 Codes below `11` are shared by every group and never change meaning:
 
-| Exit | Meaning                                                                                                  | Next step                                     |
-| ---- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `0`  | Success. For `wait`, `result` and `submit --wait`: the awaited condition holds and the Action succeeded. | Proceed.                                      |
-| `1`  | Refused or invalid, or an unclassified CLI error.                                                        | Report; do not retry unchanged.               |
-| `2`  | Usage or configuration error, found before any request.                                                  | Fix the command or environment.               |
-| `3`  | Transient: unreachable, deadline, rate limit, draining.                                                  | Retry a read; see `submit` below for a write. |
-| `4`  | Conflict: a repeated idempotency key, a stale subscription `version`, or a cancelled key.                | Read the existing object.                     |
-| `5`  | Not found, or not owned by this account.                                                                 |                                               |
-| `10` | Deadline reached before the condition. The current receipt is on stdout.                                 | Keep waiting, or subscribe.                   |
+| Exit | Meaning                                                                                                  | Next step                                              |
+| ---- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `0`  | Success. For `wait`, `result` and `submit --wait`: the awaited condition holds and the Action succeeded. | Proceed.                                               |
+| `1`  | Refused or invalid, or an unclassified CLI error.                                                        | Report; do not retry unchanged.                        |
+| `2`  | Usage or configuration error, found before any request.                                                  | Fix the command or environment.                        |
+| `3`  | Transient: unreachable, deadline, rate limit, draining.                                                  | Retry a read; reconcile a write by its caller-held ID. |
+| `4`  | Conflict: a repeated idempotency key, a stale subscription `version`, or a cancelled key.                | Read the existing object.                              |
+| `5`  | Not found, or not owned by this account.                                                                 |                                                        |
+| `10` | Deadline reached before the condition. The current receipt is on stdout.                                 | Keep waiting, or subscribe.                            |
 
 A group defines outcome codes only for answers the caller must branch on, from `11` up. They are
 allocated once and never reused, so a script's `case` on an exit status means the same thing whichever
 group it called. `notifications` and `egress` define none. The `actions` outcomes:
 
-| Exit | Meaning                                                                     | Next step                              |
-| ---- | --------------------------------------------------------------------------- | -------------------------------------- |
-| `11` | Denied.                                                                     | Report the Decision note.              |
-| `12` | Failed without a result.                                                    | Report `execution.error`.              |
-| `13` | Cancelled.                                                                  |                                        |
-| `14` | `execution_unknown`.                                                        | Check the effects; never replay.       |
-| `15` | `submit`: the response was lost and a lookup by the same key found nothing. | Run `get --key` later; never resubmit. |
-| `16` | `cancel`: `too_late`; dispatch was already claimed.                         | Follow the original to its outcome.    |
-| `17` | `cancel`: `already_finished`.                                               | Read the original; do not repeat work. |
+| Exit | Meaning                                             | Next step                              |
+| ---- | --------------------------------------------------- | -------------------------------------- |
+| `11` | Denied.                                             | Report the Decision note.              |
+| `12` | Failed without a result.                            | Report `execution.error`.              |
+| `13` | Cancelled.                                          |                                        |
+| `14` | `execution_unknown`.                                | Check the effects; never replay.       |
+| `16` | `cancel`: `too_late`; dispatch was already claimed. | Follow the original to its outcome.    |
+| `17` | `cancel`: `already_finished`.                       | Read the original; do not repeat work. |
 
 `cancel` exits `0` only for `cancelled` and `already_cancelled`: exit `0` is the condition under which
 the [recovery guide](../action_service/docs/agents/recovery.md) allows an independent alternative.
@@ -240,18 +311,14 @@ the [recovery guide](../action_service/docs/agents/recovery.md) allows an indepe
 `--key` is optional. Absent, the CLI generates a random UUID and writes it to stderr before sending the
 `POST` (`idempotency key: KEY`, or `{"idempotency_key": "KEY"}` under `--json`), so a killed process
 leaves it in the captured stderr; the receipt on stdout carries it too. A repeated key is refused, so the
-key is the only handle on a request whose response is lost: a caller retrying a failed `submit` passes
-the printed key as `--key`, and a retry without it is a new request. The CLI never sends a second `POST`
+key is the handle on a request whose response is lost: use the printed key with `get --key`
+to investigate before considering another submission. The CLI never sends a second `POST`
 for a key.
 
-- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. The text says the key is in use and names
-  `get --key`.
-- After a failure that may have left the RPC committed (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, or an
-  unreadable response), the CLI makes **one** lookup by the same key, under its own 10 s budget because
-  the command deadline may be what lost the response. Found: it carries on as if the response had
-  arrived. A successful lookup with no request exits `15`; if the lookup itself fails, the CLI reports
-  a transient unknown outcome and tells the caller to check `get --key`. Admission may still be
-  running, so absence is not proof; the caller looks again later. The CLI does not resubmit.
+- `ALREADY_EXISTS` on `SubmitActionRequest` exits `4`. Use `get --key` to inspect the existing request.
+- A failed submission returns its error without looking up the key or retrying. The caller can
+  use `get --key` to investigate; an absent request is not proof it will never arrive. The CLI does
+  not resubmit.
 - `--wait` submits once, then watches the returned receipt ID under the same command deadline. A receipt
   that already satisfies the condition is not watched again.
 
@@ -260,14 +327,25 @@ order), so repeating the command returns the same subscription; `--key` override
 returns a **cancelled** subscription when a cancelled key is reused, so `subscribe` exits `4` when the
 response is cancelled and says to pass a new `--key`. A changed `--lifetime-days` under the same key is a
 `409` (exit `4`); `renew` changes the lifetime. `--event` replaces the subject's default events rather
-than adding to them, as the service does.
+than adding to them when used alone. When an interest flag is also selected, `--event` adds its filter to
+that selected group.
+
+The GitHub `pr` command keeps the service defaults when no interest flag is given. `--feedback`,
+`--conflicts`, `--lifecycle` and `--checks` select composable event groups. `--checks` selects an
+unfiltered `check_run` and `status`, including in-progress check runs and the service's current-fact
+repair. `--event` alone replaces defaults. Alongside an interest flag, it adds its filter to the selected
+groups. The `branch` command explicitly selects `push`, `create` and `delete` by default. `--head`
+selects those same ref events, and `--checks` adds CI events. With only `--checks`, it selects CI without
+ref events. Branch and commit CI selections follow webhook activity and do not enable periodic CI repair.
+A bare `commit` command keeps the service defaults. `--checks` explicitly selects check runs and statuses.
+`--event` works on all three commands and replaces defaults when used alone.
 
 `notifications send` generates a random key when `--key` is absent and writes it to stderr before the
 `POST`, as `submit` does. The service answers an identical retry under the key with the message it already
 accepted, so a send that failed or lost its response is retried with `--key KEY` and the same text; the key
 with other text is `409` (exit `4`). A message is not a subscription: identical text sent twice is two
-messages, so the key is not derived from it. `--from-session` defaults to the `session_id` of
-`AGENTPLANE_DESTINATION` and is omitted without it.
+messages, so the key is not derived from it. `--from-session` defaults to `AGENTPLANE_SESSION_ID` and
+is omitted without it.
 
 ## Waiting
 
@@ -301,7 +379,8 @@ messages, so the key is not derived from it. `--from-session` defaults to the `s
 | `events`                   | `after_sequence` and `limit`, at most 128 a page | follows pages; `--after SEQUENCE` |
 | `subscriptions`            | `afterId`, 128 a page                            | follows pages; `--after ID`       |
 
-A list follows server pages until `--limit` items (default 50; `0` is unlimited). To resume, pass the
+`session-dispatcher list` reads one page of up to 100 Sessions (`--limit` defaults to 50); use its opaque
+`nextPageToken` with `--after`. The lists in the table follow server pages until `--limit` items (default 50; `0` is unlimited). To resume, pass the
 last printed item's `id` or `sequence` to `--after`; text mode prints that hint on stderr when the limit
 cut the list. A list prints only once complete, so a failure on a later page leaves stdout empty.
 
@@ -309,9 +388,11 @@ cut the list. A list prints only once complete, so a failure on a later page lea
 receipt as ProtoJSON; it reconnects a transiently failed stream from the request ID and does not replay
 mutations. `events` has no `--follow` because the service has no push source for it.
 
-`SIGINT` and `SIGTERM` end the local command and exit `128 + signal`. They never cancel anything: a wait,
-a disconnect or a killed `submit` leaves the Action and any subscription as they were. `actions cancel`
-and `notifications cancel` are the two explicit operations, and neither implies the other.
+`SIGINT` and `SIGTERM` end the local command and exit `128 + signal`; they do not issue a remote cancel,
+and a mutation's outcome may be unknown. Use the command's caller-held ID to inspect the result where a
+read operation exists before deciding what to do next. `session-dispatcher get-dispatch` also reads interrupt
+receipts. `actions cancel` and
+`notifications cancel` are explicit operations, and neither implies the other.
 
 ## What the CLI relies on in the Action Service
 
@@ -320,7 +401,7 @@ The generated client calls `ActionService.GetActionRequest` for one receipt,
 waiting. The watch starts with the current receipt, emits changes until `WatchUntil` holds, and ends
 when the client deadline expires. A failed watch can be reopened by request ID without missing a state
 change. The proto is the source for the gRPC API and its HTTP/JSON facade
-([Action Service spec](../action_service/SPEC.md), [proto](../action_service/action_service.proto)).
+([Action Service spec](../action_service/SPEC.md), [proto](../action_service/api/contracts/action_service.proto)).
 
 At the Go service cutover, refresh the runner image/CLI in every existing Sandbox before it resumes.
 Older CLI binaries call the removed HTTP receipt wait parameters and emit the legacy JSON field and enum

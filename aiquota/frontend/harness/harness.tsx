@@ -5,18 +5,21 @@
  * from the shared scenario YAML, the same files the GNOME extension's renders and the CLI's
  * snapshot use, so the three surfaces are reviewed on identical states.
  *
- * "Now" is the scene's own `fetched_at`, which is what the Python renderers used: ages,
+ * "Now" is the scene's `presentation_at` (or older-payload `fetched_at`), which is what the Python renderers used: ages,
  * countdowns and stale tags then read exactly as they do in the terminal, and the render is
  * the same picture on every run.
  */
 
+import { MantineProvider } from "@mantine/core";
 import { createRoot } from "react-dom/client";
 
 import type { AllQuotasView } from "../schema";
 import { App } from "../app";
+import { ProviderCard } from "../board";
 import { Dashboard } from "../dashboard";
 import scenes from "../fixtures/scenes.json";
 
+import "@mantine/core/styles.css";
 import "../board.css";
 import "../page.css";
 
@@ -28,6 +31,12 @@ const query = new URLSearchParams(globalThis.location.search);
 const name = query.get("scene") ?? "";
 const quotas = SCENES[name];
 if (!quotas) throw new Error(`unknown scene ${JSON.stringify(name)}; have ${Object.keys(SCENES).join(", ")}`);
+
+const cardOnly = query.has("card");
+if (cardOnly && quotas.providers.length !== 1) {
+  throw new Error(`scene ${JSON.stringify(name)} does not contain exactly one provider card`);
+}
+const now = Date.parse(quotas.presentation_at ?? quotas.fetched_at);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("harness page has no #root");
@@ -60,15 +69,15 @@ if (query.has("live")) {
 }
 
 createRoot(root).render(
-  query.has("live") ? (
-    <App />
-  ) : (
-    <Dashboard
-      quotas={quotas}
-      now={Date.parse(quotas.fetched_at)}
-      error={null}
-      connecting={false}
-      onRefresh={() => undefined}
-    />
-  )
+  <MantineProvider defaultColorScheme="auto">
+    {query.has("live") ? (
+      <App />
+    ) : cardOnly ? (
+      <div className="aiquota-scope aiquota-board" style={{ width: 508, margin: "0 auto" }}>
+        <ProviderCard provider={quotas.providers[0]!} now={now} />
+      </div>
+    ) : (
+      <Dashboard quotas={quotas} now={now} error={null} connecting={false} stopped={false} />
+    )}
+  </MantineProvider>
 );

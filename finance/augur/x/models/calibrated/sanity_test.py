@@ -28,6 +28,7 @@ from finance.augur.model.exogenous import (
 )
 from finance.augur.model.path_models.scenarios import HistoricalSeries, historical_log_returns
 from finance.augur.model.series import SP500_KEY, SP500_SYMBOL, InflationKey, LevelSeriesKey
+from finance.augur.synthetic_months import month_labels
 from finance.augur.x.models.structural_macro import (
     EquityProcess,
     StructuralMacroFittedDefaults,
@@ -36,14 +37,9 @@ from finance.augur.x.models.structural_macro import (
 from finance.augur.x.models.vecm import VecmProviderConfig
 
 # Artifacts that fail the checks below, with what they measured. A quarantined artifact stays only
-# for the typed boundaries it still exercises and is never to be used as a model. The test requires
-# it to keep failing, so a refit that passes has to delete its entry.
-QUARANTINED = {
-    "trained_vecm_provider.yaml": (
-        "12-month median CPI x1.69 and SPY x0.71; in-sample CPI residual RMS 5.1 modelled sds"
-        " (one-step mean +1.6%/month vs +0.29% observed, sd 3.2% vs 0.69%)"
-    )
-}
+# as an explicit legacy/refit regression and is never to be used as a model. If its schema becomes
+# valid again, the old plausibility failure must continue until a new fit is deliberately reviewed.
+QUARANTINED: dict[str, str] = {}
 
 ARTIFACT_DIR = Path(__file__).parent
 ARTIFACTS = sorted(path.name for path in ARTIFACT_DIR.glob("*.yaml"))
@@ -121,11 +117,7 @@ def _check_vecm(artifact: VecmProviderConfig) -> None:
     model = artifact.realize_model()
     levels = np.exp(model.train_log_levels)
     _assert_residual_scale(
-        model,
-        # The artifact keeps no month labels, and `predictive` reads only the levels.
-        HistoricalSeries(
-            series_names=model.factor_names, levels=levels, months=tuple(str(month) for month in range(len(levels)))
-        ),
+        model, HistoricalSeries(series_names=model.factor_names, levels=levels, months=month_labels(len(levels)))
     )
     _assert_central_path_plausible(model)
 
@@ -148,21 +140,22 @@ def _check_structural_macro(artifact: StructuralMacroFittedDefaults) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(name, marks=pytest.mark.xfail(raises=AssertionError, reason=QUARANTINED[name], strict=True))
-        if name in QUARANTINED
-        else name
-        for name in ARTIFACTS
-    ],
-)
-def test_artifact_describes_a_plausible_economy(name: str) -> None:
-    artifact = _load(name)
+def _check_artifact(artifact: VecmProviderConfig | StructuralMacroFittedDefaults) -> None:
     if isinstance(artifact, VecmProviderConfig):
         _check_vecm(artifact)
     else:
         _check_structural_macro(artifact)
+
+
+@pytest.mark.parametrize("name", ARTIFACTS)
+def test_artifact_describes_a_plausible_economy(name: str) -> None:
+    artifact = _load(name)
+    if name in QUARANTINED:
+        with pytest.raises(AssertionError, match=r"median 12-month multipliers|in-sample residual RMS"):
+            _check_artifact(artifact)
+        return
+
+    _check_artifact(artifact)
 
 
 def test_quarantine_names_checked_in_artifacts() -> None:

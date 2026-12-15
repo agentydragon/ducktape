@@ -24,10 +24,9 @@ remainder needs a bit more care:
   resources; dropping the verb (`system_info`, `db_changed_time`,
   `current_user`) reads more naturally as MCP resources than as tools.
 - **Product stock helpers** (OpenAPI) — `get_product_stock`,
-  `open_product_stock`, `transfer_product_stock` (already disabled). The
-  `<entity>_<verb>` rename is mechanical (`product_stock_get`,
-  `product_stock_open`) but the `product_stock` name implies it's a
-  standalone entity, which it isn't — it's a derived view over
+  `open_product_stock`. The `<entity>_<verb>` rename is mechanical
+  (`product_stock_get`, `product_stock_open`) but the `product_stock` name
+  implies it's a standalone entity, which it isn't — it's a derived view over
   `stock_entries` filtered by product. Worth thinking about whether to
   promote to a batch tool that groups with `stock_*`.
 
@@ -47,11 +46,9 @@ Options to explore:
 
 ## Per-turn eval logging
 
-`agent.run()` is a black box — no per-turn callbacks in
-agent_framework. Replace with a manual conversation loop (like
-`skills/info_gathering/evals/function_learning/function_learning.py`)
-to log timestamps, token counts, and tool call names on every LLM
-turn. This would let us see which tool calls are slow and where time
+The eval's `agent.run()` logs nothing per turn. Add a `ChatMiddleware` (like `_TokenUsageTracker` in
+`skills/info_gathering/evals/function_learning/function_learning.py`) to log timestamps, token counts,
+and tool call names on every LLM turn. This would let us see which tool calls are slow and where time
 is spent during eval runs.
 
 ## File upstream Grocy bug for AddProduct freezer-branch default_best_before_days
@@ -65,7 +62,7 @@ configured `default_best_before_days_after_freezing` ignores
 `TransferProduct` branch uses the correct guard (`> 0 || == -1`).
 
 Our `stock_add` computes the BBD client-side via
-`_compute_default_bbd` in batch_tools.py to paper over this; a
+`compute_default_bbd` in stock_entries.py to paper over this; a
 regression test (`test_stock_add_applies_default_best_before_days`, case 3) locks the desired behavior in. Once an upstream fix ships in a
 pinned Grocy release, drop the `is_freezer` / product-row lookup from
 the AddItem branch and let Grocy fill the default itself.
@@ -81,9 +78,9 @@ search for `default_best_before_days_after_freezing`.
 
 ## File upstream Grocy PR for missing entity-schema properties
 
-`fix_openapi_spec.py::patch_product_schema` downstream-patches 12 writable
-product columns that Grocy's hand-maintained `grocy.openapi.json` has never
-picked up since migrations 0207/0210/0219 added them (2022–2023). Upstream
+[`patch_product_schema`](fix_openapi_spec.py) documents writable product columns
+missing from the pinned Grocy OpenAPI spec. The [container test](test_e2e.py)
+compares the MCP update schema with Grocy's product records. The upstream
 spec has similar gaps on `Location` (no `active`, no `is_freezer`),
 `QuantityUnit` (no `active`), `ShoppingListItem` (no `qu_id`, no `done`),
 and is missing `ShoppingList`, `ProductGroup`, `Recipe` entirely.
@@ -91,8 +88,9 @@ and is missing `ShoppingList`, `ProductGroup`, `Recipe` entirely.
 Action: file an issue + PR against https://github.com/grocy/grocy adding
 the missing properties and the three missing schemas. Maintainer (berrnd)
 has accepted similar drift fixes (#1451, #1967, #2198, #2694). Once a
-Grocy release shipping the upstream fix is pinned in `MODULE.bazel`,
-remove the corresponding downstream patches from `fix_openapi_spec.py`.
+Grocy release shipping the upstream fix is pinned as `@grocy_openapi_spec`
+in <../devinfra/bazel/artifacts.MODULE.bazel>, remove the corresponding
+downstream patches from `fix_openapi_spec.py`.
 Checked 2026-10-28: upstream `master` still lacks the patched Product fields,
 the cited Location/QuantityUnit/ShoppingListItem fields, and the three named
 schemas. A repository issue/PR search for missing OpenAPI schemas found no

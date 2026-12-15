@@ -6,6 +6,19 @@ The executable experiment is [`README.md`](README.md).
 It changes no deployed service or production proxy code. Upstream `60ed3566` adds only a Go
 toolchain/build update over the pinned Iron revision; its transport and transform sources are unchanged.
 
+## Upstream revision refresh
+
+The executable comparison now uses
+[`c33848a73cb0156a9549ca37c5a5f30842acde62`](https://github.com/paradigmxyz/iron-proxy/tree/c33848a73cb0156a9549ca37c5a5f30842acde62).
+Both graphs forward HTTP/1.1 response trailers. In the same loopback test on the original revision,
+the stock graph returned the complete body with empty trailers, and the patched graph delivered
+the trailer. The refreshed stock graph still reaches client cancellation after upstream flushes
+interactive TLS HTTP/2 metadata. The patched graph delivers both metadata and an echoed frame while
+the request body remains open. The refreshed comparisons also pass the finite TLS HTTP/2 response,
+cleartext HTTP/2 refusal and buffered-body cases. The recommendations and code-size figures below
+come from the original experiment. [Original trailer probe](https://app.buildbuddy.io/invocation/5e0e0c80-8cb8-4a08-9eee-c9b0de129ed3),
+[refreshed comparisons](https://app.buildbuddy.io/invocation/7c21b888-532c-41b7-aa03-bc8d03d9dd61).
+
 ## Recommendation
 
 Reuse is feasible. Agentplane's Kubernetes policy does not require owning the whole transport:

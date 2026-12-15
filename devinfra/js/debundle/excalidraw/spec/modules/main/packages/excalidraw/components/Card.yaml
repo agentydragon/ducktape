@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        Card = AST_CONTAINS_STRING("var(--color-primary-darkest)"),
+        DECLARATORS_AFTER = null;
+    bindings: [Card]

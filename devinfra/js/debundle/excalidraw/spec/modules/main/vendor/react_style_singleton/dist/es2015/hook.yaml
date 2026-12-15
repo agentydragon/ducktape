@@ -1,0 +1,20 @@
+# Published module: react-style-singleton/dist/es2015/hook.js.
+source_matches:
+  - match: |
+      var styleHookSingleton = function () {
+        var sheet = stylesheetSingleton();
+        return function (styles, isDynamic) {
+          styleSingletonReact.useEffect(
+            function () {
+              return (
+                sheet.add(styles),
+                function () {
+                  sheet.remove();
+                }
+              );
+            },
+            [styles && isDynamic]
+          );
+        };
+      };
+    bindings: [styleHookSingleton]

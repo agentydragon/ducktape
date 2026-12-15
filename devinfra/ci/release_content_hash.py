@@ -4,8 +4,21 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 from collections.abc import Sequence
 from pathlib import Path
+
+TAG_HASH_LENGTH = 12
+
+
+def content_tag(pkg: str, content_hash: str) -> str:
+    return f"release/{pkg}/sha256-{content_hash[:TAG_HASH_LENGTH]}"
+
+
+def tag_package(tag: str) -> str | None:
+    """Read the package from a content-addressed release tag."""
+    match = re.fullmatch(rf"release/([^/]+)/sha256-[0-9a-f]{{{TAG_HASH_LENGTH}}}", tag)
+    return match[1] if match else None
 
 
 def release_content_hash(artifacts: Sequence[Path]) -> str:
@@ -32,7 +45,7 @@ def _assets_hash(assets: Sequence[tuple[str, bytes]]) -> str:
         raise ValueError("at least one artifact is required")
 
     if len(assets) == 1:
-        # Preserve existing tags for the common single-artifact release case.
+        # A single artifact uses its own digest as the release's content hash.
         return assets[0][1].hex()
 
     ordered = sorted(assets)
@@ -50,11 +63,12 @@ def _assets_hash(assets: Sequence[tuple[str, bytes]]) -> str:
     return digest.hexdigest()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--package", required=True)
     parser.add_argument("artifacts", type=Path, nargs="+")
-    args = parser.parse_args()
-    print(release_content_hash(args.artifacts))
+    args = parser.parse_args(argv)
+    print(content_tag(args.package, release_content_hash(args.artifacts)))
 
 
 if __name__ == "__main__":

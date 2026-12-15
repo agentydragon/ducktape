@@ -1,6 +1,5 @@
-import React from "react";
-
-import { COLORS, projectDailyBonus } from "./shared.jsx";
+import { projectDailyBonus } from "./shared/study_data.js";
+import { COLORS } from "./shared/theme.js";
 
 function fmtCountdown(seconds) {
   const s = Math.max(0, Math.ceil(seconds));

@@ -1,0 +1,211 @@
+# Plan: one template language
+
+Scope: collapse the template holes to a minimal set. Every selector is a template, a
+name pin (`selector.binding.name`, debt) or a reference. § 2 awaits owner
+review; § 3 is the language work beyond it.
+
+Constraints: skeletons, never unit ordinals; nothing bakes output-module
+contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
+readable for spec authors.
+
+## 2. One template language (for owner review)
+
+### Census (Ducktape `38f7b60bed`, gaffer-private `338689828`, 2026-12-05)
+
+Template forms:
+
+| Feature                                  | Excalidraw | Tana web | Claude web | Claude CLI |
+| ---------------------------------------- | ---------: | -------: | ---------: | ---------: |
+| module files                             |         61 |    1,843 |        284 |        151 |
+| `members[].selector.source_match`        |          0 |        0 |          0 |          0 |
+| `members[].selector.binding` (name pin)  |          0 |      279 |          2 |          0 |
+| relational members (retiring)            |          0 |       14 |         55 |          4 |
+| `source_matches[]` entries               |        369 |    6,285 |      1,296 |      1,894 |
+| … `bindings[]` claims                    |        474 |    8,770 |      1,530 |      3,129 |
+| … entries with >1 binding                |         18 |      755 |        116 |        532 |
+| … multi-statement windows                |          4 |      232 |         24 |        326 |
+| `claim_statement` entries, `exact: true` |          0 |      583 |          0 |          0 |
+| `claim_statement` entries, template      |          0 |       55 |          0 |          0 |
+| … with context window                    |          0 |        3 |          0 |          0 |
+
+Holes (occurrences, labelled spellings included; multi-statement detection is
+a depth-0 `;`/`}` count, approximate):
+
+| Hole                                           | Excalidraw | Tana web | Claude web | Claude CLI |
+| ---------------------------------------------- | ---------: | -------: | ---------: | ---------: |
+| `ANYTHING`                                     |        511 |   16,574 |      2,239 |      3,239 |
+| `EXPR`                                         |        245 |      503 |        493 |        343 |
+| `STMT`                                         |          1 |       51 |          4 |          3 |
+| `STMT_LIST`                                    |        159 |    3,316 |        673 |      1,175 |
+| `DECLARATORS` (+`_BEFORE/_AFTER/_BETWEEN`)     |         28 |    3,074 |        355 |        760 |
+| `ARGS`                                         |          0 |      467 |        118 |         54 |
+| `ARRAY_ELEMENTS`                               |          0 |       15 |         21 |         28 |
+| `CASE_REST`                                    |          3 |       52 |          9 |          7 |
+| `SEQ_EXPRS`                                    |          4 |       77 |         11 |         28 |
+| `STR_LITERAL_MATCHING_RE`                      |          0 |    1,811 |          2 |         53 |
+| `AST_CONTAINS_STRING`                          |         28 |       30 |         13 |          1 |
+| other labels (beyond `DECLARATORS_{BEFORE,…}`) |          4 |      407 |         17 |        520 |
+| templates repeating one label                  |          0 |        0 |          0 |         19 |
+
+Free identifiers of matched templates (resolver's own classification):
+
+| Spec       | Templates with free ids | `reference` | `global` | `wildcard` | Templates with ≥1 reference | Minified-looking referenced names |
+| ---------- | ----------------------: | ----------: | -------: | ---------: | --------------------------: | --------------------------------: |
+| Excalidraw |                     158 |         109 |       95 |         26 |                          81 |                                 0 |
+| Tana web   |                   3,803 |       1,055 |    1,370 |     10,358 |                         619 |    28 (`AZ`, `o1`, `F6e`, `$Gt`…) |
+| Claude web |                     423 |         289 |      187 |        103 |                         231 |                                 0 |
+| Claude CLI |                     591 |         108 |      416 |        406 |                          68 |                                 0 |
+
+The 28 Tana names are minified export names of name-pinned entities: any
+template that keeps such a spelling silently references that entity.
+
+### (b) Holes
+
+Position decides the **kind** of a hole (expression, statement, pattern,
+property, class member, declarator, case clause, argument, array or sequence
+element, parameter). Position does **not** decide **cardinality**: every list
+admits both "one node" and "a run" and specs use both (`f(EXPR, "x")` vs
+`f(ARGS, "x")`; `if (c) { STMT; }` vs `{ STMT_LIST; }`; `ANYTHING` is today one
+param but a run of object properties). So two structural holes, cardinality
+explicit, kind positional:
+
+| Hole                          | Matches                                                                                             | Replaces                                                                                                                                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANYTHING`                    | exactly one node of the position's kind                                                             | `EXPR`, `STMT`, single-node `ANYTHING`                                                                                                                                                          |
+| `ANYTHING_RUN`                | a run (possibly empty) of the enclosing list's elements                                             | `STMT_LIST`, `ARGS`, `ARRAY_ELEMENTS`, `CASE_REST` (bodyless `case ANYTHING_RUN:`), `SEQ_EXPRS`, `DECLARATORS*`, run-`ANYTHING` in object/destructure properties, class members and declarators |
+| `STR_LITERAL_MATCHING_RE(re)` | one string literal whose value matches                                                              | unchanged                                                                                                                                                                                       |
+| `AST_CONTAINS(x)`             | an expression whose subtree contains `x`: a string literal, `STR_LITERAL_MATCHING_RE(…)`, or `@Ref` | `AST_CONTAINS_STRING`, `AST_CONTAINS_BINDING` (#22051); statement position keeps #22051's run semantics                                                                                         |
+
+Checks the unified run hole must keep:
+
+- `ANYTHING_RUN` outside a list position stays `invalid` (today's
+  `run-hole keyword outside a list position`), including `(ANYTHING_RUN)` (no
+  sequence) and a top-level template statement. A top-level run would let
+  context skip statements; that is non-adjacent context (§ 3), not this
+  change.
+- `{ ANYTHING_RUN }` is a block or an object by the parser's own statement vs
+  expression rule, as today.
+- A one-declarator declaration still matches that declarator inside a merged
+  `var` list (minifiers merge); documented as the declaration-list rule, not a
+  hole.
+- Cases a single `ANYTHING` loses: none found. Today's declarator-name hole
+  with a fixed initializer (`const ANYTHING = config.limit`) becomes an
+  alpha-renamed name (`const unused = config.limit`).
+- Kept as an `invalid` error: a hole in a binding-identifier or
+  object-key slot (keys are anchors).
+
+Spelling is a bikeshed (`ANYTHING`/`ANYTHING_RUN` vs `ONE`/`MANY`); `...X`
+is out: spread arguments and elements are real JavaScript.
+
+### (c) Labels: drop
+
+They never unify, and making them unify would break 19 Claude CLI templates
+that reuse `STMT_LIST_BEFORE`/`_AFTER` in different blocks. Repeated-subtree
+equality has no demand (identifiers already correspond consistently in their
+scope) and costs matcher state across run alignments. Readability moves to
+JavaScript comments the parser drops: `/* formatter */ ANYTHING`. Labels also
+dodge duplicate-binding parse errors (`const DECLARATORS_BEFORE = null, …,
+DECLARATORS_AFTER = null`); a lexer-level pre-pass that gensyms each hole token
+before parsing makes bare duplicates legal everywhere.
+
+### (d) Explicit references: `@Name`
+
+Implicit references are a footgun (§ Matcher pitfalls in <../docs/selectors.md>):
+a kept minified spelling that equals an export name — 28 such names in Tana —
+silently references it, and a rename of an export changes another module's
+template. Proposal: `@Name` is the only reference; a free identifier is a
+global (unshadowed JS global, as today) or alpha-renamed, never a reference.
+
+- Lexer-level pre-pass on SWC tokens: `@` followed by an identifier token →
+  internal identifier; strings, regexes, templates and comments untouched. No
+  template uses decorator syntax (checked: every `@ident` hit is in a string,
+  regex or `note:`), so `@Name` in a decorator slot is simply a reference.
+- Resolution rule unchanged (own module first, else the one exporting module,
+  else `invalid`). A qualified `@{module/path:Name}` can come later if needed.
+- Works in every position a free identifier does (`new @Widget(ANYTHING)`,
+  `class K extends @Base`), and inside `AST_CONTAINS(@Anchor)`.
+- Readers see at a glance which tokens are anchors (tier 4) and which are
+  shape.
+
+### (e) Migration
+
+Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
+gaffer-private (Tana web, Claude web, Claude CLI; pinned by
+`DUCKTAPE_COMMIT`). Usage per feature: § Census.
+
+1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../rust_pipeline/docs/cli.md>).
+   Equivalence = canonical `resolve_placement` JSON and outcome JSON
+   byte-identical before/after for every spec, including the Excalidraw selector
+   oracle. Gaffer's `regen_js` output must also be byte-identical.
+2. **Expand (Ducktape PR):** parser accepts `ANYTHING_RUN`, `AST_CONTAINS`,
+   `@Name`, comment-labels, hole gensym pre-pass,
+   alongside old spellings. Implicit references still on.
+3. **Rewriter (same or next PR):** a `debundle spec` rewriter, AST-aware
+   (the matcher's own hole classifier decides each hole's position and
+   cardinality; the resolver's `templates` classification decides which free
+   names become `@Name`). Token-level edits keep authored formatting. Old label
+   text → `/* label */` comment.
+4. **Migrate:** Ducktape PR rewriting Excalidraw + fixtures + lean proposals;
+   one gaffer PR per spec family (Tana, Claude web, Claude CLI) after the pin
+   bump to the expand commit. Each PR shows the oracle diff empty.
+5. **Contract (Ducktape PR):** remove old spellings and implicit references. Lands after gaffer's pin
+   passes step 4; the alias period is exactly that window (STYLE.md §
+   General, parallel change). Same PR rewrites <../docs/selectors.md>
+   § Syntactic holes, § Naming other entities and <../SPEC.md> § Matching.
+6. **Exact-mode burn-down** (583 Tana `exact: true` statements): separate, per-entity, the
+   only step allowed to change placements, and only from `exact` to a
+   structural template that resolves to the same unit.
+
+Steps 2–5 preserve placements by construction: labels are cosmetic, the
+rewriter emits the same matcher hole, and it converts exactly the resolver's
+`reference` names; the oracle checks it. Only step 6 may move a placement.
+
+## 3. Language work beyond this plan
+
+A selector names a minified entity by something that survives re-minification.
+Build a form only when it unlocks single-input synthesis, stabilization or
+repair, and test it on generic synthetic fixtures. `@Name` means the entity
+another spec member pins as `Name`.
+
+- **Negation.** No selector can say "and lacks `dispose`" or "nothing
+  references it". Positive-only matching leaves the discriminating evidence
+  unusable for entities with no positive distinguishing feature.
+- **Counting and uniqueness.** "The _only_ exported class extending
+  `@BaseConfig`" is a count predicate over the graph. Today "exactly one" is
+  per-selector existence over the chunk body, a different statement.
+- **Transitive closure.** No reachability predicate, so "the registry plus its
+  whole eager-use cone" is inexpressible.
+- **Graph relations.** A template states what an entity contains or uses, not
+  how others use it: "emits this literal **and** is imported by
+  `@settingsModule`" has no form.
+- **Nested targets.** Entities resolve to whole source units, not properties
+  inside a declaration, so a getter inside an object one binding returns cannot
+  be selected on its own (<../docs/selectors.md>).
+- **Contextual sugar.** A template spans adjacent statements, and synthesis
+  reads a stable immediate neighbor into a 2-statement window. Missing:
+  `before` / `after` / `near` sugar for hand-authored windows, and
+  non-adjacent or enclosing-call-site context.
+- **Constrained holes.** A hole that appears only as a specific argument,
+  callback body, property value or statement-list slot, without scanning
+  unrelated subtrees; ambiguous matches stay hard errors.
+
+Contract for each new form:
+
+- **Faithful or unsupported**: it compiles to constraints provably faithful to
+  its documented meaning, or reports `unsupported`. No silent fallback, no
+  under-constrained lowering.
+- **Real-spec conversion gate**: after converting a downstream name pin to the
+  new form, generated output stays byte-identical and the selector resolves to
+  the binding the pin did.
+- **Abort bar**: if a form admits no general faithful encoding, stop and write
+  the dead-end analysis. No special-case resolver.
+
+Name pins workers still cannot convert: one target inside a mixed `let`/`const`
+run, told apart by family evidence rather than position; and state slot /
+setter / getter families.
+
+## Open decisions
+
+- Adopt § 2 (holes, labels, `@Name`, migration) as proposed.
+- Spelling of the run hole (§ b).
+- Whether `claim_statement` may claim a non-final statement (no use today).

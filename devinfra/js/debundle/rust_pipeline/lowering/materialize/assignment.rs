@@ -1,0 +1,460 @@
+//! Selected-assignment finalization: plan settlement and sealed renames.
+
+use super::gate_reports::write_selector_diagnostics;
+use super::plan_builder::ChunkPlan;
+use super::project_planned_modules;
+use super::residual_scc::{contract_generated_residual_sccs, generated_residual_mutual_sccs};
+use super::{AssignmentPlan, ChunkContext, ChunkSpec, LogicalChunkPlan};
+use crate::chunk_renames::collect_chunk_renames;
+use crate::naturalize::collect_plan_export_rename_intents;
+use crate::plans::ModulePlan;
+use analysis::BindingCatalogue;
+use analysis_projection::{AnalysisProjection, ChunkGraphInputs};
+use anyhow::{Context, Result, ensure};
+use frontend_elaboration::ResolvedMemberSite;
+use gate::{AssignmentAnalysis, CandidatePreflight};
+use graph::assignment_assembly::assemble_assignment;
+use graph::placement_projection::{
+    PlacementProjection, PlacementProjectionInput, SourceUnitLayout, project_placement,
+};
+use graph_provenance::GraphProvenance;
+use js_ast::ParsedJsModule;
+use js_ast::top_level_id;
+use js_chunk::JsFile;
+use ownership_subset::SelectedModule;
+use rename_ledger::{RenameLedger, SealValidation};
+use selector_ownership::chunk_ast::{ChunkAstAnalysis, SourceExportIdentity};
+use source_identity::{ChunkId, StatementId};
+use spec::{ChunkRenames, UnassignedMode};
+use spec_resolution::LogicalRequest;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use swc_common::Mark;
+use swc_ecma_ast::*;
+
+/// What resolving a chunk's `commuting_statements` reads besides the chunk:
+/// the spec path its evidence names and the resolved logical-module members a
+/// `resolved_member` endpoint may name.
+pub(crate) struct GraphConstructionContext<'a> {
+    pub(crate) chunk_inputs: &'a BTreeMap<String, ChunkGraphInputs>,
+    pub(crate) graph_provenance: Option<&'a GraphProvenance>,
+    pub(crate) resolved_member_sites: &'a BTreeMap<(String, String), Vec<ResolvedMemberSite>>,
+}
+
+impl AssignmentPlan<'_> {
+    fn apply_placements(
+        &mut self,
+        placement_modules: BTreeMap<String, spec::LogicalModule>,
+        precomputed: &graph::atomic_groups::DependencyGraphAndAtomicGroups,
+        source_unit_layout: &SourceUnitLayout,
+    ) -> Result<()> {
+        let chunk_id = self.context.chunk_id;
+        let runtime_ast = self.runtime_ast;
+        let chunk_top_level_mark = runtime_ast.top_level_mark;
+        let source = selector_resolve::Chunk::new(chunk_id, &runtime_ast.module);
+        let anchors = self
+            .placement_anchors
+            .as_ref()
+            .context("selected placement is missing the full-base selector anchor snapshot")?;
+        let (module_offset, occupied) = self
+            .builder
+            .begin_placement_layer(precomputed, source_unit_layout)?;
+        let placement_requests = spec_resolution::logical_requests_for_chunk(
+            Some(&placement_modules),
+            &UnassignedMode::InlineInEntry,
+            chunk_id,
+        )?;
+        let member_indices = selector_ownership::eligible_member_indices(
+            chunk_id,
+            &placement_requests,
+            &self.ast_analysis,
+            chunk_top_level_mark,
+            &runtime_ast.module.body,
+            !self.context.keep_going,
+        )?;
+        let modules =
+            spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
+        let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
+        let claims =
+            selector_ownership::project_member_claims(selector_ownership::MemberClaimInput {
+                chunk_id,
+                requests: &placement_requests,
+                resolution: &resolution,
+                resolved_members: &member_indices,
+                ast: &self.ast_analysis,
+                top_level_mark: chunk_top_level_mark,
+                body: &runtime_ast.module.body,
+                fail_fast: !self.context.keep_going,
+            })?;
+        self.add_explicit_requests(module_offset, &placement_requests)?;
+        self.claim_resolution(
+            module_offset,
+            &placement_requests,
+            resolution,
+            member_indices,
+            &claims,
+        )
+    }
+
+    pub(super) fn placement_modules(&self) -> Result<BTreeMap<String, spec::LogicalModule>> {
+        Ok(self
+            .context
+            .ownership_subset
+            .map(|subset| subset.placements_for_chunk(self.context.chunk_id))
+            .transpose()?
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(path, module)| (path.to_string(), module))
+            .collect())
+    }
+}
+
+pub(crate) struct FinalizedLogicalAssignment<'a> {
+    pub(super) chunk_unassigned_mode: UnassignedMode,
+    pub(crate) chunk_id_interned: ChunkId,
+    pub(super) runtime_file: &'a JsFile,
+    pub(super) runtime_ast: &'a ParsedJsModule,
+    pub(super) ast_analysis: ChunkAstAnalysis,
+    pub(super) requests: Vec<LogicalRequest>,
+    pub(super) selected_ownership: Option<BTreeSet<SelectedModule>>,
+    source_unit_layout: SourceUnitLayout,
+    pub(super) module_plans: Vec<ModulePlan>,
+    whole_statement_assignment: BTreeMap<StatementId, usize>,
+    pub(super) atomic_group_owner_completions: Vec<super::plan_builder::AtomicGroupOwnerCompletion>,
+    pub(super) unmatched_spec_claims: Vec<crate::UnmatchedSpecClaim>,
+    pub(crate) assignment_analysis: AssignmentAnalysis,
+    pub(super) sealed_renames: rename_ledger::SealedRenames,
+    pub(super) chunk_renames_map: HashMap<String, String>,
+}
+
+impl FinalizedLogicalAssignment<'_> {
+    pub(crate) fn preflight(&self) -> Result<(CandidatePreflight<'_>, PlacementProjection<'_>)> {
+        let analysis = &self.assignment_analysis;
+        let projection = project_placement(PlacementProjectionInput {
+            graph: analysis.inputs().dependency_graph(),
+            assignment: analysis.assignment(),
+            local_bindings: analysis.inputs().local_bindings(self.chunk_id_interned)?,
+            body: &self.runtime_ast.module.body,
+            layout: &self.source_unit_layout,
+            whole_statements: &self.whole_statement_assignment,
+            module_count: self.module_plans.len(),
+            destructuring_groups: &self.ast_analysis.destructuring_groups,
+            nested_var_statements: &self.ast_analysis.nested_var_statements,
+        });
+        Ok((
+            CandidatePreflight::prepare(analysis, &projection),
+            projection,
+        ))
+    }
+}
+
+pub(super) fn finalize_selected_assignment<'a>(
+    mut plan: AssignmentPlan<'a>,
+    placement_modules: BTreeMap<String, spec::LogicalModule>,
+    precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
+    projection: &AnalysisProjection<'_>,
+) -> Result<FinalizedLogicalAssignment<'a>> {
+    let ChunkContext {
+        chunk_id,
+        target_dir,
+        ownership_subset: ownership_subset_view,
+        report_emission,
+        ..
+    } = plan.context;
+    let ChunkSpec {
+        chunk_renames,
+        import_order,
+        ..
+    } = plan.spec;
+    ensure!(
+        placement_modules.is_empty()
+            || matches!(plan.chunk_unassigned_mode, UnassignedMode::InlineInEntry),
+        "fresh selected placement modules require inline_in_entry residual routing"
+    );
+    let import_priority = import_order.get(chunk_id).with_context(|| {
+        format!(
+            "materialized chunk {chunk_id} requires import_order (use [] for an all-entry chunk)"
+        )
+    })?;
+    let source_unit_layout = SourceUnitLayout::checked(
+        &precomputed.dependency_graph,
+        &plan.ast_analysis.source_unit_syntax_locations,
+        plan.runtime_ast.module.body.len(),
+    );
+    let single_authored_owner_groups = match &plan.chunk_unassigned_mode {
+        UnassignedMode::CoarseAtomicGroups { .. } => {
+            plan.builder.single_authored_owner_atomic_groups(
+                &precomputed,
+                &source_unit_layout,
+                plan.chunk_unassigned_mode
+                    .partial_atomic_group_completion_owners(),
+            )?
+        }
+        _ => BTreeMap::new(),
+    };
+    // Selector outcomes, resolved-member anchors, and analysis assumptions
+    // have already been collected from the complete authored ownership.
+    let ownership_subset = ownership_subset_view.map(|subset| subset.modules_for_chunk(chunk_id));
+    if let Some(selected) = &ownership_subset {
+        plan.builder.retain_modules(selected)?;
+        plan.apply_derived_owners();
+    }
+    if !placement_modules.is_empty() {
+        plan.apply_placements(placement_modules, &precomputed, &source_unit_layout)?;
+    }
+    let AssignmentPlan {
+        chunk_unassigned_mode,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+        ast_analysis,
+        requests,
+        mut builder,
+        ..
+    } = plan;
+    let ChunkAstAnalysis {
+        declarations,
+        source_public_export_identities_by_statement,
+        ..
+    } = &ast_analysis;
+    let chunk_top_level_mark = runtime_ast.top_level_mark;
+    let catchall = if let Some(target) = chunk_unassigned_mode.catchall_file_target() {
+        let request = requests
+            .iter()
+            .find(|request| request.target_path == target)
+            .with_context(|| format!("missing catchall request for {chunk_id}::{target}"))?;
+        builder.assign_catchall_bindings(request, declarations, target_dir)?
+    } else {
+        None
+    };
+    if matches!(&chunk_unassigned_mode, UnassignedMode::PerAtomicGroup) {
+        builder.synthesize_per_atomic_group(&precomputed, &source_unit_layout, target_dir)?;
+    }
+    if let UnassignedMode::CoarseAtomicGroups { .. } = &chunk_unassigned_mode {
+        builder.route_partial_atomic_groups_to_named_owners(
+            &precomputed,
+            &source_unit_layout,
+            chunk_unassigned_mode.partial_atomic_group_completion_owners(),
+            &single_authored_owner_groups,
+        )?;
+        builder.synthesize_coarse_atomic_groups(
+            &precomputed,
+            &source_unit_layout,
+            source_public_export_identities_by_statement,
+            target_dir,
+        )?;
+    }
+    builder.route_nested_var_statements(&ast_analysis.nested_var_statements);
+    if let Some(index) = catchall {
+        builder.route_unclaimed_anonymous_to_catchall(index, &precomputed, &source_unit_layout)?;
+    }
+    if let Some(report_out_dir) = report_emission.rejection_dir() {
+        write_selector_diagnostics(&builder, report_out_dir, chunk_id)?;
+    }
+    // Plan construction is finished — consume the builder and use
+    // owned state from here on.
+    let ChunkPlan {
+        mut module_plans,
+        bindings_catalogue,
+        mut whole_statement_assignment,
+        mut generated_residual_plans,
+        atomic_group_owner_completions,
+        unmatched_spec_claims,
+    } = builder.finalize(chunk_id_interned)?;
+    let coarse_residual_mode = matches!(
+        &chunk_unassigned_mode,
+        UnassignedMode::CoarseAtomicGroups { .. }
+    );
+    let (sealed_renames, chunk_renames_map, assignment_analysis) = settle_assignment(
+        &AssignmentSettlement {
+            chunk_id,
+            chunk_id_interned,
+            chunk_renames: chunk_renames.get(chunk_id),
+            chunk_top_level_mark,
+            source_unit_layout: &source_unit_layout,
+            source_public_export_identities_by_statement,
+            import_priority,
+            coarse_residual_mode,
+        },
+        precomputed,
+        bindings_catalogue,
+        &mut module_plans,
+        &mut whole_statement_assignment,
+        &mut generated_residual_plans,
+    )?;
+    chunk_analysis::check_transformed_chunk_admission(
+        chunk_id,
+        &runtime_ast.module,
+        projection
+            .chunk_analysis_inputs
+            .get(chunk_id)
+            .map(|inputs| inputs.admission_overrides)
+            .unwrap_or_default(),
+        assignment_analysis.splits_or_reorders() || sealed_renames.renames_any(),
+    )?;
+    Ok(FinalizedLogicalAssignment {
+        chunk_unassigned_mode,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+        ast_analysis,
+        requests,
+        selected_ownership: ownership_subset,
+        source_unit_layout,
+        module_plans,
+        whole_statement_assignment,
+        atomic_group_owner_completions,
+        unmatched_spec_claims,
+        assignment_analysis,
+        sealed_renames,
+        chunk_renames_map,
+    })
+}
+
+/// Per-chunk facts fixed across coarse residual contraction rounds.
+struct AssignmentSettlement<'a> {
+    chunk_id: &'a str,
+    chunk_id_interned: ChunkId,
+    chunk_renames: Option<&'a ChunkRenames>,
+    chunk_top_level_mark: Mark,
+    source_unit_layout: &'a SourceUnitLayout,
+    source_public_export_identities_by_statement:
+        &'a HashMap<StatementId, Vec<SourceExportIdentity>>,
+    import_priority: &'a [spec::ModulePath],
+    coarse_residual_mode: bool,
+}
+
+/// Seals the chunk's renames for the current plans and builds the final
+/// assignment analysis, first contracting mutual SCCs among plans created by
+/// coarse residual synthesis until none remain.
+fn settle_assignment(
+    settlement: &AssignmentSettlement<'_>,
+    precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
+    mut bindings_catalogue: BindingCatalogue,
+    module_plans: &mut Vec<ModulePlan>,
+    whole_statement_assignment: &mut BTreeMap<StatementId, usize>,
+    generated_residual_plans: &mut BTreeSet<usize>,
+) -> Result<(
+    rename_ledger::SealedRenames,
+    HashMap<String, String>,
+    AssignmentAnalysis,
+)> {
+    let &AssignmentSettlement {
+        chunk_id,
+        chunk_id_interned,
+        chunk_renames,
+        chunk_top_level_mark,
+        source_unit_layout,
+        source_public_export_identities_by_statement,
+        import_priority,
+        coarse_residual_mode,
+    } = settlement;
+    let initial_generated_residual_count = generated_residual_plans.len();
+    let maximum_coarsening_rounds = initial_generated_residual_count.saturating_sub(1);
+    let refine_coarse_residuals = coarse_residual_mode && initial_generated_residual_count > 0;
+    let mut coarsening_rounds = 0usize;
+    // Each pass projects the canonical constraining graph for the current complete
+    // layout. Only a whole typed Pass 1 SCC made entirely from plans created by
+    // coarse synthesis can be contracted; cuts, rendered reports and the
+    // diagnostic-only Pass 2 summary are not inputs here.
+    Ok(loop {
+        let sealed_renames = {
+            let mut ledger = RenameLedger::default();
+            if let Some(renames) = chunk_renames {
+                collect_chunk_renames(renames, chunk_top_level_mark, &mut ledger)?;
+            }
+            collect_plan_export_rename_intents(module_plans, chunk_top_level_mark, &mut ledger);
+            ledger.seal(&SealValidation::default())
+        }?;
+        let chunk_renames_map = sealed_renames.chunk_renames_by_name();
+        let (planned_modules, entry_destination) =
+            project_planned_modules(module_plans, source_unit_layout, chunk_top_level_mark)?;
+        let assignment_chunk_renames: HashMap<Id, swc_atoms::Atom> = chunk_renames_map
+            .iter()
+            .map(|(local, exported)| {
+                (
+                    top_level_id(local, chunk_top_level_mark),
+                    exported.as_str().into(),
+                )
+            })
+            .collect();
+        // Generated layout settles before checking the author's final owner
+        // universe. Pass-1 SCCs depend only on the ownership quotient, never
+        // on an import priority or a schedule-existence query.
+        let residual_sccs = if refine_coarse_residuals {
+            let local = bindings_catalogue.local_view(chunk_id_interned)?;
+            let assignment = assemble_assignment(
+                &precomputed.dependency_graph,
+                &precomputed.atomic_groups,
+                &local,
+                &planned_modules,
+                entry_destination,
+            )
+            .assignment;
+            generated_residual_mutual_sccs(
+                &gate::assignment_constraining_cycles(&precomputed.dependency_graph, &assignment),
+                generated_residual_plans,
+                module_plans.len(),
+                module_plans,
+                source_public_export_identities_by_statement,
+                chunk_top_level_mark,
+            )
+        } else {
+            Vec::new()
+        };
+        if residual_sccs.is_empty() {
+            let assignment_analysis = AssignmentAnalysis::build_with(
+                chunk_id.to_string(),
+                chunk_id_interned,
+                precomputed,
+                bindings_catalogue,
+                planned_modules,
+                assignment_chunk_renames,
+                import_priority,
+            )?;
+            break (sealed_renames, chunk_renames_map, assignment_analysis);
+        }
+
+        ensure!(
+            coarsening_rounds < maximum_coarsening_rounds,
+            "coarse residual SCC contraction exceeded its finite plan-count bound"
+        );
+        let old_plan_count = module_plans.len();
+        let old_generated_count = generated_residual_plans.len();
+        contract_generated_residual_sccs(
+            module_plans,
+            &mut bindings_catalogue,
+            whole_statement_assignment,
+            generated_residual_plans,
+            &residual_sccs,
+        )?;
+        ensure!(
+            module_plans.len() < old_plan_count
+                && generated_residual_plans.len() < old_generated_count,
+            "coarse residual SCC contraction must reduce generated plan count"
+        );
+        coarsening_rounds += 1;
+    })
+}
+
+/// Reuse the same plan finalization for a selected view whose dependency
+/// topology comes from a source-bound saved graph rather than semantic facts.
+pub(crate) fn finalize_claimed_selected_assignment<'a>(
+    claimed: LogicalChunkPlan<'a>,
+    graph: graph::DependencyGraphInput,
+    projection: &AnalysisProjection<'_>,
+) -> Result<FinalizedLogicalAssignment<'a>> {
+    let LogicalChunkPlan {
+        structural_analysis,
+        assignment,
+        ..
+    } = claimed;
+    let placement_modules = assignment.placement_modules()?;
+    let graph = graph.with_source_declarations(&structural_analysis.per_statement)?;
+    let dependency_graph = graph.graph().clone();
+    let precomputed = graph::atomic_groups::DependencyGraphAndAtomicGroups {
+        atomic_groups: graph::atomic_groups::compute_atomic_groups(&dependency_graph),
+        dependency_graph,
+        unused_commuting_statements: Vec::new(),
+    };
+    finalize_selected_assignment(assignment, placement_modules, precomputed, projection)
+}

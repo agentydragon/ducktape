@@ -1,0 +1,107 @@
+"""Agentplane dashboard layout: four summary stats above two columns of time series."""
+
+from grafana_foundation_sdk.builders import stat
+from grafana_foundation_sdk.builders.common import ReduceDataOptions, StackingConfig, VizLegendOptions
+from grafana_foundation_sdk.builders.dashboard import Dashboard, FieldColor, ThresholdsConfig
+from grafana_foundation_sdk.models import common, dashboard
+
+from cluster.cdk8s.monitoring.dashboards.foundation import HeaderLink, line_panel, mimir, mimir_query
+
+_PAGES = {
+    "agentplane-services": "Services",
+    "agentplane": "Sampler",
+    "agentplane-history": "History",
+    "agentplane-postgres": "PostgreSQL",
+    "agentplane-notifications": "GitHub notifications",
+}
+
+
+class AgentplaneDashboard:
+    def __init__(self, title: str, uid: str, description: str, tag: str, *, crosshair: bool = False):
+        self._dashboard = (
+            Dashboard(f"Agentplane • {title}")
+            .uid(uid)
+            .description(description)
+            .tags(["agentplane", "staging", tag])
+            .refresh("30s")
+            .time("now-1h", "now")
+            .version(1)
+        )
+        if crosshair:
+            self._dashboard.tooltip(dashboard.DashboardCursorSync.CROSSHAIR)
+
+    def summary(
+        self,
+        number: int,
+        title: str,
+        expr: str,
+        description: str,
+        *,
+        unit: str = "short",
+        decimals: int | None = None,
+        warn: bool = False,
+    ) -> None:
+        panel = (
+            stat.Panel()
+            .id(number)
+            .title(title)
+            .description(description)
+            .datasource(mimir())
+            .grid_pos(dashboard.GridPos(h=4, w=6, x=(number - 1) * 6, y=0))
+            .unit(unit)
+            .reduce_options(ReduceDataOptions().calcs(["lastNotNull"]).fields("").values(False))
+            .with_target(mimir_query(expr, "").instant())
+        )
+        if decimals is not None:
+            panel.decimals(decimals)
+        if warn:
+            panel.color_mode(common.BigValueColorMode.VALUE).color_scheme(
+                FieldColor().mode(dashboard.FieldColorModeId.THRESHOLDS)
+            ).thresholds(
+                ThresholdsConfig().steps(
+                    [dashboard.Threshold(color="green"), dashboard.Threshold(color="orange", value=1)]
+                )
+            )
+        else:
+            panel.color_mode(common.BigValueColorMode.NONE)
+        self._dashboard.with_panel(panel)
+
+    def chart(
+        self,
+        number: int,
+        title: str,
+        unit: str,
+        description: str,
+        *queries: tuple[str, str],
+        min_value: float | None = 0,
+        stacked: bool = False,
+        slot: int | None = None,
+    ) -> None:
+        # Keep existing panel links stable when a chart moves.
+        position = number if slot is None else slot
+        panel = (
+            line_panel()
+            .id(number + 5)
+            .title(title)
+            .description(description)
+            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (position % 2), y=4 + 8 * (position // 2)))
+            .unit(unit)
+            .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
+        )
+        if stacked:
+            panel.stacking(StackingConfig().mode(common.StackingMode.NORMAL).group("A")).fill_opacity(50)
+        if min_value is not None:
+            panel.min(min_value)
+        for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
+            panel.with_target(mimir_query(expr, legend, ref))
+        self._dashboard.with_panel(panel)
+
+    def build(self) -> dashboard.Dashboard:
+        built = self._dashboard.build()
+        built.schema_version = 39
+        built.links = [
+            HeaderLink(title=title, icon="dashboard", url=f"/d/{uid}", keep_time=True)
+            for uid, title in _PAGES.items()
+            if uid != built.uid
+        ]
+        return built

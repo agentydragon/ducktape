@@ -1,0 +1,130 @@
+# Source: @radix-ui/react-popover/src/popover.tsx (1.1.6). Runtime startup bindings.
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
+        POPOVER_NAME = "Popover",
+        [createPopoverContext,createPopoverScope] = createContextScope(POPOVER_NAME,[createPopperScope]),
+        usePopperScope = createPopperScope(),
+        [PopoverProvider,usePopoverContext] = createPopoverContext(POPOVER_NAME),
+        Popover = EXPR;
+    bindings:
+      - local: import_jsx_runtime
+        name: radixReactPopoverV1_1_6Import_jsx_runtime
+      - createPopoverContext
+      - createPopoverScope
+      - usePopperScope
+      - PopoverProvider
+      - usePopoverContext
+      - local: Popover
+        name: radixReactPopoverV1_1_6Popover
+
+  - match: |
+      var import_jsx_runtime = toESM(requireJsxRuntime(),1),
+        POPOVER_NAME = "Popover",
+        [createPopoverContext,createPopoverScope] = createContextScope(POPOVER_NAME,[createPopperScope]),
+        usePopperScope = createPopperScope(),
+        [PopoverProvider,usePopoverContext] = createPopoverContext(POPOVER_NAME),
+        Popover = EXPR;
+      Popover.displayName=POPOVER_NAME;
+    claim_statement: true
+
+  - match: |
+      var ANCHOR_NAME = "PopoverAnchor",
+        PopoverAnchor = EXPR;
+    bindings: [PopoverAnchor]
+
+  - match: |
+      var ANCHOR_NAME = "PopoverAnchor",
+        PopoverAnchor = EXPR;
+      PopoverAnchor.displayName=ANCHOR_NAME;
+    claim_statement: true
+
+  - match: |
+      var TRIGGER_NAME = "PopoverTrigger",
+        PopoverTrigger = EXPR;
+    bindings: [PopoverTrigger]
+
+  - match: |
+      var TRIGGER_NAME = "PopoverTrigger",
+        PopoverTrigger = EXPR;
+      PopoverTrigger.displayName=TRIGGER_NAME;
+    claim_statement: true
+
+  - match: |
+      var PORTAL_NAME = "PopoverPortal",
+        [PortalProvider, usePortalContext] = createPopoverContext(PORTAL_NAME, { forceMount: void 0 }),
+        PopoverPortal = EXPR;
+    bindings: [PortalProvider, usePortalContext, PopoverPortal]
+
+  - match: |
+      var PORTAL_NAME = "PopoverPortal",
+        [PortalProvider,usePortalContext] = createPopoverContext(PORTAL_NAME,{forceMount:void 0}),
+        PopoverPortal = EXPR;
+      PopoverPortal.displayName=PORTAL_NAME;
+    claim_statement: true
+
+  - match: |
+      var CONTENT_NAME = "PopoverContent",
+        PopoverContent = EXPR;
+    bindings: [PopoverContent]
+
+  - match: |
+      var CONTENT_NAME = "PopoverContent",
+        PopoverContent = EXPR;
+      PopoverContent.displayName=CONTENT_NAME;
+    claim_statement: true
+
+  - match: |
+      var PopoverContentModal = EXPR,
+        PopoverContentNonModal = EXPR,
+        PopoverContentImpl = EXPR,
+        CLOSE_NAME = "PopoverClose",
+        PopoverClose = EXPR;
+    bindings: [PopoverContentModal, PopoverContentNonModal, PopoverContentImpl, PopoverClose]
+
+  - match: |
+      var PopoverContentModal = EXPR,
+        PopoverContentNonModal = EXPR,
+        PopoverContentImpl = EXPR,
+        CLOSE_NAME = "PopoverClose",
+        PopoverClose = EXPR;
+      PopoverClose.displayName=CLOSE_NAME;
+    claim_statement: true
+
+  - match: |
+      var ARROW_NAME = "PopoverArrow",
+        PopoverArrow = EXPR;
+    bindings: [PopoverArrow]
+
+  - match: |
+      var ARROW_NAME = "PopoverArrow",
+        PopoverArrow = EXPR;
+      PopoverArrow.displayName=ARROW_NAME;
+    claim_statement: true
+
+  - match: |
+      var Root = radixReactPopoverV1_1_6Popover;
+      var Trigger = PopoverTrigger,
+        Portal = PopoverPortal,
+        Content = PopoverContent;
+    bindings:
+      - local: Root
+        name: radixReactPopoverV1_1_6Root
+
+  - match: |
+      var Trigger = PopoverTrigger,
+        Portal = PopoverPortal,
+        Content = PopoverContent;
+    bindings:
+      - local: Trigger
+        name: radixReactPopoverV1_1_6Trigger
+      - local: Portal
+        name: radixReactPopoverV1_1_6Portal
+      - local: Content
+        name: radixReactPopoverV1_1_6Content
+
+  - match: |
+      var Arrow = PopoverArrow;
+    bindings:
+      - local: Arrow
+        name: radixReactPopoverV1_1_6Arrow

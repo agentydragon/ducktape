@@ -1,41 +1,19 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_binary")
 load("@rules_oci//oci:defs.bzl", "oci_image")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//agentplane/runner/testing:exec_properties.bzl", "NATIVE_RUNNER_EXEC_PROPERTIES")
-load("//devinfra/cpio:defs.bzl", "cpio_archive")
-load("//devinfra/oci:defs.bzl", "oci_layout_rloc")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/python:defs.bzl", "py_library")
+
+# gazelle:resolve py agentplane.x.runner_layering.tools_rootfs //agentplane/x/runner_layering:tools_rootfs
 
 package(default_visibility = ["//visibility:public"])
-
-go_binary(
-    name = "boot_init",
-    srcs = ["boot_init.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/x/runner_layering/boot_init",
-)
 
 go_binary(
     name = "child_exec",
     srcs = ["child_exec.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/x/runner_layering/child_exec",
-)
-
-pkg_files(
-    name = "boot_init_file",
-    srcs = [":boot_init"],
-    attributes = pkg_attributes(
-        gid = 0,
-        mode = "0755",
-        uid = 0,
-    ),
-    renames = {":boot_init": "init"},
-)
-
-cpio_archive(
-    name = "base_initramfs",
-    srcs = [":boot_init_file"],
-    out = "base-initramfs.cpio",
+    race = "off",
 )
 
 # The workload image extends the Debian tool closure with one workload-owned executable. Keeping
@@ -57,66 +35,35 @@ oci_image(
     ],
 )
 
-oci_layout_rloc(
+oci_layout_py(
     name = "tools_rootfs",
     image = ":workload_tools_image",
 )
 
-py_binary(
-    name = "local_vm_probe",
-    data = [
-        ":base_initramfs",
-        ":tools_rootfs",
-        "//devinfra/firecracker:firecracker_layer",
-        "@agentplane_codex_cli_linux_x64//:codex_binary",
-        "@agentplane_codex_cli_linux_x64//:codex_bwrap",
-        "@claude_code_cli_linux_x64//:claude",
-        "@firecracker_vmlinux_6_1_128//file",
-    ],
-    main_module = "agentplane.x.runner_layering.local_vm",
-    deps = [
-        ":local_vm",
-    ],
-)
-
-py_library(
-    name = "local_vm",
-    srcs = ["local_vm.py"],
-    deps = [
-        "//util/bazel:runfiles",
-        "@pypi//httpx",
-    ],
-)
-
-py_test(
+runtime_integration_test(
     name = "test_sparse_root",
     size = "large",
     srcs = ["test_sparse_root.py"],
     data = [
         ":child_exec",  # keep: the sparse-root Codex process fence
-        ":tools_rootfs",  # keep: independent tools image for sparse-root probe
-        "//agentplane/runner:main_bin",  # keep: the runner as its own process
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: pinned Codex and bwrap
-    ],
-    exec_properties = NATIVE_RUNNER_EXEC_PROPERTIES,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: the environment Runtime as its own process
+        "//agentplane/native/codex:pinned_cli",  # keep: pinned Codex and bwrap
     ],
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/proto:event_pb2",
-        "//agentplane/proto:runner_pb2",
-        "//agentplane/runner/testing:driver",
-        "//agentplane/runner/testing:events",
-        "//agentplane/runner/testing:launches",
-        "//agentplane/runner/testing:process_fixtures",
+        "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
-        "//util/bazel:runfiles",
+        "//agentplane/x/runner_layering:tools_rootfs",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -125,10 +72,17 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
-        "//agentplane/runner/testing:driver",
-        "//agentplane/runner/testing:fixtures",
-        "//agentplane/runner/testing:gateway",
-        "//agentplane/runner/testing:process_fixtures",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:fixtures",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/history_service/testing:fixtures",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
+        "//testing:postgres_fixtures",
         "@pypi//pytest",
     ],
 )

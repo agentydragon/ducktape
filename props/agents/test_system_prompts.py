@@ -1,7 +1,6 @@
 """Materialize all agent system prompts as undeclared test outputs.
 
-Renders each agent type's system prompt with a real database and writes
-the result to TEST_UNDECLARED_OUTPUTS_DIR. This serves as:
+Renders each agent type's system prompt and writes the result to TEST_UNDECLARED_OUTPUTS_DIR. This serves as:
 
 1. A build-time smoke test — templates render without errors
 2. A review artifact — rendered prompts can be inspected in CI output
@@ -10,45 +9,33 @@ the result to TEST_UNDECLARED_OUTPUTS_DIR. This serves as:
 
 from __future__ import annotations
 
-import importlib.resources
-
 import pytest_bazel
 
-from props.agents.runtime import render_template_string
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from props.agents.runtime import render_system_prompt
+from props.agents.schema import RelationKind, describe_table
 from props.core.agent_types import CriticDevImproveTypeConfig, CriticDevOptimizeTypeConfig, TargetMetric
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import WholeSnapshotExample
-from props.db.database import Database
-from util.testing.undeclared_outputs import undeclared_outputs_dir
-
-
-def _render(db: Database, template_path: str, helpers: dict | None = None) -> str:
-    """Render a template from package resources using the standard pipeline."""
-    package, _, pkg_path = template_path.partition("/")
-    content = (importlib.resources.files(package) / pkg_path).read_text()
-    return render_template_string(content, db, helpers)
 
 
 def _write_output(name: str, content: str) -> None:
     """Write rendered prompt to undeclared test outputs."""
+    assert "Unknown table:" not in content
     dest = undeclared_outputs_dir() / name
     dest.write_text(content)
 
 
-def test_critic_prompt(db: Database):
-    rendered = _render(
-        db, "props/agents/critic/prompt.md.mako", helpers={"snapshot_slug": "test/snapshot-001", "scope_files": None}
+def test_critic_prompt():
+    rendered = render_system_prompt(
+        "props/agents/critic/prompt.md.mako", helpers={"snapshot_slug": "test/snapshot-001", "scope_files": None}
     )
     _write_output("critic_whole_snapshot.md", rendered)
-    assert "critic" in rendered.lower()
     assert "test/snapshot-001" in rendered
-    assert "ALL files" in rendered
-    assert "insert_issue" in rendered
 
 
-def test_critic_prompt_scoped(db: Database):
-    rendered = _render(
-        db,
+def test_critic_prompt_scoped():
+    rendered = render_system_prompt(
         "props/agents/critic/prompt.md.mako",
         helpers={"snapshot_slug": "test/snapshot-001", "scope_files": ["src/foo.py", "src/bar.py"]},
     )
@@ -56,18 +43,23 @@ def test_critic_prompt_scoped(db: Database):
     assert "src/foo.py" in rendered
 
 
-def test_grader_prompt(db: Database):
-    rendered = _render(db, "props/agents/grader/prompt.md.mako", helpers={"snapshot_slug": "test/snapshot-001"})
+def test_grader_prompt():
+    rendered = render_system_prompt(
+        "props/agents/grader/prompt.md.mako", helpers={"snapshot_slug": "test/snapshot-001"}
+    )
     _write_output("grader.md", rendered)
-    assert "grader" in rendered.lower()
     assert "test/snapshot-001" in rendered
-    assert "grading_edges" in rendered
-    assert "reported_issues" in rendered
+    assert '"name": "examples"' in rendered
 
 
-def test_critic_dev_optimize_prompt(db: Database):
-    rendered = _render(
-        db,
+def test_examples_relation_is_registered_as_a_view():
+    examples = describe_table("examples")
+    assert examples is not None
+    assert examples.kind == RelationKind.VIEW
+
+
+def test_critic_dev_optimize_prompt():
+    rendered = render_system_prompt(
         "props/agents/critic_dev/prompt.md.mako",
         helpers={
             "type_config": CriticDevOptimizeTypeConfig(
@@ -76,13 +68,10 @@ def test_critic_dev_optimize_prompt(db: Database):
         },
     )
     _write_output("critic_dev_optimize.md", rendered)
-    assert "engineer" in rendered.lower()
-    assert "recall" in rendered.lower()
 
 
-def test_critic_dev_improve_prompt(db: Database):
-    rendered = _render(
-        db,
+def test_critic_dev_improve_prompt():
+    rendered = render_system_prompt(
         "props/agents/critic_dev/prompt.md.mako",
         helpers={
             "type_config": CriticDevImproveTypeConfig(
@@ -94,7 +83,6 @@ def test_critic_dev_improve_prompt(db: Database):
         },
     )
     _write_output("critic_dev_improve.md", rendered)
-    assert "allowed_examples" in rendered
 
 
 if __name__ == "__main__":

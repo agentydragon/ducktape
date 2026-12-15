@@ -2,13 +2,13 @@
 # and the full CLI diagnostic/debug toolkit. Imported by real workstation
 # hosts (wyrm2/iguana/rugged). Kept out of `bootstrap` to shrink that image.
 {
-  config,
   pkgs,
-  lib,
   username,
   ...
 }:
 {
+  imports = [ ./tmp-leak-reaper.nix ];
+
   programs.chromium = {
     enable = true;
     extensions = [
@@ -78,6 +78,7 @@
       nethogs
 
       # System diagnostics / tracing
+      bpftrace
       gdb
       lsof
       ltrace
@@ -111,9 +112,8 @@
       # Secrets/credentials
       libsecret
 
-      # PDF/OCR
+      # PDF utilities
       poppler-utils
-      tesseract
     ])
     ++ [
       pkgs.perf

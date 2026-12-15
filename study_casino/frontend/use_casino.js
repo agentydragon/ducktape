@@ -1,7 +1,7 @@
 // Single React hook exposing reactive state + every mutation. The data
 // model is server-authoritative Postgres — no CRDT — and the active
-// study-session timer lives in localStorage on the client (only
-// `/actions/session/complete` ever turns it into a server-side row).
+// study-session timer lives in localStorage on the client. Completion/backfill
+// actions and `/actions/import` can also write session rows.
 //
 //     const casino = useCasino();
 //     casino.credits / casino.tokens / casino.sessions / ...
@@ -15,7 +15,7 @@
 import { useEffect, useState } from "react";
 
 import { casinoSync, useCasinoState, useSyncStatus, useMe, useDeploymentInfo } from "./sync.js";
-import { mapSessionRead } from "./shared.jsx";
+import { mapSessionRead } from "./shared/study_data.js";
 
 const ACTIVE_SESSION_LS_KEY = "casino:active_session";
 
@@ -107,7 +107,6 @@ export function useCasino() {
     at: Math.floor(row.at_ms ?? 0),
   }));
 
-  // === Local-only active-session lifecycle ===
   const startSession = (subject) => {
     if (activeSession) return;
     setLastAward(null);
@@ -141,7 +140,6 @@ export function useCasino() {
     writeActiveSession(null);
   };
 
-  // === Server actions ===
   const stopSession = async () => {
     if (!activeSession) return;
     const endedAt = Date.now();

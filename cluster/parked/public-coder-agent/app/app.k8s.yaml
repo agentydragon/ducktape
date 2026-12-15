@@ -31,7 +31,7 @@ data:
           "haku_console_tpm": {
             "name": "Haku Console TPM",
             "model": {
-              "primary": "litellm/chatgpt-sub/oai-responses/gpt-6-astra"
+              "primary": "litellm/chatgpt-sub/oai-responses/gpt-6.2-astra"
             }
           }
         }
@@ -146,14 +146,25 @@ data:
             "baseUrl": "http://litellm.litellm.svc.cluster.local:4000/v1",
             "models": [
               {
-                "contextWindow": 872000,
-                "id": "chatgpt-sub/oai-responses/gpt-6-astra",
+                "contextWindow": 500000,
+                "id": "chatgpt-sub/oai-responses/gpt-6.1-terra",
                 "input": [
                   "text",
                   "image"
                 ],
                 "maxTokens": 128000,
-                "name": "GPT-6 Astra (Codex subscription via LiteLLM)",
+                "name": "GPT-6.1 Terra (Codex subscription via LiteLLM)",
+                "reasoning": true
+              },
+              {
+                "contextWindow": 872000,
+                "id": "chatgpt-sub/oai-responses/gpt-6.2-astra",
+                "input": [
+                  "text",
+                  "image"
+                ],
+                "maxTokens": 128000,
+                "name": "GPT-6.2 Astra (Codex subscription via LiteLLM)",
                 "reasoning": true
               },
               {
@@ -169,13 +180,13 @@ data:
               },
               {
                 "contextWindow": 372000,
-                "id": "chatgpt-sub/oai-responses/gpt-6-sol",
+                "id": "chatgpt-sub/oai-responses/gpt-6.2-sol",
                 "input": [
                   "text",
                   "image"
                 ],
                 "maxTokens": 128000,
-                "name": "GPT-6 Sol (Codex subscription via LiteLLM)",
+                "name": "GPT-6.2 Sol (Codex subscription via LiteLLM)",
                 "reasoning": true
               },
               {
@@ -423,8 +434,6 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  labels:
-    agentplane.allegedly.works/use-action-service: "true"
   name: openclaw
   namespace: public-coder-agent
 automountServiceAccountToken: false
@@ -436,9 +445,32 @@ metadata:
   namespace: public-coder-agent
 data:
   settings.yaml: |
-    proxy_host: egress.agentplane-staging.svc.cluster.local
-    proxy_port: 8888
-    token_file: /var/run/agentplane-egress/token
+    proxy:
+      address: egress.agentplane-staging.svc.cluster.local:8888
+      transport:
+        mode: tls
+        ca_file: /etc/agentplane-egress-ca/ca-certificates.crt
+        auth:
+          mode: spiffe
+          cert_file: /var/run/agentplane-svid/tls.crt
+          key_file: /var/run/agentplane-svid/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
+    workload_routes: {}
+    platform_routes:
+      listen_address: 127.0.0.1:3130
+      routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+    listen_address: 127.0.0.1:3128
+    readiness_listen_address: 0.0.0.0:3129
 immutable: false
 ---
 apiVersion: apps/v1
@@ -518,6 +550,8 @@ spec:
                   name: public-coder-agent-gateway-password
             - name: MATRIX_PASSWORD
               value: agentplane-credential-public-coder-matrix
+            - name: AGENTPLANE_EGRESS_GRPC_URL
+              value: http://127.0.0.1:3130
             - name: NODE_USE_ENV_PROXY
               value: "1"
             - name: HTTP_PROXY
@@ -598,8 +632,11 @@ spec:
             runAsNonRoot: true
             runAsUser: 1000
           volumeMounts:
-            - mountPath: /var/run/agentplane-egress
-              name: agentplane-egress-token
+            - mountPath: /var/run/agentplane-svid
+              name: agentplane-svid
+              readOnly: true
+            - mountPath: /etc/agentplane-egress-ca
+              name: agentplane-egress-ca
               readOnly: true
             - mountPath: /etc/agentplane-egress-sidecar
               name: egress-sidecar-settings
@@ -632,14 +669,13 @@ spec:
           type: RuntimeDefault
       serviceAccountName: openclaw
       volumes:
-        - name: agentplane-egress-token
-          projected:
+        - name: agentplane-svid
+          secret:
             defaultMode: 288
-            sources:
-              - serviceAccountToken:
-                  audience: agentplane-egress
-                  expirationSeconds: 600
-                  path: token
+            secretName: svid-public-coder-agent
+        - configMap:
+            name: agentplane-egress-ca
+          name: agentplane-egress-ca
         - configMap:
             name: openclaw-egress-sidecar
           name: egress-sidecar-settings

@@ -1,0 +1,20 @@
+# Upstream: clsx@1.1.1/dist/clsx.m.js.
+source_matches:
+  - match: |
+      function toVal(mix) {
+        var k, y, str = '';
+        if (typeof mix == 'string' || typeof mix == 'number') str += mix;
+        else if (typeof mix == 'object') if (Array.isArray(mix)) for (k = 0; k < mix.length; k++) mix[k] && (y = toVal(mix[k])) && (str && (str += ' '), str += y);
+        else for (k in mix) mix[k] && (str && (str += ' '), str += k);
+        return str;
+      }
+    bindings:
+      - toVal
+
+  - match: |
+      function clsx() {
+        for (var i = 0, tmp, value, result = ""; i < arguments.length;)
+          (tmp = arguments[i++]) && (value = toVal(tmp)) && (result && (result += " "), result += value);
+        return result;
+      }
+    bindings: [clsx]

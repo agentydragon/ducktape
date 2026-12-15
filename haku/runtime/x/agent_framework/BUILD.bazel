@@ -30,7 +30,7 @@ py_library(
         "@pypi//agent_framework_core",
         "@pypi//agent_framework_openai",  # keep: manifest maps agent_framework.openai to core; the dist must still be present
         "@pypi//agent_framework_redis",
-        "@pypi//httpx",
+        "@pypi//httpx2",
     ],
 )
 

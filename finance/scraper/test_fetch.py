@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pygit2
@@ -11,8 +12,8 @@ import pytest_bazel
 
 from finance.evidence.markets import MarketEntry, Platform
 from finance.evidence.sources import EVIDENCE_SOURCES, EvidenceKind, EvidenceSource
-from finance.scraper.fetch import EVIDENCE_META_FILENAME, EvidenceManifest, commit_and_push, run_scrape, write_sources
-from finance.scraper.http_fetch import HttpGet, _ca_file
+from finance.scraper.fetch import EVIDENCE_META_FILENAME, EvidenceManifest, commit_and_push, run_scrape
+from finance.scraper.http_fetch import HttpGet, _ca_file, write_sources
 from finance.scraper.market_mirror import KALSHI_API, MANIFOLD_API
 
 SOURCE = EvidenceSource(
@@ -77,6 +78,15 @@ def _remote_commit_count(remote: Path) -> int:
     return sum(1 for _ in repo.walk(repo.revparse_single("main").peel(pygit2.Commit).id))
 
 
+async def _scrape(
+    remote: Path, sources: list[EvidenceSource], *, http_get: HttpGet, now: datetime = NOW, **kwargs: Any
+) -> int:
+    # depth=0 (full clone): libgit2's local file transport doesn't support shallow fetch.
+    return await run_scrape(
+        str(remote), "main", sources, username="", password="", http_get=http_get, now=now, depth=0, **kwargs
+    )
+
+
 def test_ca_file_honors_ssl_cert_file(monkeypatch: pytest.MonkeyPatch) -> None:
     # Agent sandboxes inject a TLS-intercepting proxy's CA via SSL_CERT_FILE; the
     # fetcher must trust it there while staying on certifi when the env is unset.
@@ -86,7 +96,7 @@ def test_ca_file_honors_ssl_cert_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _ca_file().endswith("cacert.pem")
 
 
-async def test_write_sources_reports_failed_sources_and_keeps_going(tmp_path: Path) -> None:
+async def test_failed_download_aborts_study_but_refreshes_healthy_mirror_sources(tmp_path: Path) -> None:
     other = EvidenceSource(
         kind=EvidenceKind.YAHOO, series_id="SPY", upstream_url="https://example.test/spy", output_filename="spy.json"
     )
@@ -96,10 +106,16 @@ async def test_write_sources_reports_failed_sources_and_keeps_going(tmp_path: Pa
             raise httpx.ConnectError("upstream down")
         return b"ok"
 
-    failed = await write_sources(tmp_path, [SOURCE, other], http_get=get)
+    with pytest.raises(httpx.ConnectError, match="upstream down"):
+        await write_sources(tmp_path, [other, SOURCE], get=get)
+    assert not (tmp_path / other.output_filename).exists()
+    assert not (tmp_path / SOURCE.output_filename).exists()
+
+    previous = tmp_path / SOURCE.output_filename
+    previous.write_bytes(b"last successful fetch")
+    failed = await write_sources(tmp_path, [other, SOURCE], get=get, allow_partial=True)
     assert failed == {SOURCE}
-    # The failed source wrote no file; the healthy one still did.
-    assert not (tmp_path / "fred_cpi_us.csv").exists()
+    assert previous.read_bytes() == b"last successful fetch"
     assert (tmp_path / "spy.json").read_bytes() == b"ok"
 
 
@@ -122,7 +138,7 @@ async def test_write_sources_fetches_concurrently(tmp_path: Path) -> None:
             await barrier.wait()
         return b"ok"
 
-    failed = await write_sources(tmp_path, sources, http_get=get)
+    failed = await write_sources(tmp_path, sources, get=get)
     assert failed == set()
     assert all((tmp_path / s.output_filename).read_bytes() == b"ok" for s in sources)
 
@@ -151,10 +167,7 @@ async def test_run_scrape_clones_writes_and_pushes(tmp_path: Path) -> None:
     remote = tmp_path / "remote.git"
     _seed_remote(remote)
 
-    # depth=0 (full clone): libgit2's local file transport doesn't support shallow fetch.
-    code = await run_scrape(
-        str(remote), "main", [SOURCE], username="", password="", http_get=_constant_get(b"body"), now=NOW, depth=0
-    )
+    code = await _scrape(remote, [SOURCE], http_get=_constant_get(b"body"))
     assert code == 0
     # The fetched file is now committed on the remote's main, with the fetch recorded in the manifest.
     assert _remote_blob(remote, "fred_cpi_us.csv") == b"body"
@@ -166,92 +179,48 @@ async def test_run_scrape_fails_on_any_miss_without_stale_policy(tmp_path: Path)
     remote = tmp_path / "remote.git"
     _seed_remote(remote)
     # No stale_after -> any failed source fails the Job.
-    assert (
-        await run_scrape(str(remote), "main", [SOURCE], username="", password="", http_get=_boom, now=NOW, depth=0) == 1
-    )
+    assert await _scrape(remote, [SOURCE], http_get=_boom) == 1
 
 
-async def test_run_scrape_skips_source_fetched_within_max_age(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("fetched_hours", "max_age_hours", "http_get", "expected_code", "expected_blob", "expect_skip"),
+    [
+        pytest.param(1, 20, _constant_get(b"new"), 0, None, True, id="fresh-source-skip"),
+        pytest.param(48, 20, _constant_get(b"body"), 0, b"body", False, id="old-source-refetch"),
+        pytest.param(1, None, _boom, 0, None, False, id="failed-fetch-with-fresh-copy"),
+        pytest.param(100, None, _boom, 1, None, False, id="failed-fetch-with-stale-copy"),
+    ],
+)
+async def test_run_scrape_source_freshness(
+    tmp_path: Path,
+    fetched_hours: int,
+    max_age_hours: int | None,
+    http_get: HttpGet,
+    expected_code: int,
+    expected_blob: bytes | None,
+    expect_skip: bool,
+) -> None:
     remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {SOURCE.provenance_label: NOW - timedelta(hours=1)})
-    fetched = False
+    _seed_with_last_fetched(remote, {SOURCE.provenance_label: NOW - timedelta(hours=fetched_hours)})
+    calls: list[str] = []
 
-    async def get(url: str, user_agent: str) -> bytes:
-        nonlocal fetched
-        fetched = True
-        return b"new"
+    async def track_get(url: str, user_agent: str) -> bytes:
+        calls.append(url)
+        return await http_get(url, user_agent)
 
-    code = await run_scrape(
-        str(remote),
-        "main",
+    code = await _scrape(
+        remote,
         [SOURCE],
-        username="",
-        password="",
-        http_get=get,
-        now=NOW,
-        depth=0,
-        max_age=timedelta(hours=20),
-    )
-    assert code == 0
-    assert not fetched  # fetched 1h ago (< 20h) -> skipped
-
-
-async def test_run_scrape_refetches_source_older_than_max_age(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {SOURCE.provenance_label: NOW - timedelta(hours=48)})
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=_constant_get(b"body"),
-        now=NOW,
-        depth=0,
-        max_age=timedelta(hours=20),
-    )
-    assert code == 0
-    assert _remote_blob(remote, "fred_cpi_us.csv") == b"body"
-
-
-async def test_run_scrape_tolerates_failure_when_committed_copy_is_fresh(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {SOURCE.provenance_label: NOW - timedelta(hours=1)})
-    # max_age=None forces a fetch attempt (which fails); the 1h-old copy is < stale_after, so green.
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=_boom,
-        now=NOW,
-        depth=0,
-        max_age=None,
+        http_get=track_get,
+        max_age=timedelta(hours=max_age_hours) if max_age_hours is not None else None,
         stale_after=timedelta(hours=72),
     )
-    assert code == 0
+    assert code == expected_code
+    if expect_skip:
+        assert not calls
+    if expected_blob is not None:
+        assert _remote_blob(remote, "fred_cpi_us.csv") == expected_blob
 
-
-async def test_run_scrape_fails_when_failed_source_is_stale(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {SOURCE.provenance_label: NOW - timedelta(hours=100)})
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=_boom,
-        now=NOW,
-        depth=0,
-        max_age=None,
-        stale_after=timedelta(hours=72),
-    )
-    assert code == 1  # last fetched 100h ago (> 72h) and still failing
-
-
-# ── market mirror pass ──────────────────────────────────────────────────
 
 MANIFOLD_ENTRY = MarketEntry(platform=Platform.MANIFOLD, market_id="m1", deep=True)
 KALSHI_ENTRY = MarketEntry(platform=Platform.KALSHI, market_id="KXT-1")
@@ -279,17 +248,7 @@ async def test_run_scrape_mirrors_markets_and_records_manifest(tmp_path: Path) -
     _seed_remote(remote)
     get, _ = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
 
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=get,
-        now=NOW,
-        depth=0,
-        markets=[MANIFOLD_ENTRY, KALSHI_ENTRY],
-    )
+    code = await _scrape(remote, [SOURCE], http_get=get, markets=[MANIFOLD_ENTRY, KALSHI_ENTRY])
     assert code == 0
     assert _remote_blob(remote, "markets/manifold/m1/market.json") == b'{"id":"m1","probability":0.5}'
     assert _remote_blob(remote, "markets/manifold/m1/bets.jsonl") == (
@@ -307,17 +266,7 @@ async def test_run_scrape_appends_bet_gap_to_seeded_history(tmp_path: Path) -> N
     _seed_remote(remote, {"markets/manifold/m1/bets.jsonl": '{"id":"b1","createdTime":1000}\n'})
     get, _ = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
 
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=get,
-        now=NOW,
-        depth=0,
-        markets=[MANIFOLD_ENTRY],
-    )
+    code = await _scrape(remote, [SOURCE], http_get=get, markets=[MANIFOLD_ENTRY])
     assert code == 0
     # The API page held b2 (new) then b1 (already stored): exactly one line appended.
     assert _remote_blob(remote, "markets/manifold/m1/bets.jsonl") == (
@@ -333,17 +282,7 @@ async def test_run_scrape_unchanged_markets_skip_the_commit(tmp_path: Path) -> N
     get, _ = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
 
     async def scrape_once(now: datetime) -> int:
-        return await run_scrape(
-            str(remote),
-            "main",
-            [SOURCE],
-            username="",
-            password="",
-            http_get=get,
-            now=now,
-            depth=0,
-            markets=[MANIFOLD_ENTRY, KALSHI_ENTRY],
-        )
+        return await _scrape(remote, [SOURCE], http_get=get, now=now, markets=[MANIFOLD_ENTRY, KALSHI_ENTRY])
 
     assert await scrape_once(NOW) == 0
     count_after_first = _remote_commit_count(remote)
@@ -359,99 +298,58 @@ async def test_run_scrape_restamps_manifest_after_refresh_floor(tmp_path: Path) 
     remote = tmp_path / "remote.git"
     _seed_with_last_fetched(remote, {KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=21)})
     get, _ = _dispatch_get(_MARKET_RESPONSES)
-    code = await run_scrape(
-        str(remote), "main", [], username="", password="", http_get=get, now=NOW, depth=0, markets=[KALSHI_ENTRY]
-    )
+    code = await _scrape(remote, [], http_get=get, markets=[KALSHI_ENTRY])
     assert code == 0
     manifest = EvidenceManifest.model_validate_json(_remote_blob(remote, EVIDENCE_META_FILENAME))
     assert manifest.last_fetched[KALSHI_ENTRY.provenance_label] == NOW
 
 
-async def test_run_scrape_market_syncs_while_fresh_source_skips(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("fetched_hours", "market_max_age_hours", "fail", "expected_code", "expected_calls"),
+    [
+        pytest.param((1, 1), None, False, 0, (False, True), id="source-skip-market-refresh"),
+        pytest.param((None, 1), 6, False, 0, (None, False), id="fresh-market-skip"),
+        pytest.param((None, 1), None, True, 0, (None, None), id="failed-fresh-market"),
+        pytest.param((None, 100), None, True, 1, (None, None), id="failed-stale-market"),
+    ],
+)
+async def test_run_scrape_market_freshness(
+    tmp_path: Path,
+    fetched_hours: tuple[int | None, int],
+    market_max_age_hours: int | None,
+    fail: bool,
+    expected_code: int,
+    expected_calls: tuple[bool | None, bool | None],
+) -> None:
     remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(
-        remote,
-        {SOURCE.provenance_label: NOW - timedelta(hours=1), KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=1)},
-    )
-    get, calls = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
+    source_hours, market_hours = fetched_hours
+    last_fetched = {KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=market_hours)}
+    if source_hours is not None:
+        last_fetched[SOURCE.provenance_label] = NOW - timedelta(hours=source_hours)
+    _seed_with_last_fetched(remote, last_fetched)
+    sources = [] if fail else [SOURCE]
+    get: HttpGet
+    calls: list[str]
+    if fail:
+        get, calls = _boom, []
+    else:
+        get, calls = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
 
-    # Hourly-run policy: sources keep their long freshness window, markets sync every run.
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
+    code = await _scrape(
+        remote,
+        sources,
         http_get=get,
-        now=NOW,
-        depth=0,
         markets=[KALSHI_ENTRY],
         max_age=timedelta(hours=20),
-        market_max_age=None,
-    )
-    assert code == 0
-    assert SOURCE.upstream_url not in calls
-    assert f"{KALSHI_API}/markets/KXT-1" in calls
-
-
-async def test_run_scrape_market_max_age_skips_fresh_market(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=1)})
-    get, calls = _dispatch_get({SOURCE.upstream_url: b"body", **_MARKET_RESPONSES})
-
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [SOURCE],
-        username="",
-        password="",
-        http_get=get,
-        now=NOW,
-        depth=0,
-        markets=[KALSHI_ENTRY],
-        market_max_age=timedelta(hours=6),
-    )
-    assert code == 0
-    assert f"{KALSHI_API}/markets/KXT-1" not in calls
-
-
-async def test_run_scrape_failed_market_is_tolerated_until_stale(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    _seed_with_last_fetched(remote, {KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=1)})
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [],
-        username="",
-        password="",
-        http_get=_boom,
-        now=NOW,
-        depth=0,
-        markets=[KALSHI_ENTRY],
+        market_max_age=timedelta(hours=market_max_age_hours) if market_max_age_hours is not None else None,
         stale_after=timedelta(hours=72),
     )
-    assert code == 0  # synced 1h ago (< 72h): the flap is tolerated
-
-    _seed_with_last_fetched(
-        remote := tmp_path / "stale.git", {KALSHI_ENTRY.provenance_label: NOW - timedelta(hours=100)}
-    )
-    code = await run_scrape(
-        str(remote),
-        "main",
-        [],
-        username="",
-        password="",
-        http_get=_boom,
-        now=NOW,
-        depth=0,
-        markets=[KALSHI_ENTRY],
-        stale_after=timedelta(hours=72),
-    )
-    assert code == 1  # last synced 100h ago (> 72h) and still failing
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()
+    assert code == expected_code
+    source_called, market_called = expected_calls
+    if source_called is not None:
+        assert (SOURCE.upstream_url in calls) is source_called
+    if market_called is not None:
+        assert (f"{KALSHI_API}/markets/KXT-1" in calls) is market_called
 
 
 def test_every_declared_source_is_fetched_and_written_verbatim(tmp_path: Path) -> None:
@@ -465,7 +363,11 @@ def test_every_declared_source_is_fetched_and_written_verbatim(tmp_path: Path) -
     async def fake_get(url: str, user_agent: str) -> bytes:
         return bodies[url]
 
-    asyncio.run(write_sources(tmp_path, EVIDENCE_SOURCES, http_get=fake_get))
+    asyncio.run(write_sources(tmp_path, EVIDENCE_SOURCES, get=fake_get))
 
     for source in EVIDENCE_SOURCES:
         assert (tmp_path / source.output_filename).read_bytes() == bodies[source.upstream_url]
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

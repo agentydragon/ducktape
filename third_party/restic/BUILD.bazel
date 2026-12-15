@@ -9,5 +9,8 @@ genrule(
         "@platforms//os:linux",
     ],
     tools = ["@bzip2"],
-    visibility = ["//nix/home/services:__pkg__"],
+    visibility = [
+        "//ai_session_archive:__pkg__",
+        "//nix/home/services:__pkg__",
+    ],
 )

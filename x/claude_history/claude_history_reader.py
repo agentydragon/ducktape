@@ -14,6 +14,7 @@ from anthropic.types.text_block import TextBlock
 from anthropic.types.thinking_block import ThinkingBlock
 from anthropic.types.tool_use_block import ToolUseBlock
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 
 class UserMessage(BaseModel):
@@ -28,24 +29,28 @@ class UserMessage(BaseModel):
 class SummaryEntry(BaseModel):
     """Summary metadata for a session"""
 
+    model_config = ConfigDict(alias_generator=to_camel)
+
     type: Literal["summary"] = "summary"
     summary: str
-    leaf_uuid: str = Field(alias="leafUuid")
+    leaf_uuid: str
 
 
 class MessageEntry(BaseModel):
     """Entry in the JSONL file - Claude Code wrapper around Anthropic Message"""
 
-    parent_uuid: str | None = Field(None, alias="parentUuid")
-    is_sidechain: bool = Field(False, alias="isSidechain")
-    user_type: str | None = Field(None, alias="userType")
+    model_config = ConfigDict(alias_generator=to_camel)
+
+    parent_uuid: str | None = None
+    is_sidechain: bool = False
+    user_type: str | None = None
     cwd: str | None = None
-    git_branch: str | None = Field(None, alias="gitBranch")
-    session_id: str | None = Field(None, alias="sessionId")
+    git_branch: str | None = None
+    session_id: str | None = None
     version: str | None = None
     type: Literal["user", "assistant"]
     message: UserMessage | Message | None = None  # User or Assistant message
-    request_id: str | None = Field(None, alias="requestId")
+    request_id: str | None = None
     uuid: str
     timestamp: str
 
@@ -125,14 +130,7 @@ class ClaudeHistoryReader:
 
     @staticmethod
     def path_to_project_name(path: str | Path) -> str:
-        """Convert absolute path to Claude project name.
-
-        Examples:
-            /home/agentydragon/code/ducktape -> -home-agentydragon-code-ducktape
-            ~/code/ducktape -> -home-agentydragon-code-ducktape
-            /tmp/claude -> -tmp-claude
-
-        """
+        """Encode expanded absolute paths as Claude project names by replacing slashes with hyphens."""
         path = Path(path).expanduser().absolute()
         # Convert path to project name by replacing / with -
         # and prepending - to make it match Claude's convention
@@ -142,29 +140,12 @@ class ClaudeHistoryReader:
         return "-" + "-".join(parts)
 
     def get_project_path(self, project_or_path: str) -> Path | None:
-        """Get project path from either a project name or absolute path.
-
-        Args:
-            project_or_path: Either a project name like "-home-agentydragon-code-ducktape"
-                           or an absolute path like "/home/agentydragon/code/ducktape"
-
-        Returns:
-            Path to the project directory in ~/.claude/projects/ or None if not found
-
-        """
-        # Check if it's already a project name
-        if project_or_path.startswith("-"):
-            project_path = self.claude_dir / project_or_path
-            if project_path.exists():
-                return project_path
-        else:
-            # Try to convert path to project name
-            project_name = self.path_to_project_name(project_or_path)
-            project_path = self.claude_dir / project_name
-            if project_path.exists():
-                return project_path
-
-        return None
+        """Resolve a project name or path under claude_dir, returning None when missing."""
+        project_name = (
+            project_or_path if project_or_path.startswith("-") else self.path_to_project_name(project_or_path)
+        )
+        project_path = self.claude_dir / project_name
+        return project_path if project_path.exists() else None
 
     def parse_session(self, session_file: Path) -> SessionData:
         """Parse a single session JSONL file"""

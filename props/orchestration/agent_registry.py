@@ -1,38 +1,8 @@
-"""Agent registry - unified orchestration layer for agent runs.
+"""Orchestrate agent containers through a runtime-specific executor.
 
-AgentRegistry is THE entry point for running agents. It owns shared resources
-(container executor, database config).
-
-In-container architecture:
-- Container runs its own agent loop (CMD entrypoint)
-- Container talks to LLM proxy (OPENAI_BASE_URL env var)
-- Container connects to backend REST API for eval operations (PROPS_BACKEND_URL env var)
-- Critic-dev containers push/pull agent images via registry proxy (PROPS_REGISTRY_URL env var)
-- Container exits 0 on success, non-zero on failure
-- Host scaffold: creates temp DB user, starts container, waits for exit
-
-Usage:
-    from props.orchestration.docker_executor import DockerExecutor
-
-    executor = DockerExecutor(docker_client, network_name="props-agents")
-    registry = AgentRegistry(
-        executor=executor,
-        db=db,
-        backend_url="http://props-backend:8000",
-        agent_base_env=config.agent_env,
-        registry_config=RegistryProxyConfig(host="127.0.0.1", port=8000),
-        agent_registry_url="http://props-registry-proxy:8000",
-    )
-    async with registry:
-        image = await registry.resolve_image(AgentType.CRITIC, BUILTIN_TAG)
-        critic_run_id = await registry.run_critic(
-            image=image,
-            example=example,
-            model="gpt-4o",
-            timeout_seconds=3600,
-            parent_run_id=None,
-            budget_usd=5.0,
-        )
+Containers run their own agent loops. The registry supplies per-agent DB roles,
+`OPENAI_BASE_URL` for the LLM proxy, `PROPS_BACKEND_URL` for eval operations, and
+`PROPS_REGISTRY_URL` for agent images. It owns the executor and exit collectors.
 """
 
 from __future__ import annotations
@@ -42,8 +12,6 @@ import contextlib
 import logging
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
-from datetime import datetime
 from types import TracebackType
 from uuid import UUID, uuid4
 
@@ -57,7 +25,6 @@ from props.core.agent_types import (
     CriticTypeConfig,
     GraderTypeConfig,
     TargetMetric,
-    TypeConfig,
 )
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleSpec
@@ -66,7 +33,15 @@ from props.db.config import DatabaseConfig
 from props.db.database import Database
 from props.db.models import AgentRun, AgentRunBudgetStatus, AgentRunStatus, Snapshot
 from props.orchestration.agent_credentials import ensure_agent_role
-from props.orchestration.executor import ContainerExecutor, ContainerHandle, ContainerResult, Exited, PodPhase, TimedOut
+from props.orchestration.agent_run import (
+    AgentRunHandle,
+    BudgetExceededError,
+    GraderPodInfo,
+    ImageResolutionError,
+    PreparedAgentRun,
+    ResolvedImage,
+)
+from props.orchestration.executor import ContainerExecutor, ContainerHandle, ContainerResult, Exited, TimedOut
 
 logger = logging.getLogger(__name__)
 
@@ -81,153 +56,21 @@ LABEL_SNAPSHOT = "adgn.snapshot"  # sanitized slug (label-safe); for kubectl fil
 ANNOTATION_SNAPSHOT_SLUG = "adgn.snapshot_slug"
 
 
-# --- Exceptions ---
-
-
-class BudgetExceededError(Exception):
-    """Raised when a child agent's requested budget exceeds parent's remaining budget."""
-
-
-class ImageResolutionError(Exception):
-    """Raised when an image reference cannot be resolved or pulled."""
-
-
 def _slug_to_container_segment(slug: str) -> str:
-    """Normalize a snapshot slug for use in a container/pod name segment.
+    """Normalize to a lowercase RFC 1123 pod-name segment, also valid for Docker.
 
-    Kubernetes pod names are stricter than Docker container names: they must be
-    lowercase RFC 1123 names, so underscores and any other punctuation need to
-    collapse to dashes. Truncate after normalization and trim trailing dashes so
-    the segment remains valid when followed by ``-{run_id_prefix}``.
-
-    Example: 'ducktape/2025-09-03-00' → 'ducktape-2025-09-03-00'
+    Truncate and trim trailing dashes so the `-{run_id_prefix}` suffix stays valid.
     """
     segment = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")
     segment = segment[:28].rstrip("-")
     return segment or "snapshot"
 
 
-# --- Agent Run Handle ---
-
-
-class AgentRunHandle:
-    """Handle to a running agent managed by the registry.
-
-    Awaiting the handle blocks until the agent run completes and returns the
-    final AgentRunStatus. The registry owns the background task that captures
-    container logs and updates DB status on exit.
-
-    Use as an async context manager to ensure kill_and_delete() is always called:
-
-        async with await registry.start_snapshot_grader(...) as handle:
-            await asyncio.wait_for(done_event.wait(), timeout=90)
-        # kill_and_delete() called automatically on exit
-
-    Call kill_and_delete() directly to stop the agent early without a context manager.
-    Call detach() when this backend is shutting down: it stops the local collector
-    without changing the run row or deleting the external runtime object.
-    """
-
-    def __init__(
-        self, task: asyncio.Task[AgentRunStatus], name: str, agent_run_id: UUID, detached: asyncio.Event
-    ) -> None:
-        self._task = task
-        self.name = name
-        self.agent_run_id = agent_run_id
-        self._detached = detached
-
-    def __await__(self):
-        return self._task.__await__()
-
-    async def __aenter__(self) -> AgentRunHandle:
-        return self
-
-    async def __aexit__(self, *_: object) -> None:
-        await self.kill_and_delete()
-
-    async def kill_and_delete(self) -> None:
-        """Cancel collection, mark the run CANCELLED, and remove its runtime object."""
-        self._task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await self._task
-
-    async def detach(self) -> None:
-        """Stop this process's collector while leaving the runtime object and run row intact.
-
-        This is for process shutdown: a later registry adopts the still-running
-        grader and resumes collecting its existing IN_PROGRESS run.
-        """
-        self._detached.set()
-        self._task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await self._task
-
-
-# --- Resolved Image ---
-
-
-@dataclass(frozen=True)
-class ResolvedImage:
-    """Pre-resolved OCI image reference. Use resolve_image() to create."""
-
-    digest: str
-    oci_ref: str
-
-
-@dataclass(frozen=True)
-class PreparedAgentRun:
-    """Run metadata shared by DB creation and container startup."""
-
-    agent_run_id: UUID
-    image: ResolvedImage
-    model: str
-    type_config: TypeConfig
-    budget_usd: float
-    container_name: str
-    parent_run_id: UUID | None = None
-    verify_snapshot: SnapshotSlug | None = None
-
-
-@dataclass(frozen=True)
-class GraderPodInfo:
-    """A grader pod as observed from the runtime (via labels), for reconciliation."""
-
-    name: str
-    agent_run_id: UUID
-    snapshot_slug: SnapshotSlug
-    image_ref: str
-    phase: PodPhase
-
-
-# --- Agent Run View ---
-
-
-@dataclass
-class AgentRunView:
-    """Unified view of an agent run from DB."""
-
-    agent_run_id: UUID
-    image_digest: str
-    model: str
-    status: AgentRunStatus
-    created_at: datetime
-
-    @classmethod
-    def from_orm(cls, run: AgentRun) -> AgentRunView:
-        return cls(
-            agent_run_id=run.agent_run_id,
-            image_digest=run.image_digest,
-            model=run.model,
-            status=run.status,
-            created_at=run.created_at,
-        )
-
-
 class AgentRegistry:
-    """Unified orchestration layer for agent runs using in-container architecture.
+    """Own the executor and collectors; containers own their agent loops.
 
-    Owns shared resources and provides the single entry point for execution.
-    Container lifecycle is delegated to a ContainerExecutor (Docker, Kubernetes, etc.).
+    Critic and critic-dev calls return a run ID after exit or immediately for polling
+    at `/api/runs/{id}` when wait_for_exit=False. Snapshot graders return a lifecycle handle.
     """
 
     def __init__(
@@ -259,25 +102,19 @@ class AgentRegistry:
             model: asyncio.Semaphore(limit) for model, limit in (model_parallelism_limits or {}).items()
         }
 
-    async def close(self) -> None:
-        await self._executor.close()
-
     async def __aenter__(self) -> AgentRegistry:
         return self
 
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None
     ) -> None:
-        await self.close()
-
-    # --- Model Parallelism ---
+        await self._executor.close()
 
     @contextlib.asynccontextmanager
     async def _model_slot(self, model: str) -> AsyncIterator[None]:
-        """Acquire a parallelism slot for the given model, if a limit is configured.
+        """Hold a configured model's parallelism slot for the container's whole run.
 
-        Blocks until a slot is available. No-op when no limit is configured for the model.
-        Held for the entire duration of the agent container run to bound concurrent usage.
+        Wait for capacity; unconfigured models have no limit.
         """
         sem = self._model_semaphores.get(model)
         if sem is None:
@@ -288,26 +125,10 @@ class AgentRegistry:
             async with sem:
                 yield
 
-    # --- Image Resolution ---
-
-    async def _pull_image(self, oci_ref: str) -> str:
-        """Ensure image is available to the executor, returning a runtime-specific image ID.
-
-        oci_ref must be a fully-qualified OCI reference (authority/repository@digest),
-        as returned by build_oci_reference().
-        """
-        return await self._executor.ensure_image(oci_ref)
-
     async def _resolve_image_ref(self, agent_type: AgentType, ref: str) -> str:
-        """Resolve image reference to digest via registry proxy.
+        """Resolve a tag via the registry proxy using DB credentials for HTTP basic auth.
 
-        Uses self._db_config credentials for HTTP basic auth to the proxy.
-
-        Returns:
-            Digest (sha256:...) - either the provided digest or resolved from tag
-
-        Raises:
-            ImageResolutionError: If tag doesn't exist or proxy returns error
+        Digests pass through; missing tags and proxy errors raise `ImageResolutionError`.
         """
         if is_digest(ref):
             logger.debug(f"Reference {ref} is already a digest, returning as-is")
@@ -346,11 +167,7 @@ class AgentRegistry:
         return str(digest)
 
     async def resolve_image(self, agent_type: AgentType, ref: str) -> ResolvedImage:
-        """Resolve image tag/digest to a ResolvedImage.
-
-        Raises:
-            ImageResolutionError: If the image cannot be resolved.
-        """
+        """Resolve a tag/digest, raising `ImageResolutionError` on resolution failure."""
         digest = await self._resolve_image_ref(agent_type, ref)
         oci_ref = self._registry_config.build_oci_reference(agent_type, digest)
         return ResolvedImage(digest=digest, oci_ref=oci_ref)
@@ -365,13 +182,13 @@ class AgentRegistry:
         annotations: dict[str, str] | None = None,
     ) -> ContainerHandle:
         """Ensure image, create DB role, create and start an agent container."""
-        image_id = await self._pull_image(image)
+        image_id = await self._executor.ensure_image(image)
         logger.info("Using image %s from %s", image_id[:19], image)
 
         creds = await ensure_agent_role(self._db_config, agent_run_id)
         logger.info("Agent role ready: %s", creds.username)
 
-        # OpenAI SDK sends api_key as Bearer token. The backend auth middleware
+        # OpenAI SDK sends api_key as Bearer token. The LLM proxy (`require_llm_access`)
         # accepts Bearer tokens containing base64-encoded username:password.
         api_key = self._db_config.with_user(creds.username, creds.password).basic_auth_token
         env = {
@@ -432,10 +249,9 @@ class AgentRegistry:
     def _persist_run_result(
         self, agent_run_id: UUID, *, status: AgentRunStatus, container_exit_code: int | None
     ) -> None:
-        """Write an agent run's terminal status + exit code to the DB.
+        """Persist terminal status and exit code, not logs.
 
-        Container logs are not persisted here — they live in Loki and are served
-        by GET /api/runs/{id}/logs.
+        Logs live in Loki and are served by `GET /api/runs/{id}/logs`.
         """
         with self._db.session() as session:
             found_run = session.get(AgentRun, agent_run_id)
@@ -452,23 +268,21 @@ class AgentRegistry:
 
     async def _start_agent(
         self,
-        agent_run_id: UUID,
+        prepared: PreparedAgentRun,
         *,
-        image: str,
         timeout_seconds: int | None = None,
-        name: str,
         extra_labels: dict[str, str] | None = None,
         annotations: dict[str, str] | None = None,
     ) -> AgentRunHandle:
-        """Create and start agent container, returning a handle that manages its lifecycle.
-
-        The registry owns a background task that waits for exit, captures logs,
-        and updates DB status. Await the returned handle to block until completion;
-        call kill_and_delete() to stop early.
-        """
+        """Start a container and its registry-owned exit collector; return a lifecycle handle."""
+        agent_run_id = prepared.agent_run_id
         try:
             handle = await self._create_container(
-                agent_run_id, image=image, name=name, extra_labels=extra_labels, annotations=annotations
+                agent_run_id,
+                image=prepared.image.oci_ref,
+                name=prepared.container_name,
+                extra_labels=extra_labels,
+                annotations=annotations,
             )
         except (asyncio.CancelledError, Exception) as error:
             status = (
@@ -483,12 +297,10 @@ class AgentRegistry:
         task = asyncio.create_task(self._collect_run(agent_run_id, handle, timeout_seconds, detached))
         return AgentRunHandle(task, handle.name, agent_run_id, detached)
 
-    # --- Execution Methods ---
-
     def _validate_spawn_budget(self, parent_run_id: UUID, child_budget_usd: float) -> None:
-        """Validate that spawning a child with the given budget doesn't exceed parent's remaining budget.
+        """Check the parent's remaining budget, including recursive descendant costs.
 
-        Uses the agent_run_budget_status view which recursively sums descendant costs.
+        Reads `agent_run_budget_status`; rejects an oversized child budget.
         """
         # TODO: This only checks the immediate parent's remaining budget. It should also:
         # 1. Subtract the budgets of still-running child agents from remaining, not just
@@ -507,15 +319,23 @@ class AgentRegistry:
                     f"(${status.tree_spent_usd:.2f} spent of ${status.budget_usd:.2f})"
                 )
 
-    def _prepare_critic_run(
-        self, *, image: ResolvedImage, example: ExampleSpec, model: str, parent_run_id: UUID | None, budget_usd: float
-    ) -> PreparedAgentRun:
+    async def run_critic(
+        self,
+        *,
+        image: ResolvedImage,
+        example: ExampleSpec,
+        model: str,
+        timeout_seconds: int,
+        parent_run_id: UUID | None,
+        budget_usd: float,
+        wait_for_exit: bool,
+    ) -> UUID:
         if parent_run_id is not None:
             self._validate_spawn_budget(parent_run_id, budget_usd)
 
         agent_run_id = uuid4()
         slug_seg = _slug_to_container_segment(example.snapshot_slug)
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=model,
@@ -525,8 +345,9 @@ class AgentRegistry:
             parent_run_id=parent_run_id,
             verify_snapshot=example.snapshot_slug,
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
-    def _prepare_critic_dev_optimize_run(
+    async def run_critic_dev_optimize(
         self,
         *,
         image: ResolvedImage,
@@ -534,9 +355,11 @@ class AgentRegistry:
         optimizer_model: str,
         critic_model: str,
         target_metric: TargetMetric,
-    ) -> PreparedAgentRun:
+        timeout_seconds: int,
+        wait_for_exit: bool,
+    ) -> UUID:
         agent_run_id = uuid4()
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=optimizer_model,
@@ -546,8 +369,9 @@ class AgentRegistry:
             budget_usd=budget_usd,
             container_name=f"critic-dev-opt-{str(agent_run_id)[:8]}",
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
-    async def _prepare_critic_dev_improve_run(
+    async def run_critic_dev_improve(
         self,
         *,
         image: ResolvedImage,
@@ -556,13 +380,15 @@ class AgentRegistry:
         budget_usd: float,
         improvement_model: str,
         critic_model: str,
-    ) -> PreparedAgentRun:
+        timeout_seconds: int,
+        wait_for_exit: bool,
+    ) -> UUID:
         if not examples:
             raise ValueError("examples must not be empty")
 
         resolved_baselines = [await self._resolve_image_ref(AgentType.CRITIC, ref) for ref in baseline_image_digests]
         agent_run_id = uuid4()
-        return PreparedAgentRun(
+        prepared = PreparedAgentRun(
             agent_run_id=agent_run_id,
             image=image,
             model=improvement_model,
@@ -575,6 +401,7 @@ class AgentRegistry:
             budget_usd=budget_usd,
             container_name=f"critic-dev-imp-{str(agent_run_id)[:8]}",
         )
+        return await self._run_prepared(prepared, timeout_seconds=timeout_seconds, wait_for_exit=wait_for_exit)
 
     def _create_run(self, prepared: PreparedAgentRun) -> None:
         """Create an agent_run DB record."""
@@ -594,84 +421,29 @@ class AgentRegistry:
             )
             session.commit()
 
-    async def _create_and_start(
-        self,
-        prepared: PreparedAgentRun,
-        *,
-        timeout_seconds: int | None = None,
-        extra_labels: dict[str, str] | None = None,
-        annotations: dict[str, str] | None = None,
-    ) -> AgentRunHandle:
-        """Create DB record and start container, returning a handle."""
-        self._create_run(prepared)
-        return await self._start_agent(
-            prepared.agent_run_id,
-            image=prepared.image.oci_ref,
-            name=prepared.container_name,
-            timeout_seconds=timeout_seconds,
-            extra_labels=extra_labels,
-            annotations=annotations,
-        )
-
-    async def run_critic(
-        self,
-        *,
-        image: ResolvedImage,
-        example: ExampleSpec,
-        model: str,
-        timeout_seconds: int,
-        parent_run_id: UUID | None,
-        budget_usd: float,
-    ) -> UUID:
-        """Run a critic agent. Blocks until the container exits. Returns agent run ID."""
-        prepared = self._prepare_critic_run(
-            image=image, example=example, model=model, parent_run_id=parent_run_id, budget_usd=budget_usd
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def start_critic(
-        self,
-        *,
-        image: ResolvedImage,
-        example: ExampleSpec,
-        model: str,
-        timeout_seconds: int,
-        parent_run_id: UUID | None,
-        budget_usd: float,
-    ) -> UUID:
-        """Start a critic agent in the background. Returns agent_run_id immediately.
-
-        The container runs asynchronously. Poll /api/runs/{agent_run_id} or query the
-        DB directly for status updates. Use wait_until_graded() after the run exits.
-        """
-        prepared = self._prepare_critic_run(
-            image=image, example=example, model=model, parent_run_id=parent_run_id, budget_usd=budget_usd
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
+    async def _run_prepared(self, prepared: PreparedAgentRun, *, timeout_seconds: int, wait_for_exit: bool) -> UUID:
+        if wait_for_exit:
+            async with self._model_slot(prepared.model):
+                self._create_run(prepared)
+                handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
+                await handle
+        else:
+            # The caller can poll the run even while it queues for a model slot.
+            self._create_run(prepared)
+            self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
         return prepared.agent_run_id
 
     def _spawn_background_run(self, prepared: PreparedAgentRun, *, timeout_seconds: int) -> None:
-        """Start an already-created agent run in a background task and return immediately.
+        """Start a pre-created run, holding its model slot for the whole run.
 
-        The task holds a model parallelism slot for the run's whole duration. The run row must already exist (via
-        _create_run). Lets HTTP handlers return the agent_run_id without blocking until the
-        container exits. The task is stashed in _running_agents to prevent GC.
+        Keep the task in `_running_agents` until completion to prevent GC.
         """
 
         async def _run() -> None:
             handle: AgentRunHandle | None = None
             try:
                 async with self._model_slot(prepared.model):
-                    handle = await self._start_agent(
-                        prepared.agent_run_id,
-                        image=prepared.image.oci_ref,
-                        timeout_seconds=timeout_seconds,
-                        name=prepared.container_name,
-                    )
+                    handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
                     await handle
             except asyncio.CancelledError:
                 self._finalize_run_if_in_progress(
@@ -690,128 +462,10 @@ class AgentRegistry:
         self._running_agents[prepared.agent_run_id] = task
         task.add_done_callback(lambda _: self._running_agents.pop(prepared.agent_run_id, None))
 
-    async def run_critic_dev_optimize(
-        self,
-        *,
-        image: ResolvedImage,
-        budget: float,
-        optimizer_model: str,
-        critic_model: str,
-        target_metric: TargetMetric,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Run a critic-dev optimizer agent. Returns agent run ID (query DB for status)."""
-        prepared = self._prepare_critic_dev_optimize_run(
-            image=image,
-            budget_usd=budget,
-            optimizer_model=optimizer_model,
-            critic_model=critic_model,
-            target_metric=target_metric,
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def run_critic_dev_improve(
-        self,
-        *,
-        image: ResolvedImage,
-        examples: list[ExampleSpec],
-        baseline_image_digests: list[str],
-        budget_usd: float,
-        improvement_model: str,
-        critic_model: str,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Run a critic-dev improve agent that creates definitions to beat baselines on allowed examples.
-
-        Returns the agent run ID. Query the DB for final status.
-        """
-        prepared = await self._prepare_critic_dev_improve_run(
-            image=image,
-            examples=examples,
-            baseline_image_digests=baseline_image_digests,
-            budget_usd=budget_usd,
-            improvement_model=improvement_model,
-            critic_model=critic_model,
-        )
-        async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
-            await handle
-        return prepared.agent_run_id
-
-    async def start_critic_dev_optimize(
-        self,
-        *,
-        image: ResolvedImage,
-        budget: float,
-        optimizer_model: str,
-        critic_model: str,
-        target_metric: TargetMetric,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Start a critic-dev optimizer in the background and return its run ID immediately.
-
-        Poll /api/runs/{agent_run_id} for status. The optimizer holds an optimizer-model parallelism slot
-        for its whole run.
-        """
-        prepared = self._prepare_critic_dev_optimize_run(
-            image=image,
-            budget_usd=budget,
-            optimizer_model=optimizer_model,
-            critic_model=critic_model,
-            target_metric=target_metric,
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
-        return prepared.agent_run_id
-
-    async def start_critic_dev_improve(
-        self,
-        *,
-        image: ResolvedImage,
-        examples: list[ExampleSpec],
-        baseline_image_digests: list[str],
-        budget_usd: float,
-        improvement_model: str,
-        critic_model: str,
-        timeout_seconds: int,
-    ) -> UUID:
-        """Start a critic-dev improve agent in the background and return its run ID immediately.
-
-        Poll /api/runs/{agent_run_id} for status.
-        """
-        prepared = await self._prepare_critic_dev_improve_run(
-            image=image,
-            examples=examples,
-            baseline_image_digests=baseline_image_digests,
-            budget_usd=budget_usd,
-            improvement_model=improvement_model,
-            critic_model=critic_model,
-        )
-        self._create_run(prepared)
-        self._spawn_background_run(prepared, timeout_seconds=timeout_seconds)
-        return prepared.agent_run_id
-
-    # --- State Tracking ---
-
-    def get(self, run_id: UUID) -> AgentRunView | None:
-        with self._db.session() as session:
-            db_run = session.get(AgentRun, run_id)
-            if not db_run:
-                return None
-            return AgentRunView.from_orm(db_run)
-
     async def start_snapshot_grader(
         self, *, image: ResolvedImage, snapshot_slug: SnapshotSlug, model: str
     ) -> AgentRunHandle:
-        """Start a snapshot grader. Returns a handle that owns the run lifecycle.
-
-        Await the handle to block until the grader exits. Call kill_and_delete()
-        to stop it early. The registry's background task captures logs and updates
-        DB status on exit regardless of how the grader is stopped.
-        """
+        """Return a lifecycle-owning handle for a new snapshot grader."""
         agent_run_id = uuid4()
         slug_seg = _slug_to_container_segment(snapshot_slug)
         container_name = f"grader-{slug_seg}-{str(agent_run_id)[:8]}"
@@ -824,20 +478,15 @@ class AgentRegistry:
             container_name=container_name,
             verify_snapshot=snapshot_slug,
         )
-        return await self._create_and_start(
+        self._create_run(prepared)
+        return await self._start_agent(
             prepared,
             extra_labels={LABEL_AGENT_TYPE: str(AgentType.GRADER), LABEL_SNAPSHOT: slug_seg},
             annotations={ANNOTATION_SNAPSHOT_SLUG: str(snapshot_slug)},
         )
 
-    # --- Grader pod reconciliation (used by GraderSupervisor) ---
-
     async def list_grader_pods(self) -> list[GraderPodInfo]:
-        """List grader pods currently known to the runtime, by label.
-
-        This is the supervisor's source of truth for actual state — it reflects
-        graders started by any backend instance, not just this process.
-        """
+        """List graders by runtime labels, including those started by other backend instances."""
         pods = await self._executor.list_pods({LABEL_PROJECT: "props", LABEL_AGENT_TYPE: str(AgentType.GRADER)})
         graders: list[GraderPodInfo] = []
         for p in pods:

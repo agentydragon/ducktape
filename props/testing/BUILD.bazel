@@ -10,22 +10,27 @@ py_library(
     srcs = ["mocks.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "//agent_core/testing:responses",
-        "//agent_core/testing/mcp:responses",
         "//openai_utils:model",
+        "//openai_utils/testing:responses",
         "//util/exec:models",
         "//util/exec:subprocess",
     ],
 )
 
 py_library(
-    name = "constants",
-    srcs = ["constants.py"],
+    name = "examples",
+    srcs = ["examples.py"],
     visibility = ["//props:__subpackages__"],
     deps = [
         "//props/core:ids",
         "//props/core/models:examples",
     ],
+)
+
+py_library(
+    name = "models",
+    srcs = ["models.py"],
+    visibility = ["//props:__subpackages__"],
 )
 
 py_library(
@@ -43,7 +48,7 @@ py_library(
     srcs = ["fake_openai_server.py"],
     visibility = ["//visibility:public"],
     deps = [
-        ":constants",
+        ":models",
         "//openai_utils:model",
         "@pypi//fastapi",
         "@pypi//openai",
@@ -59,7 +64,7 @@ py_test(
         "//:conftest",
         "//openai_utils:model",
         "//props:conftest",
-        "//util/testing:asgi",
+        "//testing:asgi",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

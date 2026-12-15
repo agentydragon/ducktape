@@ -4,17 +4,17 @@
 
 ### talosctl upgrade: Hostname Loss
 
-**Symptoms**: After `talosctl upgrade`, nodes get random hostnames; duplicate entries in
-`kubectl get nodes`.
+**Signal**: `talosctl upgrade` is followed by random node names or duplicate entries in
+`kubectl get nodes`. The incident also exposed a destructive `tofu apply -target
+-auto-approve` replacement risk. See the
+<lessons_learned/2026_03_07_talosctl_upgrade_hostname_loss.md> for platform-specific
+configuration and the full-plan warning.
 
-**Fix**: Set `machine.network.hostname` explicitly in Terraform config patches.
+### Stale podCIDR After Node Hostname Change or Recreate
 
-See <lessons_learned/2026_03_07_talosctl_upgrade_hostname_loss.md>.
-
-### Stale podCIDR After Node Hostname Change
-
-**Symptoms**: Pods can't reach ClusterIP services; Longhorn `ManagerPodDown`; cascade to
-ESO secret sync. Pods have IPs outside node's `spec.podCIDR`.
+**Symptoms**: Pods can't reach ClusterIP services (`no route to host`); cascade to ESO
+secret sync. Pods have IPs outside node's `spec.podCIDR`: a hostname change or recreate
+gives the node a fresh podCIDR, and Cilium then routes only the new range.
 
 **Fix**: Delete pods with old-CIDR IPs -- DaemonSets recreate with correct IPs.
 
@@ -28,38 +28,23 @@ See <lessons_learned/2026_03_07_talosctl_upgrade_hostname_loss.md> (Root Cause 3
 
 ### Zombie Kubelet (Containerd Crash Recovery)
 
-**Symptoms**: Node Ready but pods stuck Pending; kubelet `STATE: Failed`;
-"cannot delete running task kubelet: failed precondition".
-
-**Cause**: Containerd crash leaves orphaned kubelet process. Root cause was dual-IP
-assignment on workers (fixed in commit 2bf6ae9 -- `dhcp: false` in worker machine config).
-
-**Fix**: Reboot the node (`talosctl -n <node-ip> reboot`).
-
-See <lessons_learned/2025_11_17_zombie_kubelet_dual_ip.md>.
+**Signal**: Node is `Ready` but pods stay `Pending`; kubelet is `STATE: Failed` with
+`cannot delete running task kubelet: failed precondition` after a containerd crash.
+See <lessons_learned/2025_11_17_zombie_kubelet_dual_ip.md> for the dual-IP cause,
+diagnosis, and reboot recovery.
 
 ### Worker Dual-IP Assignment (DHCP + Static IP)
 
-**Symptoms**: Two IPs on eth0, "node IP skipped" in dmesg, kubelet instability.
-
-**Cause**: Workers missing explicit `dhcp: false` -- DHCP assigns second IP.
-**Fixed** in commit 2bf6ae9.
-
-**Diagnosis**: `talosctl -n <ip> get addresses | grep "eth0.*10\."`
-
-See <lessons_learned/2025_11_17_zombie_kubelet_dual_ip.md>.
+**Signal**: A worker has two `eth0` addresses, repeated `node IP skipped` messages, or
+kubelet instability. The same lesson covers the cause, the `dhcp: false` correction,
+diagnosis, and recovery: <lessons_learned/2025_11_17_zombie_kubelet_dual_ip.md>.
 
 ### XFS Quotacheck Stuck After Unclean Shutdown (Boot Hangs)
 
-**Symptoms**: Node stuck at `STAGE: Booting`, `READY: False`. All K8s components `n/a`.
-`ext-nebula` and `ext-iscsid` waiting for `cri`. Nebula IP unreachable, VLAN IP reachable.
-dmesg: `XFS (sda5): Quotacheck needed: Please wait.` with no completion.
-
-**Cause**: Unclean shutdown (e.g., `qm stop` instead of `qm shutdown`) triggers XFS
-quotacheck on EPHEMERAL. On large filesystems with many inodes (container images), the
-quotacheck can hang indefinitely, blocking the boot sequencer at phase 5/9.
-
-**Fix**: Wipe EPHEMERAL and hard-reset the VM. etcd replicates from healthy peers.
+**Signal**: Talos stays at `STAGE: Booting`, `READY: False`, with `XFS (sda5): Quotacheck
+needed` and no completion. `qm stop` caused the incident; always use `qm shutdown` for a
+Talos VM. The recovery wipes EPHEMERAL, so first verify healthy etcd peers can restore the
+node's membership.
 
 ```bash
 talosctl -n <vlan-ip> -e <vlan-ip> --talosconfig terraform/main/talosconfig.yml \
@@ -68,9 +53,23 @@ talosctl -n <vlan-ip> -e <vlan-ip> --talosconfig terraform/main/talosconfig.yml 
 ssh root@atlas "qm reset <vmid>"
 ```
 
-**Prevention**: Never use `qm stop` for Talos VMs — always `qm shutdown` (ACPI).
+See <lessons_learned/2026_03_24_xfs_quotacheck_stuck_boot.md> for the incident evidence
+and recovery outcome.
 
-See <lessons_learned/2026_03_24_xfs_quotacheck_stuck_boot.md>.
+### UserVolume Claimed but Not Mounted (New Mounts Fail with EROFS)
+
+**Signal**: a node's PVCs on a Talos `UserVolumeConfig` path fail new mounts with
+`mkdir <path>/...: read-only file system`, while pods already running keep working because
+their bind mounts outlive the missing top-level mount. On the broken node
+`talosctl get volumestatus` shows `u-<name>` as `ready`, but `talosctl get mountstatus` and
+`talosctl get volumemountstatus` have no entry for it; a healthy node has both. The machine
+config matches the working node and `tofu plan` shows no changes, `talosctl apply-config
+--mode=no-reboot` with identical content does nothing, and `talosctl wipe disk` refuses with
+`FailedPrecondition` because the volume still claims the disk.
+
+**Fix**: reboot the node. `VolumeConfigController` re-evaluates the volume from scratch and
+mounts it. Seen on Talos 1.12.3 after a node rename (2026-06-03); the backup lesson from that
+incident is in <plan.md>.
 
 ## Cilium Issues
 
@@ -104,166 +103,112 @@ for r in json.load(sys.stdin)['items']:
 
 ### MTU Case Sensitivity (Cross-Node Packet Loss)
 
-**Symptoms**: 10-30% TCP failures between OVH and Proxmox; webhook timeouts; bootstrap
-stalls; `ReasmFails` in `/proc/net/snmp`.
-
-**Cause**: Cilium's Helm chart uses uppercase `MTU`, not `mtu`. Lowercase is silently
-ignored, leaving pod MTU at 1500 and causing cross-node fragmentation/loss over the
-VXLAN-in-Nebula stack.
-
-**Fix**: Set `MTU: 1420` (uppercase) in `cilium-values.yaml`. Note `MTU` is the
-**underlay** value, not the pod MTU — see <network.md> for the full
-model (and the gotcha that `MTU: 1370` wrongly yields a 1320 pod MTU) and the live
-apply procedure.
-
-**Diagnosis**:
-
-```bash
-kubectl get configmap cilium-config -n kube-system -o yaml | grep -i mtu
-kubectl exec -n kube-system ds/cilium -- ip link show cilium_vxlan
-helm get values cilium -n kube-system
-```
-
-See <lessons_learned/2026_02_11_cilium_mtu_cross_node_packet_loss.md>.
+**Signal**: Cross-node TCP failures, webhook timeouts, bootstrap stalls, or `ReasmFails`
+in `/proc/net/snmp`. Cilium's Helm key is uppercase `MTU` and sets the underlay: the
+current <network.md> model uses `MTU: 1420` for pod MTU 1370. Do not copy the incident
+guide's historical `MTU: 1370` setting; see <network.md> for current values and safe
+application, and <lessons_learned/2026_02_11_cilium_mtu_cross_node_packet_loss.md> for
+the incident diagnostics.
 
 ### `Policy denied` / ClusterIP Timeout During Control-Plane Instability (usually transient)
 
-**Symptoms**: A Flux controller (or similar) times out reaching a ClusterIP / pod
-(`dial ... i/o timeout`, e.g. tofu-controller → source-controller `ArtifactFailed`);
-`cilium-dbg monitor --type drop` shows `Policy denied` (`bpf_lxc.c` ingress). Often
-coincident with etcd/apiserver `context deadline exceeded` and controllers losing leader
-election.
-
-**Do not immediately chase the datapath.** Two traps:
-
-- A `Policy denied` drop from a pod that has **no business** reaching the target (e.g.
-  `litellm` → `source-controller:9090`) is **correct enforcement**, not a fault — easy to
-  misread as a blackhole. Verify the source's Cilium identity is one the target's ingress
-  policy _should_ allow before suspecting Cilium (`cilium-dbg endpoint get <id>`,
-  `identity list`).
-- When the apiserver/etcd is unstable (historically, the etcd-on-HDD contention), Cilium
-  identity/policy **realization lags**, transiently dropping traffic that is normally
-  allowed. This self-resolves once etcd settles — check current etcd disk/workload
-  pressure, then `kubectl logs ... | grep "etcdserver: request timed out"`.
-
-**Fix**: Address the control-plane instability (historically HDD contention; now inspect
-the current NVMe, workload, and network/API path); the drops clear on their own. See the
-"Compounding Factor" section of
+**Signal**: A Flux controller times out reaching a ClusterIP while
+`cilium-dbg monitor --type drop` reports `Policy denied`, often during apiserver/etcd
+instability. Verify the source identity should be allowed (`cilium-dbg endpoint get <id>`,
+`identity list`): a drop from an unrelated pod is correct enforcement. Check current
+control-plane health (`kubectl logs ... | grep "etcdserver: request timed out"`); do not
+assume the historical HDD issue is present. See the “Compounding Factor” in
 <lessons_learned/2026_07_03_tofu_controller_runner_rpc_hang.md>.
+
+## Goldilocks VPA Stays Stale After a Deployment Annotation Change
+
+Flux can apply a Deployment's `metadata.annotations` change while its Goldilocks-managed
+Vertical Pod Autoscaler (VPA) keeps the old update mode or resource policy. Goldilocks
+v4.16.1 watches Pod and Namespace events. A Deployment metadata-only edit leaves the Pod
+template unchanged and does not itself enqueue reconciliation.
+[Controller watches](https://github.com/FairwindsOps/goldilocks/blob/v4.16.1/pkg/controller/controller.go#L116-L169)
+
+After confirming the intended annotations are live on the Deployment, change the
+`ducktape.org/goldilocks-reconcile` annotation on its Namespace to trigger reconciliation.
+Set `namespace` and `deployment` to the affected names, then check the VPA's
+`spec.targetRef`, `spec.updatePolicy`, and `spec.resourcePolicy` against the intended policy.
+
+```bash
+kubectl annotate namespace "$namespace" \
+  ducktape.org/goldilocks-reconcile="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
+kubectl -n "$namespace" get vpa "goldilocks-$deployment" -o yaml
+```
+
+The annotation's value only needs to change. The Namespace event re-evaluates all
+Goldilocks-managed workloads in that namespace. Applying an eviction-capable mode such as
+`Recreate` can then lead to VPA-driven Pod evictions. This recovered `goldilocks-kubeapi-proxy`
+in `default` from `Initial` to `Recreate` after the Deployment annotation shipped.
+[Namespace handler](https://github.com/FairwindsOps/goldilocks/blob/v4.16.1/pkg/handler/namespace.go#L35-L43),
+[kubeapi-proxy change](https://github.com/agentydragon/ducktape/pull/18382).
 
 ## tofu-controller Issues
 
 ### TLS Secret Cache Desync (Startup GC Bug)
 
-**Symptoms**: Runner pods CrashLoopBackOff with `secrets "terraform-runner.tls-XXX" not found`;
-controller logs `"TLS already generated for"` but secrets don't exist.
-
-**Cause**: Upstream bug -- startup GC deletes all TLS secrets (created before `time.Now()`),
-but in-memory cache isn't cleared. See `mtls/rotator.go` in tf-controller source.
-
-**Fix**:
-
-```bash
-# Restart controller to clear cache + delete stuck runners
-kubectl rollout restart deployment/tofu-controller-tf-controller -n flux-system
-kubectl wait --for=condition=available --timeout=60s deployment/tofu-controller-tf-controller -n flux-system
-kubectl delete pods -n flux-system -l app.kubernetes.io/name=tf-runner
-```
-
-If that fails, suspend all Terraform resources first, restart, then resume.
-
-See <lessons_learned/2025_11_19_tofu_controller_tls_cache_desync.md>.
+**Signal**: Runner pods are `CrashLoopBackOff` with `secrets "terraform-runner.tls-<id>" not found`,
+while tofu-controller says `TLS already generated for`. The dated lesson owns the startup-
+GC/cache cause and full restart recovery, including the suspend/restart/resume fallback:
+<lessons_learned/2025_11_19_tofu_controller_tls_cache_desync.md>. This cache failure is
+distinct from the runner-Init reconcile hang below.
 
 ### Reconcile Hang After a Node Reboot (Runner Died Mid-Init)
 
-**Symptoms**: One or more `Terraform` CRs stuck `Ready=Unknown` / `Initializing`, not
-advancing; controller logs go **silent** for those objects (their last line is
-`"generated template"`); **no `tf-runner` pods `Running`** anywhere; stale `*-tf-runner`
-pods left in `Error` (`phase=Failed`). Correlates with a worker-node reboot/eviction
-(especially wyrm2 — all runners schedule there, so one reboot wedges the whole TF fleet).
-
-**Cause**: Upstream bug — the reconcile goroutine parks **forever** in the runner `Init`
-gRPC (`waitForReady:true` on a deadline-less context) when the runner pod dies
-mid-reconcile; controller-runtime never re-runs that key, so it never self-heals and a
-worker slot is leaked. Deleting the dead runner pods alone does **not** unwedge it.
-
-**Fix** (restart the controller to clear the parked goroutines):
-
-```bash
-kubectl -n flux-system rollout restart deploy/tofu-controller
-kubectl -n flux-system rollout status  deploy/tofu-controller --timeout=90s
-kubectl -n flux-system delete pod -l app.kubernetes.io/name=tf-runner --field-selector status.phase=Failed
-```
-
-See <lessons_learned/2026_07_03_tofu_controller_runner_rpc_hang.md> (upstream fix:
-`flux-iac/tofu-controller#1838`).
+**Historical signal (tofu-controller v0.16.1–v0.16.4)**: After a worker reboot or
+eviction, a `Terraform` CR remains `Ready=Unknown` / `Initializing`, logs stop after
+`generated template`, and no `tf-runner` is `Running`. Check the deployed controller
+version first; the dated lesson records affected versions, the later upstream fix, and
+the recovery procedure: <lessons_learned/2026_07_03_tofu_controller_runner_rpc_hang.md>.
 
 ### PG Advisory Lock Survives Runner Node Reboot
 
-PG advisory locks release when the owning **database session ends**, not merely when
-Kubernetes reports the runner pod gone. A node reboot can drop the runner without sending
-FIN/RST; PostgreSQL then retains the idle session and its advisory lock until TCP
-keepalives detect the dead peer. The observed defaults waited two hours before the first
-probe. Repeated `tfstate.forceUnlock` attempts do not evict a lock still owned by another
-PostgreSQL session.
+**Signal**: After a runner-node reboot, tofu-controller cannot acquire a PostgreSQL
+advisory lock. `tfstate.forceUnlock` cannot release a lock still owned by another session. Before
+terminating a backend, prove it is an orphan on the **current CNPG primary**; see
+<lessons_learned/2026_07_11_tofu_pg_orphaned_session_lock.md> for the state matrix, SQL,
+and safe recovery.
 
-Query `pg_stat_activity` plus `pg_locks` on the **current CNPG primary**, prove the client
-IP belongs to no live runner, then terminate only that orphaned backend with
-`pg_terminate_backend(pid)`. See
-<lessons_learned/2026_07_11_tofu_pg_orphaned_session_lock.md> for the state matrix and
-exact diagnosis.
-
-The separate Kubernetes-backend stale-Lease failure mode is historical because all CRs
-now use PG; see <lessons_learned/2026_03_18_tofu_controller_stale_state_locks.md>.
+Deleting `lock-tfstate-*` Leases was the recovery for the retired Kubernetes state backend;
+it does not apply to PG state.
 
 ## Secrets & Auth Issues
 
 ### Resource ID Desync After Wiping a Backing Datastore
 
-Generalization of the Authentik-DB-wipe failure mode (see
-<lessons_learned/2026_02_18_authentik_tf_state_lifecycle_coupling.md>): any
-tofu-controller `Terraform` CR that manages resources inside another stateful
-system (Authentik DB, Forgejo DB, etc.) will go into
-`Unable to read user/object … not found with id N` if that backing system is
-wiped without also clearing the corresponding tofu state. The tfstate still
-references the old numeric IDs.
+After a database restore or wipe, OpenTofu can still hold IDs from the previous
+database. A provider then reports `Unable to read … not found with id N`. For example,
+the Forgejo database rebuild removed the user whose ID was still in
+`forgejo_user.props`. [Forgejo recovery](lessons_learned/2026_06_02_seaweedfs_volume_loss_ovh_rename.md)
 
-Recent instances:
-
-- `sso-providers` after Authentik DB wipes (the original instance).
-- `forgejo-props` after the 2026-06-02 Forgejo recovery
-  (<lessons_learned/2026_06_02_seaweedfs_volume_loss_ovh_rename.md>): the
-  forgejo-db CNPG cluster was rebuilt, so `forgejo_user.props` lost its id=2.
-
-Recovery (PG-backend CRs — current default):
-
-1. `flux suspend kustomization -n flux-system <name>` on the affected CR's
-   Kustomization (e.g. `forgejo-props`, `sso-providers`).
-2. From a pod with PG access (`kubectl exec` into any tofu-state-db client,
-   or `kubectl port-forward` to it), `DROP SCHEMA <cr_name> CASCADE;` on the
-   `tofu-state` database. Each CR has its own schema named after the CR.
-   This wipes the tfstate; the next reconcile re-creates resources from
-   scratch.
-3. Clean up any orphan objects in the backing system (e.g. delete the
-   half-created Authentik provider, or any leftover Forgejo user/repo).
-4. `flux resume kustomization -n flux-system <name>` and watch a fresh
-   plan-and-apply.
-
-For the long-decommissioned `kubernetes` backend, the equivalent step was
-`kubectl delete secret tfstate-default-<name> -n flux-system`. We don't run
-that backend anymore — see <lessons_learned/2026_02_18_authentik_tf_state_lifecycle_coupling.md>
-for the original write-up.
-
-The pre-2026-04-19 Vault-based variants of this failure (ESO password-generator desync,
-Vault version overwrites) are documented in <lessons_learned/> but no longer reachable —
-Vault is decommissioned. Kept for context only.
+1. Identify the root, its active reconciler, and its exact backend. For Authentik,
+   the `sso-providers` Crossplane Workspace selects its ProviderConfig via
+   `spec.providerConfigRef`. Read the PostgreSQL schema from that config's
+   `spec.backendFile` (`sso_providers`) and the OpenTofu workspace from the
+   resource's `crossplane.io/external-name` (`default`). For the Forgejo example,
+   the `forgejo-props` Terraform CR declares schema `forgejo_props` in
+   `spec.backendConfig.customConfiguration`. Both use database `tfstate`.
+2. Quiesce the affected reconciler before repairing state. Use
+   `crossplane.io/paused: "true"` on the Workspace or `spec.suspend: true` on
+   the Terraform CR. Keep Flux from reverting the pause, confirm the controller
+   observed it, and wait for any in-flight apply to finish. Suspending only the
+   parent Flux Kustomization leaves the existing child under its controller.
+3. Back up the selected state securely. Compare the affected resource addresses
+   and IDs with the service after restore. Prefer restoring the missing service
+   data when possible. If an object survived under a different ID, import it at
+   its existing address after removing the stale binding. If it is confirmed
+   gone, remove only its stale binding if the provider cannot plan its recreation.
+   Preserve unrelated bindings and generated credentials such as `random_password`.
+4. Review the plan against the repaired state before resuming automatic applies.
+   Check the root's readiness and verify a dependent login or registry operation.
 
 ### SOPS Decryption Failure
 
-`sops decryption error` on a Kustomization means the cluster age key in
-`flux-system/sops-age-cluster-secrets` doesn't match the key that encrypted the
-`*.sops.yaml` files. See <secrets.md> § "SOPS Decryption Failure in Flux" for the
-verify / `sops updatekeys` / redeploy fix (validated by `pre-commit run --all-files`).
+**Signal**: Flux reports `sops decryption error`. See <secrets.md> § “SOPS Decryption
+Failure in Flux” for verification and key-rotation recovery.
 
 ## PVC File Ownership After Restore
 
@@ -294,15 +239,21 @@ chowns before the app starts.
 ```bash
 talosctl -n <node-ip> logs ext-nebula          # Talos nodes
 systemctl status nebula                         # NixOS workers
-ping 10.42.0.15                                 # talos-kimsufi-cp-0 lighthouse
-ping 10.42.0.13                                 # talos-kimsufi-worker-0 lighthouse
+ping 10.42.0.15                                 # ovh-ns102453 lighthouse
+ping 10.42.0.13                                 # ovh-ns103656 lighthouse
 ```
 
 Port: UDP 4242. If down: check firewall, verify certs (`nebula-cert print -path /etc/nebula/host.crt`).
 
-If rebooting both lighthouses leaves peers stuck (tunnels reported alive, no
+If rebooting all lighthouses leaves peers stuck (tunnels reported alive, no
 re-handshake, decrypt failures), see
 <troubleshooting/nebula_lighthouse_reboot_stale_tunnel.md>.
+
+Unexplained, 2026-07-03: Nebula on `wyrm2` could not complete handshakes to the lighthouse/relay hosts
+`ovh-ns104952` (`10.42.0.16`) and `ovh-ns104963` (`10.42.0.17`) although their host IPs answered ping and
+both nodes were `Ready`. Handshakes went unanswered (~6.5 s timeout, retried indefinitely); pods there
+were reached through the `10.42.0.13`–`.15` relays at added latency. Possible causes: UDP/4242 not open
+on those hosts, or Nebula extension misconfiguration; the cause and later status are not recorded.
 
 ### DNS & cert-manager
 
@@ -333,9 +284,16 @@ kubectl get workspace route53-domain-delegation  # domain registration/delegatio
 only works for live pods; the moment a pod is deleted, evicted, or its Job is reaped
 (short `ttlSecondsAfterFinished`, `backoffLimit`/`activeDeadlineSeconds` failures,
 rolled-out ReplicaSets, OOM-killed/CrashLoopBackOff pods that got replaced), its logs
-are only in Loki. Alloy ships every pod's stdout/stderr to Loki, retained far longer
+are only in Loki. Node-local Alloy ships every pod's stdout/stderr to Loki, retained far longer
 than the pods themselves — so for any postmortem of a failed Job, a crashed exporter, a
 previous Deployment revision, etc., query Loki instead of giving up on "pod not found".
+
+In-cluster VMs should forward logs into a destination the cluster already collects. For
+KubeVirt, guest journald can write to the serial console; KubeVirt exposes that output as
+the `guest-console-log` stream under the `virt-launcher` pod, and the `alloy-node`
+DaemonSet ships it to Loki. The CPAP gateway uses this path (<../../cpap/README.md>).
+Keep credentials and application payloads out of guest logs, since serial output becomes
+queryable through Loki.
 
 Loki runs in SimpleScalable mode — there is **no `deploy/loki`**. Query the read path
 (`svc/loki-read:3100`) over the HTTP API. Port-forward + `curl` from your workstation:
@@ -365,18 +323,31 @@ Gotchas:
   pull fails `DeadlineExceeded` with no streams at all.
 - Timestamps in the API are **nanoseconds** (hence the `000000000` suffix).
 
-Grafana also has Loki as a datasource for interactive log exploration (Explore view).
+Grafana also has Loki as a datasource for interactive log exploration (Explore view). It
+cannot scope access by namespace (TeamLBAC is Enterprise-only); namespace-scoped read
+access for agents goes through `loki-read-proxy` (<../proxies/loki_read_proxy/main.py>).
 
 ### Nix Cache
 
-```bash
-# Verify signing key
-cd terraform/main && tofu output nix_signing_public_key && cd -
+Attic architecture, credentials, and bootstrap: [Nix Binary Cache](nix_cache.md).
 
-# In-cluster connectivity
-kubectl run -it --rm debug --image=curlimages/curl:latest --restart=Never -- \
-  curl http://harmonia.nix-cache.svc.cluster.local:5000/nix-cache-info
-```
+For a NAR hash mismatch during substitution, compare the authenticated current
+narinfo's `NarHash` with the hash of the downloaded NAR after decompression,
+using the narinfo's compression metadata. If the current metadata and NAR agree
+but the client expects a different hash, append
+`--option narinfo-cache-positive-ttl 0 --option narinfo-cache-negative-ttl 0`
+to the affected Nix command. If the metadata and NAR disagree, investigate the
+cache response before retrying.
+
+This refreshes metadata for that client without deleting its local store or
+changing global Nix configuration. Other clients may have their own cached
+metadata and need the same refresh. In a November 2026 OpenVINO refill, the
+authenticated `main` narinfo and decompressed NAR agreed, and a fresh
+substitution succeeded with both TTLs set to zero. The previous metadata was
+not captured, so stale client metadata is a plausible cause, not a proven one;
+the check covered that path, not the full cache. An input-addressed output may
+also differ if its build is not reproducible, so a hash mismatch alone does not
+establish stale client metadata.
 
 ## A Failed Job Wedges Its Flux Kustomization
 
@@ -424,18 +395,15 @@ provisioners carry `ttlSecondsAfterFinished`, which deletes the finished Job so 
 reconcile recreates and re-runs it — recovery without a human. Change-driven scripts
 (the `readonly-role` GRANT Jobs) deliberately do **not**: a TTL there would convert a
 run-on-change script into a run-on-schedule one. Those stay on the manual recovery above.
-Rationale lives next to the Jobs themselves — see
-`HaMcpCredentialsProvisioner._add_job` in <../cdk8s/ha_mcp.py> and
-`_readonly_provisioner` in <../cdk8s/study_casino/app.py>.
+Rationale lives next to the Jobs themselves — see the TTL comment in
+<../cdk8s/atuin/user_provisioner.py> and `_readonly_provisioner` in
+<../cdk8s/study_casino/app.py>.
 
 ## Removing a CRD Operator (Uninstall Runbook)
 
-Distilled from the Longhorn uninstall incident
-(<lessons_learned/2026_05_13_longhorn_uninstall.md>). "Suspend the Flux resource
-
-- delete some pods by hand" is **not**
-  equivalent to an uninstall. Cluster-scoped admission webhooks make the order
-  matter, and Helm/chart-specific uninstall hooks exist for a reason.
+Distilled from the 2026-05 Longhorn uninstall. Suspending the Flux resource and deleting
+some pods by hand is **not** equivalent to an uninstall. Cluster-scoped admission webhooks
+make the order matter, and Helm/chart-specific uninstall hooks exist for a reason.
 
 ### Standard order for removing a CRD operator
 
@@ -504,7 +472,8 @@ Distilled from the Longhorn uninstall incident
 
 ### Emergency unblock (webhook is already wedging the cluster)
 
-If you arrive _after_ the zombie webhook is already rejecting unrelated PVCs:
+If you arrive _after_ the zombie webhook is already rejecting unrelated PVCs
+(`failed calling webhook "<name>": … connect: operation not permitted`):
 
 ```bash
 kubectl patch validatingwebhookconfiguration <name> --type=json \

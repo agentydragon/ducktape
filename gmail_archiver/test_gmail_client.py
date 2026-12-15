@@ -1,16 +1,19 @@
-"""Tests for batched Gmail message retrieval without a live Gmail API."""
+"""Tests for batched Gmail message retrieval and label changes without a live Gmail API."""
 
 import base64
 import json
 import re
 from dataclasses import dataclass
 from typing import Any, cast
+from unittest.mock import Mock
 from urllib.parse import unquote, urlsplit
 
+import pytest
+from googleapiclient.errors import HttpError
 from googleapiclient.http import BatchHttpRequest, HttpMock, HttpRequest
 from googleapiclient.model import JsonModel
 
-from gmail_archiver.gmail_client import GmailClient
+from gmail_archiver.gmail_client import GmailClient, LabelMaps
 from gmail_archiver.models import Email
 
 _BATCH_URI = "https://gmail.googleapis.com/batch/gmail/v1"
@@ -248,7 +251,10 @@ def test_metadata_batch_retries_rate_limited_ids_and_returns_per_id_failures() -
 
     messages, errors = _client(transport).get_messages_metadata_batch(["a", "b"], 2)
 
-    assert [message.id for message in messages] == ["a", "b"]
+    assert [(m.id, m.label_ids, m.internal_date) for m in messages] == [
+        ("a", ["INBOX"], "1700000000000"),
+        ("b", ["INBOX"], "1700000000000"),
+    ]
     assert errors == []
     assert transport.batch_calls == [["a", "b"], ["b"]]
 
@@ -262,6 +268,67 @@ def test_full_message_batch_returns_successes_and_explicit_failures() -> None:
     assert [message.id for message in messages] == ["a"]
     assert [message_id for message_id, _ in errors] == ["b"]
     assert "HTTP 404" in errors[0][1]
+
+
+def test_label_maps_reuse_existing_and_created_labels_with_shared_visibility_defaults() -> None:
+    client = object.__new__(GmailClient)
+    client.service = Mock()
+    labels = client.service.users().labels()
+    labels.list.return_value.execute.return_value = {"labels": [{"id": "Label_0", "name": "Existing"}]}
+    labels.create.return_value.execute.return_value = {"id": "Label_1"}
+
+    catalog = LabelMaps(client)
+    assert catalog.ensure_label("INBOX") == "INBOX"
+    assert catalog.ensure_label("Existing") == "Label_0"
+    assert catalog.ensure_label("Test receipts") == "Label_1"
+    assert catalog.ensure_label("Test receipts") == "Label_1"
+    assert catalog.by_id["Label_1"] == "Test receipts"
+    labels.list.assert_called_once_with(userId="me")
+
+    labels.create.assert_called_once_with(
+        userId="me", body={"name": "Test receipts", "labelListVisibility": "labelShow", "messageListVisibility": "show"}
+    )
+
+
+@pytest.mark.parametrize("name", ["Receipts", "Another label"])
+def test_label_conflict_requires_an_exact_name_match(name: str) -> None:
+    client = object.__new__(GmailClient)
+    client.service = Mock()
+    labels = client.service.users().labels()
+    labels.list.return_value.execute.side_effect = [{}, {"labels": [{"id": "Label_2", "name": name}]}]
+    labels.create.return_value.execute.side_effect = HttpError(Mock(status=409, reason="Conflict"), b"{}")
+
+    catalog = LabelMaps(client)
+    if name == "Receipts":
+        assert catalog.ensure_label("Receipts") == "Label_2"
+    else:
+        with pytest.raises(HttpError):
+            catalog.ensure_label("Receipts")
+
+
+@pytest.mark.parametrize(
+    ("add_label_ids", "remove_label_ids", "expected_label_fields"),
+    [
+        (["Label_1"], ["INBOX"], {"addLabelIds": ["Label_1"], "removeLabelIds": ["INBOX"]}),
+        (["Label_1"], [], {"addLabelIds": ["Label_1"]}),
+        ([], ["INBOX"], {"removeLabelIds": ["INBOX"]}),
+    ],
+)
+def test_modify_labels_batch_sends_1000_ids_per_call_and_omits_empty_label_lists(
+    add_label_ids: list[str], remove_label_ids: list[str], expected_label_fields: dict[str, list[str]]
+) -> None:
+    client = object.__new__(GmailClient)
+    client.service = Mock()
+    batch_modify = client.service.users().messages().batchModify
+    message_ids = [f"m{i}" for i in range(1001)]
+
+    client.modify_labels_batch(message_ids, add_label_ids=add_label_ids, remove_label_ids=remove_label_ids)
+
+    assert [call.kwargs for call in batch_modify.call_args_list] == [
+        {"userId": "me", "body": {"ids": message_ids[:1000], **expected_label_fields}},
+        {"userId": "me", "body": {"ids": message_ids[1000:], **expected_label_fields}},
+    ]
+    assert batch_modify.return_value.execute.call_count == 2
 
 
 if __name__ == "__main__":

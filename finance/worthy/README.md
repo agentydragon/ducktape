@@ -10,13 +10,13 @@ Configuration lives in `~/.config/worthy/config.yaml`.
 
 ```bash
 # Snapshot (default): fetch assets + exchange rates, save JSON, print FIRE model
-bazel run //finance/worthy:rust_main
+bb run //finance/worthy:rust_main
 
 # Remodel last snapshot without network calls
-bazel run //finance/worthy:rust_main -- --command=modellastsnapshot
+bb run //finance/worthy:rust_main -- --command=modellastsnapshot
 
 # Export all historical snapshots to CSV
-bazel run //finance/worthy:rust_main -- --command=csv
+bb run //finance/worthy:rust_main -- --command=csv
 ```
 
 Enable trace logging with `RUST_LOG=rust_main=trace`.
@@ -26,7 +26,7 @@ Enable trace logging with `RUST_LOG=rust_main=trace`.
 _Sources_ provide current asset holdings:
 
 - **Hardcoded** — manual entries in the config file
-- **IBFlex** — Interactive Brokers Flex Query API (long equity positions + cash)
+- **IBFlex** — Interactive Brokers Flex Query API (open long stock positions; cash is not imported)
 
 Removed: Coinbase (legacy API deprecated), FTX (exchange collapsed).
 

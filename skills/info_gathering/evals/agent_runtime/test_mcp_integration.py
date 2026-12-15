@@ -1,0 +1,35 @@
+"""Tests for MCP tool integration with the agent."""
+
+from __future__ import annotations
+
+import pytest
+import pytest_bazel
+
+from openai_utils.model import SystemMessage, UserMessage
+from skills.info_gathering.evals.agent_runtime.agent import Agent
+from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
+from skills.info_gathering.evals.agent_runtime.testing.steps import run_until_text
+
+
+@pytest.mark.parametrize(
+    "message", [SystemMessage.text("test: use echo"), UserMessage.text("say hello")], ids=["system", "user"]
+)
+async def test_agent_mcp_echo(mcp_tool_provider_echo, message) -> None:
+    @EchoMock
+    def mock(m: EchoMock):
+        request = yield
+        assert request.tool_choice == "required"
+        result = yield from m.echo_roundtrip("hello")
+        assert result.echo == "hello"
+        yield m.assistant_text("done")
+
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, tool_choice="required")
+    agent.process_message(message)
+
+    res = await run_until_text(agent)
+
+    assert res.strip() == "done"
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

@@ -1,4 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -21,8 +22,10 @@ py_library(
     name = "sql_read_model",
     srcs = ["sql_read_model.py"],
     deps = [
+        ":classified_transaction",
         ":schema",
         ":wire",
+        "//finance:calendar_months",
         "//finance/plaid/db:models",
         "@pypi//sqlalchemy",
     ],
@@ -32,16 +35,18 @@ py_test(
     name = "test_sql_read_model",
     size = "medium",
     srcs = ["test_sql_read_model.py"],
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
+        ":budget_fixtures",
+        ":classified_transaction",
         ":conftest",
         ":schema",
         ":sql_read_model",
+        ":wire",
         "//:conftest",
         "//finance/plaid/db:models",
-        "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -50,7 +55,10 @@ py_test(
 py_library(
     name = "csv_export",
     srcs = ["csv_export.py"],
-    deps = [":wire"],
+    deps = [
+        ":schema",
+        ":wire",
+    ],
 )
 
 py_test(
@@ -76,6 +84,7 @@ py_library(
         ":schema",
         ":sql_read_model",
         ":wire",
+        "//finance:calendar_months",
         "@pypi//sqlalchemy",
     ],
 )
@@ -86,6 +95,32 @@ py_library(
     srcs = ["conftest.py"],
     deps = [
         "//finance/plaid/db:testing",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres_fixtures",
+    ],
+)
+
+py_library(
+    name = "classified_transaction",
+    srcs = ["classified_transaction.py"],
+)
+
+py_library(
+    name = "budget_fixtures",
+    testonly = True,
+    srcs = ["budget_fixtures.py"],
+    deps = [":schema"],
+)
+
+py_test(
+    name = "test_schema",
+    srcs = ["test_schema.py"],
+    deps = [
+        ":budget_fixtures",
+        ":conftest",
+        ":schema",
+        "//:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

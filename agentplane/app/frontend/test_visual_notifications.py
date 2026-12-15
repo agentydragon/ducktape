@@ -4,12 +4,11 @@ import pytest
 import pytest_bazel
 from playwright.async_api import Page, expect
 
-from agentplane.app.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Flag
-from agentplane.app.frontend.testing.visual_assertions import _open_settings
-from agentplane.app.frontend.testing.visual_fixtures import MOBILE_ONLY
-from util.testing.visual_capture import VisualPage
+from agentplane.app.frontend.testing.app import DELETED_SANDBOX_THREAD, IDLE_THREAD, AgentplaneFixture, Flag
+from agentplane.app.frontend.testing.visual_assertions import _expect_notice_badges, _open_settings
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from testing.frontend_visual.capture import VisualPage
 
-pytest_plugins = ("util.testing.visual_fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
@@ -45,17 +44,71 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await expect(page.get_by_role("dialog").locator(".mantine-Badge-root")).to_have_count(0)
-    await expect(page.get_by_text("GitHub check_run · completed · success", exact=False)).to_be_visible()
+    await expect(
+        page.get_by_text('{"event":"check_run","action":"completed","conclusion":"success"}', exact=False)
+    ).to_be_visible()
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
     await expect(page.get_by_text("Notice covered through #7 · 2 awaiting notice below")).to_be_visible()
     await expect(page.get_by_text("Inbox diagnostics")).to_be_visible()
     await expect(page.get_by_text("Cursors: latest", exact=False)).to_be_hidden()
-    await expect(page.get_by_text("runner admitted; awaiting confirmation", exact=False)).to_be_visible()
-    await expect(page.get_by_text("Session s-2")).to_have_count(0)
+    await expect(page.get_by_text("Latest notice through 7: runner admitted", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_have_count(0)
     await view.capture()
     await page.get_by_text("Inbox diagnostics").click()
     await expect(page.get_by_text("Cursors: latest", exact=False)).to_be_visible()
     await view.capture(name="thread_notifications_diagnostics")
+
+
+@DESKTOP_AND_MOBILE
+@pytest.mark.parametrize(
+    ("deleted", "state", "reason", "show_explanation"),
+    [
+        (True, "DELIVERY_STATE_QUEUED_IN_DISPATCHER", None, True),
+        (False, "DELIVERY_STATE_QUEUED_IN_DISPATCHER", None, False),
+        (True, "DELIVERY_STATE_FAILED", "runner unreachable", False),
+        (True, "DELIVERY_STATE_RUNNER_ADMITTED", None, False),
+    ],
+    ids=["deleted", "environment-available", "failed", "admitted"],
+)
+async def test_archived_thread_delivery_diagnostic(
+    view: VisualPage, app: AgentplaneFixture, deleted: bool, state: str, reason: str | None, show_explanation: bool
+) -> None:
+    await app.set_retained_mailbox(DELETED_SANDBOX_THREAD, state, reason)
+    page = view.page
+    drawer = page.get_by_role("dialog", name="Notifications · deleted-sandbox")
+    explanation = drawer.get_by_text("This Session's required Environment was deleted.", exact=False)
+    delivery = state.removeprefix("DELIVERY_STATE_").lower().replace("_", " ")
+    notice = drawer.get_by_text(f"Latest notice through 740: {delivery}", exact=True)
+    if show_explanation:
+        # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
+        await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
+        await app.mount_thread(DELETED_SANDBOX_THREAD)
+        await expect(page.get_by_text("Thread archived. Showing retained thread history", exact=False)).to_be_visible()
+        notifications = page.get_by_role("button", name="Notifications", exact=True)
+        if await notifications.is_visible():
+            await notifications.click()
+        else:
+            await page.get_by_role("button", name="More", exact=True).click()
+            await page.get_by_role("menuitem", name="Notifications").click()
+        await expect(notice).to_be_visible()
+        await expect(explanation).to_have_count(0)
+        await app.set_required_environment(DELETED_SANDBOX_THREAD, deleted=deleted)
+        await expect(explanation).to_be_visible()
+    else:
+        await app.mount_notification_status(DELETED_SANDBOX_THREAD, deleted=deleted)
+        await expect(notice).to_be_visible()
+        await expect(explanation).to_have_count(0)
+
+    card = drawer.locator(".mantine-Paper-root").filter(has_text=f"Session {DELETED_SANDBOX_THREAD}")
+    await expect(card.get_by_text("Entries after acknowledgement · 2 not acknowledged")).to_be_visible()
+    await expect(card.get_by_text("#740", exact=True)).to_be_visible()
+    await expect(card.get_by_text("Notice covered through #740 · 1 awaiting notice below")).to_be_visible()
+    await expect(card.get_by_text("#741", exact=True)).to_be_visible()
+    await expect(card.get_by_text("No unacknowledged entries")).to_have_count(0)
+    if reason is not None:
+        await expect(card.get_by_text(f"Delivery: {reason}", exact=True)).to_be_visible()
+    await expect(card).to_be_in_viewport(ratio=1)
+    await view.capture(target=None if show_explanation else card)
 
 
 async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -65,7 +118,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(
         page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
     ).to_be_visible()
-    cancelled = page.get_by_text("agentydragon/ducktape · pull request 42 · cancelled")
+    cancelled = page.get_by_text("test-owner/test-repository · pull request 42 · cancelled")
     await expect(cancelled).to_have_count(0)
 
     await page.get_by_role("combobox", name="Show subscriptions").click()
@@ -74,6 +127,13 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(page.get_by_text("owner/repo · pull request 1 · rate limited")).to_be_visible()
     await expect(page.get_by_text("owner/repo · pull request 2 · access denied")).to_be_visible()
     await page.get_by_text("owner/repo · pull request 2 · access denied").scroll_into_view_if_needed()
+    conversation_comments = page.get_by_text("Shared conversation comments: Conversation comments denied (HTTP 403)")
+    inline_comments = page.get_by_text("Shared inline review comments: last success", exact=False)
+    await expect(conversation_comments).to_be_visible()
+    await expect(inline_comments).to_be_visible()
+    await conversation_comments.scroll_into_view_if_needed()
+    await expect(conversation_comments).to_be_in_viewport()
+    await expect(inline_comments).to_be_in_viewport()
     await view.capture(name="notification_subscriptions_all")
 
     await page.get_by_role("combobox", name="Show subscriptions").click()
@@ -89,21 +149,21 @@ async def test_notification_drawer_updates_without_reopening(view: VisualPage, a
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
-    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY, "/notifications/stream")
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY, ":watch")
     await expect(page.get_by_text("Entries after acknowledgement · 6 not acknowledged")).to_be_visible()
-    await expect(page.get_by_text("GitHub workflow_run · completed")).to_be_visible()
+    await expect(page.get_by_text('"event":"workflow_run"', exact=False)).to_be_visible()
 
 
 async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
-    await expect(page.get_by_text("Session s-2")).to_be_visible()
-    await expect(page.get_by_text("Session s-3")).to_be_visible()
-    await expect(page.get_by_text("GitHub pull_request · synchronize", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
+    await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000002")).to_be_visible()
+    await expect(page.get_by_text('"event":"pull_request","action":"synchronize"', exact=False)).to_be_visible()
     await expect(page.get_by_text("Notice covered through #1 · 2 awaiting notice below")).to_be_visible()
     await expect(page.get_by_text("runner unavailable", exact=False)).to_be_visible()
-    await expect(page.get_by_text("debouncing", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Notice: debounce · eligible in 1 min", exact=False)).to_be_visible()
     await view.capture()
 
 
@@ -111,7 +171,7 @@ async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> 
     await app.mount_app("/sandboxes/suspended-sandbox")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
-    await expect(page.get_by_text("No inbox for this Sandbox incarnation.")).to_be_visible()
+    await expect(page.get_by_text("No inbox for Session", exact=False)).to_be_visible()
     await view.capture()
 
 
@@ -126,7 +186,16 @@ async def test_notification_service_reconnect(view: VisualPage, app: AgentplaneF
     await page.keyboard.press("Escape")
     await expect(page.get_by_text("Loading notification status…")).to_have_count(0)
     await page.get_by_role("button", name="Notifications", exact=True).click()
-    await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
+    # The drawer's three watches open afresh, and any of them can land before the others.
+    await expect(page.get_by_text("Notice covered through #7 · 2 awaiting notice below")).to_be_visible()
+    await expect(
+        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
+    ).to_be_visible()
+    await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
+    # The sidebar's and topbar's inbox watches were left retrying through the outage. Each comes back
+    # once its unanswered request times out and its jittered backoff runs, so wait for every badge.
+    await _expect_notice_badges(page, stale=False)
+    await expect(page.locator(".agentplane-thread-list-row-notices")).to_have_count(7)
     await view.capture(name="notification_status_reconnected")
 
 
@@ -137,7 +206,7 @@ async def test_thread_notifications_mobile_menu(view: VisualPage, app: Agentplan
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="thread_notifications_mobile_menu")
+    await view.check(context="Thread notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await _hover_notification_drawer(page)
@@ -151,9 +220,9 @@ async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: Agentpla
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More Sandbox actions").click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="sandbox_notifications_mobile_menu")
+    await view.check(context="Sandbox notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
-    await expect(page.get_by_text("Session s-2")).to_be_visible()
+    await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
 
     await _hover_notification_drawer(page)
     await view.capture(name="sandbox_notifications_mobile_drawer")

@@ -32,12 +32,9 @@ class Email:
 
     # Gmail metadata
     id: str
-    thread_id: str | None
     label_ids: list[str]
     internal_date: datetime
-    snippet: str | None
 
-    # Raw content - single source of truth
     raw_bytes: bytes
 
     @cached_property
@@ -47,10 +44,6 @@ class Email:
     @cached_property
     def sender(self) -> str:
         return self._parsed.get("From", "")
-
-    @cached_property
-    def recipient(self) -> str | None:
-        return self._parsed.get("To")
 
     @cached_property
     def subject(self) -> str:
@@ -89,9 +82,7 @@ class Email:
         """Create Email from raw bytes and Gmail API metadata."""
         return cls(
             id=metadata.id,
-            thread_id=metadata.thread_id,
             label_ids=metadata.label_ids,
             internal_date=datetime.fromtimestamp(int(metadata.internal_date) / 1000, tz=UTC),
-            snippet=metadata.snippet,
             raw_bytes=raw_bytes,
         )

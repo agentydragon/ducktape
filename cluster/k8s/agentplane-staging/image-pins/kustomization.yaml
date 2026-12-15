@@ -2,58 +2,45 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/agentplane-frontend
-    newTag: devel-20261028085116-b710f89 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
-  # Bootstrap only: CI publishes the first image after merge; Flux must select a real tag before rollout.
+    newTag: devel-20261214233102-093ba8b # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-policy-controller
-    newTag: devel-20261028040532-8937425 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-sandbox-controller
-    newTag: devel-20261028040101-8937425 # {"$imagepolicy": "flux-system:agentplane-sandbox-controller:tag"}
+    newTag: devel-20261214235725-00293ae # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-environments
+    newTag: devel-20261214235719-00293ae # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-llm-ingress
-    newTag: devel-20261028040805-8937425 # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
-  # Bootstrap only: Flux selects the published Go images before the separate workload cutover.
+    newTag: devel-20261214235709-00293ae # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-egress-proxy
-    newTag: devel-20261028035457-8937425 # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-egress-history-migrate
-    newTag: devel-20261021215830-6f00f44 # {"$imagepolicy": "flux-system:agentplane-egress-history-migrate:tag"}
+    newTag: devel-20261214235727-00293ae # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-central-sampler
+    newTag: devel-20261214235735-00293ae # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-app
-    newTag: devel-20261028065808-c64ef75 # {"$imagepolicy": "flux-system:agentplane-app:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-app-migrate
-    newTag: devel-20261027002248-dca3341 # {"$imagepolicy": "flux-system:agentplane-app-migrate:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-runner-gateway
-    newTag: devel-20261028040238-8937425 # {"$imagepolicy": "flux-system:agentplane-runner-gateway:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-runner-gateway-queue-migrate
-    newTag: devel-20261024140421-841392f # {"$imagepolicy": "flux-system:agentplane-runner-gateway-queue-migrate:tag"}
-  - name: git.allegedly.works/ducktape-ci/runner-ducktape
-    newTag: devel-20261028102122-2eba35a # {"$imagepolicy": "flux-system:runner-ducktape:tag"}
+    newTag: devel-20261214235727-00293ae # {"$imagepolicy": "flux-system:agentplane-app:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-sessions
+    newTag: devel-20261214235719-00293ae # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
+  - name: git.allegedly.works/ducktape-ci/environment-tools
+    newTag: devel-20261213064756-d581dd8 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sandbox
-    newTag: devel-20261028101531-2eba35a # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
+    newTag: devel-20261214234859-167b75f # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-sandbox-build
-    newTag: devel-20261028101538-2eba35a # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
+    newTag: devel-20261214235208-167b75f # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar
-    newTag: devel-20261028035647-8937425 # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
-  # Publication bootstrap: unused until the separate MCP edge cutover.
+    newTag: devel-20261214100450-576f307 # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-mcp-edge
-    newTag: devel-20261028040819-8937425 # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-mcp-edge-migrate
-    newTag: devel-20261023114534-d74d20e # {"$imagepolicy": "flux-system:agentplane-mcp-edge-migrate:tag"}
+    newTag: devel-20261214235801-00293ae # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-action-service
-    newTag: devel-20261028040447-8937425 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-action-service-migrate
-    newTag: devel-20261023114557-d74d20e # {"$imagepolicy": "flux-system:agentplane-action-service-migrate:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-history-migrate
-    newTag: devel-20261027062027-acf3833 # {"$imagepolicy": "flux-system:agentplane-history-migrate:tag"}
+    newTag: devel-20261214235729-00293ae # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-notification-service
-    newTag: devel-20261028103031-e658c3a # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-notification-service-migrate
-    newTag: devel-20261028054914-3ae3bda # {"$imagepolicy": "flux-system:agentplane-notification-service-migrate:tag"}
+    newTag: devel-20261214235727-00293ae # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-history-service
-    newTag: devel-20261028040913-8937425 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
-  # The runner VM SandboxTemplate's containerDisk, which `images:` reaches through kustomizeconfig.
-  - name: git.allegedly.works/ducktape-ci/agentplane-runner-vm
-    newTag: devel-20261028102143-2eba35a # {"$imagepolicy": "flux-system:agentplane-runner-vm:tag"}
-  # The runner and `agentplane` command: a disk beside the VM guest, and an image volume in the
-  # runner Pod, both reached through kustomizeconfig.
+    newTag: devel-20261214235722-00293ae # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker
+    newTag: devel-20261213121403-88ca961 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
+    newTag: devel-20261213101007-1c65ecb # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
+  - name: git.allegedly.works/ducktape-ci/agentplane-environment-vm
+    newTag: devel-20261213121357-88ca961 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+  # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: git.allegedly.works/ducktape-ci/agentplane-runner-disk
-    newTag: devel-20261028095711-53942c1 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
+    newTag: devel-20261214235726-00293ae # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
 configurations:
   - kustomizeconfig

@@ -13,12 +13,8 @@ never GitHub-specific and never assuming either side calls it `origin`). That is
 out a directory that merely happens to share this machine's Bazel cache with an unrelated
 project. Once that holds, classification reuses `worktree_gc` unchanged against the
 candidate's own repository: every worktree it holds (its own primary checkout, plus anything
-`git worktree list` finds registered against it — a scratch clone can itself host further
-worktrees) must independently classify `PrunableWorktree` before the whole clone is prunable.
-Removing a clone is `shutil.rmtree` on an independent git object store, not `git worktree
-remove` — unlike a linked worktree of the repo being scanned, it can genuinely lose history if
-something upstream of it was wrong, so a single un-prunable worktree anywhere inside holds
-back the whole clone.
+`git worktree list` finds registered against it) must classify `PrunableWorktree`. Removing a
+clone also destroys its independent Git store, so local refs need their own proof of safety.
 """
 
 from __future__ import annotations
@@ -34,8 +30,10 @@ import pygit2
 
 from devinfra.gc import git_repo, worktree_gc
 from devinfra.gc.git_repo import GitError, Worktree
-from devinfra.gc.pull_request import PrInfo
-from devinfra.gc.worktree_gc import PrunableWorktree, RetainedWorktree
+from devinfra.gc.pull_request import PrStates
+from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
+from devinfra.gc.verdict import Prunable, Retained, Review
+from devinfra.gc.worktree_gc import PrunableWorktree, PrunableWorktreeReason, RetainedWorktree
 
 logger = logging.getLogger(__name__)
 
@@ -53,19 +51,20 @@ class ForeignClone:
 
 
 @dataclass(frozen=True, slots=True)
-class PrunableForeignClone:
+class PrunableForeignClone(Prunable):
+    clone: ForeignClone
+    reason: str
+    refs: dict[Path, dict[str, str]]
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedForeignClone(Retained):
     clone: ForeignClone
     reason: str
 
 
 @dataclass(frozen=True, slots=True)
-class RetainedForeignClone:
-    clone: ForeignClone
-    reason: str
-
-
-@dataclass(frozen=True, slots=True)
-class ReviewForeignClone:
+class ReviewForeignClone(Review):
     clone: ForeignClone
     reason: str
 
@@ -93,7 +92,8 @@ def _find_repo_root(path: Path) -> tuple[Path, pygit2.Repository] | None:
             continue
         try:
             pg = pygit2.Repository(os.fspath(candidate))
-        except pygit2.GitError:
+        except git_repo.INSPECTION_ERRORS as error:
+            logger.warning("Cannot inspect candidate repository %s: %s", candidate, error)
             continue
         return candidate, pg
     return None
@@ -117,25 +117,56 @@ def discover_foreign_clones(candidate_workspaces: set[Path], *, known_paths: set
         candidate_path, pg = found
         if candidate_path in known_paths:
             continue
-        if not git_repo.remote_urls(pg) & repo_remotes:
-            continue
         try:
+            if not git_repo.remote_urls(pg) & repo_remotes:
+                continue
             roots.add(git_repo.main_worktree(candidate_path))
-        except (OSError, subprocess.CalledProcessError) as error:
-            logger.warning("cannot resolve the main worktree of candidate clone %s: %s", candidate_path, error)
+        except git_repo.INSPECTION_ERRORS as error:
+            logger.warning("Cannot inspect candidate clone %s: %s", candidate_path, error)
     return sorted(roots)
 
 
-def classify_foreign_clone(
-    root: Path, *, pr_states: dict[str, PrInfo], active_path: Path | None = None, proc_root: Path = Path("/proc")
-) -> ForeignCloneClassification:
-    """Classify one foreign clone: prunable only when every worktree it holds is.
+def _local_refs(path: Path, *patterns: str) -> dict[str, str]:
+    result = git_repo.git(path, "for-each-ref", "--format=%(refname) %(objectname)", *patterns)
+    # Git can warn and omit a broken ref while still exiting successfully.
+    if result.stderr:
+        raise GitError(f"cannot enumerate local refs in {path}: {result.stderr.strip()}")
+    refs: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        name, _, oid = line.partition(" ")
+        if not name.startswith("refs/") or not oid:
+            raise GitError(f"malformed ref listing in {path}: {line!r}")
+        if not name.startswith("refs/remotes/"):
+            refs[name] = oid
+    return refs
 
-    Reuses `classify_worktree` unchanged against each of the clone's own worktrees — the only
-    new input is which repository root to open, not new classification logic. Ancestry checks
-    run against *that* clone's own `origin/<default-branch>`; if it is stale, the worst case is
-    a false REVIEW/KEEP, never a false PRUNE.
-    """
+
+def _clone_refs(root: Path, linked: list[Path]) -> dict[Path, dict[str, str]]:
+    refs = {root: _local_refs(root)}
+    for path in linked:
+        # A linked checkout can also have refs outside the shared ref store.
+        refs[path] = _local_refs(path, "refs/bisect", "refs/rewritten", "refs/worktree")
+    return refs
+
+
+def classify_foreign_clone(
+    root: Path, *, source: Path, pr_states: PrStates, active_path: Path | None = None, proc_root: Path = Path("/proc")
+) -> ForeignCloneClassification:
+    """Classify one clone, protecting the entire clone if any inspection fails."""
+    try:
+        return _classify_foreign_clone(
+            root, source=source, pr_states=pr_states, active_path=active_path, proc_root=proc_root
+        )
+    except git_repo.INSPECTION_ERRORS as error:
+        detail = f"{type(error).__name__}: {error}"
+        logger.warning("Cannot inspect foreign clone %s: %s", root, detail)
+        return ReviewForeignClone(ForeignClone(root), f"cannot inspect: {detail}")
+
+
+def _classify_foreign_clone(
+    root: Path, *, source: Path, pr_states: PrStates, active_path: Path | None, proc_root: Path
+) -> ForeignCloneClassification:
+    """Require both prunable checkouts and proof that deleting local refs is safe."""
     empty = ForeignClone(root)
     try:
         members = git_repo.list_worktrees(root)
@@ -149,6 +180,7 @@ def classify_foreign_clone(
         return ReviewForeignClone(ForeignClone(root, members), str(error))
 
     clone = ForeignClone(root, members)
+    initial_refs = _local_refs(root)
     live = worktree_gc.processes_by_worktree((member.path for member in members), proc_root=proc_root)
     classifications = [
         worktree_gc.classify_worktree(
@@ -162,44 +194,66 @@ def classify_foreign_clone(
         for member in members
     ]
     blocking = next((item for item in classifications if not isinstance(item, PrunableWorktree)), None)
-    if blocking is None:
-        return PrunableForeignClone(clone, "every worktree it holds is prunable")
-    reason = f"{blocking.worktree.path}: {worktree_gc.describe_reason(blocking)}"
-    if isinstance(blocking, RetainedWorktree):
-        return RetainedForeignClone(clone, reason)
-    return ReviewForeignClone(clone, reason)
+    if blocking is not None:
+        reason = f"{blocking.worktree.path}: {worktree_gc.describe_reason(blocking)}"
+        if isinstance(blocking, RetainedWorktree):
+            return RetainedForeignClone(clone, reason)
+        return ReviewForeignClone(clone, reason)
+
+    existing = [
+        item.worktree
+        for item in classifications
+        if isinstance(item, PrunableWorktree) and item.reason is not PrunableWorktreeReason.DIRECTORY_MISSING
+    ]
+    checked_out = {f"refs/heads/{member.branch}" for member in existing if member.branch is not None}
+    refs = _clone_refs(root, [member.path for member in existing if member.path != root])
+    if refs[root] != initial_refs:
+        return ReviewForeignClone(clone, "local refs changed during classification")
+    if "refs/stash" in refs[root]:
+        return RetainedForeignClone(clone, "clone contains stashed work")
+
+    source_repo = git_repo.open_repo(source)
+    for local_refs in refs.values():
+        for name, value in local_refs.items():
+            if name in checked_out:
+                continue
+            oid = pygit2.Oid(hex=value)
+            shared = source_repo.references.get(name)
+            if shared is not None and shared.resolve().target == oid and oid in source_repo:
+                continue
+            # Trust landing proof for unchecked-out branches only from the source checkout.
+            # The clone may have fetched a default branch from a different remote.
+            if name.startswith("refs/heads/") and oid in source_repo:
+                source_main = f"refs/remotes/{git_repo.main_ref(source_repo)}"
+                if git_repo.content_in_main(source_repo, oid, source_main) or git_repo.patches_landed_in_main(
+                    source, value, source_main
+                ):
+                    continue
+            return ReviewForeignClone(clone, f"clone contains an unshared ref at {name}")
+    return PrunableForeignClone(clone, "clean checkouts and local refs proven safe", refs)
 
 
-@dataclass(frozen=True, slots=True)
-class PrunedForeignClone:
-    root: Path
-
-
-@dataclass(frozen=True, slots=True)
-class FailedForeignClone:
-    root: Path
-    error: str
-
-
-type ForeignCloneRemovalResult = PrunedForeignClone | FailedForeignClone
-
-
-def prune_foreign_clone(clone: ForeignClone) -> ForeignCloneRemovalResult:
+def prune_foreign_clone(candidate: PrunableForeignClone) -> RemovalResult[Path]:
     """Remove every non-root worktree properly (`git worktree remove`), then the root's own
     directory — safe once its worktrees are gone, since nothing else depends on it.
 
-    The caller re-scans and passes only a still-prunable `ForeignClone` here, the same
-    revalidate-then-act contract `worktree_gc.remove_worktree` documents; `git worktree remove`
-    itself refuses a member that turned dirty since, surfacing as `FailedForeignClone`.
+    Recheck the refs before deletion. `git worktree remove` refuses a linked member with
+    tracked or untracked changes, surfacing as `Failed`.
     """
+    clone = candidate.clone
+    try:
+        if _clone_refs(clone.root, [path for path in candidate.refs if path != clone.root]) != candidate.refs:
+            return Skipped(clone.root, "local refs changed since classification")
+    except git_repo.INSPECTION_ERRORS as error:
+        return Skipped(clone.root, f"cannot recheck local refs: {error}")
     for member in clone.members:
         if member.path == clone.root:
             continue
         result = worktree_gc.remove_worktree(clone.root, member.path)
-        if isinstance(result, worktree_gc.FailedWorktree):
-            return FailedForeignClone(clone.root, f"removing {member.path}: {result.error}")
+        if isinstance(result, Failed):
+            return Failed(clone.root, f"removing {member.path}: {result.error}")
     try:
         shutil.rmtree(clone.root)
     except OSError as error:
-        return FailedForeignClone(clone.root, str(error))
-    return PrunedForeignClone(clone.root)
+        return Failed(clone.root, str(error))
+    return Removed(clone.root)

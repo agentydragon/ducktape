@@ -3,19 +3,21 @@
 import asyncio
 import subprocess
 import tempfile
-import time
-from collections.abc import AsyncIterator, Awaitable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 from uuid import uuid4
 
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
+from more_itertools import one
+from python.runfiles import Runfiles
+from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.subjects import ServiceAccountRef
-from util.bazel.runfiles import get_required_path, own_repo_rlocation
-from util.testing.undeclared_outputs import undeclared_outputs_dir
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,66 @@ class KubernetesApiServer:
         )
         return await self.pod_token(account.namespace, pod_name, audiences)
 
+    @asynccontextmanager
+    async def impersonating(self, user: str) -> AsyncIterator[k8s_client.ApiClient]:
+        """A client acting as `user`, authorized as an administrator so that admission alone decides."""
+        async with await new_client_from_config(config_file=str(self.kubeconfig)) as api:
+            api.set_default_header("Impersonate-User", user)
+            api.set_default_header("Impersonate-Group", "system:masters")
+            yield api
+
+    async def install_admission_policy(
+        self, policy: dict[str, Any], binding: dict[str, Any], *, namespaces: Iterable[str]
+    ) -> None:
+        """Create `namespaces`, then the ValidatingAdmissionPolicy and its binding from their manifests."""
+        core = k8s_client.CoreV1Api(self.api)
+        for namespace in namespaces:
+            await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
+        admission = k8s_client.AdmissionregistrationV1Api(self.api)
+        # The client serializes a manifest dict as it would its own model, which is what its stubs name.
+        await admission.create_validating_admission_policy(cast(Any, policy))
+        await admission.create_validating_admission_policy_binding(cast(Any, binding))
+
+    async def install_crds(self, *definitions: dict[str, Any]) -> None:
+        """Create the CRDs from their manifests unless present, then wait until the API server serves every one.
+
+        Established is not yet served: the API server builds a resource's storage on its first request, and lists
+        answer 429 "storage is (re)initializing" until that storage's watch cache fills. client-go retries a 429;
+        kubernetes_asyncio does not, so the wait ends on a successful list.
+        """
+        extensions = k8s_client.ApiextensionsV1Api(self.api)
+        custom = k8s_client.CustomObjectsApi(self.api)
+        for definition in definitions:
+            await _created_or_present(extensions.create_custom_resource_definition(cast(Any, definition)))
+        async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(0.1), reraise=True):
+            with attempt:
+                for definition in definitions:
+                    installed = await extensions.read_custom_resource_definition(definition["metadata"]["name"])
+                    assert any(
+                        c.type == "Established" and c.status == "True" for c in installed.status.conditions or []
+                    )
+                    spec = definition["spec"]
+                    storage_version = one(version["name"] for version in spec["versions"] if version["storage"])
+                    await custom.list_cluster_custom_object(spec["group"], storage_version, spec["names"]["plural"])
+
+
+async def dry_run_admitted(write: Awaitable[object]) -> bool:
+    """Whether the API server admits the dry-run `write`: admission refuses with a 422, any other failure raises."""
+    try:
+        await write
+    except k8s_client.ApiException as error:
+        if error.status != 422:
+            raise
+        return False
+    return True
+
+
+async def wait_until_refused(admitted: Callable[[], Awaitable[bool]]) -> None:
+    """Wait until `admitted` is refused: a new policy loads in the background, with no sign that it has."""
+    async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(0.1), reraise=True):
+        with attempt:
+            assert not await admitted()
+
 
 async def _created_or_present(creation: Awaitable[object]) -> None:
     try:
@@ -84,25 +146,27 @@ def control_plane() -> Iterator[Path]:
     Only control-plane processes are started. No event loop is involved, so a session-scoped fixture can share
     one control plane among tests whose loops differ; each test enters `kubernetes_api` in its own loop.
     """
-    binary = get_required_path(own_repo_rlocation("agentplane/testing/envtest/server_/server"))
-    assets = get_required_path("envtest_kubernetes_linux_amd64/kube-apiserver").parent
-    crds = get_required_path(own_repo_rlocation("agentplane/crds/manifests"))
+    runfiles_root = Runfiles.CreateOrRaise().root()
+    binary = runfiles_root / "ducktape/agentplane/testing/envtest/server_/server"
+    api_server = Path(str(runfiles_root / "envtest_kubernetes_linux_amd64/kube-apiserver"))
+    assets = api_server.parent
     log_path = undeclared_outputs_dir() / f"kubernetes-apiserver-{uuid4().hex}.log"
     with tempfile.TemporaryDirectory(prefix="agentplane-apiserver-") as work, log_path.open("wb") as log:
         kubeconfig = Path(work) / "kubeconfig"
         process = subprocess.Popen(
-            [binary, f"--assets={assets}", f"--crds={crds}", f"--kubeconfig={kubeconfig}"],
-            stdout=log,
-            stderr=subprocess.STDOUT,
+            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT
         )
         try:
-            deadline = time.monotonic() + 60
-            while not kubeconfig.exists():
-                if process.poll() is not None:
-                    raise RuntimeError(f"Kubernetes API server exited with {process.returncode}; see {log_path}")
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"Kubernetes API server was not ready within 60 s; see {log_path}")
-                time.sleep(0.05)
+            for attempt in Retrying(
+                stop=stop_after_delay(60),
+                wait=wait_fixed(0.05),
+                retry=retry_if_exception_type(AssertionError),
+                reraise=True,
+            ):
+                with attempt:
+                    if process.poll() is not None:
+                        raise RuntimeError(f"Kubernetes API server exited with {process.returncode}; see {log_path}")
+                    assert kubeconfig.exists(), f"Kubernetes API server is not ready; see {log_path}"
             yield kubeconfig
         finally:
             if process.poll() is None:

@@ -3,7 +3,7 @@
 Endpoints:
 - GET, HEAD /v2/ - API version check (returns 401 auth challenge if unauthenticated)
 - PUT /v2/{repo}/manifests/{ref} - Push manifest with metadata recording
-- All other /v2/* - Proxied with method-based ACL (GET/HEAD=read, POST/PATCH/PUT=write)
+- All other /v2/* - Require critic development access
 """
 
 from __future__ import annotations
@@ -18,22 +18,22 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
 from starlette.background import BackgroundTask
 
 from props.backend.auth import (
     AgentRole,
     AnonymousIdentity,
-    Auth,
     AuthenticatedIdentity,
     RequestIdentity,
+    has_critic_dev_access,
     is_admin_or_evaluator,
-    is_critic_dev_agent,
 )
-from props.backend.deps import AdminDb
-from props.core.oci_utils import BUILTIN_TAG, UpstreamRegistryConfig, get_upstream_registry_config, is_digest
-from props.db.database import Database
+from props.core.oci_utils import BUILTIN_TAG, get_upstream_registry_config, is_digest
+from props.db.async_database import AsyncDatabase
 from props.db.models import AgentDefinition, AgentType
 from props.db.notifications import GRADER_DEFINITION_CHANGED_CHANNEL, GraderDefinitionChangedNotification
+from props.registry_proxy.auth import RegistryAuth, RegistryDb
 
 logger = logging.getLogger(__name__)
 
@@ -42,18 +42,9 @@ router = APIRouter()
 _OCI_VERSION_HEADER = {"Docker-Distribution-API-Version": "registry/2.0"}
 
 
-def _get_upstream() -> UpstreamRegistryConfig:
-    """Read upstream registry config from env on each call.
-
-    Avoids caching at import time, which breaks tests that set env vars
-    via monkeypatch after module import.
-    """
-    return get_upstream_registry_config()
-
-
 async def _proxy_to_upstream(request: Request) -> Response:
     """Forward request to upstream registry and return response."""
-    upstream = _get_upstream()
+    upstream = get_upstream_registry_config()
     upstream_url = f"{upstream.url}{upstream.rewrite_path(request.url.path)}"
     if request.url.query:
         upstream_url += f"?{request.url.query}"
@@ -122,7 +113,7 @@ async def _extract_image_metadata(manifest_body: bytes, repository: str) -> _Ima
         if not config_digest:
             return _ImageMetadata(base_digest=None, display_name=None)
 
-        upstream = _get_upstream()
+        upstream = get_upstream_registry_config()
         config_url = f"{upstream.url}/v2/{upstream.repo_path(repository)}/blobs/{config_digest}"
         async with httpx.AsyncClient() as client:
             try:
@@ -153,7 +144,7 @@ async def _extract_image_metadata(manifest_body: bytes, repository: str) -> _Ima
 
 
 async def _record_manifest_push(
-    repository: str, digest: str, manifest_body: bytes, agent_run_id: UUID | None, db: Database
+    repository: str, digest: str, manifest_body: bytes, agent_run_id: UUID | None, db: AsyncDatabase
 ) -> None:
     """Record a manifest push to agent_definitions table."""
     try:
@@ -164,23 +155,32 @@ async def _record_manifest_push(
             detail=f"Unknown repository name: {repository}. Must be a valid agent type: {[t.value for t in AgentType]}",
         )
 
-    with db.session() as session:
-        existing = session.get(AgentDefinition, digest)
+    async with db.session() as session:
+        existing = await session.get(AgentDefinition, digest)
         if existing:
             logger.info(f"Agent definition {digest} already exists, skipping")
             return
 
-        metadata = await _extract_image_metadata(manifest_body, repository)
-        definition = AgentDefinition(
-            digest=digest,
-            agent_type=agent_type,
-            created_by_agent_run_id=agent_run_id,
-            base_digest=metadata.base_digest,
-            display_name=metadata.display_name,
+    metadata = await _extract_image_metadata(manifest_body, repository)
+    async with db.session() as session:
+        # Another push can insert this digest while the config blob is fetched.
+        result = await session.execute(
+            insert(AgentDefinition)
+            .values(
+                digest=digest,
+                agent_type=agent_type,
+                created_by_agent_run_id=agent_run_id,
+                base_digest=metadata.base_digest,
+                display_name=metadata.display_name,
+            )
+            .on_conflict_do_nothing(index_elements=[AgentDefinition.digest])
+            .returning(AgentDefinition.digest)
         )
-        session.add(definition)
-        session.commit()
+        inserted_digest = result.scalar_one_or_none()
 
+    if inserted_digest is None:
+        logger.info(f"Agent definition {digest} already exists, skipping")
+    else:
         logger.info(
             f"Recorded agent definition: {repository}@{digest} "
             f"(type={agent_type}, created_by={agent_run_id}, "
@@ -197,7 +197,7 @@ async def _record_manifest_push(
 
 @router.get("/v2/", include_in_schema=False)
 @router.head("/v2/", include_in_schema=False)
-async def v2_check(auth: Auth) -> Response:
+async def v2_check(auth: RegistryAuth) -> Response:
     """OCI API version check with auth challenge.
 
     Per OCI distribution spec, returns 401 with WWW-Authenticate for
@@ -212,7 +212,7 @@ def _deny(identity: RequestIdentity, action: str) -> HTTPException:
     """Return 401 for anonymous callers (triggers auth challenge), 403 for authenticated."""
     if isinstance(identity, AnonymousIdentity):
         return HTTPException(status_code=401, headers={"WWW-Authenticate": 'Basic realm="props"'})
-    return HTTPException(status_code=403, detail=f"{identity} not allowed to {action}")
+    return HTTPException(status_code=403, detail=f"Not allowed to {action}")
 
 
 def _is_grader_builtin_push(repo: str, ref: str) -> bool:
@@ -229,17 +229,17 @@ def _is_grader_builtin_push(repo: str, ref: str) -> bool:
 
 
 @router.put("/v2/{repo}/manifests/{ref}", include_in_schema=False)
-async def put_manifest(request: Request, repo: str, ref: str, admin_db: AdminDb, auth: Auth) -> Response:
+async def put_manifest(request: Request, repo: str, ref: str, admin_db: RegistryDb, auth: RegistryAuth) -> Response:
     """Push a manifest — records agent definition on success."""
-    agent_run_id = (
-        auth.role.agent_run_id if isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, AgentRole) else None
-    )
-    if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
+    if not has_critic_dev_access(auth):
         raise _deny(auth, "push to registry")
 
     if not is_digest(ref) and not is_admin_or_evaluator(auth):
         raise _deny(auth, "push by tag")
 
+    agent_run_id = (
+        auth.role.agent_run_id if isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, AgentRole) else None
+    )
     body = await request.body()
     response = await _proxy_to_upstream(request)
 
@@ -251,23 +251,19 @@ async def put_manifest(request: Request, repo: str, ref: str, admin_db: AdminDb,
         # can (re)start graders that failed due to missing image at startup.
         if _is_grader_builtin_push(repo, ref):
             notification = GraderDefinitionChangedNotification(digest=manifest_digest, tag=ref)
-            with admin_db.session() as session:
-                session.execute(
+            async with admin_db.session() as session:
+                await session.execute(
                     text("SELECT pg_notify(:channel, :payload)"),
                     {"channel": GRADER_DEFINITION_CHANGED_CHANNEL, "payload": notification.model_dump_json()},
                 )
-                session.commit()
             logger.info(f"Notified grader definition changed: {repo}:{ref} -> {manifest_digest}")
 
     return response
 
 
 @router.api_route("/v2/{path:path}", methods=["GET", "HEAD", "POST", "PATCH", "PUT"], include_in_schema=False)
-async def registry_proxy(request: Request, path: str, auth: Auth, admin_db: AdminDb) -> Response:
-    """Proxy OCI registry requests with method-based ACL (read for GET/HEAD, write for mutations)."""
-    if request.method in ("GET", "HEAD"):
-        if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-            raise _deny(auth, "read from registry")
-    elif not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
-        raise _deny(auth, "push to registry")
+async def registry_proxy(request: Request, path: str, auth: RegistryAuth) -> Response:
+    if not has_critic_dev_access(auth):
+        action = "read from registry" if request.method in ("GET", "HEAD") else "push to registry"
+        raise _deny(auth, action)
     return await _proxy_to_upstream(request)

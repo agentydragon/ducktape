@@ -6,19 +6,18 @@ py_library(
     srcs = ["main.py"],
     visibility = ["//:__subpackages__"],
     deps = [
-        ":dirs",
         ":event_classifier",
+        ":fmt",
+        ":gmail_client",
         ":inbox",
         ":models",
         ":plan",
         ":plan_display",
-        "//gmail_api:labels",
-        "//gmail_archiver/cli:common",
         "//gmail_archiver/cli:filters",
         "//gmail_archiver/cli:labels",
+        "//gmail_archiver/cli:options",
         "//gmail_archiver/planners:aliexpress",
-        "//gmail_archiver/planners:anthem_eob",
-        "//gmail_archiver/planners:anthem_reimbursement",
+        "//gmail_archiver/planners:anthem",
         "//gmail_archiver/planners:anthropic",
         "//gmail_archiver/planners:dbsa",
         "//gmail_archiver/planners:doordash",
@@ -26,7 +25,6 @@ py_library(
         "//gmail_archiver/planners:spruce",
         "//gmail_archiver/planners:square",
         "//gmail_archiver/planners:usps",
-        "//util:fmt",
         "@pypi//google_api_python_client",
         "@pypi//rich",
         "@pypi//typer",
@@ -57,10 +55,8 @@ py_wheel(
     distribution = "gmail_archiver",
     entry_points = {"console_scripts": ["gmail-archiver = gmail_archiver.main:app"]},
     python_requires = ">=3.14",
-    # SYNC: propagatedBuildInputs in nix/packages/default.nix (gmail-archiver).
     requires = [
         "beautifulsoup4",
-        "ducktape-util",
         "google-api-python-client",
         "google-auth",
         "openai",
@@ -112,6 +108,7 @@ py_library(
         ":gmail_api_models",
         ":inbox",
         ":plan",
+        "//gmail_api:filters",
     ],
 )
 
@@ -123,6 +120,7 @@ py_library(
         ":filter_planner",
         ":gmail_api_models",
         ":gmail_yaml_filters_models",
+        "//gmail_api:filters",
         "//gmail_api:labels",
     ],
 )
@@ -131,7 +129,12 @@ py_library(
     name = "gmail_api_models",
     srcs = ["gmail_api_models.py"],
     visibility = ["//:__subpackages__"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        "//gmail_api:filters",
+        "//gmail_api:messages",
+        "//gmail_api:model",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(
@@ -193,7 +196,6 @@ py_library(
         ":inbox",
         ":models",
         "@pypi//pydantic",
-        "@pypi//rich",
     ],
 )
 
@@ -215,7 +217,6 @@ py_test(
     srcs = ["test_filter_sync.py"],
     deps = [
         ":filter_sync",
-        ":gmail_api_models",
         ":gmail_yaml_filters_models",
         "//:conftest",
         "//gmail_api:labels",
@@ -232,6 +233,7 @@ py_test(
         ":models",
         "//:conftest",
         "@pypi//google_api_python_client",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -245,6 +247,7 @@ py_test(
         ":inbox",
         ":models",
         "//:conftest",
+        "//gmail_api:messages",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//rich",
@@ -260,5 +263,43 @@ py_test(
         "//openai_utils:json_schema",
         "//openai_utils:pydantic_strict_mode",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "fmt",
+    srcs = ["fmt.py"],
+    visibility = ["//gmail_archiver:__subpackages__"],
+)
+
+py_test(
+    name = "test_plan_display",
+    srcs = ["test_plan_display.py"],
+    deps = [
+        ":plan",
+        ":plan_display",
+        "//:conftest",
+        "//gmail_archiver/planners:aliexpress",
+        "//gmail_archiver/planners:doordash",
+        "//gmail_archiver/planners:square",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_main",
+    srcs = ["test_main.py"],
+    deps = [
+        ":gmail_api_models",
+        ":gmail_client",
+        ":main",
+        ":models",
+        "//:conftest",
+        "//gmail_api:labels",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//typer",
     ],
 )

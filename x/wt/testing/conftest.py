@@ -13,9 +13,9 @@ from unittest.mock import Mock
 
 import pygit2
 import pytest
+from python.runfiles import Runfiles
 from typer.testing import CliRunner
 
-from util.bazel.runfiles import get_required_path
 from x.wt.server import github_client
 from x.wt.server.git_manager import GitManager
 from x.wt.server.worktree_service import WorktreeService
@@ -32,7 +32,6 @@ from x.wt.shared.protocol import (
     StatusResultOk,
 )
 from x.wt.testing.config_factory import ConfigFactory, gitstatusd_binary
-from x.wt.testing.mock_factory import ServiceBuilder
 from x.wt.testing.repo_factory import GitRepoFactory
 from x.wt.testing.utils import run_cli_command, wait_until
 
@@ -54,11 +53,7 @@ def wt_test_mode():
 
 @pytest.fixture
 def write_pr_fixtures():
-    """Write typed PR fixtures to $WT_DIR/pr_fixtures.json.
-
-    Example:
-        write_pr_fixtures(config, {"feature-x": PRFixtureEntry(number=123, ...)})
-    """
+    """Write typed PR fixtures to $WT_DIR/pr_fixtures.json."""
 
     return write_pr_fixtures_file
 
@@ -73,12 +68,6 @@ def disable_gh_cli_token(monkeypatch):
 
 
 @pytest.fixture
-def service_builder():
-    """Lowercase alias for ServiceBuilder to match legacy tests."""
-    return ServiceBuilder
-
-
-@pytest.fixture
 def repo_factory(tmp_path: Path):
     """Factory for creating git repositories with different configurations."""
     return GitRepoFactory(tmp_path)
@@ -86,18 +75,7 @@ def repo_factory(tmp_path: Path):
 
 @pytest.fixture
 def pygit2_repo(real_temp_repo) -> pygit2.Repository:
-    """Provide a pygit2.Repository instance for the test's real_temp_repo.
-
-    Use this fixture when you need to perform multiple pygit2 operations
-    on the same repository, avoiding repeated Repository instantiation.
-
-    Example:
-        def test_something(pygit2_repo, real_temp_repo):
-            # Use pygit2_repo for git operations
-            branch = pygit2_repo.head.shorthand
-            # Use real_temp_repo for path operations
-            (real_temp_repo / "file.txt").write_text("content")
-    """
+    """Return the pygit2.Repository for this test's real_temp_repo."""
     return pygit2.Repository(real_temp_repo)
 
 
@@ -125,16 +103,9 @@ def daemon_config_factory(tmp_path: Path):
     return _factory_for_repo
 
 
-# Service builder and env var fixtures removed - configure directly in tests with factories
-
-
 @pytest.fixture
 def cli_test_env(repo_factory, config_factory):
-    """Create test environment for CLI integration tests.
-
-    Returns the WT_DIR path that can be used with patch.dict for environment setup.
-    CLI tests use this to set up proper configuration without external dependencies.
-    """
+    """Return the configured .wt path for CLI integration tests."""
     # Create repo and config using factories
     repo_path = repo_factory.create_repo()
     factory = config_factory(repo_path)
@@ -146,10 +117,7 @@ def cli_test_env(repo_factory, config_factory):
 
 @pytest.fixture
 def wt_env(cli_test_env, monkeypatch):
-    """Set WT_DIR to the per-test cli_test_env path and return it.
-
-    Use in CLI tests to avoid repeating monkeypatch code.
-    """
+    """Set WT_DIR to cli_test_env and return that path."""
     monkeypatch.setenv("WT_DIR", str(cli_test_env))
     return cli_test_env
 
@@ -223,20 +191,6 @@ def sample_status_result(sample_commit_info):
         dirty_files_lower_bound=0,
         untracked_files_lower_bound=0,
     )
-
-
-def assert_worktree_exists(worktree_path: Path, expected_branch: str | None = None):
-    assert worktree_path.exists(), f"Worktree {worktree_path} does not exist"
-    assert worktree_path.is_dir(), f"Worktree {worktree_path} is not a directory"
-
-    if expected_branch:
-        repo = pygit2.Repository(worktree_path)
-        head_ref = repo.head.shorthand
-        assert head_ref == expected_branch, f"Expected branch {expected_branch}, got {head_ref}"
-
-
-def assert_worktree_not_exists(worktree_path: Path):
-    assert not worktree_path.exists(), f"Worktree {worktree_path} should not exist"
 
 
 # Integration test fixtures for daemon-based tests
@@ -470,7 +424,9 @@ def shell_command(request, tmp_path_factory):
     if request.param == "bash":
         return ["/bin/bash", "--noprofile", "--norc"]
     root = tmp_path_factory.mktemp("zsh")
-    subprocess.run(["tar", "-xf", get_required_path(os.environ["ZSH_CLOSURE"]), "-C", root], check=True)
+    subprocess.run(
+        ["tar", "-xf", (Runfiles.CreateOrRaise().root() / os.environ["ZSH_CLOSURE"]), "-C", root], check=True
+    )
     libdir = root / "usr/lib/x86_64-linux-gnu"
     return [str(libdir / "ld-linux-x86-64.so.2"), "--library-path", str(libdir), str(root / "usr/bin/zsh"), "-f"]
 

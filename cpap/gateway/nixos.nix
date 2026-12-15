@@ -1,12 +1,14 @@
 # CPAP ez Share WiFi gateway — a minimal KubeVirt VM pinned to the OptiPlex
 # that owns the physical USB WiFi adapter.
 {
+  config,
   cpap-gateway-health,
   lib,
   pkgs,
   ...
 }:
 let
+  cardProxyPort = 18080;
   secretDevice = "/dev/disk/by-id/virtio-cpapsecret";
   secretMount = "/run/cpap-secret";
   ssid = "Rai CPAP ez Share";
@@ -33,10 +35,31 @@ in
   # KubeVirt's guest-console-log sidecar captures the serial port; without these only the
   # firmware's output reaches Loki.
   boot.kernelParams = [ "console=ttyS0,115200" ];
-  services.journald.console = "/dev/ttyS0";
+  services.journald.settings.Journal = {
+    ForwardToConsole = true;
+    TTYPath = "/dev/ttyS0";
+  };
+
+  # Expose only root filesystem capacity/usage, without default collectors,
+  # other mountpoints, or exporter self-metrics.
+  # The ServiceMonitor and Cilium policy restrict scrapes to monitoring/alloy-node.
+  services.prometheus.exporters.node = {
+    enable = true;
+    enabledCollectors = [ "filesystem" ];
+    extraFlags = [
+      "--collector.disable-defaults"
+      "--collector.filesystem.mount-points-include=^/$"
+      "--web.disable-exporter-metrics"
+    ];
+  };
+  # The VMI guest reports its KubeVirt virtio pod interface as enp1s0. Restrict the
+  # exporter to that ingress interface; the passed-through card WiFi stays closed.
+  networking.firewall.interfaces.enp1s0.allowedTCPPorts = [
+    config.services.prometheus.exporters.node.port
+  ];
 
   networking.networkmanager.enable = true;
-  networking.firewall.allowedTCPPorts = [ 18080 ];
+  networking.firewall.allowedTCPPorts = [ cardProxyPort ];
   environment.systemPackages = with pkgs; [
     iproute2
     networkmanager
@@ -67,7 +90,7 @@ in
     description = "Expose the CPAP card HTTP API to the cluster";
     serviceConfig = {
       ExecStartPre = hasCardRoute;
-      ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:18080,bind=0.0.0.0,reuseaddr,fork,keepalive TCP:192.168.4.1:80,keepalive";
+      ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString cardProxyPort},bind=0.0.0.0,reuseaddr,fork,keepalive TCP:192.168.4.1:80,keepalive";
       Restart = "always";
       RestartSec = 5;
       User = "nobody";
@@ -96,10 +119,13 @@ in
     path = [ pkgs.kmod ];
     serviceConfig = {
       Type = "oneshot";
+      TimeoutStartSec = 120;
       ExecStart = lib.escapeShellArgs [
         (lib.getExe cpap-gateway-health)
         "--card-ssid=${ssid}"
         "--psk-file=${secretMount}/wifi_password"
+        "--admin-password-file=${secretMount}/admin_password"
+        "--card-mac=F4:55:95:11:35:A2"
         "--connection=cpap-ezshare"
         "--proxy-unit=cpap-card-proxy.service"
         "--driver=mt7921u"

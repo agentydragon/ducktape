@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use selector_match::Mode;
+use selector_match::{Index, Mode};
 
 fn facts(source: &str) -> chunk_facts::ChunkFacts {
     chunk_facts::extract_facts_items(&js_ast::parse_js_module_ast("<t>", source).unwrap().body)
@@ -26,11 +26,13 @@ fn roots(source: &str) -> Vec<chunk_facts::ChunkFacts> {
         .collect()
 }
 
+fn indices(facts: &[chunk_facts::ChunkFacts]) -> Vec<Index> {
+    facts.iter().map(Index::build).collect()
+}
+
 /// The free identifiers of a template given as per-statement facts.
 fn free_of(needle: &[chunk_facts::ChunkFacts]) -> BTreeSet<String> {
-    let indices: Vec<selector_match::Index> =
-        needle.iter().map(selector_match::Index::build).collect();
-    source_match::free_identifiers(&indices)
+    source_match::free_identifiers(&indices(needle))
 }
 
 fn free(source: &str) -> BTreeSet<String> {
@@ -46,6 +48,26 @@ struct Case {
     subject: &'static str,
     alpha: bool,
     expected: bool,
+}
+
+impl Case {
+    fn exact(selector: &'static str, subject: &'static str, expected: bool) -> Self {
+        Self {
+            selector,
+            subject,
+            alpha: false,
+            expected,
+        }
+    }
+
+    fn alpha(selector: &'static str, subject: &'static str, expected: bool) -> Self {
+        Self {
+            selector,
+            subject,
+            alpha: true,
+            expected,
+        }
+    }
 }
 
 fn assert_cases(cases: impl IntoIterator<Item = Case>) {
@@ -74,273 +96,182 @@ fn assert_cases(cases: impl IntoIterator<Item = Case>) {
 fn fact_matcher_verdicts_on_faithful_subset() {
     js_ast::with_swc_globals(|| {
         let cases = [
-            // --- exact-identifier mode ---
-            Case {
-                selector: "const a = foo.bar(\"x\");",
-                subject: "const a = foo.bar(\"x\");",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "const a = foo.bar(\"x\");",
+                "const a = foo.bar(\"x\");",
+                true,
+            ),
             // expression-position single-node hole matches any one subtree
-            Case {
-                selector: "const a = foo.bar(EXPR);",
-                subject: "const a = foo.bar(\"x\");",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const a = foo.bar(\"x\");",
-                subject: "const a = foo.bar(\"y\");",
-                alpha: false,
-                expected: false,
-            },
-            Case {
-                selector: "const a = foo.baz(\"x\");",
-                subject: "const a = foo.bar(\"x\");",
-                alpha: false,
-                expected: false,
-            },
-            Case {
-                selector: "const a = b + c;",
-                subject: "const a = b + c;",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const a = b + c;",
-                subject: "const a = b - c;",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "const a = foo.bar(EXPR);",
+                "const a = foo.bar(\"x\");",
+                true,
+            ),
+            Case::exact(
+                "const a = foo.bar(\"x\");",
+                "const a = foo.bar(\"y\");",
+                false,
+            ),
+            Case::exact(
+                "const a = foo.baz(\"x\");",
+                "const a = foo.bar(\"x\");",
+                false,
+            ),
+            Case::exact("const a = b + c;", "const a = b + c;", true),
+            Case::exact("const a = b + c;", "const a = b - c;", false),
             // exact mode: a different binding name does not match
-            Case {
-                selector: "const a = foo(EXPR);",
-                subject: "const z = foo(1);",
-                alpha: false,
-                expected: false,
-            },
-            // --- alpha-identifier mode (value/binding idents renamable) ---
-            Case {
-                selector: "function f(a) { return a; }",
-                subject: "function g(x) { return x; }",
-                alpha: true,
-                expected: true,
-            },
+            Case::exact("const a = foo(EXPR);", "const z = foo(1);", false),
+            Case::alpha(
+                "function f(a) { return a; }",
+                "function g(x) { return x; }",
+                true,
+            ),
             // the returned identifier must be the same binding as the param
-            Case {
-                selector: "function f(a) { return a; }",
-                subject: "function g(x) { return y; }",
-                alpha: true,
-                expected: false,
-            },
-            Case {
-                selector: "const a = b;",
-                subject: "const x = y;",
-                alpha: true,
-                expected: true,
-            },
+            Case::alpha(
+                "function f(a) { return a; }",
+                "function g(x) { return y; }",
+                false,
+            ),
+            Case::alpha("const a = b;", "const x = y;", true),
             // injectivity: distinct needle idents cannot both bind to `x`
-            Case {
-                selector: "const a = b;",
-                subject: "const x = x;",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha("const a = b;", "const x = x;", false),
             // prop names are not identifiers — exact even in alpha mode
-            Case {
-                selector: "const a = o.bar;",
-                subject: "const z = q.bar;",
-                alpha: true,
-                expected: true,
-            },
-            Case {
-                selector: "const a = o.bar;",
-                subject: "const z = q.baz;",
-                alpha: true,
-                expected: false,
-            },
-            // --- run holes: ordered subsequence with gaps ---
+            Case::alpha("const a = o.bar;", "const z = q.bar;", true),
+            Case::alpha("const a = o.bar;", "const z = q.baz;", false),
             // ARGS absorbs the whole argument run (including an empty one).
-            Case {
-                selector: "const a = foo.bar(ARGS);",
-                subject: "const a = foo.bar(1, 2);",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const a = foo.bar(ARGS);",
-                subject: "const a = foo.bar();",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact("const a = foo.bar(ARGS);", "const a = foo.bar(1, 2);", true),
+            Case::exact("const a = foo.bar(ARGS);", "const a = foo.bar();", true),
             // anchored-left fixed segment before the hole: first arg must match.
-            Case {
-                selector: "const a = foo(x, ARGS);",
-                subject: "const a = foo(x, 1, 2);",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const a = foo(x, ARGS);",
-                subject: "const a = foo(y, 1);",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact("const a = foo(x, ARGS);", "const a = foo(x, 1, 2);", true),
+            Case::exact("const a = foo(x, ARGS);", "const a = foo(y, 1);", false),
             // anchored-right fixed segment after the hole: last arg must match.
-            Case {
-                selector: "const a = foo(ARGS, z);",
-                subject: "const a = foo(1, 2, z);",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact("const a = foo(ARGS, z);", "const a = foo(1, 2, z);", true),
             // STMT_LIST absorbs leading statements; the trailing segment is anchored.
-            Case {
-                selector: "function f() { STMT_LIST; return 1; }",
-                subject: "function f() { a(); b(); return 1; }",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "function f() { STMT_LIST; return 1; }",
-                subject: "function f() { return 2; }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { STMT_LIST; return 1; }",
+                "function f() { a(); b(); return 1; }",
+                true,
+            ),
+            Case::exact(
+                "function f() { STMT_LIST; return 1; }",
+                "function f() { return 2; }",
+                false,
+            ),
             // ANYTHING absorbs the surrounding properties; a two-hole list
             // with an interior fixed segment (the `{…, k, …}` shape).
-            Case {
-                selector: "const o = { a: 1, ANYTHING };",
-                subject: "const o = { a: 1, b: 2 };",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const o = { ANYTHING, k: 1, ANYTHING };",
-                subject: "const o = { x: 0, k: 1, y: 2 };",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "const o = { a: 1, ANYTHING };",
+                "const o = { a: 1, b: 2 };",
+                true,
+            ),
+            Case::exact(
+                "const o = { ANYTHING, k: 1, ANYTHING };",
+                "const o = { x: 0, k: 1, y: 2 };",
+                true,
+            ),
             // run hole under alpha mode: the binding still flows through the
             // fixed segment (`a`↔`x`) while STMT_LIST absorbs the rest.
-            Case {
-                selector: "function f(a) { STMT_LIST; return a; }",
-                subject: "function g(x) { y(); return x; }",
-                alpha: true,
-                expected: true,
-            },
-            // --- parse-position-polymorphic single-node holes ---
+            Case::alpha(
+                "function f(a) { STMT_LIST; return a; }",
+                "function g(x) { y(); return x; }",
+                true,
+            ),
             // ANYTHING in parameter (pattern) position matches any param and
             // never binds: two ANYTHING params are independent (they would
             // collide if treated as one alpha binding).
-            Case {
-                selector: "function f(ANYTHING, ANYTHING) { return 1; }",
-                subject: "function f(a, b) { return 1; }",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "function f(ANYTHING, ANYTHING) { return ANYTHING; }",
-                subject: "function g(a, b) { return c; }",
-                alpha: true,
-                expected: true,
-            },
+            Case::exact(
+                "function f(ANYTHING, ANYTHING) { return 1; }",
+                "function f(a, b) { return 1; }",
+                true,
+            ),
+            Case::alpha(
+                "function f(ANYTHING, ANYTHING) { return ANYTHING; }",
+                "function g(a, b) { return c; }",
+                true,
+            ),
             // STMT in statement position matches exactly one statement (not a run).
-            Case {
-                selector: "function f() { STMT; return 1; }",
-                subject: "function f() { a(); return 1; }",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "function f() { STMT; return 1; }",
-                subject: "function f() { a(); b(); return 1; }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { STMT; return 1; }",
+                "function f() { a(); return 1; }",
+                true,
+            ),
+            Case::exact(
+                "function f() { STMT; return 1; }",
+                "function f() { a(); b(); return 1; }",
+                false,
+            ),
             // ANYTHING in statement position matches any statement kind, not only
             // an expression statement (here, an `if`).
-            Case {
-                selector: "function f() { ANYTHING; return 1; }",
-                subject: "function f() { if (x) y(); return 1; }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function f() { ANYTHING; return 1; }",
+                "function f() { if (x) y(); return 1; }",
+                true,
+            ),
             // async / generator are part of a function's identity: an async-fn
             // needle must not match a non-async fn (and vice versa).
-            Case {
-                selector: "async function f(a) { STMT_LIST; return a; }",
-                subject: "async function g(x) { y(); return x; }",
-                alpha: true,
-                expected: true,
-            },
-            Case {
-                selector: "async function f(a) { STMT_LIST; return a; }",
-                subject: "function g(x) { y(); return x; }",
-                alpha: true,
-                expected: false,
-            },
-            Case {
-                selector: "function f(a) { STMT_LIST; return a; }",
-                subject: "async function g(x) { y(); return x; }",
-                alpha: true,
-                expected: false,
-            },
-            Case {
-                selector: "function* f() { STMT_LIST; }",
-                subject: "function* g() { y(); }",
-                alpha: true,
-                expected: true,
-            },
-            Case {
-                selector: "function* f() { STMT_LIST; }",
-                subject: "function g() { y(); }",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "async function f(a) { STMT_LIST; return a; }",
+                "async function g(x) { y(); return x; }",
+                true,
+            ),
+            Case::alpha(
+                "async function f(a) { STMT_LIST; return a; }",
+                "function g(x) { y(); return x; }",
+                false,
+            ),
+            Case::alpha(
+                "function f(a) { STMT_LIST; return a; }",
+                "async function g(x) { y(); return x; }",
+                false,
+            ),
+            Case::alpha(
+                "function* f() { STMT_LIST; }",
+                "function* g() { y(); }",
+                true,
+            ),
+            Case::alpha(
+                "function* f() { STMT_LIST; }",
+                "function g() { y(); }",
+                false,
+            ),
             // A class's superclass (`extends`) is part of its identity: present in
             // both (alpha-matched), or absent in both. A no-`extends` needle must
             // NOT match an `extends`-bearing class, and vice versa; otherwise
             // `extends X { ANYTHING; }` class lists over-match.
-            Case {
-                selector: "class A extends B { ANYTHING; }",
-                subject: "class C extends D { m() {} }",
-                alpha: true,
-                expected: true,
-            },
-            Case {
-                selector: "class A extends B { ANYTHING; }",
-                subject: "class C { m() {} }",
-                alpha: true,
-                expected: false,
-            },
-            Case {
-                selector: "class A { ANYTHING; }",
-                subject: "class C extends D { m() {} }",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "class A extends B { ANYTHING; }",
+                "class C extends D { m() {} }",
+                true,
+            ),
+            Case::alpha(
+                "class A extends B { ANYTHING; }",
+                "class C { m() {} }",
+                false,
+            ),
+            Case::alpha(
+                "class A { ANYTHING; }",
+                "class C extends D { m() {} }",
+                false,
+            ),
             // STR_LITERAL_MATCHING_RE matches a string literal whose value matches
             // the pattern — by regex, not by structure.
-            Case {
-                selector: "const a = STR_LITERAL_MATCHING_RE(\"^x\");",
-                subject: "const a = \"xyz\";",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "const a = STR_LITERAL_MATCHING_RE(\"^x\");",
-                subject: "const a = \"abc\";",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "const a = STR_LITERAL_MATCHING_RE(\"^x\");",
+                "const a = \"xyz\";",
+                true,
+            ),
+            Case::exact(
+                "const a = STR_LITERAL_MATCHING_RE(\"^x\");",
+                "const a = \"abc\";",
+                false,
+            ),
             // the predicate only matches a string literal — a non-string subject
             // (here a number) never matches.
-            Case {
-                selector: "const a = STR_LITERAL_MATCHING_RE(\"foo\");",
-                subject: "const a = 5;",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "const a = STR_LITERAL_MATCHING_RE(\"foo\");",
+                "const a = 5;",
+                false,
+            ),
         ];
         assert_cases(cases);
     });
@@ -354,9 +285,9 @@ fn multi_statement_sequence_aligns_around_a_stmt_list_hole() {
         let needle = roots("const a = first();\nSTMT_LIST;\nconst b = second();");
         let subject = roots("const a = first();\nx();\ny();\nconst b = second();");
         let alignments = sites(
-            selector_match::match_top_level_sequence(
-                &needle,
-                &subject,
+            selector_match::match_top_level_sequence_indexed(
+                &indices(&needle),
+                &indices(&subject),
                 Mode::Exact,
                 &free_of(&needle),
             )
@@ -375,9 +306,9 @@ fn multi_statement_sequence_enumerates_all_alignments() {
         let needle = roots("STMT_LIST;\nfoo();");
         let subject = roots("foo();\nbar();\nfoo();");
         let alignments = sites(
-            selector_match::match_top_level_sequence(
-                &needle,
-                &subject,
+            selector_match::match_top_level_sequence_indexed(
+                &indices(&needle),
+                &indices(&subject),
                 Mode::Exact,
                 &free_of(&needle),
             )
@@ -396,9 +327,9 @@ fn var_declarator_alignment_prebinding_forces_target_identity() {
         let needle = facts("const c = \"abc\", DECLARATORS_AFTER = null;");
         let subject = facts("const x = \"abc\", y = \"abc\";");
         let free = free_of(std::slice::from_ref(&needle));
-        let to_first = selector_match::var_declarator_alignment(
-            &needle,
-            &subject,
+        let to_first = selector_match::var_declarator_alignment_indexed(
+            &Index::build(&needle),
+            &Index::build(&subject),
             Mode::AlphaAll,
             &[("c", "x")],
             &free,
@@ -406,9 +337,9 @@ fn var_declarator_alignment_prebinding_forces_target_identity() {
         .expect("supported")
         .expect("matches x");
         assert_eq!(to_first.site, vec![Some(0), None]);
-        let to_second = selector_match::var_declarator_alignment(
-            &needle,
-            &subject,
+        let to_second = selector_match::var_declarator_alignment_indexed(
+            &Index::build(&needle),
+            &Index::build(&subject),
             Mode::AlphaAll,
             &[("c", "y")],
             &free,
@@ -428,9 +359,9 @@ fn var_declarator_alignment_rejects_kind_mismatch() {
         let needle = facts("let DECLARATORS_BEFORE = null, c = \"abc\";");
         let subject = facts("const q = \"abc\";");
         assert_eq!(
-            selector_match::var_declarator_alignment(
-                &needle,
-                &subject,
+            selector_match::var_declarator_alignment_indexed(
+                &Index::build(&needle),
+                &Index::build(&subject),
                 Mode::AlphaAll,
                 &[],
                 &free_of(std::slice::from_ref(&needle)),
@@ -451,9 +382,9 @@ fn alpha_scopes_per_function_so_reused_param_names_stay_independent() {
         let needle = roots("function a(p){ g = p; }\nfunction b(p){ h = p; }");
         let subject = roots("function x(e){ M = e; }\nfunction y(t){ N = t; }");
         let alignments = sites(
-            selector_match::match_top_level_sequence(
-                &needle,
-                &subject,
+            selector_match::match_top_level_sequence_indexed(
+                &indices(&needle),
+                &indices(&subject),
                 Mode::AlphaAll,
                 &free_of(&needle),
             )
@@ -473,9 +404,9 @@ fn pairs(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 /// Every alignment of a multi-statement alpha needle, with its free bindings.
 fn alpha_sequence(needle: &str, subject: &str) -> Vec<selector_match::Matched<Vec<Option<usize>>>> {
     let needle = roots(needle);
-    selector_match::match_top_level_sequence(
-        &needle,
-        &roots(subject),
+    selector_match::match_top_level_sequence_indexed(
+        &indices(&needle),
+        &indices(&roots(subject)),
         Mode::AlphaAll,
         &free_of(&needle),
     )
@@ -543,9 +474,9 @@ fn a_free_name_may_bind_the_chunk_name_of_a_renamed_declaration() {
         // `readable` both bind chunk `q`, and the statement still matches.
         let needle = "const DECLARATORS_BEFORE = null, wrap = () => use(q), readable = () => 1;";
         let subject = facts("const z = 0, w = () => use(q), q = () => 1;");
-        let alignment = selector_match::var_declarator_alignment(
-            &facts(needle),
-            &subject,
+        let alignment = selector_match::var_declarator_alignment_indexed(
+            &Index::build(&facts(needle)),
+            &Index::build(&subject),
             Mode::AlphaAll,
             &[],
             &free(needle),
@@ -711,51 +642,45 @@ fn arrow_returning_object_literal_matches_on_its_object_anchors() {
     js_ast::with_swc_globals(|| {
         let cases = [
             // exact: the returned object's stable key + literal anchor it.
-            Case {
-                selector: "const makeWidget = (props) => ({ kind: \"widget\" });",
-                subject: "const makeWidget = (props) => ({ kind: \"widget\" });",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "const makeWidget = (props) => ({ kind: \"widget\" });",
+                "const makeWidget = (props) => ({ kind: \"widget\" });",
+                true,
+            ),
             // alpha: the function and param names are renamable; the object's
             // `kind: "widget"` anchor and the param→body identifier flow hold.
-            Case {
-                selector: "const X = (props) => ({ kind: \"widget\", render: () => props.label });",
-                subject: "const Y = (a) => ({ kind: \"widget\", render: () => a.label });",
-                alpha: true,
-                expected: true,
-            },
+            Case::alpha(
+                "const X = (props) => ({ kind: \"widget\", render: () => props.label });",
+                "const Y = (a) => ({ kind: \"widget\", render: () => a.label });",
+                true,
+            ),
             // a distinct stable key in the returned object is a real mismatch.
-            Case {
-                selector: "const X = (props) => ({ kind: \"widget\" });",
-                subject: "const Y = (a) => ({ shape: \"widget\" });",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "const X = (props) => ({ kind: \"widget\" });",
+                "const Y = (a) => ({ shape: \"widget\" });",
+                false,
+            ),
             // the param identifier must be the same binding the object body reads.
-            Case {
-                selector: "const X = (props) => ({ value: props });",
-                subject: "const Y = (a) => ({ value: other });",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "const X = (props) => ({ value: props });",
+                "const Y = (a) => ({ value: other });",
+                false,
+            ),
             // an object-returning arrow must NOT match a block-bodied arrow that
             // returns the same object — `=> ({…})` and `=> { return {…} }` are
             // distinct shapes (the gap was reading the body `{` as a block).
-            Case {
-                selector: "const X = (props) => ({ kind: \"widget\" });",
-                subject: "const Y = (a) => { return { kind: \"widget\" }; };",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "const X = (props) => ({ kind: \"widget\" });",
+                "const Y = (a) => { return { kind: \"widget\" }; };",
+                false,
+            ),
             // The object run hole inside the returned object absorbs the noisy generated
             // members, leaving the one stable key pinned.
-            Case {
-                selector: "const X = (props) => ({ kind: \"widget\", ANYTHING });",
-                subject: "const Y = (a) => ({ kind: \"widget\", render: () => a.label, dispose() {} });",
-                alpha: true,
-                expected: true,
-            },
+            Case::alpha(
+                "const X = (props) => ({ kind: \"widget\", ANYTHING });",
+                "const Y = (a) => ({ kind: \"widget\", render: () => a.label, dispose() {} });",
+                true,
+            ),
         ];
         assert_cases(cases);
     });
@@ -776,51 +701,45 @@ fn parenthesized_sequence_body_matches_on_its_inner_assignment() {
         let cases = [
             // memoized singleton: the `instance || (instance = build())` lazy init
             // followed by the returned `instance` is the whole distinctive body.
-            Case {
-                selector: "function getSingleton() { return (instance || (instance = build()), instance); }",
-                subject: "function getSingleton() { return (instance || (instance = build()), instance); }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function getSingleton() { return (instance || (instance = build()), instance); }",
+                "function getSingleton() { return (instance || (instance = build()), instance); }",
+                true,
+            ),
             // alpha: the accessor + the cached binding are renamable; the
             // `|| (x = build())`-then-`x` sequence structure holds.
-            Case {
-                selector: "function getSingleton() { return (instance || (instance = build()), instance); }",
-                subject: "function h() { return (cached || (cached = build()), cached); }",
-                alpha: true,
-                expected: true,
-            },
+            Case::alpha(
+                "function getSingleton() { return (instance || (instance = build()), instance); }",
+                "function h() { return (cached || (cached = build()), cached); }",
+                true,
+            ),
             // near-miss: the lazy-init assignment is gone (`(instance, instance)`),
             // so the structurally-distinctive part is absent — must not match.
-            Case {
-                selector: "function getSingleton() { return (instance || (instance = build()), instance); }",
-                subject: "function getSingleton() { return (instance, instance); }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function getSingleton() { return (instance || (instance = build()), instance); }",
+                "function getSingleton() { return (instance, instance); }",
+                false,
+            ),
             // esbuild decorate-helper: `(applyDecorators(target, decorators), target)`.
-            Case {
-                selector: "function decorate(target, decorators) { return (applyDecorators(target, decorators), target); }",
-                subject: "function decorate(target, decorators) { return (applyDecorators(target, decorators), target); }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function decorate(target, decorators) { return (applyDecorators(target, decorators), target); }",
+                "function decorate(target, decorators) { return (applyDecorators(target, decorators), target); }",
+                true,
+            ),
             // a single-node EXPR hole as the sequence's first element, anchoring on
             // the returned identifier — the run-effect statement is noise.
-            Case {
-                selector: "function f() { return (EXPR, value); }",
-                subject: "function f() { return (sideEffect(), value); }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function f() { return (EXPR, value); }",
+                "function f() { return (sideEffect(), value); }",
+                true,
+            ),
             // sequence arity is significant: a two-element sequence is not a
             // three-element one.
-            Case {
-                selector: "function f() { return (a, b); }",
-                subject: "function f() { return (a, b, c); }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { return (a, b); }",
+                "function f() { return (a, b, c); }",
+                false,
+            ),
         ];
         assert_cases(cases);
     });
@@ -840,34 +759,26 @@ fn array_elements_run_hole_anchors_a_few_stable_elements() {
     js_ast::with_swc_globals(|| {
         let cases = [
             // anchor-first then the run absorbs the rest (any length).
-            Case {
-                selector: "const c = [\"keep\", ARRAY_ELEMENTS];",
-                subject: "const c = [\"keep\", 1, 2, 3];",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "const c = [\"keep\", ARRAY_ELEMENTS];",
+                "const c = [\"keep\", 1, 2, 3];",
+                true,
+            ),
             // the `[...spread, EXTRA]` shape: the run absorbs the spread, the
             // trailing element is pinned.
-            Case {
-                selector: "const c = [ARRAY_ELEMENTS, EXTRA];",
-                subject: "const c = [...base, EXTRA];",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "const c = [ARRAY_ELEMENTS, EXTRA];",
+                "const c = [...base, EXTRA];",
+                true,
+            ),
             // an all-holes array pins nothing — matches any array.
-            Case {
-                selector: "const c = [ARRAY_ELEMENTS];",
-                subject: "const c = [1, 2, 3];",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact("const c = [ARRAY_ELEMENTS];", "const c = [1, 2, 3];", true),
             // alpha: a fixed-element identifier still alpha-binds across the run.
-            Case {
-                selector: "const c = [first, ARRAY_ELEMENTS];",
-                subject: "const d = [renamed, 9, 8];",
-                alpha: true,
-                expected: true,
-            },
+            Case::alpha(
+                "const c = [first, ARRAY_ELEMENTS];",
+                "const d = [renamed, 9, 8];",
+                true,
+            ),
         ];
         assert_cases(cases);
     });
@@ -888,66 +799,161 @@ fn seq_exprs_run_hole_absorbs_a_comma_sequence_run() {
     js_ast::with_swc_globals(|| {
         let cases = [
             // anchor first; the run absorbs the rest of the tail, any length.
-            Case {
-                selector: "function f() { return (first, SEQ_EXPRS); }",
-                subject: "function f() { return (first, 1, 2, 3); }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function f() { return (first, SEQ_EXPRS); }",
+                "function f() { return (first, 1, 2, 3); }",
+                true,
+            ),
             // an anchored element with no run beside it: the subject has to be a
             // sequence at all — the hole never matches a non-sequence.
-            Case {
-                selector: "function f() { return (first, SEQ_EXPRS); }",
-                subject: "function f() { return (first); }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { return (first, SEQ_EXPRS); }",
+                "function f() { return (first); }",
+                false,
+            ),
             // a sequence needs two syntactic elements, so this is the shortest
             // candidate for a hole absorbing nothing between two anchors.
-            Case {
-                selector: "function f() { return (a, SEQ_EXPRS, b); }",
-                subject: "function f() { return (a, b); }",
-                alpha: false,
-                expected: true,
-            },
+            Case::exact(
+                "function f() { return (a, SEQ_EXPRS, b); }",
+                "function f() { return (a, b); }",
+                true,
+            ),
             // alpha: a pinned identifier still binds one subject name across the
             // run, so two pins of the same name reject a candidate that renames
             // one of them.
-            Case {
-                selector: "function f() { return (a, SEQ_EXPRS, a); }",
-                subject: "function f() { return (c, 1, 2, c); }",
-                alpha: true,
-                expected: true,
-            },
-            Case {
-                selector: "function f() { return (a, SEQ_EXPRS, a); }",
-                subject: "function f() { return (c, 1, b); }",
-                alpha: true,
-                expected: false,
-            },
+            Case::alpha(
+                "function f() { return (a, SEQ_EXPRS, a); }",
+                "function f() { return (c, 1, 2, c); }",
+                true,
+            ),
+            Case::alpha(
+                "function f() { return (a, SEQ_EXPRS, a); }",
+                "function f() { return (c, 1, b); }",
+                false,
+            ),
             // A parenthesized inner sequence is one element, not a flattened
             // continuation of the outer run: the hole absorbs later elements of
             // the sequence it sits in.
-            Case {
-                selector: "function f() { return (a, SEQ_EXPRS); }",
-                subject: "function f() { return (a, (b, c)); }",
-                alpha: false,
-                expected: true,
-            },
-            Case {
-                selector: "function f() { return (a, SEQ_EXPRS); }",
-                subject: "function f() { return ((a, b), c); }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { return (a, SEQ_EXPRS); }",
+                "function f() { return (a, (b, c)); }",
+                true,
+            ),
+            Case::exact(
+                "function f() { return (a, SEQ_EXPRS); }",
+                "function f() { return ((a, b), c); }",
+                false,
+            ),
             // `EXPR` in a sequence element stays the arity-exact one-element hole.
-            Case {
-                selector: "function f() { return (EXPR, last); }",
-                subject: "function f() { return (a, b, last); }",
-                alpha: false,
-                expected: false,
-            },
+            Case::exact(
+                "function f() { return (EXPR, last); }",
+                "function f() { return (a, b, last); }",
+                false,
+            ),
         ];
         assert_cases(cases);
+    });
+}
+
+/// The resolved `AST_CONTAINS_BINDING(anchor, "binding")` matches a subtree
+/// that references `binding` and reports the anchor bound to it.
+fn contains_binding_match(needle: &str, subject: &str) -> Option<BTreeMap<String, String>> {
+    let index = |source| Index::build(&facts(source));
+    selector_match::matches_indexed(
+        &index(needle),
+        &index(subject),
+        Mode::AlphaAll,
+        &free(needle),
+    )
+    .expect("supported")
+}
+
+#[test]
+fn contains_binding_matches_a_reference_at_any_depth() {
+    js_ast::with_swc_globals(|| {
+        let statement = "function f(ANYTHING) { AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        let expression = "function f(ANYTHING) { return AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        for (needle, subject, expected) in [
+            // A statement carrier absorbs the whole body like `STMT_LIST;`.
+            (
+                statement,
+                "function g(a) { a(); if (a) { return q(a); } }",
+                true,
+            ),
+            (statement, "function g(a) { a.q(); }", false),
+            (statement, "function g(a) {}", false),
+            // A written reference counts; a declaration does not.
+            (statement, "function g(a) { q = 1; }", true),
+            (statement, "function g(a) { let q; }", false),
+            (statement, "function g(a) { return { q }; }", true),
+            (
+                statement,
+                "function g(a) { return function q() {}; }",
+                false,
+            ),
+            (expression, "function g(a) { return h(a, () => q); }", true),
+            (expression, "function g(a) { return h(a); }", false),
+        ] {
+            let got = contains_binding_match(needle, subject);
+            assert_eq!(
+                got.is_some(),
+                expected,
+                "{needle:?} vs {subject:?}: {got:?}"
+            );
+            if expected {
+                assert_eq!(got.unwrap().get("Anchor").map(String::as_str), Some("q"));
+            }
+        }
+    });
+}
+
+#[test]
+fn contains_binding_carrier_keeps_its_list_neighbors() {
+    js_ast::with_swc_globals(|| {
+        let needle = "function f() { setup(); AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        assert!(contains_binding_match(needle, "function g() { s(); x(); q(); }").is_some());
+        assert!(contains_binding_match(needle, "function g() { q(); s(); }").is_none());
+    });
+}
+
+#[test]
+fn contains_binding_anchor_must_agree_with_its_other_references() {
+    js_ast::with_swc_globals(|| {
+        let needle = "function f() { Anchor(); AST_CONTAINS_BINDING(Anchor, \"q\"); }";
+        assert!(contains_binding_match(needle, "function g() { q(); q(1); }").is_some());
+        assert!(contains_binding_match(needle, "function g() { r(); q(); }").is_none());
+    });
+}
+
+#[test]
+fn contains_binding_anchor_is_free() {
+    js_ast::with_swc_globals(|| {
+        assert_eq!(
+            free("function f() { AST_CONTAINS_BINDING(Anchor, \"q\"); }"),
+            BTreeSet::from(["Anchor".to_string()]),
+        );
+    });
+}
+
+#[test]
+fn unresolved_or_malformed_contains_binding_fails_closed() {
+    js_ast::with_swc_globals(|| {
+        for selector in [
+            "function f() { AST_CONTAINS_BINDING(Anchor); }",
+            "const a = AST_CONTAINS_BINDING(Anchor);",
+            "const a = AST_CONTAINS_BINDING(\"q\");",
+            "const a = AST_CONTAINS_BINDING;",
+        ] {
+            let result = selector_match::matches(
+                &facts(selector),
+                &facts("const a = q;"),
+                Mode::AlphaAll,
+                &free(selector),
+            );
+            assert!(
+                matches!(result, Err(selector_match::Unsupported { .. })),
+                "{selector}: {result:?}"
+            );
+        }
     });
 }

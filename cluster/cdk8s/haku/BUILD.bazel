@@ -1,5 +1,6 @@
 # gazelle:ignore
 
+# gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//cluster/cdk8s:__pkg__"])
@@ -7,12 +8,6 @@ package(default_visibility = ["//cluster/cdk8s:__pkg__"])
 py_library(
     name = "console_config",
     srcs = ["console_config.py"],
-    visibility = [
-        "//cluster/cdk8s:__pkg__",
-        "//cluster/cdk8s/clickhouse:__pkg__",
-        "//cluster/cdk8s/haku:__pkg__",
-        "//cluster/cdk8s/public_coder:__pkg__",
-    ],
     deps = ["//haku/console/identity:config"],
 )
 
@@ -20,13 +15,8 @@ py_library(
     name = "database",
     srcs = ["database.py"],
     deps = [
-        "//cluster/cdk8s:cnpg",
-        "//cluster/cdk8s:cnpg_backup",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/providers/cnpg:cluster",
-        "//cluster/cdk8s/providers/cnpg:cnpg_database",
-        "//cluster/cdk8s/providers/cnpg:database",
+        "//cluster/cdk8s/cnpg:backup",
+        "//cluster/cdk8s/cnpg:cluster",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
@@ -35,24 +25,23 @@ py_library(
 py_library(
     name = "console",
     srcs = ["console.py"],
-    visibility = [
-        "//cluster/cdk8s:__pkg__",
-        "//cluster/cdk8s/public_coder:__pkg__",
-    ],
     deps = [
         ":console_config",
         ":database",
         "//cluster/cdk8s:agent_access_profiles",
+        "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:config_format",
+        "//cluster/cdk8s:disruption_budget",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s:probes",
+        "//cluster/cdk8s:public_web_pki",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
-        "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "//haku/console:config",
         "//haku/console:settings",
@@ -68,6 +57,7 @@ py_library(
     srcs = ["migration.py"],
     deps = [
         ":console",
+        ":database",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
@@ -89,10 +79,9 @@ py_library(
         ":database",
         ":migration",
         "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
-        "//cluster/cdk8s/forgejo:secret_copy",
+        "//cluster/cdk8s/cnpg:health",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
@@ -102,10 +91,8 @@ py_library(
 py_library(
     name = "flux_kustomizations",
     srcs = ["flux_kustomizations.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
     ],
@@ -114,13 +101,15 @@ py_library(
 py_library(
     name = "namespace",
     srcs = ["namespace.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s/agentplane:egress",
+        "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
         "//cluster/cdk8s/providers/cilium:network_policy",
-        "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
     ],
 )
@@ -130,24 +119,26 @@ py_library(
     srcs = ["rbac.py"],
     deps = [
         ":namespace",
+        ":ui_egress",
         "//cluster/cdk8s:agent_access_profiles",
-        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
     ],
 )
 
 py_library(
-    name = "forgejo_tea",
-    srcs = ["forgejo_tea.py"],
+    name = "ui_egress",
+    srcs = ["ui_egress.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s/providers/flux:kustomization",
+        ":namespace",
+        "//cluster/cdk8s/agentplane:egress",
+        "//cluster/cdk8s/providers/agentplane:standing_workload_registration",
+        "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
+        "@pypi//constructs",
     ],
 )
 
@@ -156,7 +147,6 @@ py_library(
     srcs = ["ui_image_webhook.py"],
     deps = [
         ":namespace",
-        "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s/forgejo:secret_copy",
         "//cluster/cdk8s/providers/flux:notification",
@@ -172,7 +162,6 @@ py_library(
         ":namespace",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s/providers/flux:git_repository",
         "//cluster/cdk8s/providers/flux:gitrepository",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
@@ -198,6 +187,15 @@ py_library(
 )
 
 py_library(
+    name = "mailbox_endpoint",
+    srcs = ["mailbox_endpoint.py"],
+    visibility = [
+        "//cluster/cdk8s/agentplane:__pkg__",
+        "//cluster/cdk8s/authentik:__pkg__",
+    ],
+)
+
+py_library(
     name = "mailbox",
     srcs = ["mailbox.py"],
     visibility = [
@@ -205,10 +203,10 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [
+        ":mailbox_endpoint",
         ":namespace",
         "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:cnpg",
-        "//cluster/cdk8s:cnpg_backup",
+        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:manifest_roots",
@@ -217,10 +215,10 @@ py_library(
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/cert_manager:config",
+        "//cluster/cdk8s/cnpg:backup",
+        "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
-        "//cluster/cdk8s/providers/cert_manager:cert_manager_certificate",
         "//cluster/cdk8s/providers/cert_manager:certificate",
-        "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "@pypi//cdk8s",
@@ -239,9 +237,11 @@ py_test(
     deps = [
         ":mailbox",
         "//:conftest",
-        "//util/bazel:runfiles",
+        "//cluster/cdk8s:conftest",
         "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )

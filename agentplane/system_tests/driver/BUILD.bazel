@@ -1,0 +1,1055 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
+# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
+# gazelle:exclude test_session.py
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "agent",
+    testonly = True,
+    srcs = ["agent.py"],
+    deps = [
+        ":scripted_turn",
+        ":session_spec",
+        ":tracing",
+        ":turn",
+        "//agentplane/app/testing:client",
+        "//agentplane/app/testing:history_reads",
+        "//agentplane/app/testing:models",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "dispatcher_transport",
+    testonly = True,
+    srcs = ["dispatcher_transport.py"],
+    deps = [
+        ":cluster",
+        ":port_forward",
+        ":tls",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "@pypi//grpcio",
+    ],
+)
+
+py_library(
+    name = "dispatcher_operations",
+    srcs = ["dispatcher_operations.py"],
+    deps = [
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "@pypi//grpcio",  # keep: mypy follows generated gRPC interfaces
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//tenacity",
+        "@pypi//types_grpcio",  # keep: mypy follows generated gRPC interfaces
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
+    name = "port_forward",
+    testonly = True,
+    srcs = ["port_forward.py"],
+    deps = ["//util:async_cleanup"],
+)
+
+py_test(
+    name = "test_port_forward",
+    srcs = ["test_port_forward.py"],
+    deps = [
+        ":port_forward",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "operator_login",
+    testonly = True,
+    srcs = ["operator_login.py"],
+    deps = [
+        ":cluster",
+        ":tracing",
+        "//agentplane/app:oidc",
+        "@pypi//beautifulsoup4",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+    ],
+)
+
+# Deliberate exception: this is an offline provider-adapter regression test, not evidence that a
+# deployed IdP or Agentplane is reachable. It remains here because login choreography is a
+# high-churn prerequisite for the MCP scenario and benefits from the same package/target.
+py_test(
+    name = "test_operator_login",
+    srcs = ["test_operator_login.py"],
+    deps = [
+        ":cluster",
+        ":mcp_connection",
+        ":operator_login",
+        "//:conftest",
+        "//agentplane/app:oidc",
+        "//agentplane/system_tests:conftest",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "history_fixtures",
+    srcs = ["history_fixtures.py"],
+    deps = [
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_agent",
+    srcs = ["test_agent.py"],
+    # The driver regression exercises the test driver, but owns only these offline cases.
+    args = ["$(location test_agent.py)"],
+    deps = [
+        ":agent",
+        ":history_fixtures",
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:command_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/testing:scripted_model",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "session",
+    srcs = ["session.py"],
+    deps = [
+        ":session_spec",
+        ":tracing",
+        ":turn",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/testing:session_events",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "turn",
+    srcs = ["turn.py"],
+    deps = [
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
+        "@pypi//pydantic",
+    ],
+)
+
+# keep: this App-independent unit target does not need the system test fixture chain
+py_test(
+    name = "test_session",
+    srcs = ["test_session.py"],
+    args = ["$(location test_session.py)"],
+    deps = [
+        ":history_fixtures",
+        ":session",
+        "//:conftest",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/proto:command_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "ollama_warmup",
+    srcs = ["ollama_warmup.py"],
+    deps = [
+        "//model_catalog:catalog",
+        "@pypi//httpx",
+    ],
+)
+
+py_test(
+    name = "test_ollama_warmup",
+    srcs = ["test_ollama_warmup.py"],
+    deps = [
+        ":ollama_warmup",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//model_catalog:catalog",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "tabbyapi_catalog",
+    srcs = ["tabbyapi_catalog.py"],
+    deps = [
+        "//agentplane/env/runtime:harness",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_tabbyapi_catalog",
+    srcs = ["test_tabbyapi_catalog.py"],
+    deps = [
+        ":tabbyapi_catalog",
+        "//:conftest",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "cleanup_diagnostics",
+    srcs = ["cleanup_diagnostics.py"],
+    deps = [":cleanup"],
+)
+
+py_test(
+    name = "test_cleanup_diagnostics",
+    srcs = ["test_cleanup_diagnostics.py"],
+    deps = [
+        ":cleanup_diagnostics",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "cluster",
+    testonly = True,
+    srcs = ["cluster.py"],
+    deps = ["@pypi//kubernetes_asyncio"],
+)
+
+py_library(
+    name = "scripted_upstream",
+    srcs = ["scripted_upstream.py"],
+    deps = [
+        "//agentplane/native/claude/testing:messages",
+        "//agentplane/native/codex/testing:responses",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:claude_model",
+        "//agentplane/testing:codex_model",
+        "//agentplane/testing:scripted_model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//aiohttp",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_scripted_upstream",
+    srcs = ["test_scripted_upstream.py"],
+    deps = [
+        ":scripted_upstream",
+        "//:conftest",
+        "//agentplane/native/claude/testing:requests",
+        "//agentplane/native/codex/testing:requests",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/testing:scripted_model",
+        "//util:net",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "native_artifacts",
+    srcs = ["native_artifacts.py"],
+    deps = [
+        "//agentplane/app/testing:client",
+        "//agentplane/app/testing:history_reads",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "central_sampler",
+    srcs = ["central_sampler.py"],
+    deps = [
+        ":cleanup_diagnostics",
+        ":cluster",
+        ":environment_transport",
+        ":identity",
+        ":native_auth",
+        ":native_platform",
+        ":sandbox",
+        ":sandbox_cleanup",
+        ":sandbox_ownership",
+        ":tls",
+        ":tracing",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/sampler/api:sampler_admin_pb2_grpc",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//devinfra/testing:undeclared_outputs",
+        "//model_catalog:catalog",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "runner_data_archive",
+    srcs = ["runner_data_archive.py"],
+)
+
+py_test(
+    name = "test_runner_data_archive",
+    srcs = ["test_runner_data_archive.py"],
+    deps = [
+        ":runner_data_archive",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_binary(
+    name = "runner_data_archive_bin",
+    main_module = "agentplane.system_tests.driver.runner_data_archive",
+    deps = [":runner_data_archive"],
+)
+
+py_library(
+    name = "sandbox_diagnostics",
+    srcs = ["sandbox_diagnostics.py"],
+    data = [":runner_data_archive_bin"],
+    deps = [
+        ":cluster",
+        ":environment_records",
+        ":host_command",
+        ":sandbox",
+        ":tracing",
+        "//devinfra/testing:undeclared_outputs",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "executor",
+    srcs = ["executor.py"],
+)
+
+py_library(
+    name = "offered_models",
+    srcs = ["offered_models.py"],
+    deps = [
+        "//agentplane/app/testing:client",
+        "//agentplane/env/runtime:harness",
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "sandbox",
+    srcs = ["sandbox.py"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "sandbox_ownership",
+    srcs = ["sandbox_ownership.py"],
+    deps = [
+        ":cleanup",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "tracing",
+    srcs = ["tracing.py"],
+    deps = ["@pypi//opentelemetry_api"],
+)
+
+py_test(
+    name = "test_sandbox_ownership",
+    srcs = ["test_sandbox_ownership.py"],
+    deps = [
+        ":sandbox_ownership",
+        "//:conftest",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_central_sampler",
+    srcs = ["test_central_sampler.py"],
+    deps = [
+        ":central_sampler",
+        ":cluster",
+        ":environment_transport",
+        ":sandbox_cleanup",
+        "//:conftest",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "harness_pair",
+    srcs = ["harness_pair.py"],
+    deps = [
+        ":app_sandbox",
+        ":cleanup",
+        ":cluster",
+        ":offered_models",
+        ":sandbox",
+        ":tracing",
+        "//agentplane/app/testing:client",
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_harness_pair",
+    srcs = ["test_harness_pair.py"],
+    deps = [
+        ":cleanup",
+        ":cluster",
+        ":harness_pair",
+        ":sandbox",
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "scenario",
+    srcs = ["scenario.py"],
+    deps = [
+        ":app_sandbox",
+        ":cleanup",
+        ":cluster",
+        ":dispatcher_transport",
+        ":native_artifacts",
+        ":sandbox",
+        "//agentplane/app/testing:client",
+        "@pypi//opentelemetry_api",
+    ],
+)
+
+py_test(
+    name = "test_scenario",
+    srcs = ["test_scenario.py"],
+    deps = [
+        ":app_sandbox",
+        ":cluster",
+        ":native_artifacts",
+        ":scenario",
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/system_tests:conftest",
+        "@pypi//opentelemetry_api",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_tracing",
+    srcs = ["test_tracing.py"],
+    deps = [
+        ":tracing",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//devinfra/testing:undeclared_outputs",
+        "//util:otel",
+        "@pypi//opentelemetry_api",
+        "@pypi//opentelemetry_sdk",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "case_batch",
+    srcs = ["case_batch.py"],
+    deps = [
+        ":cleanup",
+        ":tracing",
+        "@pypi//opentelemetry_api",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_case_batch",
+    srcs = ["test_case_batch.py"],
+    deps = [
+        ":case_batch",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//opentelemetry_api",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "mcp_connection",
+    srcs = ["mcp_connection.py"],
+    deps = [
+        ":operator_login",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx",
+        "@pypi//httpx2",
+        "@pypi//mcp",
+        "@pypi//mcp_types",
+        "@pypi//protobuf",
+        "@pypi//py_key_value_aio",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "egress_decisions",
+    srcs = ["egress_decisions.py"],
+    deps = [
+        ":cluster",
+        ":dispatcher_transport",
+        ":tls",
+        "//agentplane/egress/api/admin:egress_admin_pb2",
+        "//agentplane/egress/api/admin:egress_admin_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//types_grpcio",
+        "@pypi//types_protobuf",
+    ],
+)
+
+py_library(
+    name = "tls",
+    srcs = ["tls.py"],
+    deps = [
+        ":cluster",
+        "@pypi//grpcio",
+    ],
+)
+
+py_library(
+    name = "identity",
+    srcs = ["identity.py"],
+    deps = [
+        ":cluster",
+        ":native_platform",
+        ":policy_service",
+        "//agentplane:crd_group",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//googleapis_common_protos",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "action_requests",
+    srcs = ["action_requests.py"],
+    deps = [
+        ":tracing",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
+        "@pypi//httpx",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "policy_objects",
+    srcs = ["policy_objects.py"],
+    deps = [
+        ":cleanup",
+        ":cluster",
+        ":policy_service",
+        ":tracing",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/policies:resources",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//tenacity",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
+    name = "scripted_agent",
+    srcs = ["scripted_agent.py"],
+    deps = [
+        ":action_cli",
+        ":agent",
+        ":scripted_upstream",
+        ":tracing",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/testing:scripted_model",
+        "@pypi//more_itertools",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_policy_objects",
+    srcs = ["test_policy_objects.py"],
+    deps = [
+        ":cluster",
+        ":policy_objects",
+        "//:conftest",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
+    name = "runtime_kind",
+    srcs = ["runtime_kind.py"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "cleanup",
+    srcs = ["cleanup.py"],
+    deps = ["//util:async_cleanup"],
+)
+
+py_test(
+    name = "test_cleanup",
+    srcs = ["test_cleanup.py"],
+    deps = [
+        ":cleanup",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "app_sandbox",
+    srcs = ["app_sandbox.py"],
+    deps = [
+        ":cleanup_diagnostics",
+        ":cluster",
+        ":environment_records",
+        ":identity",
+        ":runtime_kind",
+        ":sandbox",
+        ":sandbox_ownership",
+        ":tracing",
+        "//agentplane:crd_group",
+        "//agentplane:sandbox_resource",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests/vm:boot_rcu",
+        "//agentplane/system_tests/vm:launcher_topology",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//httpx",
+        "@pypi//opentelemetry_api",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_app_sandbox",
+    srcs = ["test_app_sandbox.py"],
+    deps = [
+        ":app_sandbox",
+        ":cluster",
+        ":runtime_kind",
+        "//:conftest",
+        "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//httpx",
+        "@pypi//opentelemetry_api",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "environment_transport",
+    srcs = ["environment_transport.py"],
+    deps = [
+        "//agentplane/environments/testing:environment_inventory",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/grpc:calls",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "native_auth",
+    srcs = ["native_auth.py"],
+)
+
+py_library(
+    name = "native_fixtures",
+    srcs = ["native_fixtures.py"],
+    deps = [
+        ":cluster",
+        ":native_platform",
+        ":native_sandbox",
+        ":sandbox",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "native_platform",
+    srcs = ["native_platform.py"],
+    deps = [
+        ":cluster",
+        ":dispatcher_transport",
+        ":environment_transport",
+        ":native_auth",
+        ":tls",
+        "//agentplane/grpc:calls",
+        "//agentplane/history_service:client",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/session_dispatcher/dispatcher:testing_client",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "native_sandbox",
+    srcs = ["native_sandbox.py"],
+    deps = [
+        ":cleanup_diagnostics",
+        ":cluster",
+        ":environment_transport",
+        ":identity",
+        ":native_platform",
+        ":sandbox",
+        ":sandbox_cleanup",
+        ":sandbox_ownership",
+        ":tracing",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "sandbox_cleanup",
+    srcs = ["sandbox_cleanup.py"],
+    deps = [
+        ":environment_transport",
+        ":tracing",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_environment_transport",
+    srcs = ["test_environment_transport.py"],
+    deps = [
+        ":environment_transport",
+        "//:conftest",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_native_sandbox",
+    srcs = ["test_native_sandbox.py"],
+    deps = [
+        ":cluster",
+        ":environment_transport",
+        ":identity",
+        ":native_platform",
+        ":native_sandbox",
+        "//:conftest",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_native_platform_clients",
+    srcs = ["test_native_platform_clients.py"],
+    deps = [
+        "//:conftest",
+        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/session_dispatcher:api",
+        "//agentplane/session_dispatcher:client",
+        "//agentplane/system_tests:conftest",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "action_cli",
+    srcs = ["action_cli.py"],
+)
+
+py_library(
+    name = "native_pod_pool",
+    srcs = ["native_pod_pool.py"],
+    deps = [
+        ":cleanup_diagnostics",
+        ":cluster",
+        ":native_platform",
+        ":native_sandbox",
+        ":sandbox",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_test(
+    name = "test_native_pod_pool",
+    srcs = ["test_native_pod_pool.py"],
+    deps = [
+        ":cluster",
+        ":environment_transport",
+        ":native_platform",
+        ":native_pod_pool",
+        ":sandbox",
+        "//:conftest",
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_case_accounting",
+    srcs = ["test_case_accounting.py"],
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:case_batch",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "scripted_turn",
+    srcs = ["scripted_turn.py"],
+    deps = [
+        ":turn",
+        "//agentplane/proto:command_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "session_spec",
+    srcs = ["session_spec.py"],
+    deps = [
+        "//agentplane/proto:session_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "containerd_task",
+    srcs = ["containerd_task.py"],
+    deps = [":host_command"],
+)
+
+py_library(
+    name = "host_command",
+    srcs = ["host_command.py"],
+)
+
+py_test(
+    name = "test_host_command",
+    srcs = ["test_host_command.py"],
+    deps = [
+        ":host_command",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "policy_service",
+    srcs = ["policy_service.py"],
+    deps = [
+        ":cluster",
+        ":dispatcher_transport",
+        ":native_auth",
+        ":tls",
+        "//agentplane/grpc:calls",
+        "//agentplane/policy_controller/testing:policy_client",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "workload_registrations",
+    srcs = ["workload_registrations.py"],
+    deps = [
+        ":cluster",
+        ":fixture_database",
+    ],
+)
+
+py_library(
+    name = "environment_records",
+    srcs = ["environment_records.py"],
+    deps = [
+        ":cluster",
+        ":fixture_database",
+    ],
+)
+
+py_library(
+    name = "fixture_database",
+    srcs = ["fixture_database.py"],
+)

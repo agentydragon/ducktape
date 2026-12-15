@@ -1,11 +1,94 @@
 # Editing the spec: modules and bindings
 
-Proposing, moving, merging, and renaming modules and bindings; peel heuristics;
+Inspecting, proposing, moving, merging, and renaming modules and bindings;
 `comment:` fields. Operational base: `cli.md`.
+
+## Tree spec configuration
+
+The [tree invocation](../README.md#getting-started) reads a config and per-module
+YAML trees. This `spec/spec_config.yaml` example starts with three entry
+chunks and scopes two separate trees to `print`.
+
+```yaml
+main_chunk_id: cli
+module_roots:
+  chunks/cli: cli
+  chunks/print: print
+  chunks/structured_io: structuredIO
+  shared/print_routing: print
+
+inputs:
+  root: extracted
+  js_list_path: js-files.txt
+
+write_js_tree: true
+
+unassigned_mode:
+  cli: { kind: inline_in_entry }
+  print: { kind: inline_in_entry }
+  structuredIO: { kind: inline_in_entry }
+
+import_order:
+  cli: []
+  print: []
+  structuredIO: []
+
+chunk_renames:
+  print:
+    members:
+      - name: helper
+        selector:
+          binding:
+            name: a
+            kind: function_declaration
+```
+
+- With no `module_roots`, every module file below `--tree-modules` belongs to
+  `main_chunk_id`. With explicit roots, the compiler loads only those subtrees.
+  Create each listed directory even when it is empty. Paths are normalized,
+  relative to `--tree-modules`, and may not overlap.
+- Logical module paths are relative to each subtree. For example,
+  `shared/print_routing/dispatch.yaml` defines `dispatch` in `print`. The
+  subtrees for one chunk share selector scope and must use distinct logical
+  module paths.
+- Resolve relative `inputs.root` and `inputs.js_list_path` from `--tree-source-root`.
+  In this example, `js-files.txt` can list
+  `cli.js`, `print.js`, and `structuredIO.js` on separate lines, with the
+  files under `extracted/`. To use a stable local filename for a hashed
+  original, put `alias.js<TAB>original/path.js` on one line. The compiler reads
+  `alias.js` as chunk `alias` and resolves original imports using
+  `original/path.js`. Omit a separate line for that original path.
+- Use `vendor_marks: []` in the vendor marks file for a capture without vendor
+  marks. `write_js_tree: true` writes the emitted JS for a CLI capture.
+- The empty `import_order` lists apply while the example emits no nonentry
+  modules. Update the [import priorities](../SPEC.md#import-priorities) as you
+  add owners, following the [unassigned source policy](../SPEC.md#unassigned-source)
+  for that chunk.
+- Edit entry renames in config `chunk_renames`. The `bindings` commands edit
+  module YAMLs. The example assumes `print` has a top-level function named `a`.
+  Run full-tree `debundle spec validate` to check entry renames and lowering.
+  The source-only preflight reads module YAML and source. See the
+  [entry rename contract](../SPEC.md#entities) and
+  [pipeline validation](../rust_pipeline/docs/cli.md#running-the-pipeline).
+
+## References to logical members
+
+`chunk_analysis_options.<chunk>.initializer_call_effect_inputs[].resolved_member`
+names an existing logical member by `{module, name}`. Its key follows the
+logical module path and readable member name, so an owner rename changes the
+reference. `bindings rename`, `bindings assign`, `bindings unassign`,
+`modules merge`, `modules apply`, and `modules delete --force` edit the
+logical-module tree but do not read or rewrite `chunk_analysis_options`. When
+one of these edits changes or removes a referenced module path or member name,
+update or remove every referring input in the same authoring change. The normal
+source-analysis resolver rejects missing or stale references; it never falls
+back to a source selector or raw binding spelling. References to
+`chunk_renames` entries are unsupported because those entries do not create
+logical-module ownership claims.
 
 ## Workflow: executing a delegated assignment
 
-Use the [snapshot-backed adapter contract](../skills/shared/workflow.md#adapter-contract)
+Use the [snapshot-backed adapter contract](../rust_pipeline/skills/shared/workflow.md#adapter-contract)
 for required inputs and [the task chooser](../README.md#choose-a-task) for the
 operation-specific recipe.
 
@@ -13,14 +96,14 @@ operation-specific recipe.
    Use the copied engine, roots, and package map from the adapter contract for all
    graph-backed commands. Keep the baseline verification's actual result.
 2. Check the assignment against source, callers, dependencies, and atomic coverage.
-   Apply project conventions and [module-shape guidance](../skills/shared/module_shape.md). Expand
+   Apply project conventions and [module-shape guidance](../rust_pipeline/skills/shared/module_shape.md). Expand
    within the assigned scope when needed to keep groups whole; skip or return
    work whose destination or required scope remains unresolved.
 3. Follow the task chooser's recipe for the selected operation. It owns the
    command's chunk/YAML scope, batch format, dry-run review, and gate semantics.
-   For fresh proposals, inspect `selector_reviews` against source and keep only
-   justified anchors; the [selector guide](selectors.md) owns portability
-   criteria. A current-source proof does not establish future stability.
+   For a fresh source-unit assignment, inspect the source and callers before
+   choosing destinations. The [selector guide](selectors.md) owns portability
+   criteria; a current-source proof does not establish future stability.
 4. Apply the reviewed edit and retain its proposed-assignment gate result. Remove
    now-owned entries from the project's non-emitting rename/annotation patch
    stream when applicable. Review attached comments/notes against current source
@@ -30,18 +113,31 @@ operation-specific recipe.
    bundle or generated output.
 5. Regenerate through the worker's adapter command, then run its uniqueness,
    runtime, and applicable CI checks. Record the results separately using
-   [execution evidence](../skills/shared/workflow.md#execution-evidence).
+   [execution evidence](../rust_pipeline/skills/shared/workflow.md#execution-evidence).
 6. Export the exact relative YAML additions, modifications, and deletions from the
    snapshot into one reviewable branch. The commit transports the patch; the
    snapshot run and its execution records prove what was validated.
+
+Graph-backed binding moves, merges, deletes and source-unit batches use the same
+complete placement validator, including when repairing a rejected baseline.
+Unchanged claims retain their effective owners, including generated residual
+modules. Unclaiming under `inline_in_entry` routes the removed claim to entry.
+For other `unassigned_mode` policies, graph-only unassign/delete cannot determine
+the materializer's new residual partition and refuses before writing. Validate
+those candidate YAML changes through canonical materialization (`debundle-run`);
+`--no-verify` only skips the edit gate and does not establish validity. The policy
+comes from fingerprint-verified authoring configuration, not from whether the
+baseline happens to contain residual modules.
 
 A successful edit makes the saved graph describe the pre-edit YAML. Regenerate
 before any subsequent graph-backed query or edit. Starting `snapshot verify`
 is expected to fail after edits; it is not a post-edit gate.
 
-If source discovery becomes broad, return it to intake. If the destination is
-architecturally unclear, return it to the architect. Use [failure routing](../skills/shared/workflow.md#failure-routing)
-for graph and gate failures.
+For broad residual discovery, run `modules propose` without seed units or a
+preselected owner and inspect its complete accepted assignment. If the
+destination is architecturally unclear, return it to the architect. Use
+[failure routing](../rust_pipeline/skills/shared/workflow.md#failure-routing) for graph and
+gate failures.
 
 ## Inspect ownership before editing
 
@@ -55,158 +151,31 @@ first query over a high-fanout family.
 
 ## Workflow: reorganizing existing modules
 
-Use `modules decompose --atomic` to plan a complete assignment of existing
-source units. Review semantic destinations, selector anchors, and the full
-candidate verdict; optional coarsening and original-home rejoining are
-described in [the decomposition guide](cli.md#refining-existing-modules-modules-decompose).
-
-Apply a reviewed `{unit_id, module}` map of already-claimed non-residual
-source units with `modules refine --dry-run`, then `modules refine`. Both resolve
-the full scoped spec and validate the requested assignment before any write.
-The [source-unit assignment guide](cli.md#applying-reviewed-source-unit-assignments-modules-refine)
-defines batch fields, multi-chunk paths, and excluded source-unit kinds. Residual
-extraction uses the proposal workflow below; focused binding moves use
-`bindings assign`.
-
-## Workflow: proposing new modules
-
-Use the proposer to surface what's currently extractable:
-
-For an app-level multi-chunk spec, pass `--tree-config spec_config.yaml`
-to both `modules propose` and `modules apply` so proposals and the edit gate
-use the module roots mapped to the graph's chunk.
-
-1. **`debundle modules propose --format json > proposals.json`** —
-   proposer proposals + diagnostics derived from the atomic DAG.
-2. **Skim the diagnostics.** Each diagnostic carries a `reason`
-   explaining why a closed atomic-DAG set could not become a proposal
-   (currently `exceeds_size_cap`: the spec edit is larger than
-   `--size-cap-lines`).
-3. **Review fresh residual claims** with `modules apply --dry-run --format json`
-   after choosing semantic destinations and readable names. Inspect every
-   `selector_reviews` entry: check that its selector targets the intended binding
-   and that retained literals and property names are reasonable rebuild anchors.
-   A successful uniqueness proof is specific to the current source snapshot.
-   See <cli.md> § Claiming fresh proposals and <selectors.md> for selector
-   stability guidance.
-4. **Apply the reviewed batch.** Supply a `selectors` override for a binding
-   whose synthesized selector needs a better structural anchor, or omit an
-   unready proposal from the batch so it stays residual. Then apply and run
-   the project's extraction gate.
-
-```bash
-# Author reviewed.json with proposal_id, source_unit_ids, module, and readable_names.
-debundle modules apply --batch reviewed.json --dry-run --format json
-debundle modules apply --batch reviewed.json
-```
-
-For aggregate counts before drilling in:
-
-```bash
-debundle graph-summary --format text
-```
-
-Use `debundle graph-summary --include-proposals` only when aggregate
-proposal and diagnostic counts matter; the default is a fast graph
-summary.
-
-For a bounded owner pass, choose `graph-summary --limit N` when looking for
-large residual atomic groups or `modules propose --limit N` when choosing among
-proposals. Put the owners to inspect in `owners.json`, then query their raw
-incoming edges with `debundle describe --batch owners.json --direction incoming
---limit N`; add repeated `--reason KIND` filters when they narrow the question.
-The report's `edge_census` keeps the complete filtered counts by dependency kind
-and normalized role while detail rows are limited. Incoming and outgoing
-counts are separate incidences, and an internal edge can occur in both. Treat
-the census as navigation evidence; only the assignment gate evaluates whether
-an edit is valid.
-
-For a focused look at one proposal before applying:
-
-```bash
-debundle describe <proposal-id>
-debundle inspect-source --id <proposal-id> --context-statements 1
-```
+Use `describe`, `coverage`, `atoms` and source inspection to choose destinations.
+For existing claims and anonymous statements together, follow the
+[reviewed source-unit assignment workflow](#workflow-applying-a-reviewed-source-unit-assignment).
+For unclaimed entry code, the [residual proposal workflow](../rust_pipeline/docs/module_proposals.md#workflow)
+discovers whole groups and takes a checked plan through preview, apply and runtime checks.
 
 ## Workflow: moving a binding from one module to another
 
-`debundle bindings assign` is the move primitive. Each positional
-argument is colon-separated: `<sym>:<module>[:<readable>]`.
-
-### Single move, keep current name
-
-```bash
-debundle bindings assign XOe:runtime/plugins
-```
-
-`<sym>` accepts minified (`XOe`) or readable
-(`PluginSettingsAccessor`) form. The destination module is
-auto-created if it doesn't yet exist; the source module is auto-deleted
-when its `members:` becomes empty and it has no module-level `comment:`,
-remaining `source_matches:`, `annotations:`, or `anonymous_statements:`.
-An explicit empty-string comment also keeps the module. Unrelated empty modules
-are not swept.
-
-### Move + rename in one step
+For a known binding, use `bindings assign <sym>:<module>[:<readable>]`.
+Omit the readable name to keep it. Preview the whole batch together so the
+gate can check bindings that must move together. For example, with both
+destinations already present:
 
 ```bash
-debundle bindings assign XOe:runtime/plugins:PluginSettingsAccessor
+debundle bindings assign --dry-run \
+  XOe:runtime/plugins:PluginSettingsAccessor YOe:runtime/plugins ZOe:runtime/widgets
 ```
 
-The optional third field sets the new readable `name:`. Validation
-includes name-collision detection.
-
-### Batch move
-
-Multi-binding refactors run as one atomic operation: validation is
-checked on the post-batch spec, not after each individual move. This
-lets the intermediate state be "invalid" (e.g. half-moved atom) so
-long as the final state is valid.
-
-```bash
-debundle bindings assign \
-    XOe:runtime/plugins:PluginSettingsAccessor \
-    YOe:runtime/plugins \
-    ZOe:runtime/widgets:WidgetRegistry
-```
-
-For large refactors, pipe JSON:
-
-```bash
-debundle bindings assign --batch moves.json
-debundle bindings assign --batch - < moves.json
-```
-
-JSON shape:
-
-```json
-[
-  { "sym": "XOe", "module": "runtime/plugins", "readable": "PluginSettingsAccessor" },
-  { "sym": "YOe", "module": "runtime/plugins" },
-  { "sym": "ZOe", "module": "runtime/widgets", "readable": "WidgetRegistry" }
-]
-```
-
-`sym` and `module` are required; `readable` is optional. `--batch` also
-accepts selected `modules propose` rows: <cli.md> § `--batch` JSON format.
-Duplicate and contradictory entries: <cli.md> § Batch atomicity.
-
-### Default validation, `--dry-run`, `--no-verify`
-
-```bash
-# Default: validate the post-batch spec; refuse if invalid; apply if valid.
-debundle bindings assign XOe:runtime/plugins
-
-# Preview only: run validation, print verdict, don't modify any file.
-debundle bindings assign --dry-run XOe:runtime/plugins
-
-# Apply without validating. Escape hatch for intentional intermediate states.
-debundle bindings assign --no-verify XOe:runtime/plugins
-```
-
-`--dry-run` + `--no-verify` together: show what would change without
-validating. Useful for inspecting an intermediate that you know
-violates the gate.
+Apply the reviewed command by removing `--dry-run`. To create a destination,
+include `--import-order final-order.json` with the complete final nonentry
+priority. The [batch contract](../rust_pipeline/docs/cli.md#batch-atomicity-bindings-assign)
+covers JSON file and stdin input, duplicate moves, and when a drained source
+module is deleted. See [name resolution](../rust_pipeline/docs/cli.md#name-and-identifier-resolution)
+for accepted selector and readable names and
+[validation modes](../rust_pipeline/docs/cli.md#validate-by-default-mutating-commands) for unchecked edits.
 
 ## Workflow: renaming a binding without moving
 
@@ -214,10 +183,9 @@ violates the gate.
 debundle bindings rename XOe PluginSettingsAccessor
 ```
 
-`<original>` accepts minified or current readable form. Validation is
-name-collision detection (no two bindings share the same readable name
-within the chunk). Mostly a convenience over `bindings assign` for the
-rename-only case. `--no-verify` / `--dry-run` available.
+Resolve names against one chunk's modules tree. See the
+[names-only batch contract](../rust_pipeline/docs/cli.md#names-only-batches-bindings-rename) for
+swaps, collisions, annotation ownership and dry runs.
 
 A rename can change other templates: a free identifier naming the old export
 name stops being a reference and alpha-renames, and one naming the new name
@@ -227,85 +195,54 @@ check its outcomes and `templates` listing.
 
 ## Workflow: fixing an atom-split rejection
 
-When `bindings assign` rejects with an "atom split" diagnostic, the
-realizability gate found that the requested move would split an
-indivisible source-unit set. The diagnostic names the split atom, its source units,
-and the destinations each member would land in.
+Use the [rejection diagnostics](../rust_pipeline/docs/cli.md#rejection-diagnostics) to find both
+claims and the edge witness. Inspect the complete atom and its source, using
+its reported ID in place of `atomic:1`:
 
-1. **Read the diagnostic.** It names the atom, lists each source unit's
-   current and proposed module, and the `DepKind` causes (eager_use,
-   rebind, sequenced, ...).
-2. **Inspect the atom.** Run `debundle describe <atom-id> --all` for graph
-   context (which source units are in it, why they're co-bound), then
-   `debundle inspect-source --id <atom-id>` to read the source.
-3. **List atoms broadly** if you need to triangulate:
-   ```bash
-   debundle atoms --format json | jq '.[] | select(...)'
-   ```
-   `debundle coverage` reports per-atom spec coverage; rows tagged
-   "split" by current YAML are not landable until the assignment agrees.
-4. **Either expand the move set or revisit the assignment.** The
-   diagnostic does not auto-compute the minimal completion ("also move
-   `rRe` and `MRe`"); read the printed atom membership and add the
-   missing moves to your batch.
-5. **Re-run** with the expanded batch.
+```bash
+debundle describe atomic:1 --all
+debundle inspect-source --id atomic:1
+```
 
-The gate refuses; nothing on disk has changed.
+Use `atoms` for broader inventory and `coverage` for authored coverage.
+Follow the shared [assignment diagnosis](../rust_pipeline/skills/shared/workflow.md#diagnose-a-rejected-assignment)
+before changing the boundary. If the complete atom forms a coherent module,
+include its missing members in the same move batch. Otherwise revise the
+boundary or investigate the blocking proof. Run the normal gate on the candidate.
+
+## Workflow: proposing commutations
+
+1. **Draft.** Use [the commutation proposal command](../rust_pipeline/docs/cli.md#proposing-commutations-spec-propose-commutations)
+   on a blocking SCC with opaque sequenced effects. Review the ranked YAML
+   and check whether dataflow edges or preserved ordering still block the split.
+2. **Audit.** Read both statements at the reported locations. Keep an entry
+   only when you can establish that neither statement observes the other's
+   effects during initialization.
+3. **Apply.** Copy the audited entries into
+   `chunk_analysis_options.<chunk>.commuting_statements` and write each rationale
+   in its `note`.
+4. **Validate.** Use the [pipeline](../rust_pipeline/docs/cli.md#running-the-pipeline) and review
+   `inert_commuting_edges` in the rejection report for the affected SCC.
 
 ## Workflow: applying a reviewed source-unit assignment
 
-When `modules decompose` reports a useful source-unit assignment, replace its
-temporary part labels with semantic module names and apply the complete
-assignment through `modules refine`. For specs using local
-`intrinsic_alias.referenced_by` anchors, pass
-`--preserve-selector-anchors --source-root <source-root>` when decomposing so
-the candidate keeps each alias with its resolved local anchor. For each source unit
-that changes destination, include one row in a JSON batch:
+[Check the complete destination batch](../rust_pipeline/docs/cli.md#checking-explicit-destination-batches-modules-check)
+and save its accepted `.plan` with its graph identity and import priority.
+[Preview and apply the saved plan](../rust_pipeline/docs/cli.md#applying-explicit-assignments-modules-apply---assignments),
+then regenerate and run the relevant behavior checks.
 
-```json
-[
-  { "unit_id": "unit:12", "module": "runtime/state" },
-  { "unit_id": "unit:19", "module": "runtime/effects" }
-]
-```
-
-Then preview and apply the same reviewed file:
-
-```bash
-debundle modules refine --batch reviewed-source-units.json --dry-run \
-  --graph dependency_graph.json --modules spec/modules --source-root source
-debundle modules refine --batch reviewed-source-units.json \
-  --graph dependency_graph.json --modules spec/modules --source-root source
-```
-
-This command moves existing selector entries for each source unit as a unit. It
-preserves their authored selectors and metadata, including all names in a
-multi-binding source match. Source units not listed retain their current module.
-For a multi-chunk tree, pass `--tree-config` and use destination paths prefixed
-by that chunk's module root. The command resolves the full post-edit selector
-set again, checks that every source unit still resolves to the reviewed destination,
-then runs the shared atomic-group and realizability gates. It refuses residual,
-unclaimed, import, and export source units and does not synthesize selectors. Module
-comments and notes remain with their original files. See <cli.md> § Applying
-reviewed source-unit assignments (`modules refine`).
-
-Both `modules refine` and `modules merge` consolidate source-match records in
-their destinations when the template bytes, identifier policy and selector note
-are identical and the local capture names do not overlap. Captures retain their
+Both `modules apply` and `modules merge` consolidate compatible source-match
+records in their destinations when the template bytes, identifier policy and
+selector note match and local capture names do not overlap. Captures retain
 order and export aliases; binding annotations and module metadata are preserved.
 Different notes or incompatible capture aliases remain separate records.
-Consolidation happens before the normal source-resolution and assignment gates.
-An unchanged-owner `modules refine` batch can explicitly normalize an existing
-destination: preview and apply still run the complete identity check and gate,
-and report `dry-run` / `applied` when only selector grouping changes.
+Consolidation happens before normal source resolution and assignment checks.
 
 ## Peel heuristics: patterns that should move together
 
-These patterns surface repeatedly when peeling minified bundles. Each
-one usually appears as a singleton or two-statement `auto_partition_*`
-shell whose source happens to live one line below a named binding;
-the proposer can't always see the textual adjacency, so the human
-peeler (or a custom propose-side heuristic) makes the call.
+These patterns surface repeatedly when extracting minified bundles. Atomic
+groups and exact graph placement do not determine semantic ownership; inspect
+the source and callers before choosing a destination.
 
 ### TypeScript decorator wirings live with the class they decorate
 
@@ -324,17 +261,16 @@ bundled output. Reliable signals:
 2. The second argument is `<Class>.prototype` where `<Class>` is a
    binding the spec already owns.
 
-When both hold, the statement belongs in `<Class>`'s module via
-`anonymous_statements:` — the chunker just happened to split it into a
-sibling shell. Absorbing them costs zero realizability headroom (the
-edges they carry already point at the class).
+When both hold, the statement belongs in `<Class>`'s module via a
+`claim_statement` entry — the chunker just happened to place it separately.
+The source and graph support this reviewed ownership decision.
 
 ### Adjacent-ordinal singletons referencing each other
 
 If source units at consecutive statement ordinals `N` and `N+1` are each
-the other's only edge target/source, they were lines next to each
-other in the source and the decomposer assigned them to
-sibling shells. Merge the two `auto_partition_*` modules into one.
+the other's only edge target/source, they were lines next to each other in the
+source and the residual policy placed them separately. Review them as one
+candidate assignment.
 Detectable via `cluster(A).out == [B] && cluster(B).in == [A]` plus
 `|N+1 - N| == 1`.
 
@@ -354,22 +290,22 @@ named home.
 a one-liner. Its only non-`asset_map` neighbor is the module that
 mounts `<X />`. Move `X` into that consumer's YAML.
 
-### Commenting `anonymous_statements:` entries
+### Commenting anonymous statements
 
-Each `anonymous_statements:` entry can carry the `comment:` and `note:` fields
-described below. The materializer resolves `source_match` and emits the comment
+Each `claim_statement` entry can carry the `comment:` and `note:` fields
+described below. The materializer resolves its template and emits the comment
 above the matched statement. Graph-backed CLI checks resolve the same selector
 against source and map the matched statement back to the dependency graph, so the
 spec stays selector-based.
 
 ```yaml
-anonymous_statements:
-  - source_match:
-      match: "Foo.prototype.bar = true;"
+source_matches:
+  - match: "Foo.prototype.bar = true;"
+    claim_statement: true
     comment: |
       Enables Foo.bar before consumers import Foo.
-  - source_match:
-      match: "registerFoo(foo);"
+  - match: "registerFoo(foo);"
+    claim_statement: true
     note: "uncertain: looks like a registration side effect"
 ```
 
@@ -379,8 +315,8 @@ anonymous_statements:
 debundle modules merge --target <T> <source1> [<source2> ...]
 ```
 
-Splices `members:`, `source_matches:`, `annotations:`, and
-`anonymous_statements:` from each source YAML into `<T>`; creates `<T>` if
+Splices `members:`, `source_matches:` (anonymous statements after the
+target's) and `annotations:` from each source YAML into `<T>`; creates `<T>` if
 needed, then deletes the source YAML files.
 Module-file args may include or omit `.yaml`, so `runtime/plugins`
 and `runtime/plugins.yaml` name the same module file.
@@ -396,28 +332,33 @@ debundle modules merge --target runtime/plugins runtime/widgets
 Source-module comments and notes are composed as described in
 § Comments and notes below.
 
-The edit gate checks direct claims against the dependency graph and, for typed
-`kind` pins, the original source before checking the post-merge assignment.
-Pass `--graph <dependency_graph.json>` for the chunk's edge topology and
-`--source-root <dir>` when the graph's relative source paths are not otherwise
-resolvable. It rejects missing or ambiguous local claims, mismatched typed
-claims, and merges that would create cross-module cycles or split an atomic
-group. `--dry-run` runs these checks without writing. Use `--no-verify` to
-skip validation (e.g. during multi-step refactors where an intermediate state
-is intentionally invalid).
+For a new target, supply the complete final nonentry priority with
+`--import-order final-order.json`. See [whole-module merge batches](../rust_pipeline/docs/cli.md#whole-module-merge-batches)
+for the graph and source arguments and [edit validation](../rust_pipeline/docs/cli.md#validate-by-default-mutating-commands)
+for what the edit gate checks. Run `debundle-run` to validate reconstruction.
 
-A successful edit gate covers source claims, the post-merge assignment, and
-realizability checks. It does not establish complete reconstruction
-acceptance; `debundle run` remains the end-to-end acceptance path for vendor
-boundaries, exports, reconstruction, and browser planning.
-The source-claim check recognizes named, default, and namespace imports as
-import specifiers, while module emission currently supports moving named
-imports only (`lowering/imports/imports_runtime.rs`).
+## Declaring a module's imports
+
+`imports:` in a module YAML fixes that module's static imports for the
+operations CLI, in order ([SPEC.md](../SPEC.md#declared-module-imports)):
+
+```yaml
+imports:
+  - module: features/views/table # read from: a named import
+  - chunk: vendor # an original provider, by chunk ID
+  - module: features/views/journalview # nothing read: a bare import that orders evaluation
+```
+
+Declare a list only where the derived order is wrong, e.g. to order a lazy
+import cycle. A declared list is never extended: when the module starts
+reading another module, add it here or the operations CLI refuses the move.
 
 ## Comments and notes
 
-Module YAMLs, binding annotations, and `anonymous_statements:` entries accept
-optional `comment:` and `note:` strings. `comment:` survives rebuilds and emits
+Module YAMLs, binding annotations, and `claim_statement` entries accept
+optional `comment:` and `note:` strings; the config's `host_behavior` block
+accepts `note:` only, for the audited executable's identity (<../SPEC.md> § Host
+behavior). `comment:` survives rebuilds and emits
 into generated JS: a module comment at the top of its file, a binding comment
 above its declaring statement, and an anonymous-statement comment above its matched
 statement. An empty comment emits nothing. Claimed declarators of one
@@ -430,19 +371,19 @@ debt rationale, provenance, source-unit IDs, and source-call trivia in non-emitt
 `note:` (or omit them). Both fields survive YAML rewrites; `#` YAML comments do
 not, because the rewriters re-emit the files without them. Per-binding metadata
 belongs under `annotations.<export_name>`, which also accepts `purity`, `effect`,
-`initializer_purity`, `pure_members`, and `no_sync_callback_members`.
+`initializer_purity`, `initializer_binding_effects`, `pure_members`, and
+`no_sync_callback_members`.
 
 On `modules merge`, non-empty source-module comments join the target comment
 with `--- from <source>:` dividers. The command adds `merged from: <sources>`
 provenance to the target's module-level `note:`, composing with any existing
-note. `bindings assign` carries a binding's annotations when moving it and
-keeps a drained source module if its module-level `comment:` is present,
-including an explicit empty string.
+note. For binding moves and automatic cleanup of drained sources, see the
+[batch contract](../rust_pipeline/docs/cli.md#batch-atomicity-bindings-assign).
 
 ### Workflow: authoring `comment:` fields
 
 Module YAMLs and binding annotations use the same fields as
-`anonymous_statements:` entries:
+`claim_statement` entries:
 
 ```yaml
 # Module YAML
@@ -493,7 +434,7 @@ A binding that cannot yet be stabilized records its blocker in a `note:`:
 ## Renaming or disabling a module
 
 Rename whole modules with the gated `modules merge --batch` workflow in
-<cli.md#whole-module-merge-batches>, using one source and a new target per entry.
+<../rust_pipeline/docs/cli.md#whole-module-merge-batches>, using one source and a new target per entry.
 This retains attached claims and metadata and validates the whole batch before
 writing. Explicit `.yaml` targets preserve filename casing.
 
@@ -504,7 +445,7 @@ To disable a module, a non-`.yaml` suffix makes the compiler skip the file:
 mv $DEBUNDLE_MODULES/runtime/plugins.yaml $DEBUNDLE_MODULES/runtime/plugins.yaml.disabled
 ```
 
-The next mutating command (or `debundle run`) re-validates and
+The next mutating command (or `debundle-run`) re-validates and
 surfaces any resulting atom split as a gate diagnostic.
 
 ## YAML text preservation

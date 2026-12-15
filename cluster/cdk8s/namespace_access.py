@@ -13,6 +13,10 @@ class AgentReadable(StrEnum):
     METADATA = "rbac.ducktape.io/agent-readable-metadata"
     LOGS = "rbac.ducktape.io/agent-readable-logs"
 
+    @property
+    def levels(self) -> tuple[str, ...]:
+        return ("metadata", "logs") if self is AgentReadable.LOGS else ("metadata",)
+
 
 # `plaid-mcp` is intentionally absent: it contains Plaid-linked private data and
 # the Finance-only spend policy, so access uses narrower named roles instead.
@@ -33,7 +37,7 @@ NAMESPACE_DIAGNOSTICS = {
     "grocy-sf": AgentReadable.LOGS,
     "grocy-vallejo": AgentReadable.LOGS,
     "ha-mcp": AgentReadable.LOGS,
-    "haku-ci": AgentReadable.LOGS,
+    "haku-gitlab-ci": AgentReadable.LOGS,
     "kyverno": AgentReadable.LOGS,
     "litellm": AgentReadable.LOGS,
     "loki": AgentReadable.LOGS,
@@ -43,6 +47,10 @@ NAMESPACE_DIAGNOSTICS = {
     "nvidia-device-plugin": AgentReadable.LOGS,
     "oci-cache": AgentReadable.LOGS,
     "ollama": AgentReadable.LOGS,
+    # The internal.linstor.linbit.com mirror keeps LINSTOR placement rows but no device path or
+    # disk state, so a volume that is Bound and attached yet missing on the node is explained only
+    # in the satellite and CSI node logs: the refused device creation and the failed mount.
+    "piraeus-datastore": AgentReadable.LOGS,
     "proxmox-proxy": AgentReadable.LOGS,
     "public-coder-agent": AgentReadable.METADATA,
     "study-casino": AgentReadable.LOGS,

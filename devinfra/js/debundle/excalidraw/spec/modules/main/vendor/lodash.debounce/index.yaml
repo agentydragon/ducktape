@@ -1,0 +1,7 @@
+# npm package lodash.debounce 4.0.8, file index.js.
+source_matches:
+  - match: |
+      var require_lodash = AST_CONTAINS_STRING("Expected a function");
+    bindings:
+      - local: require_lodash
+        name: lodashDebounceRequireLodash

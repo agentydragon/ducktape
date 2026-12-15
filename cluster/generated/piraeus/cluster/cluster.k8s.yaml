@@ -78,7 +78,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-          image: docker.io/grafana/alloy:v1.21.1
+          image: docker.io/grafana/alloy:v1.22.0
           imagePullPolicy: IfNotPresent
           name: alloy
           resources:
@@ -342,7 +342,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -372,7 +372,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -728,7 +728,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -758,7 +758,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1114,7 +1114,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1144,7 +1144,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1500,7 +1500,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1530,7 +1530,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1886,7 +1886,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -1916,7 +1916,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2272,7 +2272,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2302,7 +2302,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2658,7 +2658,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -2688,7 +2688,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3044,7 +3044,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3074,7 +3074,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3430,7 +3430,7 @@ spec:
               value: piraeus_hdd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3460,7 +3460,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3816,7 +3816,7 @@ spec:
               value: piraeus_ssd
             - name: LVM_THIN_POOL
               value: data
-          image: quay.io/piraeusdatastore/piraeus-server:v1.35.2
+          image: quay.io/piraeusdatastore/piraeus-server:v1.35.3
           imagePullPolicy: IfNotPresent
           name: lvm-collector
           resources:
@@ -3846,7 +3846,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -4004,7 +4004,7 @@ spec:
           annotations:
             description: The last successful sample or textfile update for piraeus_ssd/data is missing or older than 90 seconds.
             summary: Piraeus thin-pool metrics are stale
-          expr: (time() - lvm_thin_pool_collector_last_success_timestamp_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",vg="piraeus_ssd",pool="data"} > 90 or absent(lvm_thin_pool_collector_last_success_timestamp_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",vg="piraeus_ssd",pool="data"}) or time() - node_textfile_mtime_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",file="/textfiles/lvm_thin_pool.prom"} > 90) and on(namespace) (kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-lvm-metrics-rugged"} > 0)
+          expr: (time() - lvm_thin_pool_collector_last_success_timestamp_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",vg="piraeus_ssd",pool="data"} > 90 or absent(lvm_thin_pool_collector_last_success_timestamp_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",vg="piraeus_ssd",pool="data"}) or time() - node_textfile_mtime_seconds{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged",file="/textfiles/lvm_thin_pool.prom"} > 90) and on(namespace) ((kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-lvm-metrics-rugged"} > 0) and on() (max(kube_node_status_condition{node="rugged",condition="Ready",status="true"}) == 1))
           for: 2m
           labels:
             severity: warning
@@ -4012,7 +4012,7 @@ spec:
           annotations:
             description: Alloy has not scraped the Piraeus thin-pool exporter successfully for 2 minutes.
             summary: Piraeus thin-pool exporter is not being scraped
-          expr: ((up{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged"} == 0) or absent(up{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged"})) and on(namespace) (kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-lvm-metrics-rugged"} > 0)
+          expr: ((up{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged"} == 0) or absent(up{namespace="piraeus-datastore",service="piraeus-lvm-metrics-rugged"})) and on(namespace) ((kube_daemonset_status_desired_number_scheduled{namespace="piraeus-datastore",daemonset="piraeus-lvm-metrics-rugged"} > 0) and on() (max(kube_node_status_condition{node="rugged",condition="Ready",status="true"}) == 1))
           for: 2m
           labels:
             severity: warning
@@ -4067,6 +4067,12 @@ spec:
         enabled: true
         podTemplate:
           spec:
+            containers:
+              - name: linstor-affinity-controller
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 64Mi
             nodeSelector:
               storage.allegedly.works/piraeus-ready: "true"
               topology.kubernetes.io/region: hil
@@ -4081,13 +4087,70 @@ spec:
         enabled: true
         podTemplate:
           spec:
+            containers:
+              - name: linstor-csi
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 48Mi
+              - name: csi-attacher
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 32Mi
+              - name: csi-livenessprobe
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 32Mi
+              - name: csi-provisioner
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 64Mi
+              - name: csi-snapshotter
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 48Mi
+              - name: csi-resizer
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 48Mi
             nodeSelector:
               storage.allegedly.works/piraeus-ready: "true"
               topology.kubernetes.io/region: hil
       csiNode:
         enabled: true
+        podTemplate:
+          spec:
+            containers:
+              - name: linstor-csi
+                resources:
+                  requests:
+                    cpu: 75m
+                    memory: 96Mi
+              - name: csi-node-driver-registrar
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 48Mi
+              - name: csi-livenessprobe
+                resources:
+                  requests:
+                    cpu: 15m
+                    memory: 48Mi
       highAvailabilityController:
         enabled: true
+        podTemplate:
+          spec:
+            containers:
+              - name: ha-controller
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 128Mi
       nfsServer:
         enabled: false
       nodeAffinity:
@@ -4097,6 +4160,19 @@ spec:
                 operator: In
                 values:
                   - "true"
+      patches:
+        - patch: |
+            - op: test
+              path: /spec/template/spec/containers/3/name
+              value: csi-provisioner
+            - op: add
+              path: /spec/template/spec/containers/3/args/-
+              value: --strict-topology
+          target:
+            group: apps
+            kind: Deployment
+            name: linstor-csi-controller
+            version: v1
       properties:
         - name: TcpPortAutoRange
           value: 7900-7999
@@ -4131,6 +4207,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 400m
+                    memory: 576Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4192,6 +4282,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 150m
+                    memory: 576Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4253,6 +4357,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 576Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4314,6 +4432,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 75m
+                    memory: 512Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4375,6 +4507,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 125m
+                    memory: 640Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4439,6 +4585,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 512Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4503,6 +4663,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 576Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4567,6 +4741,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 75m
+                    memory: 640Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4627,6 +4815,20 @@ spec:
               version: v1
         podTemplate:
           spec:
+            containers:
+              - name: linstor-satellite
+                resources:
+                  requests:
+                    cpu: 125m
+                    memory: 384Mi
+              - livenessProbe:
+                  httpGet:
+                    host: 127.0.0.1
+                name: drbd-reactor
+                resources:
+                  requests:
+                    cpu: 30m
+                    memory: 64Mi
             dnsPolicy: ClusterFirstWithHostNet
             hostNetwork: true
             initContainers:
@@ -4659,14 +4861,25 @@ spec:
         name: piraeus-ssd-local
         parameters:
           linstor.csi.linbit.com/allowRemoteVolumeAccess: "false"
+          linstor.csi.linbit.com/mountOpts: discard
           linstor.csi.linbit.com/placementCount: "1"
           linstor.csi.linbit.com/storagePool: ssd
         reclaimPolicy: Retain
         volumeBindingMode: WaitForFirstConsumer
       - allowVolumeExpansion: true
+        name: piraeus-ssd-local-delete
+        parameters:
+          linstor.csi.linbit.com/allowRemoteVolumeAccess: "false"
+          linstor.csi.linbit.com/mountOpts: discard
+          linstor.csi.linbit.com/placementCount: "1"
+          linstor.csi.linbit.com/storagePool: ssd
+        reclaimPolicy: Delete
+        volumeBindingMode: WaitForFirstConsumer
+      - allowVolumeExpansion: true
         name: piraeus-hdd-local
         parameters:
           linstor.csi.linbit.com/allowRemoteVolumeAccess: "false"
+          linstor.csi.linbit.com/mountOpts: discard
           linstor.csi.linbit.com/placementCount: "1"
           linstor.csi.linbit.com/storagePool: hdd
         reclaimPolicy: Retain
@@ -4680,8 +4893,24 @@ spec:
           linstor.csi.linbit.com/allowRemoteVolumeAccess: |
             - fromSame:
               - topology.kubernetes.io/zone
+          linstor.csi.linbit.com/mountOpts: discard
           linstor.csi.linbit.com/placementCount: "2"
           linstor.csi.linbit.com/replicasOnSame: topology.kubernetes.io/zone=hil-ovh
           linstor.csi.linbit.com/storagePool: ssd
+        reclaimPolicy: Retain
+        volumeBindingMode: WaitForFirstConsumer
+      - allowVolumeExpansion: true
+        name: piraeus-hdd-2
+        parameters:
+          DrbdOptions/auto-diskful: "1"
+          DrbdOptions/auto-diskful-allow-cleanup: "true"
+          DrbdOptions/auto-quorum: suspend-io
+          linstor.csi.linbit.com/allowRemoteVolumeAccess: |
+            - fromSame:
+              - topology.kubernetes.io/zone
+          linstor.csi.linbit.com/mountOpts: discard
+          linstor.csi.linbit.com/placementCount: "2"
+          linstor.csi.linbit.com/replicasOnSame: topology.kubernetes.io/zone=hil-ovh
+          linstor.csi.linbit.com/storagePool: hdd
         reclaimPolicy: Retain
         volumeBindingMode: WaitForFirstConsumer

@@ -16,7 +16,8 @@ import { CameraIcon, ChecklistIcon, ClockIcon, CloseIcon, HomeIcon, MapPinIcon, 
 import type { ConsoleNavigationView, ConsoleView } from "./routing";
 import { SUCCESS_COLOR } from "./theme";
 import { formatTimestamp } from "./time";
-import { useVariant, VariantControl } from "./variant_control";
+import type { PreviewVariant } from "./tool_rendering/vocabulary";
+import { VariantControl } from "./variant_control";
 
 export interface ShellChromeProps {
   // Capability request panel open-state, parent-controlled so a new bridge request can
@@ -56,72 +57,76 @@ export interface ShellChromeProps {
 export const PANEL_Z = 2147483647;
 const ARM_DELAY_MS = 400;
 
-function useArmed(identity: string | null): boolean {
+function CapabilityApprovalActions({
+  identity,
+  deciding,
+  onApprove,
+  onDeny,
+}: {
+  identity: string;
+  deciding: boolean;
+  onApprove: () => void;
+  onDeny: () => void;
+}): JSX.Element {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
-    if (!identity) {
-      setArmed(false);
-      return;
-    }
     setArmed(false);
     const t = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
     return () => window.clearTimeout(t);
   }, [identity]);
-  return armed;
-}
-
-// The location-sharing panel: opened from the map-pin toggle, shown only while the shell holds the
-// standing grant. Carries the current state and the stop/withdraw kill switch, and occupies the
-// shell's one shared panel slot like capability requests and screenshot capture.
-function LocationPanel({ tracking, onWithdraw }: { tracking: boolean; onWithdraw: () => void }) {
   return (
-    <section className="haku-shell-card haku-shell-side-panel" aria-label="Location sharing">
-      <Stack gap="xs">
-        <Group justify="space-between" align="center" wrap="nowrap">
-          <Text fw={600} size="sm">
-            Location sharing
-          </Text>
-          <Badge color={tracking ? "teal" : "blue"} variant="light">
-            {tracking ? "Live" : "Allowed"}
-          </Badge>
-        </Group>
-        <Text size="xs" c="dimmed">
-          {tracking
-            ? "Haku's UI is reading your location right now."
-            : "Haku's UI may read your location until you withdraw consent."}
-        </Text>
-        <Button size="compact-sm" variant="light" color="red" fullWidth onClick={onWithdraw}>
-          {tracking ? "Stop & withdraw" : "Withdraw"}
-        </Button>
-      </Stack>
-    </section>
+    <Group justify="flex-end" gap="xs">
+      <Button size="compact-sm" variant="light" color="red" disabled={deciding || !armed} onClick={onDeny}>
+        Deny
+      </Button>
+      <Button size="compact-sm" color={SUCCESS_COLOR} disabled={deciding || !armed} onClick={onApprove}>
+        Approve
+      </Button>
+    </Group>
   );
 }
 
-// The screenshot chrome panel: opened from the camera toggle, shown only while the shell holds
-// the standing grant. "Live" means the shell currently holds an active tab-capture stream (the
-// browser's own sharing indicator is up); "Allowed" means the operator has granted the
-// capability but nothing is being captured right now — the next request will re-open the
-// browser's own share picker.
-function ScreenshotPanel({ sharing, onWithdraw }: { sharing: boolean; onWithdraw: () => void }) {
+const STANDING_GRANT_PANEL_COPY = {
+  location: {
+    title: "Location sharing",
+    liveMessage: "Haku's UI is reading your location right now.",
+    allowedMessage: "Haku's UI may read your location until you withdraw consent.",
+  },
+  screenshot: {
+    title: "Screenshot capture",
+    liveMessage: "Your browser is currently sharing this tab so Haku's UI can request screenshots.",
+    allowedMessage: "Haku's UI may ask to capture a screenshot until you withdraw consent.",
+  },
+} as const;
+
+// Both standing grants share one card shape. Location is live while a watch is reading; screenshot
+// capture is live while the browser tab stream is active and otherwise reopens the share picker.
+function StandingGrantPanel({
+  kind,
+  live,
+  onWithdraw,
+}: {
+  kind: keyof typeof STANDING_GRANT_PANEL_COPY;
+  live: boolean;
+  onWithdraw: () => void;
+}) {
+  const copy = STANDING_GRANT_PANEL_COPY[kind];
   return (
-    <section className="haku-shell-card haku-shell-side-panel" aria-label="Screenshot capture">
+    <section className="haku-shell-card haku-shell-side-panel" aria-label={copy.title}>
       <Stack gap="xs">
         <Group justify="space-between" align="center" wrap="nowrap">
           <Text fw={600} size="sm">
-            Screenshot capture
+            {copy.title}
           </Text>
-          <Badge color={sharing ? "teal" : "blue"} variant="light">
-            {sharing ? "Live" : "Allowed"}
+          <Badge color={live ? "teal" : "blue"} variant="light">
+            {live ? "Live" : "Allowed"}
           </Badge>
         </Group>
         <Text size="xs" c="dimmed">
-          {sharing
-            ? "Your browser is currently sharing this tab so Haku's UI can request screenshots."
-            : "Haku's UI may ask to capture a screenshot until you withdraw consent."}
+          {live ? copy.liveMessage : copy.allowedMessage}
         </Text>
         <Button size="compact-sm" variant="light" color="red" fullWidth onClick={onWithdraw}>
-          {sharing ? "Stop & withdraw" : "Withdraw"}
+          {live ? "Stop & withdraw" : "Withdraw"}
         </Button>
       </Stack>
     </section>
@@ -168,8 +173,7 @@ function GeolocationApprovalCard({
   onApprove: () => void;
   onDeny: () => void;
 }) {
-  const [variant, setVariant] = useVariant("compact");
-  const armed = useArmed(`geo-card:${approval.id}`);
+  const [variant, setVariant] = useState<PreviewVariant>("compact");
   const detailed = variant === "detailed";
   const requested = formatTimestamp(approval.createdAt);
   return (
@@ -208,14 +212,12 @@ function GeolocationApprovalCard({
             </details>
           </div>
         )}
-        <Group justify="flex-end" gap="xs">
-          <Button size="compact-sm" variant="light" color="red" disabled={deciding || !armed} onClick={onDeny}>
-            Deny
-          </Button>
-          <Button size="compact-sm" color={SUCCESS_COLOR} disabled={deciding || !armed} onClick={onApprove}>
-            Approve
-          </Button>
-        </Group>
+        <CapabilityApprovalActions
+          identity={`geo-card:${approval.id}`}
+          deciding={deciding}
+          onApprove={onApprove}
+          onDeny={onDeny}
+        />
       </Stack>
     </section>
   );
@@ -232,7 +234,6 @@ function ScreenshotApprovalCard({
   onApprove: () => void;
   onDeny: () => void;
 }) {
-  const armed = useArmed(`shot-card:${approval.id}`);
   const requested = formatTimestamp(approval.createdAt);
   return (
     <section className="haku-shell-card">
@@ -251,14 +252,12 @@ function ScreenshotApprovalCard({
             {deciding ? "Applying" : "Pending"}
           </Badge>
         </Group>
-        <Group justify="flex-end" gap="xs">
-          <Button size="compact-sm" variant="light" color="red" disabled={deciding || !armed} onClick={onDeny}>
-            Deny
-          </Button>
-          <Button size="compact-sm" color={SUCCESS_COLOR} disabled={deciding || !armed} onClick={onApprove}>
-            Approve
-          </Button>
-        </Group>
+        <CapabilityApprovalActions
+          identity={`shot-card:${approval.id}`}
+          deciding={deciding}
+          onApprove={onApprove}
+          onDeny={onDeny}
+        />
       </Stack>
     </section>
   );
@@ -478,10 +477,10 @@ export function ShellChrome(props: ShellChromeProps): JSX.Element {
         {openIndicator && (
           <div className="haku-shell-indicator-popover">
             {openIndicator === "location" && geoGranted && (
-              <LocationPanel tracking={tracking} onWithdraw={onWithdrawGeolocation} />
+              <StandingGrantPanel kind="location" live={tracking} onWithdraw={onWithdrawGeolocation} />
             )}
             {openIndicator === "screenshot" && screenshotGranted && (
-              <ScreenshotPanel sharing={sharingScreen} onWithdraw={onWithdrawScreenshot} />
+              <StandingGrantPanel kind="screenshot" live={sharingScreen} onWithdraw={onWithdrawScreenshot} />
             )}
             {openIndicator === "session" && sessionExpiresAt !== null && (
               <SessionPanel expiresAt={sessionExpiresAt} onReauthenticate={onReauthenticate} />

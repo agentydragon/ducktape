@@ -1,21 +1,13 @@
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 
 package(default_visibility = [
     "//props/frontend:__pkg__",
     "//props/frontend:__subpackages__",
 ])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//props/frontend:__pkg__"],
 )
 
@@ -78,7 +70,6 @@ ts_library(
         "//props/frontend/src/lib:DefinitionIdLink",
         "//props/frontend/src/lib:formatters",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:types",
     ],
 )
 
@@ -94,6 +85,5 @@ ts_library(
         "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:formatters",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:types",
     ],
 )

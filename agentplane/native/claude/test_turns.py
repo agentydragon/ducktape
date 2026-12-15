@@ -114,7 +114,16 @@ async def test_baseline_turn(claude: ClaudeLauncher, anthropic_messages: Anthrop
 
         assert (await prompt.result()).result == "CAPTURE_BASELINE_OK"
         assert run.running
-    frames.assert_success(run.native_frames(), "CAPTURE_BASELINE_OK")
+    captured = run.native_frames()
+    frames.assert_success(captured, "CAPTURE_BASELINE_OK")
+    # A UUID is enough for lifecycle receipts even with input replay off.
+    parsed = frames.parse(captured)
+    assert not any(isinstance(frame, wire.UserFrame) and frame.is_replay for frame in parsed)
+    assert [(frame.command_uuid, frame.state) for frame in parsed if isinstance(frame, wire.CommandLifecycleFrame)] == [
+        (prompt.uuid, wire.CommandState.QUEUED),
+        (prompt.uuid, wire.CommandState.STARTED),
+        (prompt.uuid, wire.CommandState.COMPLETED),
+    ]
 
 
 async def test_idle_resume_replays_the_transcript_from_disk(
@@ -302,7 +311,7 @@ async def test_thinking_ahead_of_a_tool_killed_mid_run_is_saved_but_not_replayed
 ) -> None:
     """The transcript holds the thinking block as an entry of its own under the id of its message,
     yet the resume loads neither it nor the tool call: a message left holding only thinking is
-    dropped. `runner/claude/history.go` mirrors this."""
+    dropped. `env/runtime/internal/harnesses/claude/history.go` mirrors this."""
     await _seed_crashed_session(claude, anthropic_messages)
 
     async with claude.start(anthropic_messages, resume_id=CRASHED_SESSION) as first:

@@ -1,4 +1,14 @@
-import type { ActionRequestView } from "../types";
+import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
+import { githubTitles } from "../schemas/github/titles";
+import { gmailTitles } from "../schemas/gmail_titles";
+import { grocyTitles } from "../schemas/grocy_titles";
+import { homeAssistantTitles } from "../schemas/home_assistant_titles";
+import { tanaTitles } from "../schemas/tana_titles";
+import { fixedActionNotification } from "./common";
+import { environmentNotificationFormatters } from "./environments";
+import { historyNotificationFormatters } from "./history";
+import { sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -8,9 +18,6 @@ import { podsDeleteNotification } from "./kubernetes_admin/pods_delete";
 import { podsExecNotification } from "./kubernetes_admin/pods_exec";
 import { podsGetNotification } from "./kubernetes_admin/pods_get";
 import { podsLogNotification } from "./kubernetes_admin/pods_log";
-import { grocySystemInfoNotification } from "./grocy/get_system_info";
-import { grocyProductsListNotification } from "./grocy/products_list";
-import { grocyQuantityUnitsListNotification } from "./grocy/quantity_units_list";
 import { podsInNamespaceNotification } from "./kubernetes_admin/pods_list_in_namespace";
 import { resourcesCreateOrUpdateNotification } from "./kubernetes_admin/resources_create_or_update";
 import { resourcesDeleteNotification } from "./kubernetes_admin/resources_delete";
@@ -18,21 +25,31 @@ import { resourcesGetNotification } from "./kubernetes_admin/resources_get";
 import { resourcesListNotification } from "./kubernetes_admin/resources_list";
 import { sandboxExecNotification } from "./sandbox/exec";
 import { sshExecNotification } from "./ssh/exec";
-import { tanaCalendarNodeNotification } from "./tana/get_or_create_calendar_node";
-import type { ActionNotificationContent, ActionNotificationParts } from "./types";
+import { gmailThreadLabelsNotification, tanaMoveNodeNotification } from "./integration_previews";
+import type { ActionNotificationContent, ActionNotificationFormatter, ActionNotificationParts } from "./types";
 
-type ActionNotificationFormatter = (request: ActionRequestView) => ActionNotificationParts | null;
+export { notificationPreviewKind } from "./integration_previews";
 
-function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => ({
-    actionTitle,
-    text: request.description ?? "Action requires approval",
-  });
+const resourceScaleNotification: ActionNotificationFormatter = (request) => {
+  const args = actionArguments(request);
+  const mutation = args !== null && typeof args === "object" && "scale" in args && Number.isSafeInteger(args.scale);
+  return fixedActionNotification(mutation ? "Set Kubernetes replica count" : "Review Kubernetes resource scale")(
+    request
+  );
+};
+
+function fixedNotifications(
+  titles: Readonly<Record<string, string>>
+): ReadonlyMap<string, ActionNotificationFormatter> {
+  return new Map(Object.entries(titles).map(([name, title]) => [name, fixedActionNotification(title)]));
 }
 
 // This registry intentionally stays parallel to the React presentation registry. The service
 // worker imports this module, so notification formatters must remain React-free.
-const FORMATTERS: ReadonlyMap<string, ReadonlyMap<string, ActionNotificationFormatter>> = new Map([
+export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, ActionNotificationFormatter>
+> = new Map([
   [
     "kubernetes_admin",
     new Map([
@@ -46,50 +63,116 @@ const FORMATTERS: ReadonlyMap<string, ReadonlyMap<string, ActionNotificationForm
       ["pods_log", podsLogNotification],
       ["resources_list", resourcesListNotification],
       ["events_list", eventsListNotification],
+      ["pods_list", fixedActionNotification("List Pods across namespaces")],
+      ["namespaces_list", fixedActionNotification("List Kubernetes namespaces")],
+      ["projects_list", fixedActionNotification("List OpenShift projects")],
+      ["nodes_log", fixedActionNotification("View Kubernetes Node logs")],
+      ["nodes_stats_summary", fixedActionNotification("Read Kubernetes Node statistics")],
+      ["nodes_top", fixedActionNotification("Read Kubernetes Node metrics")],
+      ["pods_top", fixedActionNotification("Read Kubernetes Pod metrics")],
+      ["pods_run", fixedActionNotification("Run Kubernetes Pod")],
+      ["resources_scale", resourceScaleNotification],
+      ["configuration_view", fixedActionNotification("Read Kubernetes configuration")],
     ]),
   ],
+  ["contract:grocy", fixedNotifications(grocyTitles)],
   [
-    "grocy_sf",
-    new Map([
-      ["products_list", grocyProductsListNotification],
-      ["quantity_units_list", grocyQuantityUnitsListNotification],
-      ["get_system_info", grocySystemInfoNotification],
-    ]),
-  ],
-  [
-    "github",
+    "contract:github",
     new Map([
       ["push_files", pushFilesNotification],
       ["update_pull_request", updatePullRequestNotification],
       ["create_branch", createBranchNotification],
       ["create_pull_request", createPullRequestNotification],
+      ["create_or_update_file", fixedActionNotification("Write GitHub file")],
+      ["delete_file", fixedActionNotification("Delete GitHub file")],
+      ...fixedNotifications(githubTitles),
     ]),
   ],
   [
-    "gmail",
+    "contract:gmail",
     new Map([
       ["drafts_create", fixedActionNotification("Gmail: Draft email")],
-      ["threads_list", fixedActionNotification("Gmail: Search threads")],
+      ...fixedNotifications(gmailTitles),
+      ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],
-  ["sandbox", new Map([["exec", sandboxExecNotification]])],
-  ["ssh", new Map([["exec", sshExecNotification]])],
-  ["tana", new Map([["get_or_create_calendar_node", tanaCalendarNodeNotification]])],
+  ["environments", environmentNotificationFormatters],
+  ["sessions", sessionNotificationFormatters],
+  ["history", historyNotificationFormatters],
+  ["home_assistant", fixedNotifications(homeAssistantTitles)],
+  [
+    "contract:google_calendar",
+    new Map([
+      ["create_event", fixedActionNotification("Create Google Calendar event")],
+      ["delete_event", fixedActionNotification("Delete Google Calendar event")],
+      ["get_event", fixedActionNotification("Read Google Calendar event")],
+      ["list_event_instances", fixedActionNotification("List Google Calendar event occurrences")],
+      ["list_events", fixedActionNotification("Read Google Calendar agenda")],
+      ["update_event", fixedActionNotification("Update Google Calendar event")],
+    ]),
+  ],
+  [
+    "orchestration_v1",
+    new Map([
+      ["change_model", fixedActionNotification("Change Sandbox Session model")],
+      ["change_reasoning_effort", fixedActionNotification("Change Sandbox Session reasoning effort")],
+      ["create_session", fixedActionNotification("Create Session in Sandbox")],
+      ["get_session", fixedActionNotification("Inspect Sandbox Session")],
+      ["interrupt_turn", fixedActionNotification("Interrupt Sandbox Session turn")],
+      ["launch_sandbox", fixedActionNotification("Launch Session Sandbox")],
+      ["list_launch_presets", fixedActionNotification("List launch presets")],
+      ["list_sessions", fixedActionNotification("List Sandbox Sessions")],
+      ["read_turns", fixedActionNotification("Read Sandbox Session turns")],
+      ["submit_input", fixedActionNotification("Submit Sandbox Session input")],
+      ["wait_for_turn", fixedActionNotification("Wait for Sandbox Session turn")],
+    ]),
+  ],
+  [
+    "sandbox",
+    new Map([
+      ["exec", sandboxExecNotification],
+      ["create", fixedActionNotification("Create Sandbox")],
+      ["dispose", fixedActionNotification("Dispose Sandbox")],
+      ["get", fixedActionNotification("Inspect Sandbox")],
+      ["get_template", fixedActionNotification("Inspect Sandbox template")],
+      ["list", fixedActionNotification("List Sandboxes")],
+    ]),
+  ],
+  [
+    "ssh",
+    new Map([
+      ["exec", sshExecNotification],
+      ["list_targets", fixedActionNotification("List SSH targets")],
+    ]),
+  ],
+  [
+    "contract:tana",
+    new Map([
+      ["get_or_create_calendar_node", fixedActionNotification("Get or create calendar node")],
+      ["move_node", tanaMoveNodeNotification],
+      ...Array.from(tanaTitles, ([name, title]) => [name, fixedActionNotification(title)] as const),
+    ]),
+  ],
 ]);
 
 /** Format a pending Action for the OS notification surface. Unknown Actions use only their
  * caller-authored summary and description; arbitrary arguments can be large or sensitive. */
-export function formatActionNotification(request: ActionRequestView): ActionNotificationContent {
-  const parts = FORMATTERS.get(request.action.group)?.get(request.action.name)?.(request) ?? fallbackParts(request);
+export function formatActionNotification(
+  request: ActionRequest,
+  names?: ReadonlyMap<string, string>
+): ActionNotificationContent {
+  const action = actionIdentity(request);
+  const parts = actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action)?.(request, names) ?? fallbackParts(request);
   return {
     title: combineNotificationTitle(request.title, parts.actionTitle),
     text: parts.text,
   };
 }
 
-function fallbackParts(request: ActionRequestView): ActionNotificationParts {
+function fallbackParts(request: ActionRequest): ActionNotificationParts {
+  const action = actionIdentity(request);
   return {
-    actionTitle: `${request.action.group} / ${request.action.name}`,
+    actionTitle: `${action.group} / ${action.name}`,
     text: request.description ?? "Action requires approval",
   };
 }

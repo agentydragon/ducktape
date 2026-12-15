@@ -1,0 +1,6 @@
+[
+  { "source": "entry.mjs", "target": "log.mjs", "units": [0] },
+  { "source": "entry.mjs", "target": "first.mjs", "units": [1], "importOrder": ["log.mjs"] },
+  { "source": "entry.mjs", "target": "second.mjs", "units": [2], "importOrder": ["log.mjs"] },
+  { "source": "entry.mjs", "target": "use-first.mjs", "units": [3], "importOrder": ["first.mjs"] }
+]

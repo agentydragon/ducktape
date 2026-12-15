@@ -2,11 +2,12 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
-    name = "gnucash_util",
-    srcs = ["gnucash_util.py"],
-    visibility = ["//finance:__subpackages__"],
-    # TODO: add gnucash
-    deps = [],
+    name = "calendar_months",
+    srcs = ["calendar_months.py"],
+    visibility = [
+        "//finance:__subpackages__",
+        "//x/loom/gym:__pkg__",
+    ],
 )
 
 py_library(
@@ -27,6 +28,3 @@ py_test(
         "@pypi//pyyaml",
     ],
 )
-
-# NOTE: Rust linting uses --config=rust-check (clippy + rustfmt)
-# Run: bazel build --config=rust-check //finance/worthy/...

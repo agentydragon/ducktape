@@ -1,23 +1,20 @@
 # Debundler — Open Work Items
 
-Forward-looking gaps in the Rust debundler. Items are written to be removed
-once closed; this file is not a changelog.
+Rust analysis pipeline work items: <rust_pipeline/TODO.md>.
 
 ## Active work queue
 
 This file is the dispatch queue, not a design record or changelog. Detailed
 plans and evidence live here:
 
+- [Lean Operations](lean/operations/PLAN.md) tracks the behavior proof, the
+  checks on emitted files and the [test inputs](lean/operations/PLAN.md#test-inputs)
+  from individual moves through Excalidraw. Use that plan for checker work.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
-- <plans/relational_selectors.md> — the remaining selector-language work.
+- <plans/selector_language.md> — the remaining selector-language work.
 - <plans/automated_spec_workflows.md> — single-input selector authoring and
   diagnostic workflows.
-- <plans/module_proposals.md> — proposal metadata and granularity follow-ups.
-- <plans/purity_analysis.md> — purity annotation and redundant-hint follow-ups.
-- <ARCHITECTURE_BACKLOG.md> — unrelated deferred integrity and test/spec items.
-- `perf/` — measured performance notes. Update from real
-  profiles before major matcher/index rewrites.
 
 Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as
@@ -25,9 +22,13 @@ a second priority queue.
 
 ### Remaining dispatch order
 
-Safety evidence outranks speculative deletion counts. Source inspection is not
-an end-to-end reproduction; performance candidates require fresh opt profiles.
-The sections below hold details, not competing priority queues.
+**First: publication correctness.** Verify the fixes for the [four reproduced
+failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate) together.
+The [next Operations milestone](lean/operations/PLAN.md#next-milestone)
+combines a move, a rename and callback reentry on the emitted graph.
+Keep the full SemVer and D3 Shape layouts certified. Take the Acorn and
+Zod splits through the same gate while strengthening the browser checks.
+Use the same audit for selector and Rust pipeline follow-ups.
 
 1. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.
@@ -35,20 +36,13 @@ The sections below hold details, not competing priority queues.
    selector edits are proved by the shared structural resolver; diagnostics
    remain suggestions, and the author decides what to apply. Keep
    gate-before-write, atomic writes and dry-run reporting.
-2. **Public browser smoke.** Build <plans/excalidraw_live_smoke.md> and cover
-   bundled vendor singleton/importmap behavior. Node probes already run;
-   browser loading is the missing contract, not a missing vendor schema.
-3. **Profile-backed AST and lookup work.** Measure cloning, file-name lookup
-   and alpha-binding snapshots before ownership redesign, indexes or undo logs.
-   Preserve ordering/hygiene and the independent Node differential oracle.
-   Anonymous uniqueness uses coarse semantic-token buckets with exact equality;
-   profile real workloads before adding indexes or other machinery.
-4. **Remaining selector authoring gaps.** Follow the selector diagnostics above
+2. **Excalidraw smoke coverage.** Exercise post-startup locale, font-subsetting
+   and file-system imports. Capture a representative editor state with
+   `VisualPage.capture()` for PR review. See the [public corpus and current
+   browser checks](excalidraw/README.md).
+3. **Remaining selector authoring gaps.** Follow the selector diagnostics above
    and minimizer work below. Keep near-miss ranking heuristics distinct from
    boolean backtracking.
-5. **Remaining responsibility seams.** Extract vendor/lowering boundaries only
-   when they simplify real callers. Prefer deleting redundant setup over deleting
-   behavioral assertions or adding test frameworks.
 
 ### Automation product flows over the solver
 
@@ -67,43 +61,23 @@ to one exact source/spec pair and held to the interactive budget in
 2. **Selector-debt ranking improvements.** Extend `debundle spec selector-debt`
    with source-aware ranking for multi-statement windows and "stable literal by
    value" candidates. Prefer output that can feed the patch-plan dry-run.
-3. **Cross-module binding groups.** `source_matches[]` entries export every
-   binding of one matched context into one logical module. Design a form for
-   one matched context whose bindings land in different modules, without
-   repeating the selector body.
-4. **Explain remaining relational contradictions.** Infeasible groups now
+3. **Cross-module binding groups.** All captures listed under one
+   `source_matches[]` entry's `bindings[]` list belong to the module containing
+   that selector. Declarations present only in its `match:` context are not part
+   of that ownership. Design a form for listed captures from one matched context
+   to land in different modules, without repeating the selector body.
+4. **Explain remaining reference contradictions.** Infeasible groups now
    report ownership witnesses from original candidate domains when available.
-   For groups that need relational propagation to explain the failure, retain
+   For groups that need reference propagation to explain the failure, retain
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Unsatisfiable programs).
 
 ### Test infrastructure
 
-1. **Public real-bundle smoke.** Build the Excalidraw live-browser smoke
-   (<plans/excalidraw_live_smoke.md>) so private-corpus debundler issues can be
-   reproduced and protected in public CI.
-2. **Ground selector-stabilization skill fixtures.** Add tested, anonymized
+1. **Ground selector-stabilization skill fixtures.** Add tested, anonymized
    fixtures for the common anchor-choice cases of the `debundle_stabilize`
    playbook so its guidance is executable rather than only prose.
-
-### Pipeline performance and architecture cleanup
-
-Proposer-gate, `debundle run` (report opt-out, chunk-level incremental
-rebuilds, codegen cache), and materialize-stage performance work lives in
-<perf/proposer.md>.
-
-1. `JsChunk::{get_file,remove_file}` (`artifacts/artifact.rs`) are linear
-   scans over `files`, so passes that touch every file go O(n²) per chunk.
-   Replace them with a path-keyed index if fresh profiles show chunk file
-   lookup hot.
-2. `split_entry_body` (`lowering/lower.rs`) borrows the prepared source AST.
-   That AST is also consulted by `module_output::anonymous_statement_comments_by_span`
-   and carries source maps/hygiene into output. A draining split is therefore
-   an ownership-boundary change, not a local `iter()` → `into_iter()` edit.
-   The residual-item helper now returns `Option<ModuleItem>` (no temporary
-   result vector or fictitious error path). Profile the remaining required
-   copies before redesigning source ownership.
 
 ### Read-off minimizer polish
 
@@ -130,82 +104,10 @@ rebuilds, codegen cache), and materialize-stage performance work lives in
    exists or the menu is not enumerated for that shape (seen on an empty
    `class X extends Y {}`). Distinguish the two in the JSON.
 
-## Purity classifier
+## Deferred architecture decisions
 
-Statement-level overrides, the redundant-hint guardrail and compositional proof:
-<plans/purity_analysis.md>.
-
-The ignored `inferred_pure_collection_constructors_with_literal_args_emit_no_s_cycle`
-fixture is a deferred **RegExp admission feature**, not a contradictory classifier
-bug. `purity/whitelists.rs` explicitly requires static ECMA-262 pattern validation
-before admitting literal `RegExp` construction; the active classifier test
-correctly expects Unknown today. Keep the future test ignored until that
-precondition is implemented; do not whitelist constructors that can throw.
-
-## Rename pipeline
-
-`lowering/rename_ledger.rs`'s module doc is the architecture reference for
-the collect → seal → execute-once `RenameLedger` pipeline. Ideas it unlocked,
-still open:
-
-- **Aggressive auto-naturalization.** Now safe to build: every rename
-  flows through one seal, so a new auto-naming heuristic contributor
-  (readable names for still-minified bindings, driven by the
-  unrenamed-symbol priority-queue side output) only needs to submit
-  intents plus deriving-subtree facts — conflict resolution, occupancy,
-  and capture validation come for free, and the
-  renamed-it/didn't-notice miscompile class (#2045) is unrepresentable.
-- **Type-level structural-move barrier.** The "no structural moves
-  between seal and execute" contract is convention-held; making
-  non-execute passes take `&Module` would let the compiler enforce it.
-
-## Import re-export claims
-
-Extend `resolve_imported_binding` in `lowering/imports/imports_runtime.rs` to
-support default and namespace import member re-exports (<SPEC.md> § Entities).
-Add neutral CLI/Node cases for both forms; a minimal default case is
-`import a from "./dependency.js"` with a member claim for `a` carrying
-`kind: import_specifier`.
-
-## Suspected bugs
-
-Findings from a read-only code review (2026-09-30), each with where to look and
-how to confirm. An entry is deleted when it is reproduced and fixed with a test,
-or disproved. Status says how far it was checked; "reported" means nobody has
-confirmed it.
-
-- **One SCC reads differently by path in the peel kernel.** Status: reported,
-  likely benign. The post-seed reporting in `peel/quotient.rs` keeps an SCC
-  whose owners collapse into one class, while the `translate_*` helpers drop it
-  and `would_be_cycles_after_contract` fabricates a two-class evidence.
-
-## CLI usability
-
-Open usability and scripting-safety findings from exercising the documented
-workflows against a real spec; resolved items are deleted. Corpus-specific
-paths and source-unit IDs belong in the consuming repo.
-
-### Planner CLI follow-ups
-
-- **Diagnostics toggle for `modules propose`.** `--limit` now bounds
-  proposals and diagnostics and the `limits` summary reports totals
-  when details are truncated, but there is still no explicit
-  diagnostics on/off toggle for first-pass planning, where proposal
-  rows are the only thing the caller wants.
-- **Concise explain mode.** Proposal/diagnostic structures on
-  `describe` are already opt-in (`--include-proposals`), but there is
-  still no compact mode focused on: selected source-unit IDentity and source
-  span, atomic-group membership, matching proposal (if any), immediate
-  constraining neighbors, and the exact reason the owner is not
-  landable today.
-- **Source roots.** `inspect-source --id <id> --source-root ...` depends on the
-  consuming target's source-tree layout. Runbooks and skills should make
-  that target-specific root explicit instead of assuming repository root
-  or working directory.
-- **Patch-plan naming.** `coverage` is useful for intersecting existing
-  module YAML with atomic-group coverage, but it is not the only way to
-  discover readable work: `atoms --readable-only` and `modules propose`
-  may show graph-valid work even when no whole patch section is ready.
-  Docs and skill text should reserve "plan" for proposed edits that can be
-  reviewed/applied, and avoid implying that empty coverage output means there
-  is no landable work.
+- **Serialization for generated spec types.** Check whether protobuf-aware
+  serialization can replace `spec_wire_serde_enums` in `BUILD.bazel` while keeping
+  authored YAML and JSON field presence, unknown-field rejection and snake_case
+  names. Test schema-derived diagnostic spellings for `ReentryFreeOperation` and
+  `InitializerExternalEffects` before removing their Strum `Display` derives.

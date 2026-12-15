@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from python.runfiles import Runfiles
 
 from finance.augur.api.config import Config, load_augur_config, resolve_augur_config_path
 from finance.augur.api.server import (
@@ -17,7 +18,6 @@ from finance.augur.api.server import (
     run_app,
 )
 from finance.augur.calibration.default_clients import default_price_clients
-from util.bazel.runfiles import get_required_path
 
 _AUGUR_BUNDLE_INDEX_RUNFILE_ENV_VAR = "AUGUR_BUNDLE_INDEX_RUNFILE"
 StaticPathResolver = Callable[[str], Path]
@@ -44,7 +44,7 @@ def _static_path_resolver(dist_dir: Path) -> StaticPathResolver:
 
 def _fixture_bundle_static_path() -> StaticPathResolver:
     bundle_index_runfile = os.environ[_AUGUR_BUNDLE_INDEX_RUNFILE_ENV_VAR]
-    return _static_path_resolver(get_required_path(bundle_index_runfile).parent)
+    return _static_path_resolver(Path(str(Runfiles.CreateOrRaise().root() / bundle_index_runfile)).parent)
 
 
 def _mount_static_bundle(app: FastAPI, static_path: StaticPathResolver) -> None:
@@ -68,7 +68,7 @@ def build_dev_app(augur_config: Config, *, api_only: bool = False, price_clients
     return app
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     args = build_configured_server_arg_parser(
         description="Serve the Augur public fixture dev app.",
         api_only_help="Serve only API routes; skip the dev static bundle.",
@@ -76,8 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     config_path = Path(args.config).resolve() if args.config else resolve_augur_config_path()
     augur_config = load_augur_config(config_path)
     app = build_dev_app(augur_config, api_only=args.api_only, price_clients=default_price_clients())
-    return run_app(app=app, augur_config=augur_config, host=args.host, port=args.port, fd=args.fd)
+    run_app(app=app, augur_config=augur_config, host=args.host, port=args.port, fd=args.fd)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

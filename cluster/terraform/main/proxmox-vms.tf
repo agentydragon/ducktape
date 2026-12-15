@@ -9,7 +9,7 @@ locals {
 # Bootstrap NixOS qcow2 image — minimal SSH-able image for initial VM provisioning.
 # Only rebuilt when rebuild_image=true. After boot, nixos-rebuild deploys the full config.
 module "wyrm2_image" {
-  source        = "../../../terraform/modules/nixos-image"
+  source        = "../../../tf/modules/nixos-image"
   flake_target  = "bootstrap"
   proxmox_host  = var.proxmox_node_name
   repo_root     = local.repo_root
@@ -25,6 +25,9 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
   vm_id       = 110
   bios        = "ovmf"
   machine     = "q35" # Required for PCIe passthrough
+  operating_system {
+    type = "l26"
+  }
 
   # Terraform runs from inside wyrm2. Stage reboot-required VM changes in
   # Proxmox, then activate them with the coordinated Atlas host reboot instead
@@ -114,20 +117,24 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     # rather than placing this USB 2.0 camera behind the full-speed hub.
     usb3 = false
   }
+  # TP-Link UB500 Bluetooth adapter, independent of its physical USB port.
+  usb {
+    host = "2357:0604"
+    usb3 = false
+  }
   hotplug = "network,disk,cpu,usb" # note: memory hotplug requires NUMA
 
   # virtio-gl (VirGL): guest GL runs on atlas's iGPU, so Mutter composites
   # with GPU acceleration even when the NVIDIA GPUs are locked up or display-
   # less (plain virtio fell back to llvmpipe → choppy SPICE audio — see
-  # nix/debug/wyrm2/spice_audio/README.md).
+  # nix/debug/wyrm2/spice/audio/README.md).
   vga {
     type   = "virtio-gl"
     memory = 256
   }
 
-  # cache=never: virtiofsd with cache=auto leaks memory — it caches all accessed
-  # files with no eviction, growing to 10+ GiB over days. On a 128 GiB host with
-  # 96 GiB pinned for this VM, that starves ZFS ARC and causes system-wide stalls.
+  # Keep cache=never on new/replacement mounts: directory scans previously grew
+  # virtiofsd memory until the host stalled. See docs/atlas_vm_memory.md.
   virtiofs {
     mapping = "tankshare"
     cache   = "never"
@@ -165,7 +172,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     interface    = "virtio1"
     iothread     = true
     discard      = "on"
-    size         = 500
+    size         = 600
     backup       = false
     replicate    = false
     file_format  = "raw"
@@ -248,7 +255,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     interface    = "virtio12"
     iothread     = true
     discard      = "on"
-    size         = 150
+    size         = 600
     serial       = "piraeus-ssd"
     backup       = false
     replicate    = false

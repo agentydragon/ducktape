@@ -1,7 +1,9 @@
 name: Remote Bazel Benchmark
 
-on:
-  workflow_dispatch:
+on: workflow_dispatch
+
+permissions:
+  contents: read
 
 env:
   GIT_REPO_DEFAULT_BRANCH: devel
@@ -20,11 +22,7 @@ jobs:
 
       - uses: ./.github/actions/setup-nix-devtools
         with:
-          package: citools
-
-      - uses: ./.github/actions/setup-ci-secrets
-        with:
-          sops_age_key: ${{ secrets.SOPS_AGE_KEY }}
+          installables: ".#bb"
 
       - name: Create local ref for default branch
         run: git branch "$GIT_REPO_DEFAULT_BRANCH" "origin/$GIT_REPO_DEFAULT_BRANCH"

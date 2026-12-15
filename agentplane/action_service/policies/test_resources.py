@@ -1,4 +1,4 @@
-"""Strict rule parsing: invalid policy shapes refused and typed models produced for PolicySet views."""
+"""Strict validation of action_auto_approve PolicySet rules."""
 
 from __future__ import annotations
 
@@ -6,19 +6,10 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
-from agentplane import policy_sets
 from agentplane.action_service.policies.exact_actions import ExactActions
 from agentplane.action_service.policies.resources import parse_action_rule
-
-METADATA = {
-    "name": "test-object",
-    "namespace": "agentplane-test",
-    "uid": "uid-1",
-    "generation": 3,
-    "resourceVersion": "7",
-}
 
 
 def rule(policy: dict[str, Any]) -> dict[str, Any]:
@@ -43,13 +34,10 @@ def rule(policy: dict[str, Any]) -> dict[str, Any]:
         ({"type": "exact_actions", "actions": {"github": ["Not-A-Key"]}}, "actions"),
     ],
 )
-def test_a_rule_this_service_cannot_parse_refuses_its_set_with_the_report(policy: dict[str, Any], located: str) -> None:
-    refused = policy_sets.parse_policy_set(
-        {"metadata": METADATA, "spec": {"rules": [rule(policy)]}}, parse_rule=parse_action_rule
-    )
-    assert isinstance(refused, policy_sets.RefusedPolicySet)
-    assert (refused.name, refused.generation) == ("test-object", 3)
-    assert located in refused.reason
+def test_an_invalid_action_rule_is_rejected(policy: dict[str, Any], located: str) -> None:
+    with pytest.raises((ValidationError, ValueError)) as error:
+        parse_action_rule(rule(policy))
+    assert located in str(error.value)
 
 
 def test_a_rule_with_an_unknown_key_is_not_accepted() -> None:
@@ -60,6 +48,16 @@ def test_a_rule_with_an_unknown_key_is_not_accepted() -> None:
 def test_another_readers_rule_is_skipped_and_an_auto_approve_rule_yields_its_policy() -> None:
     assert parse_action_rule({"type": "kubernetes_cluster_role_binding", "clusterRole": "test-reader"}) is None
     assert isinstance(parse_action_rule(rule({"type": "exact_actions", "actions": {"github": ["x"]}})), ExactActions)
+
+
+@pytest.mark.parametrize("selector", [None, "caller"])
+def test_execution_profile_selector(selector: str | None) -> None:
+    policy: dict[str, JsonValue] = {"type": "exact_actions", "actions": {"sessions": ["change_model"]}}
+    parsed = parse_action_rule(rule({**policy, "executionProfileId": selector}))
+    assert parsed is not None
+    assert parsed.execution_profile_id == selector
+    if selector is None:
+        assert parsed == parse_action_rule(rule(policy))
 
 
 if __name__ == "__main__":

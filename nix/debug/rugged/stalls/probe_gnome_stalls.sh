@@ -536,7 +536,7 @@ capture_manual_marker_if_needed() {
   fi
   mark_seen_lines="$line_count"
 
-  if ((!snapshots)); then
+  if ((! snapshots)); then
     return
   fi
 

@@ -1,18 +1,23 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 rust_binary(
     name = "twenty_questions",
     srcs = [
         "docker_exec.rs",
         "game.rs",
+        "game/guesser_tools.rs",
+        "game/prompts.rs",
+        "game/simulator.rs",
+        "game/state.rs",
+        "game/tool_error.rs",
         "main.rs",
     ],
     crate_root = "main.rs",
     data = [
-        "//skills/info_gathering:SKILL.md",
         "//skills/info_gathering/evals/twenty_questions:first_user_message.txt",
         "//skills/info_gathering/evals/twenty_questions:scratch_system_note.txt",
         "//skills/info_gathering/evals/twenty_questions:sim.txt",
+        "//skills/info_gathering/evals/twenty_questions:variants.json",
     ],
     edition = "2024",
     deps = [
@@ -29,4 +34,10 @@ rust_binary(
         "@crates//:tokio",
         "@rules_rust//tools/runfiles",
     ],
+)
+
+rust_test(
+    name = "simulator_provider_test",
+    crate = ":twenty_questions",
+    deps = ["@crates//:axum"],
 )

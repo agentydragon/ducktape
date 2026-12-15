@@ -1,0 +1,23 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_testonly = True)
+
+go_library(
+    name = "testing",
+    srcs = [
+        "codemode_peer.go",
+        "goroutines.go",
+    ],
+    data = ["//agentplane/sampler/internal/residentruntime/testing/codemodepeer"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing",
+    visibility = ["//agentplane/sampler/internal/residentruntime:__subpackages__"],
+    x_defs = {
+        "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing.codeModePeerRlocation": "$(rlocationpath //agentplane/sampler/internal/residentruntime/testing/codemodepeer)",
+    },
+    deps = [
+        "//agentplane/env/jsonrpc",
+        "//agentplane/sampler/internal/codemode",
+        "//agentplane/testing/listenertest",
+        "@io_bazel_rules_go//go/runfiles",
+    ],
+)

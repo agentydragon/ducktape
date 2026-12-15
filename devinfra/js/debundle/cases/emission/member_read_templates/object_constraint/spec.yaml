@@ -1,0 +1,18 @@
+logical_modules:
+  static/app:
+    context:
+      source_matches:
+        - match: 'const $a = { id: "ctx-1" };'
+          bindings:
+            - { local: "$a", name: CodegenContext }
+    helpers:
+      source_matches:
+        - match: |-
+            function readContextId() {
+              return CodegenContext.id;
+            }
+          bindings: [readContextId]
+import_order:
+  static/app: [context, helpers, residual]
+unassigned_mode:
+  static/app: { kind: catchall_file }

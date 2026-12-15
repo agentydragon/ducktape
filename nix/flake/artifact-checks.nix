@@ -15,13 +15,18 @@ let
   releases = pkgs.lib.filterAttrs (
     name: release: release.nixPackage && builtins.elem name availableReleases
   ) registry.releases;
+  # The old wheel release keeps its identifier during the Go cutover.
+  packageNames = {
+    workspace-gc = "workspace-gc-python";
+    workspace-gc-native = "workspace-gc";
+  };
 in
 pkgs.lib.mapAttrs' (
   name: _:
   pkgs.lib.nameValuePair "artifact-${name}" (
     pkgs.runCommand "${name}-artifact-check"
       {
-        checkedPackage = packages.${name};
+        checkedPackage = packages.${packageNames.${name} or name};
         allowedReferences = [ ];
       }
       ''

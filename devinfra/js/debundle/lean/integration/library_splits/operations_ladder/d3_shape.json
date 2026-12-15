@@ -1,0 +1,301 @@
+[
+  {
+    "source": "src/index.mjs",
+    "target": "d3-path/src/path.mjs",
+    "units": [0, 1, 2, 3, 4, 5, 6, 7]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/constant.mjs",
+    "units": [8]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/math.mjs",
+    "units": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/arc.mjs",
+    "units": [22, 23, 24, 25, 26, 27, 28, 29],
+    "importOrder": ["d3-path/src/path.mjs", "src/constant.mjs", "src/math.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/linear.mjs",
+    "units": [30, 31, 32]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/point.mjs",
+    "units": [33, 34]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/line.mjs",
+    "units": [35],
+    "importOrder": ["d3-path/src/path.mjs", "src/constant.mjs", "src/curve/linear.mjs", "src/point.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/area.mjs",
+    "units": [36],
+    "importOrder": ["d3-path/src/path.mjs", "src/constant.mjs", "src/curve/linear.mjs", "src/point.mjs", "src/line.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/descending.mjs",
+    "units": [37]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/identity.mjs",
+    "units": [38]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/pie.mjs",
+    "units": [39],
+    "importOrder": ["src/constant.mjs", "src/math.mjs", "src/descending.mjs", "src/identity.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/radial.mjs",
+    "units": [40, 41, 42, 43],
+    "importOrder": ["src/curve/linear.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/lineRadial.mjs",
+    "units": [44, 45],
+    "importOrder": ["src/line.mjs", "src/curve/radial.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/areaRadial.mjs",
+    "units": [46],
+    "importOrder": ["src/area.mjs", "src/curve/radial.mjs", "src/lineRadial.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/pointRadial.mjs",
+    "units": [47]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/array.mjs",
+    "units": [48]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/link/index.mjs",
+    "units": [49, 50, 51, 52, 53, 54, 55, 56, 57],
+    "importOrder": ["d3-path/src/path.mjs", "src/constant.mjs", "src/point.mjs", "src/pointRadial.mjs", "src/array.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/circle.mjs",
+    "units": [58],
+    "importOrder": ["src/math.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/cross.mjs",
+    "units": [59]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/diamond.mjs",
+    "units": [60, 61, 62]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/star.mjs",
+    "units": [63, 64, 65, 66, 67],
+    "importOrder": ["src/math.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/square.mjs",
+    "units": [68]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/triangle.mjs",
+    "units": [69, 70]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol/wye.mjs",
+    "units": [71, 72, 73, 74, 75]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/symbol.mjs",
+    "units": [76, 77],
+    "importOrder": [
+      "d3-path/src/path.mjs",
+      "src/constant.mjs",
+      "src/symbol/circle.mjs",
+      "src/symbol/cross.mjs",
+      "src/symbol/diamond.mjs",
+      "src/symbol/star.mjs",
+      "src/symbol/square.mjs",
+      "src/symbol/triangle.mjs",
+      "src/symbol/wye.mjs"
+    ]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/noop.mjs",
+    "units": [78]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/basis.mjs",
+    "units": [79, 80, 81, 82]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/basisClosed.mjs",
+    "units": [83, 84, 85],
+    "importOrder": ["src/noop.mjs", "src/curve/basis.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/basisOpen.mjs",
+    "units": [86, 87, 88],
+    "importOrder": ["src/curve/basis.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/bundle.mjs",
+    "units": [89, 90, 91],
+    "importOrder": ["src/curve/basis.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/cardinal.mjs",
+    "units": [92, 93, 94, 95]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/cardinalClosed.mjs",
+    "units": [96, 97, 98],
+    "importOrder": ["src/noop.mjs", "src/curve/cardinal.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/cardinalOpen.mjs",
+    "units": [99, 100, 101],
+    "importOrder": ["src/curve/cardinal.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/catmullRom.mjs",
+    "units": [102, 103, 104, 105],
+    "importOrder": ["src/math.mjs", "src/curve/cardinal.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/catmullRomClosed.mjs",
+    "units": [106, 107, 108],
+    "importOrder": ["src/noop.mjs", "src/curve/cardinalClosed.mjs", "src/curve/catmullRom.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/catmullRomOpen.mjs",
+    "units": [109, 110, 111],
+    "importOrder": ["src/curve/cardinalOpen.mjs", "src/curve/catmullRom.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/linearClosed.mjs",
+    "units": [112, 113, 114],
+    "importOrder": ["src/noop.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/monotone.mjs",
+    "units": [115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/natural.mjs",
+    "units": [127, 128, 129, 130]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/curve/step.mjs",
+    "units": [131, 132, 133, 134, 135]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/offset/none.mjs",
+    "units": [136]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/none.mjs",
+    "units": [137]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/stack.mjs",
+    "units": [138, 139],
+    "importOrder": ["src/constant.mjs", "src/array.mjs", "src/offset/none.mjs", "src/order/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/offset/expand.mjs",
+    "units": [140],
+    "importOrder": ["src/offset/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/offset/diverging.mjs",
+    "units": [141]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/offset/silhouette.mjs",
+    "units": [142],
+    "importOrder": ["src/offset/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/offset/wiggle.mjs",
+    "units": [143],
+    "importOrder": ["src/offset/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/appearance.mjs",
+    "units": [144, 145],
+    "importOrder": ["src/order/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/ascending.mjs",
+    "units": [146, 147],
+    "importOrder": ["src/order/none.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/descending.mjs",
+    "units": [148],
+    "importOrder": ["src/order/ascending.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/insideOut.mjs",
+    "units": [149],
+    "importOrder": ["src/order/appearance.mjs", "src/order/ascending.mjs"]
+  },
+  {
+    "source": "src/index.mjs",
+    "target": "src/order/reverse.mjs",
+    "units": [150],
+    "importOrder": ["src/order/none.mjs"]
+  }
+]

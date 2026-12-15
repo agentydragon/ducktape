@@ -15,11 +15,16 @@ own boundary.
   model in a picker, and choosing defaults are different decisions.
 - `nix.py`: wrapper choices and their model-only JSON projection for Nix Claude Code wrappers.
   Regenerate `claude-wrappers.json` with `bb run //model_catalog:generate_nix`.
+  [Remote generation recipe](../devinfra/buildbuddy/docs/remote.md#run-repository-writers-remotely-and-retrieve-a-patch).
 
 The ChatGPT subscription account uses the `chatgpt-sub/` route prefix. LiteLLM
 interprets `chatgpt/` as its built-in provider during request preprocessing,
 before resolving configured routes; that prefix can initiate interactive login
 and block the proxy event loop.
+
+Direct OpenAI API routes use the separate `openai/` provider prefix, even when the
+upstream model slug matches a ChatGPT-subscription route. Keep their serving facts
+and key authorization separate by account.
 
 Account means whose credentials/account serve a model, not its manufacturer. Shape
 means the outbound wire, not the client's endpoint. Unknown facts remain unknown;

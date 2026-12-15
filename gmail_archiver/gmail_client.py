@@ -2,10 +2,9 @@
 
 import base64
 import json
-import logging
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import batched
@@ -15,7 +14,7 @@ from typing import TypeGuard, cast
 from googleapiclient.errors import HttpError
 from tenacity import RetryCallState, Retrying, retry_if_result, stop_after_attempt, wait_exponential
 
-from gmail_api.labels import GmailLabel
+from gmail_api.labels import CreateLabelRequest, GmailLabel, is_system_label
 from gmail_api.service import build_gmail_service
 from gmail_archiver.gmail_api_models import (
     CreateFilterRequest,
@@ -24,8 +23,6 @@ from gmail_archiver.gmail_api_models import (
     GmailMessageWithHeaders,
 )
 from gmail_archiver.models import Email
-
-logger = logging.getLogger(__name__)
 
 
 def _is_rate_limit_error(exception: Exception | None) -> TypeGuard[HttpError]:
@@ -40,11 +37,9 @@ def _get_retry_after(exception: HttpError) -> tuple[int | None, dict]:
     """
     debug_info: dict = {}
 
-    # Capture response details for debugging
     debug_info["status"] = exception.resp.status
     debug_info["headers"] = dict(exception.resp)  # Convert to dict for easier viewing
 
-    # Try to parse response body as JSON
     try:
         debug_info["body"] = json.loads(exception.content.decode("utf-8"))
     except json.JSONDecodeError, UnicodeDecodeError, AttributeError:
@@ -58,7 +53,6 @@ def _get_retry_after(exception: HttpError) -> tuple[int | None, dict]:
     retry_after = exception.resp.get("retry-after") or exception.resp.get("Retry-After")
     if retry_after:
         try:
-            # Try parsing as integer (seconds)
             return int(retry_after), debug_info
         except ValueError, TypeError:
             pass
@@ -67,14 +61,12 @@ def _get_retry_after(exception: HttpError) -> tuple[int | None, dict]:
     # Gmail may include: "Retry after 2024-02-26T12:16:36.009Z" in error message
     if isinstance(debug_info.get("body"), dict):
         try:
-            # Check in JSON error message field
             error_message = debug_info["body"].get("error", {}).get("message", "")
             if (
                 isinstance(error_message, str)
                 and "Retry after" in error_message
                 and (match := re.search(r"Retry after (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)", error_message))
             ):
-                # Extract ISO timestamp from error message
                 retry_timestamp = datetime.fromisoformat(match.group(1))
                 now = datetime.now(UTC)
                 seconds_to_wait = max(0, int((retry_timestamp - now).total_seconds()))
@@ -152,21 +144,10 @@ def _return_last_message_batch[T](retry_state: RetryCallState) -> _MessageBatchA
 
 
 class GmailClient:
-    """Wrapper around Gmail API for email archival operations.
-
-    TODO: Add a `modify_labels_batch` method that uses batchModify for bulk label
-    operations (add/remove multiple labels at once). Callers currently call batchModify
-    on `service` directly, and ad-hoc scripts loop through messages individually, which
-    is slow - batchModify can process up to 1000 messages per call.
-    """
+    """Wrapper around Gmail API for email archival operations."""
 
     def __init__(self, token_file: Path):
-        self.token_file = token_file
-        self.service = self._build_service()
-        self._label_cache: dict[str, str] | None = None  # name -> id
-
-    def _build_service(self):
-        return build_gmail_service(self.token_file)
+        self.service = build_gmail_service(token_file)
 
     def list_messages_by_query(self, query: str, max_results: int | None = None) -> list[str]:
         return self._list_messages({"q": query}, max_results)
@@ -207,6 +188,10 @@ class GmailClient:
             [(msg_id, attempt.errors[msg_id][1]) for msg_id in message_ids if msg_id in attempt.errors],
         )
 
+    def get_raw_message(self, message_id: str) -> bytes:
+        msg = self.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+        return base64.urlsafe_b64decode(msg["raw"])
+
     def get_messages_raw_batch(
         self, message_ids: list[str], batch_size: int, *, retry_failures: bool = True
     ) -> tuple[list[tuple[str, bytes]], list[tuple[str, str]]]:
@@ -232,9 +217,7 @@ class GmailClient:
                 if msg_id not in attempt.individual_retry_ids:
                     continue
                 try:
-                    msg = self.service.users().messages().get(userId="me", id=msg_id, format="raw").execute()
-                    raw_bytes = base64.urlsafe_b64decode(msg["raw"])
-                    attempt.results[msg_id] = raw_bytes
+                    attempt.results[msg_id] = self.get_raw_message(msg_id)
                     attempt.errors.pop(msg_id, None)
                 except Exception as e:
                     error_msg = f"Retry failed: {e!s}"
@@ -340,35 +323,10 @@ class GmailClient:
 
         return _MessageBatchAttempt(results, errors, individual_retry_ids)
 
-    def get_label_id(self, label_name: str) -> str | None:
-        self._refresh_label_cache_if_needed()
-        assert self._label_cache is not None  # _refresh_label_cache_if_needed ensures this
-        return self._label_cache.get(label_name)
-
-    def get_or_create_label(self, label_name: str) -> str:
-        if label_id := self.get_label_id(label_name):
-            return label_id
-
-        # Create label
-        label_object = {"name": label_name, "labelListVisibility": "labelShow", "messageListVisibility": "show"}
-
-        result = self.service.users().labels().create(userId="me", body=label_object).execute()
-
-        # Invalidate cache
-        self._label_cache = None
-
+    def create_label(self, name: str) -> str:
+        body = CreateLabelRequest(name=name).to_gmail()
+        result = self.service.users().labels().create(userId="me", body=body).execute()
         return str(result["id"])
-
-    def _refresh_label_cache_if_needed(self) -> None:
-        if self._label_cache is not None:
-            return
-
-        results = self.service.users().labels().list(userId="me").execute()
-        labels = results.get("labels", [])
-
-        self._label_cache = {label["name"]: label["id"] for label in labels}
-
-    # Filter operations
 
     def list_filters(self) -> list[GmailFilter]:
         """List all Gmail filters."""
@@ -377,20 +335,12 @@ class GmailClient:
 
     def create_filter(self, filter_request: CreateFilterRequest) -> GmailFilter:
         """Create a Gmail filter."""
-        result = (
-            self.service.users()
-            .settings()
-            .filters()
-            .create(userId="me", body=filter_request.model_dump(by_alias=True, exclude_none=True))
-            .execute()
-        )
+        result = self.service.users().settings().filters().create(userId="me", body=filter_request.to_gmail()).execute()
         return GmailFilter.model_validate(result)
 
     def delete_filter(self, filter_id: str) -> None:
         """Delete a Gmail filter by ID."""
         self.service.users().settings().filters().delete(userId="me", id=filter_id).execute()
-
-    # Label operations
 
     def list_labels_full(self) -> list[GmailLabel]:
         """List all labels with full metadata."""
@@ -400,3 +350,45 @@ class GmailClient:
     def delete_label(self, label_id: str) -> None:
         """Delete a label by ID."""
         self.service.users().labels().delete(userId="me", id=label_id).execute()
+
+    def modify_labels_batch(
+        self, message_ids: list[str], *, add_label_ids: Collection[str], remove_label_ids: Collection[str]
+    ) -> None:
+        """Add and remove label IDs (not names), at most 1000 messages per `batchModify` call (Gmail's limit)."""
+        for batch in batched(message_ids, 1000, strict=False):
+            body: dict[str, list[str]] = {"ids": list(batch)}
+            if add_label_ids:
+                body["addLabelIds"] = list(add_label_ids)
+            if remove_label_ids:
+                body["removeLabelIds"] = list(remove_label_ids)
+            self.service.users().messages().batchModify(userId="me", body=body).execute()
+
+
+class LabelMaps:
+    """One command's Gmail labels. Preview reads the names, execution can create missing IDs."""
+
+    def __init__(self, client: GmailClient) -> None:
+        self._client = client
+        labels = client.list_labels_full()
+        self.by_id = {label.id: label.name for label in labels}
+        self.by_name = {label.name: label.id for label in labels}
+
+    def ensure_label(self, name: str) -> str:
+        if is_system_label(name):
+            return name
+        if name not in self.by_name:
+            try:
+                label_id = self._client.create_label(name)
+            except HttpError as error:
+                # Another client may have created the label while the operator reviewed the diff.
+                if error.resp.status != 409:
+                    raise
+                for label in self._client.list_labels_full():
+                    if label.name == name:
+                        label_id = label.id
+                        break
+                else:
+                    raise
+            self.by_name[name] = label_id
+            self.by_id[label_id] = name
+        return self.by_name[name]

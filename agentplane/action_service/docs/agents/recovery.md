@@ -1,14 +1,14 @@
 # Action recovery and cancellation
 
-Commands are `agentplane actions …`; use the generated [OpenAPI reference](/openapi.json) for HTTP routes and schemas.
+Commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
+For MCP clients, use the Action request tools and their current input schemas.
 Keep the request ID and original idempotency key until the task is settled.
 
 ## Lost submission response
 
 Find the original request with `agentplane actions get --key KEY`, using the original key. A repeated
-submission is refused; neither a retry nor a new key recovers the response. After a lost response
-`agentplane actions submit` makes one such lookup itself and exits `15` when it finds nothing; run
-`get --key` later and never resubmit. Admission can still be running when a lookup initially finds
+submission is refused; neither a retry nor a new key recovers the response. After a lost response, `agentplane actions submit` reports the error without a lookup; run
+`get --key` using the original key and never resubmit. Admission can still be running when a lookup initially finds
 nothing: use a bounded lookup of the same key and report unresolved submission rather than issuing
 another operation.
 
@@ -33,5 +33,6 @@ that same ID. Never assume withdrawal. If execution remains uncertain, report it
 risking a duplicate.
 
 Stopping a wait, disconnecting, ending a turn, or deleting a notification subscription does not
-cancel an Action. Cancellation of an Action also does not clean up its notification subscriptions;
-remove those when their purpose is complete.
+cancel an Action. Cancellation also leaves notification subscriptions in place; use
+`/notifications/subscriptions.md` to remove subscriptions whose
+purpose is complete.

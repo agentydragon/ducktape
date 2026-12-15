@@ -10,38 +10,66 @@ Evaluation system for LLM code critics: critic agents report issues in frozen co
 - `cli/`: `props` CLI (`db` subcommands)
 - `db/`: ORM models, Alembic migrations, specimen sync
 - `orchestration/`: container lifecycle, image pull, per-agent Postgres roles
-- `backend/`: FastAPI server — auth (Postgres creds → RLS), stats, runs, ground truth, LLM and
-  OCI registry proxies
+- `backend/`: FastAPI server — auth (Postgres creds → RLS), stats, runs, ground truth
+- `llm_proxy/`, `registry_proxy/`: LLM and OCI registry proxies, separate services from the backend
 - `frontend/`: React + Mantine dashboard
 - `agents/`: in-container code — `critic/`, `grader/`, `critic_dev/{improve,optimize}`
 - `specimens/`: frozen code snapshots with labeled issues
 - `standards/`: property definitions (issue taxonomies)
-- `prompts/`: Mako prompt templates
 - `testing/`: shared test fixtures
+
+## More docs
+
+- [Run and grade one critic](docs/evaluation.md) and [transfer results](docs/evaluation_results.md)
+- <docs/agent_infrastructure.md>: Kubernetes agent runtime, agent images, registry proxy ACLs
+- <docs/budget_enforcement.md>: how the LLM proxy enforces `budget_usd`; child budgets, overspend
+- <docs/agent_credential_passthrough.md>: backend DB connections that use agent credentials, so RLS filters results
+- <docs/grader.md>: snapshot grader reconciliation loop (drift, notifications, context)
+
+## Container E2E image reuse
+
+Tests using `e2e_stack` share the image family in
+[`testing/exec_properties.bzl`](testing/exec_properties.bzl). A normal RBE test
+seeds PostgreSQL, registry and Ryuk images; later compatible actions can reuse
+them on the same executor. PostgreSQL, the registry, application servers and test
+databases still follow their normal fixture setup and cleanup. Registry pushes
+still go through the authenticated proxy.
+
+No separate warmup job is required. To exercise preparation and reuse without a
+test-result cache hit, run:
+
+```bash
+bbr test //props/agents/critic:test_e2e --nocache_test_results
+bbr test //props/agents/critic:test_e2e --nocache_test_results
+bbr test //props/agents/grader:test_e2e --nocache_test_results
+```
+
+Check BuildBuddy's execution metadata for actual snapshot reuse; another host or
+VM configuration may still be cold. Infrastructure image repins change the key
+automatically. Bump its recipe version when changing incompatible preparation;
+application image changes use the existing digest checks. Keep
+`remote-snapshot-save-policy` unset and leave remote snapshot eligibility at the
+platform default. Cold execution remains supported by the same fixtures.
 
 ## Setup
 
+For a live evaluation, follow [local evaluation setup](docs/evaluation_setup.md).
+The base [Compose file](compose.yaml) has no registry proxy and [config.toml](config.toml)
+has no model routes. The evaluation override supplies the proxy on `localhost:8000`
+and publishes the dashboard on `localhost:8001`.
+
+For frontend development, start the database and upstream registry in `props/` with direnv
+loaded. The [development server](frontend/BUILD.bazel) uses `:5173` and backend `:8000`.
+
 ```bash
-cd props
-direnv allow                                     # generates PGPASSWORD, sets env
-bazelisk run //props/backend:load                # backend (+ frontend) image
-bazelisk run //props/llm_proxy:load
-docker compose up -d                             # postgres, registry, backend, llm-proxy
-bazelisk run //props/cli -- db recreate          # migrations + specimen sync; backend fails until done
-docker compose restart backend
-echo "$PGPASSWORD" | docker login localhost:8000 -u "$PGUSER" --password-stdin   # registry proxy
-for a in critic grader critic_dev/improve critic_dev/optimize; do bazelisk run //props/agents/$a:push; done
+docker compose up -d postgres registry
+bb run //props/frontend:dev
 ```
 
-Frontend hot reload: `docker compose up -d postgres registry`, then
-`bazelisk run //props/frontend:dev` (frontend `:5173`, backend `:8000`).
-
-Dashboard and API: <http://localhost:8000> (API reference: <docs/backend_api.md>). Postgres:
-`localhost:5433` (`psql` uses the devenv `PG*` vars). Registry, direct for debugging:
-`localhost:5000`.
-
-Database: `bazelisk run //props/cli -- db {recreate,backup,restore <file>}`; `recreate` drops all
-data.
+[API reference](docs/backend_api.md) · [Database commands](cli/cmd_db.py).
+`psql` uses the `PG*` variables from direnv (host port `5433`). Port `5000` is for
+debugging the upstream registry. Direct pushes bypass agent definition tracking.
+`db recreate` drops all data and requires explicit approval.
 
 ## Specimens
 

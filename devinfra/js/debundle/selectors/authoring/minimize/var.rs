@@ -2,22 +2,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
+use js_ast::synthesized_string_argument;
 use readoff_render::kept_spans_for_anchor_sets;
-use source_match_holes::{AST_CONTAINS_STRING_PREDICATE, DECLARATORS_HOLE_KEYWORD};
+use source_match_holes::AST_CONTAINS_STRING_PREDICATE;
 use swc_common::{DUMMY_SP, Spanned, SyntaxContext};
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
 use super::{anchor_quality, render_var_slots};
+use crate::chunk_index::{ChunkSelectorIndex, IndexedDeclaration};
+use crate::group_synthesis::{SpecializedSelector, SynthesizedTargetBinding};
+use crate::minimize::body_item;
+use crate::proof::prove_synthesized_selector;
 use crate::regex_anchor::{accepted_regex_anchors, collect_regex_anchor_candidates};
-use crate::render::{
+use selector_render::{
     AnchorSpan, declarator_hole, emit_selector, holes_present, ident_node, named_pat,
     node_holds_anchor, span_key,
-};
-use crate::{
-    ChunkSelectorIndex, IndexedDeclaration, SpecializedSelector, SynthesizedTargetBinding,
-    prove_synthesized_selector,
 };
 
 /// Find a single retained string literal underneath enough call wrappers that
@@ -73,23 +74,16 @@ fn descendant_string_selector(
         callee: Callee::Expr(Box::new(Expr::Ident(ident_node(
             AST_CONTAINS_STRING_PREDICATE,
         )))),
-        args: vec![ExprOrSpread {
-            spread: None,
-            expr: Box::new(Expr::Lit(Lit::Str(Str {
-                span: DUMMY_SP,
-                value: value.into(),
-                raw: None,
-            }))),
-        }],
+        args: vec![synthesized_string_argument(value)],
         type_args: None,
     })));
     let mut decls = Vec::new();
     if target_slot > 0 {
-        decls.push(declarator_hole(DECLARATORS_HOLE_KEYWORD));
+        decls.push(declarator_hole());
     }
     decls.push(selected);
     if target_slot + 1 < var.decls.len() {
-        decls.push(declarator_hole(DECLARATORS_HOLE_KEYWORD));
+        decls.push(declarator_hole());
     }
     let mut holed_var = var.clone();
     holed_var.declare = false;
@@ -132,11 +126,7 @@ pub(crate) fn try_var_read_off_candidates(
         render_var_slots(var, &only_target, &export_for, kept, regex_anchors)
     };
 
-    let item = index
-        .module
-        .body
-        .get(decl.body_idx)
-        .context("read-off body index no longer in module")?;
+    let item = body_item(index, decl)?;
     let no_regex = BTreeMap::new();
 
     // Try the single minimal anchor set first, then — robustness-anchor fallback —

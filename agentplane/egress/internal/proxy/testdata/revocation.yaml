@@ -1,0 +1,4 @@
+setup_timeout: 5s
+policy_change_bound: 5s
+known_expiry_bound: 2s
+binding_lifetime: 500ms

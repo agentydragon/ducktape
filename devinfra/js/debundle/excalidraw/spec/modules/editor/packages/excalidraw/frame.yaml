@@ -1,0 +1,155 @@
+# Upstream owner: packages/excalidraw/frame.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isCursorInFrame = (cursor, frame, map) => {
+        let [x1, y1, x2, y2] = EXPR(frame, map);
+        return EXPR(pointFrom(x1, y1), pointFrom(cursor.x, cursor.y), pointFrom(x2, y2));
+      };
+    bindings:
+      - isCursorInFrame
+
+  - match: |
+      var groupByFrameLikes = elements => {
+        let frames = new Map;
+        for (let element of elements) {
+          let id = isFrameLikeElement(element) ? element.id : element.frameId;
+          id && !frames.has(id) && frames.set(id, getFrameChildren(elements, id));
+        }
+        return frames;
+      };
+    bindings:
+      - groupByFrameLikes
+
+  - match: |
+      var getFrameChildren = (elements, frameId) => {
+        let children = [];
+        for (let element of elements.values()) element.frameId === frameId && children.push(element);
+        return children;
+      };
+    bindings:
+      - getFrameChildren
+
+  - match: |
+      var frameAndChildrenSelectedTogether = elements => {
+        let map = EXPR(elements);
+        return elements.length > 1 && elements.some(element => element.frameId && map.has(element.frameId));
+      };
+    bindings:
+      - frameAndChildrenSelectedTogether
+
+  - match: |
+      var bindElementsToFramesAfterDuplication = (nextElements,oldElements,oldIdToDuplicatedId)=>{let nextElementMap=arrayToMap(nextElements);for(let element of oldElements)if(element.frameId){let nextElementId=oldIdToDuplicatedId.get(element.id),nextFrameId=oldIdToDuplicatedId.get(element.frameId);if(nextElementId){let nextElement=nextElementMap.get(nextElementId);nextElement&&mutateElement(nextElement,{frameId:nextFrameId??element.frameId},!1)}}};
+    bindings: [bindElementsToFramesAfterDuplication]
+
+  - match: |
+      function isElementIntersectingFrame(e, t, a) { let i = G1(t, a), n = G1(e, a); return i.some(r => n.some(U => lm(r, U))); }
+    bindings: [isElementIntersectingFrame]
+
+  - match: |
+      var getElementsCompletelyInFrame = (elements, frame, elementsMap) =>
+        omitGroupsContainingFrameLikes(getElementsWithinSelection(elements, frame, elementsMap, !1))
+          .filter(element => !isFrameLikeElement(element) && !element.frameId || element.frameId === frame.id);
+    bindings: [getElementsCompletelyInFrame]
+
+  - match: |
+      var isElementContainingFrame = (element,frame,elementsMap)=>getElementsWithinSelection([frame],element,elementsMap).some(e=>e.id===frame.id);
+    bindings: [isElementContainingFrame]
+
+  - match: |
+      var elementsAreInFrameBounds = (elements, frame, elementsMap) => { STMT_LIST; return frameX1<=elementX1&&frameY1<=elementY1&&frameX2>=elementX2&&frameY2>=elementY2; };
+    bindings: [elementsAreInFrameBounds]
+
+  - match: |
+      var removeElementsFromFrame = (elementsToRemove, elementsMap) => { let _elementsToRemove=new Map,toRemoveElementsByFrame=new Map; STMT_LIST; };
+    bindings: [removeElementsFromFrame]
+
+  - match: |
+      var removeAllElementsFromFrame = (allElements, frame) => { let elementsInFrame=getFrameChildren(allElements,frame.id); STMT_LIST; };
+    bindings: [removeAllElementsFromFrame]
+
+  - match: |
+      var replaceAllElementsInFrame = (allElements,nextElementsInFrame,frame,app)=>addElementsToFrame(removeAllElementsFromFrame(allElements,frame),nextElementsInFrame,frame,app.state).slice();
+    bindings: [replaceAllElementsInFrame]
+
+  - match: |
+      var updateFrameMembershipOfSelectedElements = (allElements, appState, app) => { let selectedElements=app.scene.getSelectedElements({selectedElementIds:appState.selectedElementIds,elements:allElements}),elementsToFilter=new Set(selectedElements); STMT_LIST; };
+    bindings: [updateFrameMembershipOfSelectedElements]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        getFrameLikeElements = (arg0) => EXPR.filter(ARGS),
+        getRootElements = (arg0) => { STMT_LIST; return EXPR.filter(ARGS); STMT_LIST; },
+        getElementsInResizingFrame = (arg0, arg1, arg2, arg3) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.filter(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getElementsInNewFrame = EXPR,
+        omitPartialGroups = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = new Map(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        getContainingFrame = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [getFrameLikeElements, getRootElements, omitPartialGroups]
+
+  - match: |
+      var elementOverlapsWithFrame = (element, frame, elementsMap) =>
+        elementsAreInFrameBounds([element], frame, elementsMap) || isElementIntersectingFrame(element, frame, elementsMap) ||
+        isElementContainingFrame(element, frame, elementsMap);
+    bindings: [elementOverlapsWithFrame]
+
+  - match: |
+      var getContainingFrame = (element, elementsMap) => element.frameId && elementsMap.get(element.frameId) || null;
+    bindings: [getContainingFrame]
+
+  - match: |
+      var filterElementsEligibleAsFrameChildren = (elements, frame) => {
+        let otherFrames = new Set, elementsMap = arrayToMap(elements);
+        elements = omitGroupsContainingFrameLikes(elements);
+        for (let element of elements) isFrameLikeElement(element) && element.id !== frame.id && otherFrames.add(element.id);
+        STMT_LIST;
+      };
+    bindings: [filterElementsEligibleAsFrameChildren]
+
+  - match: |
+      var addElementsToFrame = (allElements, elementsToAdd, frame, appState) => {
+        let elementsMap = arrayToMap(allElements), currentFrameChildren = new Map;
+        for (let element of allElements.values()) element.frameId === frame.id && currentFrameChildren.set(element.id, !0);
+        STMT_LIST;
+      };
+    bindings: [addElementsToFrame]
+
+  - match: |
+      var isElementInFrame = (element, elementsMap, appState, options) => {
+        let frame = options?.targetFrame ?? getTargetFrame(element, elementsMap, appState);
+        if (!frame) return !1;
+        STMT_LIST;
+      };
+    bindings: [isElementInFrame]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        omitGroupsContainingFrameLikes = (elements, elementsMap) => { let groupIds = new Set(), allElements = elementsMap || elements; STMT_LIST; },
+        getTargetFrame = (element, elementsMap, appState) => { STMT_LIST; },
+        isElementInFrame = EXPR,
+        shouldApplyFrameClip = (element, frame, appState, elementsMap, checkedGroups) => {
+          if (!appState.frameRendering || !appState.frameRendering.clip) return !1;
+          STMT_LIST;
+        },
+        getFrameLikeTitle = element => element.name === null ? isFrameElement(element) ? "Frame" : "AI Frame" : element.name,
+        DECLARATORS_AFTER;
+    bindings: [omitGroupsContainingFrameLikes, getTargetFrame, shouldApplyFrameClip, getFrameLikeTitle]
+
+  - match: |
+      var getElementsOverlappingFrame = (elements, frame) =>
+        elementsOverlappingBBox({elements, bounds: frame, type: "overlap"})
+          .filter(element => !element.frameId || element.frameId === frame.id);
+    bindings: [getElementsOverlappingFrame]
+
+imports:
+  - module: packages/excalidraw/clipboard
+  - module: packages/excalidraw/element/textelement
+  - module: packages/math/point
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/groups
+  - module: packages/utils/bbox
+  - module: packages/utils/withinbounds/overlap
+  - module: packages/excalidraw/scene/selection
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

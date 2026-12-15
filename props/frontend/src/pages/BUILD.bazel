@@ -1,4 +1,5 @@
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//props/frontend:vitest.bzl", "props_vitest_test")
 
 package(default_visibility = [
@@ -6,30 +7,9 @@ package(default_visibility = [
     "//props/frontend:__subpackages__",
 ])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//props/frontend:__pkg__"],
-)
-
-ts_library(
-    name = "RunDetailPage",
-    srcs = ["RunDetailPage.tsx"],
-    tsconfig = "//props/frontend:tsconfig",
-    deps = [
-        "//props/frontend:node_modules/@mantine/core",
-        "//props/frontend:node_modules/@types/react",
-        "//props/frontend:node_modules/react",
-        "//props/frontend/src/components:RunDetail",
-    ],
 )
 
 ts_library(
@@ -43,7 +23,6 @@ ts_library(
         "//props/frontend/src/components:RunsBrowser",
         "//props/frontend/src/lib:runModalContext",
         "//props/frontend/src/lib:schema",
-        "//props/frontend/src/lib:types",
     ],
 )
 
@@ -52,12 +31,13 @@ ts_library(
     srcs = ["DefinitionDetailPage.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend/src/components:DefinitionDetail",
         "//props/frontend/src/lib:client",
-        "//props/frontend/src/lib:schema",
+        "//props/frontend/src/lib:queryKeys",
     ],
 )
 
@@ -66,12 +46,14 @@ ts_library(
     srcs = ["ExamplesPage.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend:node_modules/react-router",
         "//props/frontend/src/components:ExampleDetail",
         "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:queryKeys",
         "//props/frontend/src/lib:schema",
     ],
 )
@@ -81,12 +63,14 @@ ts_library(
     srcs = ["SnapshotsPage.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend:node_modules/react-router",
         "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:colors",
+        "//props/frontend/src/lib:queryKeys",
         "//props/frontend/src/lib:schema",
     ],
 )
@@ -96,6 +80,7 @@ ts_library(
     srcs = ["OverviewPage.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
@@ -105,6 +90,7 @@ ts_library(
         "//props/frontend/src/components/stats:DistributionChart",
         "//props/frontend/src/components/stats:SummaryCards",
         "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:queryKeys",
         "//props/frontend/src/lib:runModalContext",
         "//props/frontend/src/lib:schema",
         "//props/frontend/src/lib:toast",
@@ -117,17 +103,18 @@ props_vitest_test(
     srcs = ["OverviewPage.test.tsx"],
     deps = [
         ":OverviewPage",
-        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/vitest",
         "//props/frontend:node_modules/react-router",
         "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:queryClient",
         "//props/frontend/src/lib:runModalContext",
         "//props/frontend/src/lib:schema",
         "//props/frontend/src/lib:toast",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -136,22 +123,42 @@ ts_library(
     srcs = ["SnapshotDetailPage.tsx"],
     tsconfig = "//props/frontend:tsconfig",
     deps = [
+        "//:node_modules/@tanstack/react-query",
         "//props/frontend:node_modules/@mantine/core",
         "//props/frontend:node_modules/@types/react",
         "//props/frontend:node_modules/react",
         "//props/frontend:node_modules/react-router",
         "//props/frontend/src/components:BackButton",
         "//props/frontend/src/components:Breadcrumb",
-        "//props/frontend/src/components:CopyButton",
         "//props/frontend/src/components:FileTree",
         "//props/frontend/src/components:FileViewer",
         "//props/frontend/src/components/stats:CreditBadge",
         "//props/frontend/src/components/stats:OccurrenceStats",
         "//props/frontend/src/lib:OccurrenceLink",
+        "//props/frontend/src/lib:RunIdLink",
         "//props/frontend/src/lib:client",
         "//props/frontend/src/lib:colors",
         "//props/frontend/src/lib:formatters",
+        "//props/frontend/src/lib:queryKeys",
         "//props/frontend/src/lib:schema",
         "//props/frontend/src/lib:toast",
+    ],
+)
+
+props_vitest_test(
+    name = "SnapshotDetailPage_test",
+    srcs = ["SnapshotDetailPage.test.tsx"],
+    deps = [
+        ":SnapshotDetailPage",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//props/frontend:node_modules/react-router",
+        "//props/frontend/src/lib:client",
+        "//props/frontend/src/lib:queryClient",
+        "//props/frontend/src/lib:schema",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
     ],
 )

@@ -3,92 +3,170 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"slices"
+	"strings"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/history"
-	"github.com/go-viper/mapstructure/v2"
-	"github.com/spf13/viper"
+	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
-const settingPrefix = "AGENTPLANE_EGRESS_"
+const (
+	configFileEnv  = "AGENTPLANE_EGRESS_CONFIG_FILE"
+	databaseURLEnv = "AGENTPLANE_EGRESS_DATABASE_URL"
+)
 
-// config is the proxy's deployment contract: each setting is a YAML key of the file named by
-// AGENTPLANE_EGRESS_CONFIG_FILE, with AGENTPLANE_EGRESS_* environment overrides for scalar
-// settings. Lists and maps are file-only. Viper loads the settings.
+// config is the proxy's complete, non-secret deployment contract. It comes from the required
+// YAML file named by configFileEnv. DatabaseURL is supplied separately from a Secret-backed
+// environment variable and is deliberately excluded from the file decoder.
 //
-// The admin listener serves the gRPC health service, and the admin API beside it when
-// admin_grpc_audience, the audience of the bearer its callers send, and admin_grpc_callers, the
-// ServiceAccounts it admits as `namespace/name`, are set.
+// The gRPC listener serves rules and health, and the admin API beside them when
+// admin_grpc_service_callers lists the exact service SVIDs admitted to its methods.
+//
+// local_api_server is where kubernetesServiceAccount credentials naming the `local` API server act,
+// and the token file holding the proxy's own bearer for it; unset, those credentials are unavailable.
+//
+// policy_service is where every Identity read goes: workload authentication and the rules watch.
 type config struct {
-	RulesNamespace                  string            `mapstructure:"rules_namespace"`
-	CredentialsNamespace            string            `mapstructure:"credentials_namespace"`
-	AllowedServiceAccountNamespaces []string          `mapstructure:"allowed_service_account_namespaces"`
-	ListenAddress                   string            `mapstructure:"listen_address"`
-	AdminListenAddress              string            `mapstructure:"admin_listen_address"`
-	AdminGRPCAudience               string            `mapstructure:"admin_grpc_audience"`
-	AdminGRPCCallers                []string          `mapstructure:"admin_grpc_callers"`
-	AgentAPIListenAddress           string            `mapstructure:"agent_api_listen_address"`
-	CACert                          string            `mapstructure:"ca_cert"`
-	CAKey                           string            `mapstructure:"ca_key"`
-	UpstreamCAFile                  string            `mapstructure:"upstream_ca_file"`
-	TokenAudience                   string            `mapstructure:"token_audience"`
-	ProjectedTokenAudiences         []string          `mapstructure:"projected_token_audiences"`
-	Kubeconfig                      string            `mapstructure:"kubeconfig"`
-	LogLevels                       map[string]string `mapstructure:"log_levels"`
-	ResyncSeconds                   int               `mapstructure:"resync_seconds"`
-	DatabaseURL                     string            `mapstructure:"database_url"`
-	DecisionHistorySize             int               `mapstructure:"decision_history_size"`
-	DecisionRetentionDays           int               `mapstructure:"decision_retention_days"`
-	DecisionQueueSize               int               `mapstructure:"decision_queue_size"`
-	DecisionBatchSize               int               `mapstructure:"decision_batch_size"`
-	ExemptNetworks                  []netip.Prefix    `mapstructure:"exempt_networks"`
+	RulesNamespace                  string             `mapstructure:"rules_namespace"`
+	CredentialsNamespace            string             `mapstructure:"credentials_namespace"`
+	AllowedServiceAccountNamespaces []string           `mapstructure:"allowed_service_account_namespaces"`
+	Forward                         listener.Config    `mapstructure:"forward"`
+	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
+	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
+	Postgres                        *postgresConfig    `mapstructure:"postgres"`
+	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
+	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
+	GitHubStackPRLookupParallelism  int                `mapstructure:"github_stack_pr_lookup_parallelism"`
+	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
+	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
+	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
+	CACert                          string             `mapstructure:"ca_cert"`
+	CAKey                           string             `mapstructure:"ca_key"`
+	UpstreamCAFile                  string             `mapstructure:"upstream_ca_file"`
+	Kubeconfig                      string             `mapstructure:"kubeconfig"`
+	LogLevels                       map[string]string  `mapstructure:"log_levels"`
+	DatabaseURL                     string             `mapstructure:"-"`
+	DecisionHistorySize             int                `mapstructure:"decision_history_size"`
+	DecisionRetentionDays           int                `mapstructure:"decision_retention_days"`
+	DecisionQueueSize               int                `mapstructure:"decision_queue_size"`
+	DecisionBatchSize               int                `mapstructure:"decision_batch_size"`
+	ExemptNetworks                  []netip.Prefix     `mapstructure:"exempt_networks"`
+	LocalAPIServer                  *apiServerConfig   `mapstructure:"local_api_server"`
+	PolicyService                   identitycache.Peer `mapstructure:"policy_service"`
+}
+
+// apiServerConfig is an API server the proxy impersonates ServiceAccounts on: the host and port
+// requests to it name, and the file holding the proxy's bearer for it, read on every use.
+type apiServerConfig struct {
+	Host      string `mapstructure:"host"`
+	Port      int    `mapstructure:"port"`
+	TokenFile string `mapstructure:"token_file"`
+}
+
+// postgresConfig enables PostgreSQL egress with explicit setup and cancellation limits.
+type postgresConfig struct {
+	CancelCapacity       int   `mapstructure:"cancel_capacity"`
+	CancelWorkers        int   `mapstructure:"cancel_workers"`
+	CancelTimeoutSeconds int64 `mapstructure:"cancel_timeout_seconds"`
+	SetupTimeoutSeconds  int64 `mapstructure:"setup_timeout_seconds"`
+	DrainGraceSeconds    int64 `mapstructure:"drain_grace_seconds"`
 }
 
 func defaultConfig() config {
 	return config{
-		ListenAddress: "0.0.0.0:8888", AdminListenAddress: "0.0.0.0:8081",
-		AgentAPIListenAddress: "0.0.0.0:8082", ResyncSeconds: 300, DecisionHistorySize: 200,
+		AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
 		DecisionRetentionDays: 7, DecisionQueueSize: 2000, DecisionBatchSize: 100,
 	}
 }
 
 func loadConfig() (config, error) {
-	c := defaultConfig()
-	settings := viper.New()
-	settings.SetEnvPrefix("AGENTPLANE_EGRESS")
-	for _, key := range []string{
-		"rules_namespace",
-		"credentials_namespace",
-		"listen_address",
-		"admin_listen_address",
-		"admin_grpc_audience",
-		"agent_api_listen_address",
-		"ca_cert",
-		"ca_key",
-		"upstream_ca_file",
-		"token_audience",
-		"kubeconfig",
-		"resync_seconds",
-		"database_url",
-		"decision_history_size",
-		"decision_retention_days",
-		"decision_queue_size",
-		"decision_batch_size",
-	} {
-		settings.MustBindEnv(key)
+	path, ok := os.LookupEnv(configFileEnv)
+	if !ok || strings.TrimSpace(path) == "" {
+		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
-	if path := os.Getenv(settingPrefix + "CONFIG_FILE"); path != "" {
-		settings.SetConfigFile(path)
-		settings.SetConfigType("yaml")
-		if err := settings.ReadInConfig(); err != nil {
-			return config{}, errors.New("could not read egress settings file")
+	c := defaultConfig()
+	settings, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "database_url", "listen_port"},
+		ExactFieldNames: true,
+	})
+	if err != nil {
+		return config{}, fmt.Errorf("decode egress settings file: %w", err)
+	}
+	const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
+	for _, timeout := range []struct {
+		name    string
+		seconds int64
+	}{
+		{"idle_timeout_seconds", c.IdleTimeoutSeconds},
+		{"read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds},
+	} {
+		// Mapstructure accepts floats for integer fields by truncation.
+		switch settings[timeout.name].(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s is required and must be an integer", timeout.name)
+		}
+		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
+			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
 		}
 	}
-	if err := settings.UnmarshalExact(&c, viper.DecodeHook(mapstructure.TextUnmarshallerHookFunc())); err != nil {
-		return config{}, errors.New("invalid egress settings")
+	if _, present := settings["postgres"]; present && c.Postgres == nil {
+		return config{}, errors.New("postgres must be an object when set")
 	}
+	if c.Postgres != nil {
+		value, ok := settings["postgres"].(map[string]any)
+		if !ok {
+			return config{}, errors.New("postgres must be an object")
+		}
+		for _, key := range []string{"cancel_capacity", "cancel_workers", "cancel_timeout_seconds", "setup_timeout_seconds", "drain_grace_seconds"} {
+			switch value[key].(type) {
+			case int, int64:
+			default:
+				return config{}, fmt.Errorf("postgres.%s is required and must be an integer", key)
+			}
+		}
+		if c.Postgres.CancelCapacity < 1 || c.Postgres.CancelCapacity > 100000 ||
+			c.Postgres.CancelWorkers < 1 || c.Postgres.CancelWorkers > 32 || c.Postgres.CancelWorkers > c.Postgres.CancelCapacity ||
+			c.Postgres.CancelTimeoutSeconds < 1 || c.Postgres.CancelTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.SetupTimeoutSeconds < 1 || c.Postgres.SetupTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.DrainGraceSeconds < 1 || c.Postgres.DrainGraceSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("postgres capacity or timeout out of range")
+		}
+	}
+	if v, present := settings["github_author_timeout_seconds"]; present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, errors.New("github_author_timeout_seconds must be an integer")
+		}
+		if c.GitHubAuthorTimeoutSeconds < 1 || c.GitHubAuthorTimeoutSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("github_author_timeout_seconds out of range")
+		}
+	}
+	const parallelismKey = "github_stack_pr_lookup_parallelism"
+	v, present := settings[parallelismKey]
+	if !present && c.FeatureGates.GitHubAPI {
+		return config{}, fmt.Errorf("%s is required when enabling the GitHub API gate", parallelismKey)
+	}
+	if present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s must be an integer", parallelismKey)
+		}
+		if c.GitHubStackPRLookupParallelism < 1 || c.GitHubStackPRLookupParallelism > 16 {
+			return config{}, fmt.Errorf("%s must be between 1 and 16", parallelismKey)
+		}
+	}
+	c.DatabaseURL = os.Getenv(databaseURLEnv)
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
@@ -107,22 +185,19 @@ func (c *config) validate() error {
 		{"credentials_namespace", c.CredentialsNamespace},
 		{"ca_cert", c.CACert},
 		{"ca_key", c.CAKey},
-		{"token_audience", c.TokenAudience},
 		{"database_url", c.DatabaseURL},
 	} {
-		if required.value == "" {
+		if strings.TrimSpace(required.value) == "" {
 			return fmt.Errorf("%s is required", required.name)
 		}
 	}
 	if len(c.AllowedServiceAccountNamespaces) == 0 || slices.Contains(c.AllowedServiceAccountNamespaces, "") {
 		return errors.New("allowed_service_account_namespaces must list at least one namespace, none of them empty")
 	}
-	if slices.Contains(c.ProjectedTokenAudiences, "") {
-		return errors.New("projected_token_audiences must not contain an empty audience")
+	if err := c.Forward.Validate(); err != nil {
+		return fmt.Errorf("forward listener: %w", err)
 	}
 	for _, limit := range []bounded{
-		// client-go relists a watch shorter than a second, so the informer takes two at the least.
-		{"resync_seconds", c.ResyncSeconds, 2, 86400},
 		{"decision_history_size", c.DecisionHistorySize, 1, history.MaxCapacity},
 		{"decision_retention_days", c.DecisionRetentionDays, 1, 365},
 		{"decision_queue_size", c.DecisionQueueSize, 1, 100000},
@@ -133,6 +208,13 @@ func (c *config) validate() error {
 		}
 	}
 	if err := c.validateAdminGRPC(); err != nil {
+		return err
+	}
+	if server := c.LocalAPIServer; server != nil &&
+		(server.Host == "" || server.TokenFile == "" || server.Port < 1 || server.Port > 65535) {
+		return errors.New("local_api_server needs a host, a port between 1 and 65535 and a token_file")
+	}
+	if err := c.PolicyService.Validate(peertls.EgressProxyURI); err != nil {
 		return err
 	}
 	for logger, level := range c.LogLevels {

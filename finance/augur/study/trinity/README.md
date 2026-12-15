@@ -10,9 +10,9 @@ window's books (accounts, sleeve lots, the bond payout, the indexed withdrawal c
 supplies, and reports success rates and SAFEMAX per allocation. Its module docstring carries the
 deviations and numerical attribution from the earlier configured-runner investigation;
 those historical measurements are not a fresh sourced validation of the Python migration.
-`evidence_snapshot.py` fetches the record the replay runs on.
+[`write_sources`](../../../scraper/http_fetch.py) fetches the full record directly from the public sources.
 
-The experiment owns a Python monthly batch loop over `ActionSession`. `policy.py`
+The experiment owns a Python monthly batch loop over `ActionSession`. `policy.funding.fund_claims`
 proposes overweight-first/FIFO sales using `policy.sleeves.withdraw`, then explicit
 payments. Nothing configured allocates. Fixed indexed withdrawals
 remain scheduled claims at months 0, 12, …, 348: each scales the original annual

@@ -10,25 +10,9 @@ from __future__ import annotations
 import re
 
 import pytest_bazel
-from fastmcp.client import Client
-from fastmcp.client.transports import FastMCPTransport
+from fastmcp import Client
 
-from grocy_mcp.client import GrocyClient
-from grocy_mcp.grocy_types import PRODUCT_WRITABLE_FIELDS
-from grocy_mcp.mcp_types import ServerSettings
-from grocy_mcp.server import build_mcp
-from mcp_infra.request_scoped_openapi import borrowed_http_client_provider
-
-# Tool-ish identifiers that appear in docstrings but aren't live tools — MCP
-# resources, type-alias names in cross-references, or FastMCP-generated
-# non-tool handles.
-_KNOWN_NON_TOOL_REFERENCES = {
-    "WriteableEntityType",
-    "ReadableEntityType",
-    "EditStockEntryField",
-    "EditProductField",
-    "EditShoppingListField",
-}
+from grocy_mcp.dump_tools import schema_server
 
 # Tokens that appear backtick-quoted in tool descriptions but that no tool's
 # schema carries as a property name or enum value — function parameter names,
@@ -50,9 +34,6 @@ _RESIDUAL_TOKENS: set[str] = {
     # OpenAPI-generated tokens not in our models
     "force_serve_as",
     "picture",
-    # Server-computed columns referenced by the entity_update warning
-    # (named in the "don't round-trip these" list — not writable).
-    "has_sub_products",
     # Literal string/boolean values used as parameter values in descriptions
     "brief",
     "full",
@@ -74,20 +55,12 @@ def _schema_tokens(node: object) -> set[str]:
 
 async def test_docstring_cross_links_resolve() -> None:
     """Every backtick-quoted identifier in a tool description resolves to a live tool."""
-    settings = ServerSettings(grocy_url="https://grocy.example.com")
-    async with GrocyClient(base_url=f"{settings.grocy_url}/api") as http_client:
-        mcp = build_mcp(settings, client_provider=borrowed_http_client_provider(http_client))
-        async with Client(FastMCPTransport(mcp)) as client:
-            tools = await client.list_tools()
+    async with Client(schema_server()) as client:
+        tools = await client.list_tools()
 
     actual_names = {t.name for t in tools}
     tool_ref_re = re.compile(r"`([a-z][a-z0-9_]*)`")
-    known_non_tools = (
-        _KNOWN_NON_TOOL_REFERENCES
-        | PRODUCT_WRITABLE_FIELDS
-        | _RESIDUAL_TOKENS
-        | _schema_tokens([[tool.input_schema, tool.output_schema] for tool in tools])
-    )
+    known_non_tools = _RESIDUAL_TOKENS | _schema_tokens([[tool.input_schema, tool.output_schema] for tool in tools])
 
     def _refs_in(text: str) -> set[str]:
         return {tok for tok in tool_ref_re.findall(text) if tok not in known_non_tools}

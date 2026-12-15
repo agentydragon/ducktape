@@ -1,0 +1,1003 @@
+use super::*;
+use analysis_vocabulary::execution_evidence::{AssumedEffectReason, ExecutionPrecisionLoss};
+use analysis_vocabulary::report_schema::EffectCellReport;
+use source_identity::SourceUnitOrdinal;
+
+#[derive(Debug, Clone)]
+pub struct StatementFacts {
+    pub ordinal: SourceUnitOrdinal,
+    /// Local linkage executes no value expression. Dependency-bearing
+    /// re-exports additionally require their dependency's evaluation order.
+    pub export_linkage: Option<ExportLinkage>,
+    /// Exact protected iterable producers that must remain in this module.
+    pub stable_iterable_producers: BTreeSet<SourceUnitOrdinal>,
+    pub source_location: Option<SourceLocation>,
+    /// Matched retained callback-factory contracts rejected by a visible
+    /// namespace guard for a top-level call in this source unit. These facts
+    /// explain conservative fallback; they never affect the analysis result.
+    pub callback_factory_barriers: Vec<CallbackFactoryBarrierFact>,
+    pub declared: BTreeSet<Id>,
+    /// Bindings introduced inside this statement's lexical scopes (parameters,
+    /// local declarations). Used to distinguish callback calls through local
+    /// values from unresolved globals during at-init promotion.
+    pub local_bindings: BTreeSet<Id>,
+    /// Module-scoped bindings declared with `var`, including inside control flow.
+    pub var_declared: BTreeSet<Id>,
+    /// Actual initializer writes; a bare `var x;` does not reset x.
+    pub var_initializers: BTreeSet<Id>,
+    /// Identifier reads, bucketed by syntactic position.
+    pub reads: PositionBucketed<BTreeSet<Id>>,
+    /// Rebinding writes, bucketed by syntactic position. Member
+    /// writes (`obj.x = ...`) are intentionally excluded: mutating an
+    /// imported object is legal, but rebinding the imported binding
+    /// cell is not.
+    pub rebinds: PositionBucketed<BTreeSet<Id>>,
+    /// Direct member writes on binding roots, across eager and lazy syntax.
+    pub member_write_roots: BTreeSet<Id>,
+    /// Target-local mutations produced by recognized trusted helper
+    /// calls. Each binding is the class/prototype source_unit that must
+    /// co-locate with the mutating statement.
+    pub local_effects: BTreeSet<Id>,
+    /// Statically identified call and constructor targets, bucketed by
+    /// syntactic position. The collector records bare identifiers; the
+    /// chunk value-flow pass adds identities reached through aliases,
+    /// parameters, returns and static object properties. The dependency graph
+    /// build uses `eager` for conservative at-init promotion when call-site
+    /// execution cannot be bounded, and `lazy` to reconstruct the chunk
+    /// call graph so promotion follows call chains (e.g.
+    /// `function f() { g(); } f();` promotes through `g`'s body too).
+    /// `first_order_lazy` keeps calls nested inside a closure of the
+    /// body from appearing as direct callees of the outer function.
+    pub calls: PositionBucketed<BTreeSet<Id>>,
+    /// The subset of a class statement's lazy effects that `new` executes:
+    /// constructor body, instance fields and superclass constructor. Method
+    /// bodies remain lazy until invoked by that constructor or another call.
+    pub constructor: Option<ConstructorFacts>,
+    /// Effects of function bodies that can run while this statement evaluates.
+    /// Proven effects are retained even when some targets remain unresolved;
+    /// `complete` decides whether the conservative fallback also runs.
+    pub synchronous_calls: Option<SynchronousCalls>,
+    /// Every source-indexed callable this statement can publish contributes
+    /// its synchronous prefix. `None` means coverage is incomplete, so the
+    /// graph fallback must use the whole lazy read/rebind closure.
+    pub synchronous_prefix_effects: Option<(BTreeSet<Id>, BTreeSet<Id>)>,
+    /// Bindings referenced in the callee or arguments of at-init
+    /// calls promotion can't follow (member calls `api.read()`,
+    /// optional-chain calls, tagged templates). A function value
+    /// invoked by such a call must have flowed through one of these
+    /// bindings — or through an inline function expression (see
+    /// `at_init_unresolved_inline_fn`) — so `promote_at_init_calls`
+    /// makes the statement eagerly depend on the transitive lazy
+    /// closures of the chunk-declared subset.
+    pub at_init_unresolved_sources: BTreeSet<Id>,
+    /// `true` when an unresolved at-init call carries an inline
+    /// function/arrow/class expression: the statement's own lazy
+    /// closures may fire synchronously (IIFE,
+    /// `arr.forEach(x => ...)`).
+    pub at_init_unresolved_inline_fn: bool,
+    /// First-order pre-await body counterpart of
+    /// `at_init_unresolved_sources`; propagated to at-init callers
+    /// through the promotion call graph.
+    pub first_order_unresolved_sources: BTreeSet<Id>,
+    /// First-order pre-await body counterpart of
+    /// `at_init_unresolved_inline_fn`.
+    pub first_order_unresolved_inline_fn: bool,
+    /// `true` when the statement's declared binding is directly a
+    /// function value: a `function` declaration (incl. exported and
+    /// `export default` forms) or a single-declarator
+    /// `var/let/const` whose initializer is a function/arrow
+    /// expression. Promotion treats only at-init calls to such
+    /// bindings (when never rebound) as precisely resolvable;
+    /// everything else takes the conservative fallback.
+    pub declares_direct_function: bool,
+    /// Static-key `globalThis.<prop>` cells the statement writes
+    /// at-init (`globalThis.tag = ...` records `"tag"`). A dynamic key is a
+    /// `DynamicCellWrites` havoc instead.
+    pub global_writes: BTreeSet<String>,
+    /// Static-key `globalThis.<prop>` cells the statement reads
+    /// at-init.
+    pub global_reads: BTreeSet<String>,
+    /// Source-classifier reasons the statement's cells may be incomplete.
+    /// `dataflow_summarizable` also checks exact operation authority before
+    /// retaining the every-cell fallback, and the graph retains
+    /// the causes on the edges that fallback emits. See `README.md` →
+    /// "Conditionally-correct optimizations" for the soundness
+    /// precondition.
+    pub havoc: BTreeSet<DataflowOpacityCause>,
+    /// Causes `trusted_dataflow_summaries` removed from `havoc`, including an
+    /// opaque at-init call it kept out. Empty when the premise changed nothing
+    /// for this statement (rust_pipeline/docs/premise_provenance.md).
+    pub trusted_summary_discharged: BTreeSet<DataflowOpacityCause>,
+    /// Heap-content cells of the statement's own at-init syntax. These are
+    /// distinct from binding effects: mutating an array changes its contents,
+    /// not the binding that names it. Its calls' cells are
+    /// `SynchronousCalls::heap_contents`.
+    pub heap_contents: HeapContentCells,
+    /// Array literals in the eager expression syntax of a simple top-level
+    /// initializer, excluding deferred code, object setters and classes, plus
+    /// proved fresh direct native Set constructions. Each occurrence allocates
+    /// at most once at this statement;
+    /// a site identifier alone does not establish this property.
+    pub heap_one_shot_allocations: BTreeSet<EffectCell>,
+    /// Allocation sites in this statement's deferred positions, at any depth.
+    pub deferred_heap_allocations: BTreeSet<EffectCell>,
+    /// Native premises consumed by proved heap construction at this source unit.
+    pub heap_native_integrity_uses: Vec<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    pub purity: Purity,
+    pub kind: StatementKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CallbackFactoryBarrierFact {
+    pub namespace_binding: String,
+    pub member: String,
+    pub argument_count: usize,
+    pub callback_arguments: BTreeSet<usize>,
+    /// Exact callback argument roots known from whole-chunk value flow. `None`
+    /// means the argument shape was not statically resolvable for this query.
+    pub callback_source_units: Option<BTreeSet<SourceUnitOrdinal>>,
+    pub rejection: CallbackFactoryBarrierRejection,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallbackFactoryBarrierRejection {
+    NamespaceMemberWrite {
+        witness: CallbackFactoryWriteWitness,
+    },
+    NamespaceDynamicPropertyWrite {
+        witness: CallbackFactoryWriteWitness,
+    },
+    NamespaceCallArgument {
+        witness: CallbackFactoryCallArgumentWitness,
+    },
+    UnsupportedGuard,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CallbackFactoryCallArgumentWitness {
+    pub statement_ordinal: SourceUnitOrdinal,
+    pub call_span: swc_common::Span,
+    pub argument_index: usize,
+    pub namespace_binding: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CallbackFactoryWriteWitness {
+    pub statement_ordinal: SourceUnitOrdinal,
+    pub receiver_binding: String,
+    pub property: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SynchronousCalls {
+    pub initializer_binding_effects:
+        Option<Box<analysis_vocabulary::report_schema::InitializerBindingEffectsUse>>,
+    pub initializer_external_effects:
+        Option<analysis_vocabulary::report_schema::InitializerExternalEffectsUse>,
+    /// Whole-original-owner coverage, sealed after its checked root evaluation.
+    pub completed_initialization: Option<super::initialization_effects::CompletedInitialization>,
+    /// Report-only reason the original owner's whole-initialization proof was
+    /// refused. This never changes the conservative effect projection.
+    pub initialization_coverage_refusal:
+        Option<crate::facts::initialization_effects::OwnerInitializationCoverageRefusalReason>,
+    /// Report-only outcome of the owner's attempted kernel lane, if any.
+    pub root_attempt: Option<crate::facts::initialization_effects::RootAttempt>,
+    /// Report-only, source-site may-accesses; never a legacy graph input.
+    pub evaluation_effects: super::evaluation_effects::EvaluationEffects,
+    // SavedSynchronousCalls transports both verdicts through the artifact's
+    // shared purity graph; the report projects this runtime field separately.
+    pub purity_disagreement:
+        Option<analysis_vocabulary::report_schema::PurityCompletionDisagreement>,
+    pub local_record_factory_uses: Vec<analysis_vocabulary::report_schema::LocalRecordFactoryUse>,
+    pub local_record_factory_rejections:
+        Vec<analysis_vocabulary::report_schema::LocalRecordFactoryRejection>,
+    /// Internal call-site certificate produced only after the checked local
+    /// constructor-factory proof and ordinary synchronous execution both
+    /// succeed. It is deliberately separate from the serialized proof-use
+    /// report: report data is not an analysis input.
+    pub local_record_factory_purity: Option<LocalRecordFactoryPurityCertificate>,
+    /// Direct top-level reads whose executed receiver was a private fresh
+    /// instance with an own class data field on every reached path.
+    pub proven_private_own_field_reads: Vec<(SourceUnitOrdinal, swc_common::Span)>,
+    /// Exact completed constructor-factory call whose checked bodies have no
+    /// immediate array-content operation. Separate from the purity proof.
+    pub local_record_factory_heap_call: Option<swc_common::Span>,
+    pub reads: BTreeSet<(Id, SourceUnitOrdinal)>,
+    pub rebinds: BTreeSet<(Id, SourceUnitOrdinal)>,
+    /// Bindings a synchronous callee can observe before their source-order
+    /// initializer has executed. This is a subset of `reads`; it distinguishes
+    /// a real prefix value from a TDZ/initial-`undefined` observation so the
+    /// dependency graph can preserve that observation point.
+    pub uninitialized_reads: BTreeSet<Id>,
+    /// Bindings in `reads`, `rebinds` and `uninitialized_reads` that only
+    /// conservative paths contributed, each with the first such path.
+    pub fallback_only: FallbackOnlyEffects,
+    pub complete: bool,
+    /// Engine-owned authority transported with staged `ChunkFactAnalysis`.
+    /// Its saved representation requires this field so a cache missing typed
+    /// authority cannot regain `.complete` as legacy authority. Public report
+    /// DTOs are separate diagnostics.
+    pub binding_effect_coverage: super::binding_effect_coverage::BindingEffectCoverage,
+    /// For a statement with the `GlobalObjectAliasEscape` havoc: the
+    /// top-level bindings it reads eagerly that may hold the global object
+    /// where it starts (`None` when execution did not settle them).
+    pub global_object_aliases: Option<BTreeSet<Id>>,
+    /// Heap-content cells of the callables this statement invoked.
+    pub heap_contents: HeapContentCells,
+    /// Heap reads and writes reached without an assumed callback or fallback
+    /// path. This is a subset of `heap_contents` and is used only to check
+    /// explicit commuting premises; the conservative heap order uses all cells.
+    pub non_assumed_heap_accesses: HeapContentAccesses,
+    pub precision_losses: Vec<ExecutionPrecisionLoss>,
+    pub native_integrity_checks: Vec<analysis_vocabulary::report_schema::NativeIntegrityCheck>,
+    pub native_prototype_property_checks:
+        Vec<analysis_vocabulary::report_schema::NativePrototypePropertyCheck>,
+    pub native_prefix_observations:
+        Vec<analysis_vocabulary::report_schema::NativePrefixObservation>,
+    pub native_integrity_uses: Vec<analysis_vocabulary::report_schema::NativeIntegrityUse>,
+    pub native_operation_input_uses:
+        Vec<analysis_vocabulary::report_schema::NativeOperationInputUse>,
+    pub imported_primitive_array_spread_input_uses:
+        Vec<analysis_vocabulary::inputs::ImportedPrimitiveArraySpreadInputUse>,
+    pub inference_uses: Vec<analysis_vocabulary::provenance::InferenceUse>,
+    pub callback_factory_uses: Vec<CallbackFactoryUseFact>,
+    pub returned_record_uses: Vec<ReturnedRecordUseFact>,
+    pub author_host_contract_uses: Vec<analysis_vocabulary::report_schema::ReentryFreeOperationUse>,
+}
+
+/// Binding effects a statement's synchronous summary assumed rather than
+/// derived: contributed only by a conservative path that assumes code may run
+/// at the statement ([`AssumedEffectReason`]). An effect precise execution of
+/// code the statement definitely runs also reached is not listed: an effect
+/// both observed and assumed is observed. While the interpreter builds an
+/// invocation's outcome the maps are relative to that invocation; the
+/// enclosing statement re-tags them when an assumed path merges them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FallbackOnlyEffects {
+    pub reads: BTreeMap<Id, AssumedEffectReason>,
+    pub rebinds: BTreeMap<Id, AssumedEffectReason>,
+    pub uninitialized_reads: BTreeMap<Id, AssumedEffectReason>,
+}
+
+impl SynchronousCalls {
+    pub fn record_heap_contents(&mut self, cells: &HeapContentCells, non_assumed: bool) {
+        self.heap_contents.extend(cells);
+        if non_assumed {
+            self.non_assumed_heap_accesses.extend_cells(cells);
+        }
+    }
+
+    pub fn record_heap_read(&mut self, cell: EffectCell, non_assumed: bool) {
+        self.heap_contents.reads.insert(cell.clone());
+        if non_assumed {
+            self.non_assumed_heap_accesses.reads.insert(cell);
+        }
+    }
+
+    pub fn record_heap_write(&mut self, cell: EffectCell, non_assumed: bool) {
+        self.heap_contents.writes.insert(cell.clone());
+        if non_assumed {
+            self.non_assumed_heap_accesses.writes.insert(cell);
+        }
+    }
+
+    /// Whether an authored initializer-binding effects input was applied.
+    /// That is what lets this run claim source-only authority rather than a
+    /// conservative one.
+    fn initializer_effects_are_applied(&self) -> bool {
+        matches!(
+            self.initializer_binding_effects.as_deref(),
+            Some(analysis_vocabulary::report_schema::InitializerBindingEffectsUse::Applied { .. })
+        )
+    }
+
+    pub fn binding_effect_authority(
+        &self,
+    ) -> super::binding_effect_coverage::BindingEffectAuthority {
+        let author_source_only = self.initializer_effects_are_applied();
+        self.binding_effect_coverage
+            .authority(self.complete, author_source_only)
+    }
+
+    pub fn binding_effect_authority_report(
+        &self,
+    ) -> analysis_vocabulary::report_schema::BindingEffectAuthorityReport {
+        let author_source_only = self.initializer_effects_are_applied();
+        self.binding_effect_coverage
+            .authority_report(self.complete, author_source_only)
+    }
+
+    /// The assumed path when only a conservative path contributed the read
+    /// of `binding`; `None` when it was observed.
+    pub fn fallback_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+        self.fallback_only.reads.get(binding)
+    }
+
+    /// As [`Self::fallback_read`], for a rebind of `binding`.
+    pub fn fallback_rebind(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+        self.fallback_only.rebinds.get(binding)
+    }
+
+    /// As [`Self::fallback_read`], for an observation of `binding` before
+    /// its initializer ran.
+    pub fn fallback_uninitialized_read(&self, binding: &Id) -> Option<&AssumedEffectReason> {
+        self.fallback_only.uninitialized_reads.get(binding)
+    }
+}
+
+/// Source- and execution-checked evidence that one exact factory call only
+/// allocates the validated local constructor graph. The settled purity
+/// projection consumes this to discharge only the impure-callee effect at
+/// `call_span`; factory and class purity summaries remain unchanged. An
+/// author assertion may supply otherwise-unproved prototype premises, but
+/// native/source evidence can establish them without an assertion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalRecordFactoryPurityCertificate {
+    pub call_span: swc_common::Span,
+    pub checked_owners: BTreeSet<SourceUnitOrdinal>,
+    pub dependencies: analysis_vocabulary::inputs::ProofDependencies,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CallbackFactoryUseFact {
+    pub imported_local: String,
+    pub evidence: Vec<analysis_vocabulary::inputs::CallbackFactoryEvidence>,
+    pub kind: analysis_vocabulary::report_schema::CallbackFactoryUseKind,
+    pub lexical_statement_ordinal: SourceUnitOrdinal,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
+    pub span: swc_common::Span,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ReturnedRecordUseFact {
+    pub imported_local: String,
+    pub evidence: analysis_vocabulary::inputs::ReturnedRecordSummary,
+    pub kind: analysis_vocabulary::report_schema::ReturnedRecordUseKind,
+    pub lexical_statement_ordinal: SourceUnitOrdinal,
+    pub source_location: Option<analysis_vocabulary::execution_evidence::SourceLocation>,
+    pub span: swc_common::Span,
+}
+
+impl StatementFacts {
+    /// The report evidence that prepared purity was contradicted at owner
+    /// completion, if the synchronous interpreter observed that invariant
+    /// failure.
+    pub fn purity_completion_disagreement(
+        &self,
+    ) -> Option<&analysis_vocabulary::report_schema::PurityCompletionDisagreement> {
+        self.synchronous_calls
+            .as_ref()
+            .and_then(|calls| calls.purity_disagreement.as_ref())
+    }
+
+    /// What one synchronous call of the function or class this statement
+    /// declares runs first-order (before nested closures and `await`):
+    /// a class runs its constructor. The view at-init call promotion uses.
+    pub fn first_order_reads(&self) -> &BTreeSet<Id> {
+        self.constructor
+            .as_ref()
+            .map_or(&self.reads.first_order_lazy, |ctor| &ctor.reads)
+    }
+
+    /// See [`Self::first_order_reads`].
+    pub fn first_order_rebinds(&self) -> &BTreeSet<Id> {
+        self.constructor
+            .as_ref()
+            .map_or(&self.rebinds.first_order_lazy, |ctor| &ctor.rebinds)
+    }
+
+    /// See [`Self::first_order_reads`].
+    pub fn first_order_calls(&self) -> &BTreeSet<Id> {
+        self.constructor
+            .as_ref()
+            .map_or(&self.calls.first_order_lazy, |ctor| &ctor.calls)
+    }
+
+    /// See [`Self::first_order_reads`].
+    pub fn first_order_unresolved_sources(&self) -> &BTreeSet<Id> {
+        self.constructor
+            .as_ref()
+            .map_or(&self.first_order_unresolved_sources, |ctor| {
+                &ctor.unresolved_sources
+            })
+    }
+
+    /// See [`Self::first_order_reads`].
+    pub fn first_order_unresolved_inline_fn(&self) -> bool {
+        self.constructor
+            .as_ref()
+            .map_or(self.first_order_unresolved_inline_fn, |ctor| {
+                ctor.unresolved_inline_fn
+            })
+    }
+
+    /// Per-statement (writes, reads) cell summary used by the
+    /// dataflow-aware S-chain emission in `graph/` and the vendor
+    /// strip's swap-privacy gate. Derived on demand: the
+    /// `Binding`-cell half combines declaration initialization, eager reads,
+    /// and rebinds. Bare `var` redeclarations are not writes; `var_initializers`
+    /// records their actual initialization sites. The `GlobalProp` half (`global_writes` /
+    /// `global_reads`) is stored state.
+    pub fn effects(&self) -> StatementEffectSummary {
+        let mut writes = BTreeSet::<EffectCell>::new();
+        for name in self
+            .declared
+            .difference(&self.var_declared)
+            .chain(self.var_initializers.iter())
+            .chain(self.rebinds.eager.iter())
+        {
+            writes.insert(EffectCell::Binding(name.clone()));
+        }
+        for key in &self.global_writes {
+            writes.insert(EffectCell::GlobalProp(key.clone()));
+        }
+        let mut reads = BTreeSet::<EffectCell>::new();
+        for name in &self.reads.eager {
+            reads.insert(EffectCell::Binding(name.clone()));
+        }
+        for key in &self.global_reads {
+            reads.insert(EffectCell::GlobalProp(key.clone()));
+        }
+        writes.extend(self.heap_contents.writes.iter().cloned());
+        reads.extend(self.heap_contents.reads.iter().cloned());
+        StatementEffectSummary { writes, reads }
+    }
+}
+
+/// One outer-observable storage location a statement can read or
+/// write. `EffectCell::Binding(name)` covers identifier reads
+/// (`Foo` or `Foo.bar` triggers a read of `Foo`) and rebind writes;
+/// `EffectCell::GlobalProp(key)` covers static-key writes/reads on
+/// `globalThis` (`globalThis.tag = ...` is `GlobalProp("tag")`).
+/// Dynamic-keyed accesses (`globalThis[expr]`) are deliberately not
+/// representable here — statements containing them are marked
+/// non-summarizable.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectCell {
+    Binding(Id),
+    GlobalProp(String),
+    /// Heap contents of one array allocation, keyed by its canonical object
+    /// origin from chunk value flow.
+    ArrayContents(u32),
+    /// Mutable contents of one proved fresh native Set construction.
+    SetContents(u32),
+    /// Own keys and descriptor attributes, shared by every generation of
+    /// this source allocation. Distinct from stored data values.
+    ObjectShape(u32),
+    /// One static own property, conservatively shared by every runtime
+    /// generation of the source allocation. This supplies no strong update.
+    OwnProperty {
+        origin: u32,
+        property: String,
+    },
+}
+
+impl From<&EffectCell> for EffectCellReport {
+    fn from(cell: &EffectCell) -> Self {
+        match cell {
+            EffectCell::Binding(id) => Self::Binding {
+                binding: id.0.clone(),
+            },
+            EffectCell::GlobalProp(key) => Self::GlobalProp { key: key.clone() },
+            EffectCell::ArrayContents(origin) => Self::ArrayContents { origin: *origin },
+            EffectCell::SetContents(origin) => Self::SetContents { origin: *origin },
+            EffectCell::ObjectShape(origin) => Self::ObjectShape { origin: *origin },
+            EffectCell::OwnProperty { origin, property } => Self::OwnProperty {
+                origin: *origin,
+                property: property.clone(),
+            },
+        }
+    }
+}
+
+/// The (writes, reads) cell view of one statement, derived by
+/// [`StatementFacts::effects`]. Its completeness is
+/// [`StatementFacts::havoc`] (`cell_writes_summarizable`,
+/// `dataflow_summarizable`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatementEffectSummary {
+    pub writes: BTreeSet<EffectCell>,
+    pub reads: BTreeSet<EffectCell>,
+}
+
+/// Heap-content cells one body touches: allocations it performs, cells it
+/// reads and writes, and whether an operation may touch contents the cells do
+/// not name (a heap-frontier barrier in the graph builder).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeapContentCells {
+    /// Fresh allocations seed later observations without overwriting a prior
+    /// content timeline: source-span identities can denote many runtime arrays.
+    pub allocations: BTreeSet<EffectCell>,
+    pub reads: BTreeSet<EffectCell>,
+    pub writes: BTreeSet<EffectCell>,
+    pub opaque: bool,
+}
+
+impl HeapContentCells {
+    pub fn extend(&mut self, other: &Self) {
+        self.allocations.extend(other.allocations.iter().cloned());
+        self.reads.extend(other.reads.iter().cloned());
+        self.writes.extend(other.writes.iter().cloned());
+        self.opaque |= other.opaque;
+    }
+}
+
+/// Source-known heap may-accesses whose invocation path was not assumed.
+/// Allocations are excluded: a fresh birth is not a content write.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeapContentAccesses {
+    pub reads: BTreeSet<EffectCell>,
+    pub writes: BTreeSet<EffectCell>,
+}
+
+impl HeapContentAccesses {
+    pub fn extend(&mut self, other: &Self) {
+        self.reads.extend(other.reads.iter().cloned());
+        self.writes.extend(other.writes.iter().cloned());
+    }
+
+    pub(crate) fn extend_cells(&mut self, cells: &HeapContentCells) {
+        self.reads.extend(cells.reads.iter().cloned());
+        self.writes.extend(cells.writes.iter().cloned());
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChunkFactAnalysis {
+    pub facts: Vec<StatementFacts>,
+    pub top_level_await: Option<SourceUnitOrdinal>,
+    /// Author-declared `purity: pure` spec hints the analyzer
+    /// determines would be inferred automatically by recursive
+    /// purity — e.g. the callee's body classifies `Pure` even
+    /// without the override, or the binding admits as `PlainData`
+    /// such that the callsite hint is a no-op. Surfaced so the spec
+    /// author can prune the hint and shrink the trust surface.
+    pub redundant_purity_hints: Vec<RedundantPurityHint>,
+    /// Author-declared `pure_members: [<prop>, …]` entries the
+    /// analyzer would classify pure without the hint — currently
+    /// limited to intrinsic members whose builtin row admits any
+    /// operands (e.g. `pure_members: [isArray]` on a binding named
+    /// `Array`). Surfaced for the same trust-surface-shrinking
+    /// reason as `redundant_purity_hints`.
+    pub redundant_pure_member_hints: Vec<RedundantPureMemberHint>,
+    /// Author-declared `purity: pure` hints no statement of this chunk reads
+    /// by name. The classifier consults a hint only at a direct call of the
+    /// name, and the code graph only at a read of the name as an import, so
+    /// these hints changed no fact (rust_pipeline/docs/premise_provenance.md).
+    pub unconsulted_purity_hints: BTreeSet<String>,
+}
+
+fn apply_initializer_binding_effects(
+    fact: &mut StatementFacts,
+    source_only_bindings: &BTreeSet<String>,
+) {
+    use analysis_vocabulary::report_schema::InitializerBindingEffectsUse;
+
+    let Some(binding) = fact
+        .declared
+        .iter()
+        .find(|binding| source_only_bindings.contains(binding.0.as_ref()))
+    else {
+        return;
+    };
+    // Authoring admission requires one simple initialized declarator in
+    // this canonical source unit, including split comma-list declarations.
+    if fact.kind != StatementKind::VarDecl
+        || fact.declared.len() != 1
+        || (fact.var_declared.contains(binding) && !fact.var_initializers.contains(binding))
+    {
+        return;
+    }
+    let Some(effects) = fact.synchronous_calls.as_mut() else {
+        return;
+    };
+    let observed_reads: BTreeSet<String> = effects
+        .reads
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| !fact.reads.eager.contains(*id) && effects.fallback_read(id).is_none())
+        .chain(effects.uninitialized_reads.iter().filter(|id| {
+            !fact.reads.eager.contains(*id) && effects.fallback_uninitialized_read(id).is_none()
+        }))
+        .map(|id| id.0.to_string())
+        .collect();
+    let observed_rebinds: BTreeSet<String> = effects
+        .rebinds
+        .iter()
+        .filter(|(id, _)| !fact.rebinds.eager.contains(id) && effects.fallback_rebind(id).is_none())
+        .map(|(id, _)| id.0.to_string())
+        .collect();
+    if !observed_reads.is_empty() || !observed_rebinds.is_empty() {
+        effects.initializer_binding_effects =
+            Some(Box::new(InitializerBindingEffectsUse::Contradicted {
+                binding: binding.0.to_string(),
+                reads: observed_reads,
+                rebinds: observed_rebinds,
+            }));
+        return;
+    }
+    // Every out-of-footprint effect left here has fallback provenance.
+    // Keep execution state, values, heap effects and completeness unchanged.
+    let reads_before = effects.reads.len();
+    let rebinds_before = effects.rebinds.len();
+    let uninitialized_before = effects.uninitialized_reads.len();
+    effects
+        .reads
+        .retain(|(id, _)| fact.reads.eager.contains(id));
+    effects
+        .rebinds
+        .retain(|(id, _)| fact.rebinds.eager.contains(id));
+    effects
+        .uninitialized_reads
+        .retain(|id| fact.reads.eager.contains(id));
+    effects
+        .fallback_only
+        .reads
+        .retain(|id, _| fact.reads.eager.contains(id));
+    effects
+        .fallback_only
+        .rebinds
+        .retain(|id, _| fact.rebinds.eager.contains(id));
+    effects
+        .fallback_only
+        .uninitialized_reads
+        .retain(|id, _| fact.reads.eager.contains(id));
+    effects.initializer_binding_effects = Some(Box::new(InitializerBindingEffectsUse::Applied {
+        binding: binding.0.to_string(),
+        narrowed_reads: reads_before - effects.reads.len(),
+        narrowed_rebinds: rebinds_before - effects.rebinds.len(),
+        narrowed_uninitialized_reads: uninitialized_before - effects.uninitialized_reads.len(),
+    }));
+}
+
+impl ChunkFactAnalysis {
+    /// Apply an external-state author contract after source execution. It neither
+    /// completes execution nor changes source-owned operation receipts.
+    pub fn apply_initializer_external_effects(
+        &mut self,
+        contracts: &BTreeMap<String, spec::InitializerExternalEffects>,
+    ) -> anyhow::Result<()> {
+        let mut consumed = BTreeSet::new();
+        for fact in &mut self.facts {
+            let Some(binding) = fact
+                .declared
+                .iter()
+                .find(|id| contracts.contains_key(id.0.as_ref()))
+            else {
+                continue;
+            };
+            // A shared var may have bare redeclarations. Its contract covers
+            // the one initializer, never those other source units.
+            if fact.var_declared.contains(binding) && !fact.var_initializers.contains(binding) {
+                continue;
+            }
+            let effects = contracts[binding.0.as_ref()];
+            anyhow::ensure!(
+                fact.kind == StatementKind::VarDecl && fact.declared.len() == 1,
+                "initializer_external_effects for `{}` requires one simple initializer",
+                binding.0
+            );
+            let calls = fact.synchronous_calls.as_mut().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "initializer_external_effects for `{}` has no initialization summary",
+                    binding.0
+                )
+            })?;
+            anyhow::ensure!(
+                fact.global_reads.is_empty() && fact.global_writes.is_empty(),
+                "initializer_external_effects: {effects} for `{}` contradicts direct global-property accesses at source unit {}: reads {:?}, writes {:?}",
+                binding.0,
+                fact.ordinal.0,
+                fact.global_reads,
+                fact.global_writes
+            );
+            let known_global_accesses: BTreeSet<_> = calls
+                .evaluation_effects
+                .global_accesses
+                .iter()
+                .filter(|(_, evidence)| evidence.assumptions.is_empty())
+                .map(|(site, _)| &site.property)
+                .collect();
+            anyhow::ensure!(
+                known_global_accesses.is_empty(),
+                "initializer_external_effects: {effects} for `{}` has source-known global-property accesses at source unit {}: {known_global_accesses:?}",
+                binding.0,
+                fact.ordinal.0
+            );
+            let external: BTreeSet<_> = fact
+                .heap_contents
+                .reads
+                .iter()
+                .chain(&fact.heap_contents.writes)
+                .chain(&calls.non_assumed_heap_accesses.reads)
+                .chain(&calls.non_assumed_heap_accesses.writes)
+                .cloned()
+                .collect();
+            anyhow::ensure!(
+                effects != spec::InitializerExternalEffects::Isolated || external.is_empty(),
+                "initializer_external_effects: {effects} for `{}` cannot establish fresh ownership of observed heap accesses at source unit {}: {external:?}",
+                binding.0,
+                fact.ordinal.0
+            );
+            calls.initializer_external_effects = Some(
+                analysis_vocabulary::report_schema::InitializerExternalEffectsUse {
+                    binding: binding.0.to_string(),
+                    effects,
+                },
+            );
+            consumed.insert(binding.0.to_string());
+        }
+        anyhow::ensure!(
+            consumed.len() == contracts.len(),
+            "initializer_external_effects consumption mismatch: configured {contracts:?}, applied {consumed:?}"
+        );
+        Ok(())
+    }
+
+    /// Every `host_behavior.reentry_free_operations` entry some statement's
+    /// execution consumed. The interpreter's only reader of these entries,
+    /// `host_call_does_not_reenter`, records each use it grants, so an entry
+    /// absent here changed no fact of this chunk.
+    pub fn consumed_trusted_dataflow_summaries(&self) -> bool {
+        self.facts
+            .iter()
+            .any(|fact| !fact.trusted_summary_discharged.is_empty())
+    }
+
+    pub fn consumed_reentry_free_operations(&self) -> BTreeSet<spec::ReentryFreeOperation> {
+        self.facts
+            .iter()
+            .filter_map(|fact| fact.synchronous_calls.as_ref())
+            .flat_map(|calls| &calls.author_host_contract_uses)
+            .map(|proof_use| proof_use.operation)
+            .collect()
+    }
+
+    /// Apply author lexical-effect boundaries after raw source execution and
+    /// receipt sealing. Source-owned coverage is never changed by this overlay.
+    pub fn apply_initializer_binding_effects(&mut self, source_only_bindings: &BTreeSet<String>) {
+        for fact in &mut self.facts {
+            apply_initializer_binding_effects(fact, source_only_bindings);
+        }
+    }
+
+    pub fn validate_initializer_binding_effects(
+        &self,
+        source_only_bindings: &BTreeSet<String>,
+    ) -> anyhow::Result<()> {
+        use analysis_vocabulary::report_schema::InitializerBindingEffectsUse;
+
+        let mut consumed = BTreeSet::new();
+        for fact in &self.facts {
+            let Some(effect_use) = fact
+                .synchronous_calls
+                .as_ref()
+                .and_then(|calls| calls.initializer_binding_effects.as_deref())
+            else {
+                continue;
+            };
+            match effect_use {
+                InitializerBindingEffectsUse::Applied { binding, .. } => {
+                    anyhow::ensure!(
+                        consumed.insert(binding.clone()),
+                        "initializer_binding_effects for `{binding}` was applied to multiple source units"
+                    );
+                }
+                InitializerBindingEffectsUse::Contradicted {
+                    binding,
+                    reads,
+                    rebinds,
+                } => anyhow::bail!(
+                    "initializer_binding_effects: source_only for `{binding}` contradicts observed lexical effects at source unit {}: reads {reads:?}, rebinds {rebinds:?}",
+                    fact.ordinal.0
+                ),
+            }
+        }
+        anyhow::ensure!(
+            &consumed == source_only_bindings,
+            "initializer_binding_effects consumption mismatch: configured {source_only_bindings:?}, applied {consumed:?}"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportLinkage {
+    Local,
+    Dependency,
+}
+
+/// Policy-independent per-statement facts: everything the analyzer
+/// can compute about a top-level statement from the module text alone,
+/// without consulting `AnalysisInputs`. Produced by
+/// [`analyze_chunk_structural`] and consumed by
+/// `analyze::analyze_chunk_with_policy` to assemble the full
+/// [`StatementFacts`]. See the doc comment on
+/// [`analyze_chunk_structural`] for why this layer exists.
+#[derive(Debug, Clone)]
+pub struct StructuralStatementFacts {
+    pub ordinal: SourceUnitOrdinal,
+    pub export_linkage: Option<ExportLinkage>,
+    pub source_location: Option<SourceLocation>,
+    pub kind: StatementKind,
+    pub declared: BTreeSet<Id>,
+    pub local_bindings: BTreeSet<Id>,
+    /// Module-scoped bindings declared with `var`, including inside control flow.
+    pub var_declared: BTreeSet<Id>,
+    /// Actual initializer writes; a bare `var x;` does not reset x.
+    pub var_initializers: BTreeSet<Id>,
+    /// All `var` declaration and initializer occurrences in this statement,
+    /// including nested lazy syntax. Retained to prove unique stable bindings
+    /// without another AST census.
+    pub var_declaration_counts: BTreeMap<Id, usize>,
+    pub var_initializer_counts: BTreeMap<Id, usize>,
+    /// Direct top-level `var name = ...` candidates. Initializer type is
+    /// checked later; this records only source shape and hygienic identity.
+    pub top_level_var_initializer_candidates: BTreeSet<Id>,
+    pub reads: PositionBucketed<BTreeSet<Id>>,
+    pub rebinds: PositionBucketed<BTreeSet<Id>>,
+    pub member_write_roots: BTreeSet<Id>,
+    pub argument_value_escapes: BTreeMap<Id, BTreeSet<usize>>,
+    pub calls: PositionBucketed<BTreeSet<Id>>,
+    pub constructor: Option<ConstructorFacts>,
+    pub at_init_unresolved_sources: BTreeSet<Id>,
+    pub at_init_unresolved_inline_fn: bool,
+    pub first_order_unresolved_sources: BTreeSet<Id>,
+    pub first_order_unresolved_inline_fn: bool,
+    pub declares_direct_function: bool,
+    pub global_writes: BTreeSet<String>,
+    pub global_reads: BTreeSet<String>,
+    pub havoc: BTreeSet<DataflowOpacityCause>,
+}
+
+/// One shape that defeats the dataflow-aware S-chain's cell tracking for
+/// a statement ([`StatementFacts::havoc`]). The first three
+/// are policy-independent source shapes; `OpaqueAtInitCall` consults the
+/// purity classifier, so a declared-pure hint or exact completed operation
+/// coverage can discharge it without erasing the source provenance.
+#[derive(
+    Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, strum::Display,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum DataflowOpacityCause {
+    /// A member write through a tracked binding or an alias shape: the
+    /// written heap cell cannot be attributed.
+    MemberWriteOrAlias,
+    /// `with`, direct or indirect `eval`, `Function(...)`, a dynamic-key
+    /// global access, or `defineProperty`/`Proxy` on the global object:
+    /// the statement may write arbitrary cells
+    /// ([`StatementFacts::cell_writes_summarizable`]).
+    DynamicCellWrites,
+    /// The statement reads a binding a bare global-object alias flowed
+    /// into (`facts/global_object.rs`), so its summary misses global
+    /// property cells.
+    GlobalObjectAliasEscape,
+    /// An at-init call or `new` the purity classifier does not prove
+    /// `Pure`: I/O is not a cell and callee bodies may touch globals.
+    OpaqueAtInitCall,
+}
+
+impl DataflowOpacityCause {
+    /// Human description used in dataflow opacity diagnostics.
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::MemberWriteOrAlias => "member write or alias",
+            Self::DynamicCellWrites => "dynamic cell writes",
+            Self::GlobalObjectAliasEscape => "global-object alias escape",
+            Self::OpaqueAtInitCall => "unproven at-init call",
+        }
+    }
+}
+
+impl StatementFacts {
+    /// Whether the dataflow-aware S-chain may use this statement's exact
+    /// cell summary instead of the strict every-prior-impure fallback.
+    pub fn dataflow_summarizable(&self) -> bool {
+        self.havoc.is_empty()
+            || (self.havoc.len() == 1
+                && self.havoc.contains(&DataflowOpacityCause::OpaqueAtInitCall)
+                && self.has_complete_operation_effects())
+    }
+
+    /// Remaining dataflow obligations after applying exact operation authority.
+    /// The source-classifier provenance in `havoc` remains unchanged.
+    pub fn dataflow_opacity(&self) -> BTreeSet<DataflowOpacityCause> {
+        let mut opacity = self.havoc.clone();
+        if self.has_complete_operation_effects() {
+            opacity.remove(&DataflowOpacityCause::OpaqueAtInitCall);
+        }
+        opacity
+    }
+
+    /// Complete lexical effects and initialization domains for this exact
+    /// owner. Neither timing completion nor the source-only initializer proof
+    /// by itself supplies the operation authority needed to refine havoc.
+    fn has_complete_operation_effects(&self) -> bool {
+        self.synchronous_calls.as_ref().is_some_and(|calls| {
+            calls.binding_effect_authority()
+                == super::binding_effect_coverage::BindingEffectAuthority::OperationReceipt
+                && calls
+                    .completed_initialization
+                    .as_ref()
+                    .is_some_and(|proof| proof.covers(self.ordinal))
+        })
+    }
+
+    /// Whether the cells the statement WRITES are all in its summary: no
+    /// `with`, `eval`, `Function(...)`, dynamic-key `globalThis[expr]`, or
+    /// `defineProperty`/`Proxy` on the global. Read by the vendor strip's
+    /// swap-privacy gate, whose call side effects are covered by its own
+    /// island-reachability analysis.
+    pub fn cell_writes_summarizable(&self) -> bool {
+        !self
+            .havoc
+            .contains(&DataflowOpacityCause::DynamicCellWrites)
+    }
+}
+
+impl StructuralStatementFacts {
+    /// Source-only contradiction to a selected direct parameter-borrow input.
+    pub fn contradicts_argument_borrow(&self, function: &Id, parameter: &Id, index: usize) -> bool {
+        self.member_write_roots.contains(parameter)
+            || self
+                .argument_value_escapes
+                .get(function)
+                .is_some_and(|indices| indices.contains(&index))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ConstructorFacts {
+    pub(crate) reads: BTreeSet<Id>,
+    pub(crate) rebinds: BTreeSet<Id>,
+    pub(crate) calls: BTreeSet<Id>,
+    pub(crate) unresolved_sources: BTreeSet<Id>,
+    pub(crate) unresolved_inline_fn: bool,
+}
+
+/// The policy-independent half of `analyze::analyze_chunk`'s output: the
+/// top-level item view, the shadowed-globals set, the top-level-await
+/// scan, and the per-statement static facts that depend only on the
+/// module text (not on `AnalysisInputs`).
+///
+/// Owns its top-level item view by lifetime-tying to the source
+/// module, so the policy-dependent pass can re-traverse the same views
+/// without re-running the multi-declarator split.
+pub struct StructuralChunkAnalysis<'a> {
+    pub body: Vec<TopLevelItemView<'a>>,
+    pub imported_bindings: BTreeSet<Id>,
+    pub value_flow: std::sync::Arc<super::ChunkValueFlow>,
+    pub dynamic_scope: analysis_domain::dynamic_scope::DynamicScopeFact,
+    pub set_iterable_shapes: super::SetIterableShapes,
+    pub stable_array_spread_shapes: super::StableArraySpreadShapes,
+    pub local_class_shapes: super::LocalClassConstructionShapes,
+    pub plain_data_bindings: Vec<String>,
+    /// Top-level `var` binding IDs that pass the structural stability gates.
+    /// Value inference admits only candidates with a proven Number initializer;
+    /// at arbitrary module positions the resulting value class is Number or
+    /// pre-initialization `undefined`, never exact Number.
+    pub stable_var_number_candidates: BTreeSet<Id>,
+    pub plain_data_dependencies: BTreeMap<String, analysis_vocabulary::inputs::ProofDependencies>,
+    pub plain_data_inference_uses:
+        BTreeMap<String, BTreeSet<analysis_vocabulary::provenance::InferenceUse>>,
+    pub source_semantic_facts: Option<std::sync::Arc<purity::semantic_inference::SemanticFacts>>,
+    pub shadowed: BTreeSet<&'static str>,
+    pub per_statement: Vec<StructuralStatementFacts>,
+    pub top_level_await: Option<SourceUnitOrdinal>,
+}
+
+/// Source-only structural census. Selector resolution can consume this before
+/// value-flow roots supplied by validated author inputs are known.
+#[derive(Clone)]
+pub struct StructuralChunkSourceFacts<'a> {
+    pub(crate) body: Vec<TopLevelItemView<'a>>,
+    pub(crate) stable_array_spread_shapes: super::StableArraySpreadShapes,
+    pub(crate) imported_bindings: BTreeSet<Id>,
+    pub(crate) shadowed: BTreeSet<&'static str>,
+    pub per_statement: Vec<StructuralStatementFacts>,
+    pub(crate) top_level_await: Option<SourceUnitOrdinal>,
+}

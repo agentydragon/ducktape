@@ -3,12 +3,7 @@
 > **Status:** paused — two aborted attempts, no headline yet. See
 > [What happened](#what-happened) and [Next steps](#next-steps).
 
-Replacement for the earlier N=100 attempt at
-<../2026-04-29_swebench_n100_gpt20/> which was started before we
-noticed the `--sample-shuffle` flag was missing. The earlier run
-loaded samples in alpha-by-repo order, so the first 90 (it stopped
-at 90/100) were 22× `astropy` + 68× `django` — not a representative
-cross-section of Verified's 12+ repos.
+Replacement for the [historical unshuffled N=100 run](https://github.com/agentydragon/ducktape/blob/2c01f4ba449f3aa3468b08f33e87c45183914535/cluster/docs/inference/runs/2026-04-29_swebench_n100_gpt20/README.md), which was started before we noticed the `--sample-shuffle` flag was missing. That run loaded samples in alpha-by-repo order, so the first 90 (it stopped at 90/100) were 22× `astropy` + 68× `django` — not a representative cross-section of Verified's 12+ repos.
 
 This run uses `--sample-shuffle 42` so the 100 sampled problems are
 drawn at random from the 500 in Verified.
@@ -18,10 +13,10 @@ drawn at random from the 500 in Verified.
 Two attempts so far, both aborted before producing a usable headline.
 Each is preserved under `attempts/` with its own README.
 
-| #   | Dir                                 | Outcome              | Reason                                                                                                                                                       |
-| --- | ----------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `attempts/bash_session_partial/`    | 4/30 = 0.133 partial | Default solver's `bash_session` (TTY-typing) was confusing `gpt-oss:20b`; model issued `type` with no `type_submit`.                                         |
-| 2   | `attempts/run2_react_num_ctx_500s/` | 0/100, every req 500 | Switched to `swe_bench_react_agent` (stateless `bash`); Ollama then rejected requests because Inspect AI sized `num_ctx=262144` (model trained for 131 072). |
+| #   | Dir                                 | Outcome                   | Reason                                                                                                                                                       |
+| --- | ----------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `attempts/bash_session_partial/`    | 4/30 = 0.133 partial      | Default solver's `bash_session` (TTY-typing) was confusing `gpt-oss:20b`; model issued `type` with no `type_submit`.                                         |
+| 2   | `attempts/run2_react_num_ctx_500s/` | 0/100, 103 of 148 req 500 | Switched to `swe_bench_react_agent` (stateless `bash`); Ollama then rejected requests because Inspect AI sized `num_ctx=262144` (model trained for 131 072). |
 
 The current scaffold (`swebench_react_task.py@swe_bench_react`)
 remains the right shape — the bash-vs-bash_session change is sound

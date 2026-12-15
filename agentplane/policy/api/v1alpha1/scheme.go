@@ -12,7 +12,10 @@ var (
 )
 
 func init() {
-	SchemeBuilder.Register(&PolicySet{}, &PolicySetList{}, &PolicyBinding{}, &PolicyBindingList{})
+	SchemeBuilder.Register(
+		&PolicySet{}, &PolicySetList{},
+		&PolicyBinding{}, &PolicyBindingList{},
+	)
 }
 
 // Resource qualifies a resource name in this API group.

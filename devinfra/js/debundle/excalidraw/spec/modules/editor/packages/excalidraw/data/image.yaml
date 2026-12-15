@@ -1,0 +1,13 @@
+# Source: packages/excalidraw/data/image.ts.
+source_matches:
+  - match: |
+      var requireSanitizeUrl = __commonJSMin((exports) => {
+        "use strict";
+        Object.defineProperty(exports, "__esModule", { value: !0 });
+        exports.sanitizeUrl = void 0;
+        STMT_LIST;
+      });
+      var decodePngNamespace = toESM(requirePngChunksExtract()),
+        pngTextNamespace = toESM(requirePngChunkText()),
+        encodePngNamespace = toESM(requirePngChunksEncode());
+    bindings: [decodePngNamespace, pngTextNamespace, encodePngNamespace]

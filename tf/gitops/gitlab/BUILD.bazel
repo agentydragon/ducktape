@@ -1,0 +1,52 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
+
+PROVIDERS = {
+    "gitlab": "gitlabhq/gitlab:~>19.6.0",
+    "kubernetes": "hashicorp/kubernetes:~>3.0",
+    "random": "hashicorp/random:~>3.9.0",
+}
+
+TF_VERSION = ">= 1.0"
+
+tf_providers_versions(
+    name = "providers",
+    providers = PROVIDERS,
+    tf_version = TF_VERSION,
+)
+
+# Crossplane's Inline Workspace consumes native HCL and has no Bazel provider mirror.
+write_file(
+    name = "runtime_provider_constraints",
+    out = "terraform.tf",
+    content = [
+        "terraform {",
+        '  required_version = "{}"'.format(TF_VERSION),
+        "",
+        "  required_providers {",
+    ] + [
+        '    %s = {\n      source  = "%s"\n      version = "%s"\n    }' % (
+            name,
+            pin.split(":")[0],
+            pin.split(":")[1],
+        )
+        for name, pin in PROVIDERS.items()
+    ] + [
+        "  }",
+        "}",
+        "",
+    ],
+)
+
+tf_module(
+    name = "gitlab",
+    data = [":runtime_provider_constraints"],
+    providers = PROVIDERS.keys(),
+    providers_versions = ":providers",
+)
+
+filegroup(
+    name = "inline_source",
+    srcs = glob(["*.tf"]) + [":runtime_provider_constraints"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)

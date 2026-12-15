@@ -1,0 +1,1050 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    pod-security.kubernetes.io/enforce: baseline
+  name: gitlab
+spec: {}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    pod-security.kubernetes.io/enforce: baseline
+  name: gitlab-ci
+spec: {}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-min-replicas: "1"
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: auto
+    pod-security.kubernetes.io/enforce: baseline
+  name: gitlab-demo
+spec: {}
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: gitlab-root-password
+  namespace: gitlab
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-root-password
+  namespace: gitlab
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: gitlab-root-password
+  refreshPolicy: CreatedOnce
+  target:
+    name: gitlab-root-password
+    template:
+      data:
+        password: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: gitlab-bootstrap-token
+  namespace: gitlab
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-bootstrap-token
+  namespace: gitlab
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: gitlab-bootstrap-token
+  refreshPolicy: CreatedOnce
+  target:
+    name: gitlab-bootstrap-token
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitlab-bootstrap
+  namespace: gitlab
+data:
+  main.rb: |
+    # This token is owned by ESO, consumed by the GitLab OpenTofu Workspace, and never logged.
+    token = File.read('/opt/gitlab-token/token').strip
+    raise 'Empty bootstrap token' if token.empty?
+
+    root = User.find_by_username!('root')
+    access = root.personal_access_tokens.find_or_initialize_by(name: 'gitlab-tofu')
+    access.scopes = ['api']
+    access.expires_at = 90.days.from_now.to_date
+    access.set_token(token)
+    access.save!
+immutable: false
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: praefect-db-credentials-generator
+  namespace: gitlab
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: praefect-db-credentials
+  namespace: gitlab
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: praefect-db-credentials-generator
+  refreshInterval: 8760h
+  target:
+    name: praefect-db-credentials
+    template:
+      data:
+        DATABASE_URL: postgresql://praefect:{{ .password }}@gitlab-db-rw.gitlab.svc:5432/praefect
+        dbname: praefect
+        host: gitlab-db-rw.gitlab.svc
+        password: "{{ .password }}"
+        port: "5432"
+        username: praefect
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: gitlab-db
+  namespace: gitlab
+spec:
+  affinity:
+    nodeSelector:
+      topology.kubernetes.io/zone: hil-ovh
+    podAntiAffinityType: required
+    tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+    topologyKey: kubernetes.io/hostname
+  bootstrap:
+    initdb:
+      database: gitlabhq_production
+      owner: gitlabhq_production
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  instances: 2
+  managed:
+    roles:
+      - login: true
+        name: praefect
+        passwordSecret:
+          name: praefect-db-credentials
+  monitoring:
+    enablePodMonitor: true
+  plugins:
+    - isWALArchiver: true
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: gitlab-db
+  probes:
+    liveness:
+      isolationCheck:
+        enabled: false
+  resources:
+    requests:
+      cpu: 750m
+      memory: 1280Mi
+  storage:
+    resizeInUseVolumes: false
+    size: 25Gi
+    storageClass: piraeus-ssd-local
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Private CNPG physical backups and WAL archive for gitlab/gitlab-db.
+  name: gitlab-db-backups
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-db-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-db-backups
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Private CNPG physical backups and WAL archive for gitlab/gitlab-db.
+  name: gitlab-db-backups
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-db-backups
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-db-backups
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-db-backups-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  annotations:
+    description: SeaweedFS S3 destination for gitlab/gitlab-db base backups and WAL.
+  name: gitlab-db
+  namespace: gitlab
+spec:
+  configuration:
+    data:
+      compression: gzip
+    destinationPath: s3://gitlab-db-backups/
+    endpointURL: http://seaweedfs-s3.seaweedfs.svc:8333
+    s3Credentials:
+      accessKeyId:
+        key: AWS_ACCESS_KEY_ID
+        name: gitlab-db-backups-s3-credentials
+      secretAccessKey:
+        key: AWS_SECRET_ACCESS_KEY
+        name: gitlab-db-backups-s3-credentials
+    wal:
+      compression: gzip
+  instanceSidecarConfiguration:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 160Mi
+  retentionPolicy: 30d
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: gitlab-db
+  namespace: gitlab
+spec:
+  backupOwnerReference: self
+  cluster:
+    name: gitlab-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  schedule: 0 30 3 * * *
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: praefect
+  namespace: gitlab
+spec:
+  cluster:
+    name: gitlab-db
+  databaseReclaimPolicy: retain
+  name: praefect
+  owner: praefect
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: gitlab-extensions
+  namespace: gitlab
+spec:
+  cluster:
+    name: gitlab-db
+  databaseReclaimPolicy: retain
+  extensions:
+    - ensure: present
+      name: amcheck
+    - ensure: present
+      name: pg_trgm
+    - ensure: present
+      name: btree_gist
+  name: gitlabhq_production
+  owner: gitlabhq_production
+---
+apiVersion: redis.redis.opstreelabs.in/v1beta2
+kind: RedisReplication
+metadata:
+  annotations:
+    description: GitLab cache, sessions, and Sidekiq queues on the OVH workers.
+  name: gitlab-valkey
+  namespace: gitlab
+spec:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: DoesNotExist
+          weight: 100
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: topology.kubernetes.io/zone
+                operator: In
+                values:
+                  - hil-ovh
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: gitlab-valkey
+          topologyKey: kubernetes.io/hostname
+  clusterSize: 2
+  kubernetesConfig:
+    image: valkey/valkey:9-alpine
+    imagePullPolicy: IfNotPresent
+    resources:
+      limits:
+        cpu: "2"
+        memory: 2Gi
+      requests:
+        cpu: 50m
+        memory: 512Mi
+  redisConfig:
+    maxMemoryPercentOfLimit: 75
+  storage:
+    volumeClaimTemplate:
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
+        storageClassName: piraeus-hdd-local
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gitlab-valkey
+  namespace: gitlab
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: gitlab-valkey
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: GitLab lfs objects; retained when its Kubernetes owner is removed.
+  name: gitlab-lfs
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-lfs
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-lfs
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: GitLab lfs objects; retained when its Kubernetes owner is removed.
+  name: gitlab-lfs
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-lfs
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-lfs
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-lfs-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: GitLab artifacts objects; retained when its Kubernetes owner is removed.
+  name: gitlab-artifacts
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-artifacts
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-artifacts
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: GitLab artifacts objects; retained when its Kubernetes owner is removed.
+  name: gitlab-artifacts
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-artifacts
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-artifacts
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-artifacts-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: GitLab uploads objects; retained when its Kubernetes owner is removed.
+  name: gitlab-uploads
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-uploads
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-uploads
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: GitLab uploads objects; retained when its Kubernetes owner is removed.
+  name: gitlab-uploads
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-uploads
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-uploads
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-uploads-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: GitLab packages objects; retained when its Kubernetes owner is removed.
+  name: gitlab-packages
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-packages
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-packages
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: GitLab packages objects; retained when its Kubernetes owner is removed.
+  name: gitlab-packages
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-packages
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-packages
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-packages-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: GitLab registry objects; retained when its Kubernetes owner is removed.
+  name: gitlab-registry
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-registry
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-registry
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: GitLab registry objects; retained when its Kubernetes owner is removed.
+  name: gitlab-registry
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-registry
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-registry
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-registry-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Full GitLab backup archives; retained when its Kubernetes owner is removed.
+  name: gitlab-backups
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-backups
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Full GitLab backup archives; retained when its Kubernetes owner is removed.
+  name: gitlab-backups
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-backups
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-backups
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-backups-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Temporary GitLab restore objects; retained when its Kubernetes owner is removed.
+  name: gitlab-backup-tmp
+  namespace: gitlab
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backup-tmp
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: gitlab-backups
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: gitlab-backup-tmp
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Temporary GitLab restore objects; retained when its Kubernetes owner is removed.
+  name: gitlab-backup-tmp
+  namespace: gitlab
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: gitlab-backup-tmp
+  namespace: gitlab
+spec:
+  identityRef:
+    name: gitlab-backup-tmp
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: gitlab-backup-tmp-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gitlab-s3-secret-reader
+  namespace: gitlab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gitlab-s3-secret-reader
+  namespace: gitlab
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-lfs-s3-credentials
+      - gitlab-artifacts-s3-credentials
+      - gitlab-uploads-s3-credentials
+      - gitlab-packages-s3-credentials
+      - gitlab-registry-s3-credentials
+      - gitlab-backups-s3-credentials
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-s3-secret-reader
+  namespace: gitlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gitlab-s3-secret-reader
+subjects:
+  - kind: ServiceAccount
+    name: gitlab-s3-secret-reader
+    namespace: gitlab
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: gitlab-s3-credentials
+  namespace: gitlab
+spec:
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: gitlab-s3-secret-reader
+          namespace: gitlab
+      remoteNamespace: gitlab
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-lfs-connection
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-lfs-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-lfs-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-lfs-connection
+    template:
+      data:
+        connection: |
+          provider: AWS
+          region: us-east-1
+          aws_access_key_id: '{{ .access_key }}'
+          aws_secret_access_key: '{{ .secret_key }}'
+          endpoint: http://seaweedfs-s3.seaweedfs.svc:8333
+          path_style: true
+          aws_signature_version: 4
+      engineVersion: v2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-artifacts-connection
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-artifacts-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-artifacts-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-artifacts-connection
+    template:
+      data:
+        connection: |
+          provider: AWS
+          region: us-east-1
+          aws_access_key_id: '{{ .access_key }}'
+          aws_secret_access_key: '{{ .secret_key }}'
+          endpoint: http://seaweedfs-s3.seaweedfs.svc:8333
+          path_style: true
+          aws_signature_version: 4
+      engineVersion: v2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-uploads-connection
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-uploads-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-uploads-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-uploads-connection
+    template:
+      data:
+        connection: |
+          provider: AWS
+          region: us-east-1
+          aws_access_key_id: '{{ .access_key }}'
+          aws_secret_access_key: '{{ .secret_key }}'
+          endpoint: http://seaweedfs-s3.seaweedfs.svc:8333
+          path_style: true
+          aws_signature_version: 4
+      engineVersion: v2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-packages-connection
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-packages-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-packages-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-packages-connection
+    template:
+      data:
+        connection: |
+          provider: AWS
+          region: us-east-1
+          aws_access_key_id: '{{ .access_key }}'
+          aws_secret_access_key: '{{ .secret_key }}'
+          endpoint: http://seaweedfs-s3.seaweedfs.svc:8333
+          path_style: true
+          aws_signature_version: 4
+      engineVersion: v2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-registry-connection
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-registry-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-registry-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-registry-connection
+    template:
+      data:
+        config: |
+          s3_v2:
+            accesskey: '{{ .access_key }}'
+            secretkey: '{{ .secret_key }}'
+            region: us-east-1
+            regionendpoint: http://seaweedfs-s3.seaweedfs.svc:8333
+            bucket: gitlab-registry
+            pathstyle: true
+            checksum_disabled: true
+            objectownership: true
+          redirect:
+            disable: true
+      engineVersion: v2
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gitlab-backups-s3cfg
+  namespace: gitlab
+spec:
+  data:
+    - remoteRef:
+        key: gitlab-backups-s3-credentials
+        property: AWS_ACCESS_KEY_ID
+      secretKey: access_key
+    - remoteRef:
+        key: gitlab-backups-s3-credentials
+        property: AWS_SECRET_ACCESS_KEY
+      secretKey: secret_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: gitlab-s3-credentials
+  target:
+    creationPolicy: Owner
+    name: gitlab-backups-s3cfg
+    template:
+      data:
+        config: |
+          [default]
+          access_key = {{ .access_key }}
+          secret_key = {{ .secret_key }}
+          bucket_location = us-east-1
+          host_base = seaweedfs-s3.seaweedfs.svc:8333
+          host_bucket = seaweedfs-s3.seaweedfs.svc:8333
+          use_https = False
+          signature_v2 = False
+          multipart_chunk_size_mb = 128
+          preserve_attrs = False
+      engineVersion: v2

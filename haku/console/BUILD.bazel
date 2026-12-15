@@ -1,10 +1,9 @@
 # gazelle:exclude migrations
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/oci:defs.bzl", "oci_layout_rloc")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -73,9 +72,8 @@ py_library(
     data = ["//haku/console/migrations:files"],
     deps = [
         ":database_schema",
-        "//agentplane/indexing:vector_type",
+        "//util:alembic_upgrade",
         "//util:db_url",
-        "@pypi//alembic",
         "@pypi//psycopg",
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
@@ -101,20 +99,21 @@ py_test(
     srcs = ["test_agent_authority_schema.py"],
     requires_docker = True,
     deps = [
-        # The shared conftest selects pgvector: the 0135 baseline creates a `halfvec` column, so
-        # stock Postgres cannot run the console's migrations.
         ":conftest",
         ":database_migrate",
         ":database_schema",
         "//:conftest",
-        "//util/testing:postgres",
+        "//devinfra/testing:undeclared_outputs",
+        "//haku/console/identity:agent",
+        "//haku/console/identity:operator_identity",
+        "//testing:postgres",
+        "//testing:postgres_fixtures",
+        "@ducktape_haku//haku/console:tool_calls",
         "@pypi//alembic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-        "//haku/console/identity:agent",
-        "//haku/console/identity:operator_identity",
-        "@ducktape_haku//haku/console:tool_calls",
+        "@pypi//testcontainers",
     ],
 )
 
@@ -125,6 +124,7 @@ py_library(
         ":capabilities",
         ":database_migrate",
         ":deployment",
+        ":deps",
         ":models",
         ":settings",
         "//haku/console/identity:agent_routes",
@@ -152,12 +152,7 @@ py_binary(
 py_library(
     name = "export_schema",
     srcs = ["export_schema.py"],
-    deps = [
-        ":app",
-        ":config",
-        ":settings",
-        "@pypi//pydantic",
-    ],
+    deps = [":app"],
 )
 
 # Prints the OpenAPI schema artifact consumed by the frontend's file-input converter.
@@ -207,26 +202,18 @@ py_library(
         ":app",
         ":config",
         ":database_migrate",
+        ":settings",
         "//haku/console/identity:operator_auth",
-        "//haku/console/identity:operator_identity",
-        "//haku/console/identity:operator_identity_store",
-        "//third_party/containers:pgvector_pg18",
-        "//util:oci",
-        "//util/testing:postgres",
-        "//util/testing:postgres_fixtures",
+        "//testing:postgres",
+        "//testing:postgres_fixtures",
+        "//testing:sqlalchemy_engines",
+        "@pypi//asyncpg",
         "@pypi//fastapi",
-        # SessionMiddleware (starlette) signs the operator session cookie with itsdangerous;
-        # operator_session_cookie mints one for tests.
-        "@pypi//itsdangerous",
+        "@pypi//httpx",
+        "@pypi//psycopg",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pyyaml",
         "@pypi//sqlalchemy",
-        "@pypi//asyncpg",
-        "@pypi//psycopg",
-        "@pypi//httpx",
-        ":settings",
-        "//util/testing:sqlalchemy_engines",
     ],
 )
 
@@ -264,24 +251,6 @@ py_test(
     ],
 )
 
-# ── OCI image (the haku-console service) ──────────────────────────────────────
-# CA bundle (//third_party/debian_slim:cacerts): system trust store on the bare
-# slim base for the capability tier's outbound HTTPS call to the Anthropic fire URL
-# (api.anthropic.com).
-
-aspect_py_binary(
-    name = "server_bin",
-    main = "app.py",
-    deps = [":app"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
 pkg_files(
     name = "web_files",
     srcs = ["//haku/console/frontend:bundle"],
@@ -305,30 +274,14 @@ pkg_tar(
     ],
 )
 
-oci_image(
+py_oci_image(
     name = "server_image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(
-        binary_name = "server_bin",
-        extra_env = {"SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"},
-    ),
-    labels = {
-        "org.opencontainers.image.source": "https://github.com/agentydragon/ducktape",
-        "org.opencontainers.image.title": "haku-console",
-    },
-    tars = [
-        ":server_layers",
-        "//third_party/debian_slim:cacerts",
-    ],
-    user = "1000:1000",
+    binary_name = "server_bin",
+    layer_name = "server_layers",
+    local_repo = "haku-console",
+    module = "app",
+    title = "haku-console",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["haku-console:latest"],
 )
 
 oci_image(
@@ -343,7 +296,7 @@ oci_image(
     visibility = ["//visibility:public"],
 )
 
-oci_layout_rloc(
+oci_layout_py(
     name = "static_test_image",
     testonly = True,
     image = ":static_image",
@@ -353,12 +306,12 @@ py_test(
     name = "test_static_image",
     size = "medium",
     srcs = ["test_static_image.py"],
-    data = [":static_test_image"],
     requires_docker = True,
     deps = [
         ":conftest",
         "//:conftest",
-        "//util:oci",
+        "//devinfra/oci",
+        "//haku/console:static_test_image",
         "@pypi//httpx",
         "@pypi//pytest_bazel",
         "@pypi//testcontainers",
@@ -399,24 +352,10 @@ py_test(
     srcs = ["test_settings.py"],
     deps = [
         ":conftest",
+        ":settings",
         "//:conftest",
+        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_schema_baseline",
-    size = "medium",
-    srcs = ["test_schema_baseline.py"],
-    requires_docker = True,
-    deps = [
-        ":conftest",
-        ":database_migrate",
-        "//:conftest",
-        "//util/testing:undeclared_outputs",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
-        "@pypi//testcontainers",
     ],
 )

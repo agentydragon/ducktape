@@ -51,9 +51,9 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   afterwards are still checked (fleet rules run at App synth). `haku/charts.py`'s
   `*_chart(app)` is the same shape. The entry point holds no environment data.
 - **References, not names**: `Service(selector=deployment)`,
-  `Volume.from_config_map(config_map)`, `Role.from_role_name(...)`; network rules target a
-  workload via the owning module's exported constant
-  (`cilium.endpoint_labels(namespace, egress.NAME)`). Helpers return the object they build.
+  `Volume.from_config_map(config_map)`, `RoleBinding(..., role=role)`; network rules target a
+  workload via its owner's reference (`egress.proxy(namespace).pods.admit(port)`).
+  Helpers return the object they build.
 - **A name carries only what its namespace does not**: in namespace `atuin`, `server`,
   `quota`, `data`. The namespace's main workload and its Service/HTTPRoute/monitors may use
   the namespace name or `app`. Accepted stutter we don't author: Helm/operator-derived
@@ -70,7 +70,8 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   field fails at synth. For a complete settings file, construct the full model with
   typed keyword arguments and pass it to `yaml_config` before `SettingsFile`.
   `yaml_config` and `json_config` serialize models recursively, including models nested in
-  source mappings and lists, emitting only explicitly set model fields. Keep models typed
+  source mappings and lists, including model defaults such as union discriminators. A plain
+  mapping preserves absent keys for partial settings; nested model values are complete. Keep models typed
   until this text boundary; use `model_dump` only for an explicit field projection or
   different serialization policy.
   For a file fragment whose other values come from runtime sources, check the present
@@ -84,9 +85,10 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   may hold a props-driven construct (tested with synthetic props); the cluster's
   instantiation lives here. Generally, config is typed by its consumer's schema; where
   that schema is another artifact, mirror it in a model tied by a test — e.g. a
-  tofu-controller module's inputs are a frozen pydantic model mirroring `variables.tf`
-  (`gitops_terraform(variables=...)`, `test_terraform_vars.py`), since tofu only warns on
-  undeclared variables.
+  GitOps OpenTofu module's inputs are a frozen Pydantic model mirroring `variables.tf`.
+  Pass the model to `gitops_workspace(variables=...)` for Crossplane or
+  `gitops_terraform(variables=...)` for tofu-controller. The generated-manifest test checks
+  the supplied variables against the module because OpenTofu only warns on undeclared names.
   Put authoring explanations in Python comments, not prose prepended to serialized
   ConfigMap values. Keep syntax required by the consumer, such as parser directives.
 - **What the generator knows, it renders** as a Python constant. Flux `postBuild`
@@ -94,18 +96,31 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
   `dependsOn` edge per consumer, and the committed manifests see only
   `${VAR}`.
 - **Cluster-wide behavior is configured once where it runs; objects carry only
-  exceptions.** Reloader runs `autoReloadAll`, ignores Jobs/CronJobs (`reloader.py`), and
-  reads only workload metadata (not the pod template): a workload that must not restart
-  says `"false"` there; others say nothing. Alloy discovers every
-  ServiceMonitor/PodMonitor/PrometheusRule without a selector — no label for it.
+  exceptions.** Reloader runs [`autoReloadAll`](reloader.py). When a container reads a
+  ConfigMap or Secret through an environment variable or a mounted volume, omit the
+  reload annotation. Reloader discovers that reference. A named `…/reload` list can
+  add a trigger for a resource the Pod does not reference. It still allows automatic
+  reloads for other referenced resources.
+  - Put workload overrides on the Deployment or StatefulSet metadata. Use
+    `reloader.stakater.com/auto: "false"` to opt out of automatic reloads. For a
+    ConfigMap or Secret whose changes should never trigger a rollout for any consumer,
+    put `reloader.stakater.com/ignore: "true"` on that resource. If only one workload
+    rereads mounted credentials at runtime, list those Secrets in its
+    `secrets.exclude.reloader.stakater.com/reload` annotation.
+  - The cluster excludes Jobs, CronJobs and the ClickHouse namespace. See the
+    [controller configuration](reloader.py) for the reasons.
+  - Alloy discovers every ServiceMonitor/PodMonitor/PrometheusRule without a selector —
+    no label for it.
 - **One shape per job** (build a kind, a field variant, amend a pod spec, declare a Flux
   node). Find how the tree already does it before writing a helper; a second shape for the
   same job is a review finding even if both work.
 - **One helper per repeated shape**: cluster facts in `cilium.py` (`egress_via_gateway`,
-  `dns_egress`, `fqdn_fence`, ...), generic shapes in `providers/cilium/network_policy.py`
+  `dns_egress`, ...), generic shapes in `providers/cilium/network_policy.py`
   (`EgressRule`/`IngressRule`); also `gateway.https_route`, `probes.http_probe`,
-  `agentplane/migrate_container.py`, `node_scheduling.py`, `pod_policy.py`,
-  `api_resource.custom_resource`. Parameterize only variation call sites actually have.
+  `node_scheduling.py`, `pod_policy.py`, `volume_claim.volume_claim`,
+  `api_resource.custom_resource`. For typed container requests and limits, use
+  `container_resources.container_resources` for CPU and memory or `quantities` for a
+  map that includes other resources. Parameterize only variation call sites actually have.
 - **A value feeding two artifacts lives once** (web-push hosts: one tuple in
   `agentplane/staging.py` feeds both the Action Service allowlist and its egress rule).
   Derive both; never a test reading both.
@@ -114,28 +129,36 @@ how to regenerate: `cluster/AGENTS.md` § Generated manifests.
 
 ## The Flux graph
 
-Every Flux `Kustomization` is one function in one shared chart; its dependencies are its
-parameters. `generate_manifests.py` is the hand-written topological order.
+Every Flux `Kustomization` is an actual object in one shared chart.
+`generate_manifests.py` is the hand-written topological order. Declare mechanical nodes
+there with `flux.flux_kustomization`; keep component functions when they bind meaningful
+readiness, lifecycle or source policy. Do not add a forwarding function solely to name a
+node or pass its timing fields and predecessors.
 
-- **A node is `name(chart, directory: RenderedDirectory, *predecessors) -> Kustomization`**,
-  writes no file, and returns `flux.flux_kustomization(chart, name, directory, ...)`,
-  which derives `sourceRef`, `path`, `decryption` from the directory and applies our
-  defaults (listed in its docstring); the node passes only differing `KustomizationSpec`
-  fields as same-named keywords. The entry point builds the artifact
+- **Declare a node with `flux.flux_kustomization(chart, name, directory, ...)`**, which
+  derives `sourceRef`, `path`, `decryption` from the directory and applies our defaults
+  (listed in its docstring); pass only differing `KustomizationSpec` fields as same-named
+  keywords. A retained component function takes its directory and predecessors as
+  parameters, writes no file, and returns that object. The entry point builds the artifact
   (`artifact_generators.artifact(name, directory, *shared_bases)`) just before the call
   and passes `generation.write_directory(root, artifact, *chart_builders, siblings=[...])`
   as the node's argument, which synthesizes the directory's one generated file
   (<../docs/cdk8s.md> § Shapes of a directory) plus a `kustomization.yaml` listing it and
-  hand-written siblings. Every artifact goes to `write_artifact_generators` last; parked
-  nodes' artifacts are left out. A directory with a hand-written `kustomization.yaml` is
+  hand-written siblings. Every artifact a Kustomization reads as its `sourceRef` goes to
+  `write_artifact_generators` last; parked nodes' artifacts are left out, and so is a
+  node's own artifact when its Kustomization reads a subdirectory of a shared parent
+  artifact (`opentofu.workspace_kustomization`'s `source`). A directory with a
+  hand-written `kustomization.yaml` is
   written by its module's `write_manifests` at the top of `generate_manifests()`, and its
   node takes the artifact instead of a directory (as do nodes not yet on
-  `write_directory`). A node sourcing a `GitRepository` directly passes that `sourceRef`
-  and a `path`. `dependsOn` is `flux_kustomization_depends_on_many(predecessor, ...)`,
+  `write_directory`). For a direct Git source, pass the `GitRepository` construct and a `path`.
+  Use an explicit `sourceRef` when the source is external to the generator or the reference
+  intentionally omits the namespace. For upstream CRDs use `flux_sources.crds` to keep pruning disabled.
+  `dependsOn` is `flux_kustomization_depends_on_many(predecessor, ...)`,
   reading name/namespace off the constructs (so the entry carries an explicit
   `namespace`). Predecessors are already-built values — never strings, module-level
   lookups, or late resolution.
-- **The entry point calls nodes in dependency order**, passing results as locals; a wrong
+- **The entry point constructs nodes in dependency order**, passing results as locals; a wrong
   order is a `NameError`, a cycle unwritable. Never add a registry, sorter, lazy
   reference, node-describing class/record, or a module that builds nodes on import.
 - **A resource chart joins in order: chart → Kustomization → dependents.** Build the chart
@@ -154,8 +177,8 @@ parameters. `generate_manifests.py` is the hand-written topological order.
   `health_checks`) stay on the node. `None` leaves the field unset (Flux's default, which
   differs from ours). The same _fact_ twice becomes one local; the same _value_
   everywhere (SOPS `decryption`) may become a module constant.
-- **A node lives with its directory's generator once fully generated**
-  (`aiquota.aiquota`, `litellm.keys.litellm_keys_tf`); until then in
+- **A retained component function lives with its directory's generator once fully generated**
+  (`monitoring/loki.py`'s `loki`, `monitoring/mimir.py`'s `mimir`); until then in
   `<area>/flux_kustomizations.py`, moving as part of the conversion. No interim flattening
   of those packages.
 - **Output routing is by `spec.path`**; Kustomizations whose `path` isn't their own
@@ -166,55 +189,43 @@ parameters. `generate_manifests.py` is the hand-written topological order.
   that edit plus the committed files; `GENERATED_ROOT` iff the generator writes every
   file in the directory.
 
-Worked edge, `monitoring-crds -> ntfy`:
+Worked edge, `monitoring-crds -> cpap-sync`:
 
 ```python
-# monitoring/flux_kustomizations.py
-def monitoring_crds(chart: Chart) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        "monitoring-crds",
-        KustomizationSpecSourceRef(kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, ...),
-        path="./example/prometheus-operator-crd-full",
-        interval="1h",
-        prune=False,  # Don't delete CRDs on uninstall (safety)
-        timeout="5m",
-    )
-
-
-# ntfy.py, beside the chart it deploys
-def ntfy(
-    flux_chart: Chart,
-    directory: RenderedDirectory,
-    cnpg: Kustomization,
-    external_secrets_operator: Kustomization,
-    monitoring_crds: Kustomization,
-    kyverno: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        flux_chart,
-        NAME,
-        directory,
-        timeout="10m",
-        depends_on=flux_kustomization_depends_on_many(cnpg, external_secrets_operator, monitoring_crds, kyverno),
-    )
-
-
 # generate_manifests.py
-monitoring_crds_kustomization = monitoring_flux_kustomizations.monitoring_crds(flux_chart)
+upstream = flux_sources.write_manifests(root)
 ...
-ntfy_artifact = artifact("ntfy", ntfy.OUTPUT_DIR)
-ntfy_kustomization = ntfy.ntfy(
+monitoring_crds_kustomization = flux_sources.crds(
     flux_chart,
-    # The SOPS sibling turns on Flux decryption.
-    write_directory(root, ntfy_artifact, ntfy.chart, siblings=["credentials.sops.yaml"]),
-    cnpg_kustomization,
-    external_secrets_operator_kustomization,
-    monitoring_crds_kustomization,
-    kyverno_kustomization,
+    "monitoring-crds",
+    upstream.prometheus_operator,
+    path="./example/prometheus-operator-crd-full",
+    interval="1h",
+    timeout="5m",
 )
 ...
-write_artifact_generators(root, ducktape=[..., ntfy_artifact, ...], flux_system=[...])
+cpap_sync_artifact = artifact("cpap-sync", cpap_sync.OUTPUT_DIR)
+flux.flux_kustomization(
+    flux_chart,
+    cpap_sync.NAME,
+    write_directory(
+        root,
+        cpap_sync_artifact,
+        cpap_sync.namespace_chart,
+        cpap_sync.chart,
+        siblings=[cpap_sync.CARD_SECRET_FILE],
+        components=["./image-pins"],
+    ),
+    timeout="30m",
+    depends_on=flux.flux_kustomization_depends_on_many(
+        external_secrets_operator_kustomization,
+        kubevirt_kustomization,
+        monitoring_crds_kustomization,
+        cert_manager_environment_kustomization,
+    ),
+)
+...
+write_artifact_generators(root, ducktape=[..., cpap_sync_artifact, ...], flux_system=[...])
 ```
 
 The only string edge is `artifact-generators -> flux-system` (`artifact_generators.py`):
@@ -230,9 +241,11 @@ helper, class or indirection.
   in memory, asserts every written file (including
   `cluster/k8s/flux/kustomizations.k8s.yaml`) equals the committed one, and that
   `cluster/generated` holds nothing else. No keep-lists: data deps carry both trees.
-- **Invariants live beside the generator**: tests over the in-memory synth
-  (`agentplane/conftest.py`'s `agentplane_manifests`) or fleet rules (`fleet_rules.py`,
-  attached to every App `generation.write_app` writes, seeing all its charts). Every object
+- **Invariants live beside the generator**: inspect cdk8s objects directly when their public
+  properties expose the behavior under test. Synthesize only when checking serialized output
+  or running an external consumer. Whole-environment tests can use
+  `agentplane/testing/fixtures.py`'s `staging_manifests`. Fleet rules (`fleet_rules.py`)
+  attach to every App `generation.write_app` writes and see all its charts. Every object
   of a kind → fleet rule; one construct's shape → test in its package; a relation holding
   by construction (selector is the Deployment, ConfigMap rendered from `Settings`) → no
   test.
@@ -240,8 +253,15 @@ helper, class or indirection.
   copy a generator literal into an assertion.
 - **Code is not its deployment**: STYLE.md § Testing; here, tests of code under `x/` or
   `haku/` never read `cluster/` or synthesize a cluster chart.
-- **Construct tests use synthetic props** (`Chart(Testing.app(), ...)`, pattern:
+- **Construct tests use synthetic props** (`Chart(scratch_app, ...)`, pattern:
   `test_fleet_rules.py`); invariants use real environments.
+- **Test apps and charts are the `scratch_app`/`scratch_chart` fixtures** (`testing/scratch.py`,
+  exposed by `conftest.py`), outdir under `tmp_path`; one test's charts share its `scratch_app`
+  (distinct ids). Module/session-scoped fixtures call `scratch_app_factory()`.
+  `Testing.app()`/`Testing.chart()` are banned (ruff `TID251`): each call leaks a
+  `/tmp/cdk8s.outdir.*`. Helpers take the `App`/`Chart` as a parameter; outside pytest, use
+  `App()`. The conftest imports cdk8s, so every test under this tree needs jsii's Node runtime
+  (`data` + `JSII_NODE`).
 
 ## Adding a fleet rule
 
@@ -254,11 +274,11 @@ whose object is gone or now passes.
 
 ## Gotchas
 
-- `Chart.api_objects` is direct children only: walk `chart.node.find_all()` filtered by
-  `ApiObject.is_api_object`.
-- `cdk8s.Testing.synth(chart)` is `chart.to_json()`, which validates the whole app, so
-  `add_validation` rules run in tests. In a `test_*.py`, `from cdk8s import Testing` gets
-  collected by pytest: import `Testing as Cdk8sTesting` with a comment saying why.
+- Use `api_objects_in(scope)` from `api_objects.py` to include resources nested inside constructs.
+  `Chart.api_objects` lists direct children only.
+- Use `chart.to_json()` to render a chart in memory. It resolves dependencies and runs
+  validations across its entire app. Give independent charts separate apps when rendering
+  them individually to avoid repeating that work.
 - `ApiObject.to_json()` inside a validation is a safe pure render; mutating the tree there
   is not.
 - `EphemeralStorageResources` accepts only whole GiB, and a `JsonPatch` into
@@ -285,9 +305,9 @@ whose object is gone or now passes.
 - `Chart(namespace=...)` also injects the namespace into cluster-scoped objects
   (ClusterRole, Bundle) with no opt-out; usable only once those get their own chart.
 - `cdk8s import` names a multi-version CRD's _first listed_ version plainly and suffixes
-  the rest, regardless of storage version: tofu-controller's `Terraform` is v1alpha1; the
-  cluster's CRs are `TerraformV1Alpha2`
-  (`//cluster/cdk8s/providers/tofu_controller:test_terraform_import`).
+  the rest, regardless of storage version. Tofu-controller v0.17.0 only serves v1alpha2,
+  so its generated `Terraform` class renders v1alpha2
+  (`//cluster/cdk8s:test_tofu_controller_release`).
 
 ## Typed constructs over raw dicts
 
@@ -304,9 +324,10 @@ dict fails only at apply, if at all. Tiers, in order:
    that CRD's generic wrappers. `providers/<name>/` holds only what the CRD schema defines
    — never a ducktape namespace, secret name, hostname, topology fact, or one caller's use
    of a field the schema leaves untyped (a freeform `metadata: map[string]string`); those
-   stay in the ducktape module, passed as parameters (`haku_ci/runner.py` owns its KEDA
-   `forgejo-runner` scaler `metadata`, agentydragon/ducktape#7952). Wrapper design: the
-   `cdk8s_builders` skill.
+   stay in the ducktape module, passed as parameters (agentydragon/ducktape#7952). Use the generated resource
+   and spec directly unless a helper adds validation, policy defaults, references, typed
+   variants, or coordinated construction; forwarding spec fields alone adds no value.
+   Wrapper design: the `cdk8s_builders` skill.
 
 Check `dir(...)` on the tier before going raw; if inconclusive, grep a clone of
 `https://github.com/cdk8s-team/cdk8s-plus` — `src/*.ts` (tier 1) or `src/imports/k8s.ts`
@@ -374,7 +395,7 @@ A bare-tag field (an `*_IMAGE_TAG` env value) also takes the placeholder; the Co
 copies the pinned tag in with a block-style `replacements` rule splitting the container
 `image` on `:` (`images:` runs first) — see `cluster/k8s/agents/airlock/image-pins`.
 `images:` matches by name across every resource in the Kustomization's output, so one
-entry patches e.g. both `app/`'s runner `SandboxTemplate` and its Deployment.
+entry patches e.g. both `app/`'s runner `EnvironmentTemplate` and its Deployment.
 
 ## Restructuring which Kustomization owns an object: land it in two steps
 

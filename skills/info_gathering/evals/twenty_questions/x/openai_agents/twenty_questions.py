@@ -1,16 +1,12 @@
 """Twenty Questions eval using the OpenAI Agents SDK with structured guesser tools.
 
 The guesser has tool_choice='required' and uses ask_yes_no_question / guess_answer
-tools (which internally invoke the simulator) plus an optional exec tool.
+tools (which internally invoke the simulator) plus a scratch exec tool.
 """
 
-import argparse
 import asyncio
 import logging
-from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Literal
 
 from agents import (
@@ -19,7 +15,6 @@ from agents import (
     ModelSettings,
     Runner,
     RunResult,
-    Tool,
     ToolCallOutputItem,
     TResponseInputItem,
     function_tool,
@@ -27,25 +22,9 @@ from agents import (
 from fastmcp.client import Client
 from mcp.types import TextContent
 
-from mcp_infra.exec.docker.server import ContainerExecServer
-from mcp_infra.exec.docker.types import BindMount
-from skills.eval_infra.docker_exec import scratch_exec_server
-from skills.eval_infra.eval_sandbox import SKILL_PATH
-from skills.eval_infra.skill_staging import StagedSkill, stage_skill
-from skills.info_gathering.evals.twenty_questions.prompts import (
-    build_guesser_system,
-    first_user_message,
-    load_sim_prompt,
-)
-from skills.info_gathering.evals.twenty_questions.result_types import Correct, LogEntry, Player, RunSummary, Timeout
-from skills.info_gathering.evals.twenty_questions.x.shared.cli import (
-    add_common_args,
-    output_dir_from_args,
-    resolve_args,
-)
-from skills.info_gathering.evals.twenty_questions.x.shared.output import run_output_paths, save_summary
-from skills.info_gathering.evals.twenty_questions.x.shared.variants import VARIANTS
-from skills.info_gathering.info_gathering_skill_spec import SPEC as INFO_GATHERING_SKILL_SPEC
+from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player
+from skills.info_gathering.evals.twenty_questions.x.shared.cli import Game, run_comparison
+from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord
 
 logger = logging.getLogger(__name__)
 
@@ -58,18 +37,8 @@ _MAX_GAME_STEPS = 200  # Safety cap.
 
 
 @dataclass
-class GameState:
-    turn_limit: int
-    turn: int = 0
-    result: Correct | Timeout | None = None
-    invalid_input_count: int = 0
-    log_entries: list[LogEntry] = field(default_factory=list)
+class GameState(GameRecord):
     sim_input: list[TResponseInputItem] = field(default_factory=list)
-
-    def record(self, player: Player, content: str, tool_calls: list[dict[str, object]] | None = None) -> None:
-        self.log_entries.append(
-            LogEntry(timestamp=datetime.now(UTC), player=player, content=content, tool_calls=tool_calls or [])
-        )
 
 
 def _make_exec_tool(mcp_client: Client) -> FunctionTool:
@@ -101,24 +70,8 @@ def _run_sim_and_extract(sim_result: RunResult) -> tuple[str | None, bool, bool,
     return sim_response, is_correct, is_invalid, invalid_reason
 
 
-async def run_twenty_questions(
-    *,
-    name: str,
-    model: str,
-    variant_name: str,
-    api: str,
-    output_dir: Path,
-    staged: StagedSkill,
-    exec_server: ContainerExecServer | None = None,
-) -> RunSummary:
-    variant = VARIANTS[variant_name]
-    calls_path, summary_path = run_output_paths(name, output_dir)
-
-    sim_system = load_sim_prompt(secret=variant.secret, turn_limit=variant.turn_limit)
-    guesser_system = build_guesser_system(skill=staged.md_text)
-    opening = first_user_message(variant.domain_description, variant.turn_limit)
-
-    state = GameState(turn_limit=variant.turn_limit)
+async def play(game: Game) -> GameRecord:
+    state = GameState(turn_limit=game.variant.turn_limit)
 
     # Simulator tools
     @function_tool
@@ -138,8 +91,8 @@ async def run_twenty_questions(
 
     simulator_agent = Agent(
         name="simulator",
-        instructions=sim_system,
-        model=model,
+        instructions=game.variant.sim_prompt(),
+        model=game.model,
         tools=[answer, correct_answer, invalid_input],
         model_settings=ModelSettings(tool_choice="required"),
     )
@@ -157,29 +110,26 @@ async def run_twenty_questions(
     async def ask_yes_no_question(question: str) -> str:
         """Ask a yes/no question. Uses one turn."""
         state.turn += 1
-        state.record(Player.GUESSER, question, [{"name": "ask_yes_no_question", "args": {"question": question}}])
+        state.record(Player.GUESSER, question, "ask_yes_no_question", question=question)
         logger.info("Guesser (turn %d): %s", state.turn, question[:200])
 
         sim_response, is_correct, is_invalid, invalid_reason = await _run_sim(f"Question: {question}")
 
         if is_invalid:
             state.invalid_input_count += 1
-            state.record(
-                Player.SIMULATOR, invalid_reason or "", [{"name": "invalid_input", "args": {"reason": invalid_reason}}]
-            )
+            state.record(Player.SIMULATOR, invalid_reason or "", "invalid_input", reason=invalid_reason)
             state.turn -= 1
             return invalid_reason or ""
 
         if is_correct:
-            state.record(Player.SIMULATOR, "", [{"name": "correct_answer", "args": {}}])
+            state.record(Player.SIMULATOR, "", "correct_answer")
             state.result = Correct(turns=state.turn)
             return "Correct! You guessed it!"
 
         if sim_response:
-            state.record(Player.SIMULATOR, sim_response, [{"name": "answer", "args": {"response": sim_response}}])
+            state.record(Player.SIMULATOR, sim_response, "answer", response=sim_response)
             logger.info("Simulator: %s", sim_response)
-            if state.turn >= state.turn_limit and state.result is None:
-                state.result = Timeout(limit=state.turn_limit)
+            state.check_turn_limit()
             return sim_response
 
         return "error"
@@ -188,41 +138,34 @@ async def run_twenty_questions(
     async def guess_answer(answer_text: str) -> str:
         """Guess the secret answer. Uses one turn."""
         state.turn += 1
-        state.record(Player.GUESSER, answer_text, [{"name": "guess_answer", "args": {"answer": answer_text}}])
+        state.record(Player.GUESSER, answer_text, "guess_answer", answer=answer_text)
         logger.info("Guesser (turn %d) guesses: %s", state.turn, answer_text[:200])
 
         sim_response, is_correct, _, _ = await _run_sim(f"My answer is: {answer_text}")
 
         if is_correct:
-            state.record(Player.SIMULATOR, "", [{"name": "correct_answer", "args": {}}])
+            state.record(Player.SIMULATOR, "", "correct_answer")
             state.result = Correct(turns=state.turn)
             return "Correct! You guessed it!"
 
         if sim_response:
-            state.record(Player.SIMULATOR, sim_response, [{"name": "answer", "args": {"response": sim_response}}])
+            state.record(Player.SIMULATOR, sim_response, "answer", response=sim_response)
             logger.info("Simulator: %s", sim_response)
-            if state.turn >= state.turn_limit and state.result is None:
-                state.result = Timeout(limit=state.turn_limit)
+            state.check_turn_limit()
             return sim_response
 
         return "no"
 
-    # Build guesser tools
-    guesser_tools: list[Tool] = [ask_yes_no_question, guess_answer]
-    async with AsyncExitStack() as stack:
-        if exec_server is not None:
-            mcp_client = await stack.enter_async_context(Client(exec_server))
-            guesser_tools.append(_make_exec_tool(mcp_client))
-
+    async with Client(game.exec_server) as mcp_client:
         guesser_agent = Agent(
             name="guesser",
-            instructions=guesser_system,
-            model=model,
-            tools=guesser_tools,
+            instructions=game.guesser_system,
+            model=game.model,
+            tools=[ask_yes_no_question, guess_answer, _make_exec_tool(mcp_client)],
             model_settings=ModelSettings(tool_choice="required"),
         )
 
-        guesser_input: str | list[TResponseInputItem] = opening
+        guesser_input: str | list[TResponseInputItem] = game.variant.first_user_message()
 
         for _ in range(_MAX_GAME_STEPS):
             if state.result is not None:
@@ -231,58 +174,13 @@ async def run_twenty_questions(
             guesser_result = await Runner.run(guesser_agent, input=guesser_input, max_turns=_GUESSER_MAX_TOOL_ROUNDS)
             guesser_input = guesser_result.to_input_list()
 
-    if state.result is None:
-        state.result = Timeout(limit=variant.turn_limit)
-
-    with calls_path.open("w") as f:
-        for entry in state.log_entries:
-            f.write(entry.model_dump_json() + "\n")
-
-    summary = RunSummary(
-        eval_name=name,
-        framework="openai_agents",
-        model=model,
-        api=api,
-        turns=state.turn,
-        result=state.result,
-        invalid_input_count=state.invalid_input_count,
-    )
-    save_summary(summary=summary, summary_path=summary_path)
-    return summary
-
-
-async def _async_main(args: argparse.Namespace) -> None:
-    name = f"20q_{args.variant}"
-    output_dir = output_dir_from_args(args)
-    staged = stage_skill(INFO_GATHERING_SKILL_SPEC, output_dir / "skill_extract")
-    skill_bind = BindMount(host_path=staged.files_path.resolve(), container_path=SKILL_PATH, mode="ro")
-
-    logger.info("=" * 60)
-    logger.info("  %s  |  %s  |  openai_agents", name, args.model)
-    logger.info("=" * 60)
-
-    async with scratch_exec_server(binds=[skill_bind]) as server:
-        summary = await run_twenty_questions(
-            name=name,
-            model=args.model,
-            variant_name=args.variant,
-            api=args.api,
-            output_dir=output_dir,
-            staged=staged,
-            exec_server=server,
-        )
-    logger.info("%s", summary)
+    return state
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-
-    p = argparse.ArgumentParser(description="Twenty Questions (OpenAI Agents SDK)")
-    add_common_args(p)
-    args = p.parse_args()
-    resolve_args(args)
-
-    asyncio.run(_async_main(args))
+    asyncio.run(
+        run_comparison(framework="openai_agents", description="Twenty Questions (OpenAI Agents SDK)", play=play)
+    )
 
 
 if __name__ == "__main__":

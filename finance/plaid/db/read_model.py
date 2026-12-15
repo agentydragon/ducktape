@@ -1,4 +1,4 @@
-"""Read-only portfolio projections over the synced Plaid mirror database."""
+"""Read-only account and portfolio projections over the synced Plaid mirror database."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.selectable import CTE
 
@@ -20,8 +20,44 @@ from finance.plaid.db.models import (
     LinkRow,
     PlaidApiEventRow,
     SecurityRow,
-    TransactionRow,
 )
+from finance.plaid.models import AccountInventory
+
+# Two observations can have the same timestamp. The higher snapshot ID wins the tie.
+BALANCE_NEWEST_FIRST = (BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc())
+BALANCE_RANK = func.row_number().over(partition_by=BalanceSnapshotRow.account_id, order_by=BALANCE_NEWEST_FIRST)
+
+
+def account_inventory(
+    account: AccountRow,
+    balance: BalanceSnapshotRow | None,
+    *,
+    transaction_count: int,
+    investment_transaction_count: int,
+    earliest_transaction_date: date | None,
+    latest_transaction_date: date | None,
+) -> AccountInventory:
+    """The account shown in Link and in its deletion preview, counting only active transactions."""
+    return AccountInventory(
+        account_id=account.account_id,
+        name=account.name,
+        official_name=account.official_name,
+        mask=account.mask,
+        type=account.type,
+        subtype=account.subtype,
+        iso_currency_code=account.iso_currency_code,
+        last_seen_at=account.updated_at,
+        detached_at=account.detached_at,
+        balance_captured_at=balance.captured_at if balance is not None else None,
+        balance_available=balance.available if balance is not None else None,
+        balance_current=balance.current if balance is not None else None,
+        balance_limit=balance.limit if balance is not None else None,
+        balance_iso_currency_code=balance.iso_currency_code if balance is not None else None,
+        transaction_count=transaction_count,
+        investment_transaction_count=investment_transaction_count,
+        earliest_transaction_date=earliest_transaction_date,
+        latest_transaction_date=latest_transaction_date,
+    )
 
 
 def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
@@ -41,7 +77,7 @@ def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
             func.row_number()
             .over(
                 partition_by=HoldingCaptureRow.item_id,
-                order_by=(desc(HoldingCaptureRow.captured_at), desc(HoldingCaptureRow.id)),
+                order_by=(HoldingCaptureRow.captured_at.desc(), HoldingCaptureRow.id.desc()),
             )
             .label("capture_rank"),
         )
@@ -52,16 +88,6 @@ def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
         select(ranked.c.capture_id, ranked.c.item_id, ranked.c.captured_at, ranked.c.api_event_id)
         .where(ranked.c.capture_rank == 1)
         .cte("latest_holding_capture_rows")
-    )
-    unlinked_rows = (
-        select(HoldingSnapshotRow.id)
-        .where(
-            HoldingSnapshotRow.item_id == latest.c.item_id,
-            HoldingSnapshotRow.capture_id.is_(None),
-            HoldingSnapshotRow.captured_at >= latest.c.captured_at,
-        )
-        .correlate(latest)
-        .exists()
     )
     unapplied_receipts = (
         select(PlaidApiEventRow.id)
@@ -79,7 +105,7 @@ def latest_holding_captures(account_ids: Sequence[str]) -> CTE:
         latest.c.item_id,
         latest.c.captured_at,
         latest.c.api_event_id,
-        or_(unlinked_rows, unapplied_receipts).label("has_unapplied_observations"),
+        unapplied_receipts.label("has_unapplied_observations"),
     ).cte("latest_holding_captures")
 
 
@@ -117,15 +143,7 @@ async def read_current_cash_balances(
     if not account_ids:
         return ()
     ranked = (
-        select(
-            BalanceSnapshotRow.id.label("balance_snapshot_id"),
-            func.row_number()
-            .over(
-                partition_by=BalanceSnapshotRow.account_id,
-                order_by=(desc(BalanceSnapshotRow.captured_at), desc(BalanceSnapshotRow.id)),
-            )
-            .label("row_number"),
-        )
+        select(BalanceSnapshotRow.id.label("balance_snapshot_id"), BALANCE_RANK.label("row_number"))
         .join(AccountRow, AccountRow.account_id == BalanceSnapshotRow.account_id)
         .join(LinkRow, LinkRow.item_id == BalanceSnapshotRow.item_id)
         .where(
@@ -227,34 +245,3 @@ async def read_current_holdings(
             )
         )
     return tuple(holdings)
-
-
-async def read_transactions(
-    *,
-    session_factory: async_sessionmaker[AsyncSession],
-    start_date: date,
-    end_date: date,
-    account_ids: tuple[str, ...] = (),
-) -> tuple[TransactionRow, ...]:
-    """Posted (non-pending, non-removed) transactions in [start_date, end_date].
-
-    Empty `account_ids` selects every account behind a non-revoked Link -- fine for a
-    single-user deployment where the connection only sees that user's data. ORM rows
-    are returned directly; AsyncSession uses expire_on_commit=False so callers can
-    read attributes after the session closes."""
-    stmt = (
-        select(TransactionRow)
-        .join(LinkRow, LinkRow.item_id == TransactionRow.item_id)
-        .where(
-            TransactionRow.removed.is_(False),
-            TransactionRow.pending.is_(False),
-            TransactionRow.date >= start_date,
-            TransactionRow.date <= end_date,
-            LinkRow.status != "revoked",
-        )
-        .order_by(TransactionRow.date, TransactionRow.transaction_id)
-    )
-    if account_ids:
-        stmt = stmt.where(TransactionRow.account_id.in_(account_ids))
-    async with session_factory() as session:
-        return tuple((await session.execute(stmt)).scalars().all())

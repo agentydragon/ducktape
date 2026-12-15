@@ -1,103 +1,173 @@
-"""Agent RBAC relationships across the cdk8s charts that declare them."""
+"""Agent RBAC across cdk8s charts and Agentplane account grants."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Any, cast
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 import pytest
 import pytest_bazel
-import yaml
-from cdk8s import Testing as Cdk8sTesting
+from cdk8s import App
 
 from cluster.cdk8s import agent_namespace_rbac, agent_rbac_base, agent_shared_rbac, ducktape_flux, loki_read_proxy
-from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import staging
+from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, uncovered
+from cluster.cdk8s.agentplane import egress, mounted_settings, staging
+from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.clickhouse import installation as clickhouse_installation
 from cluster.cdk8s.haku import rbac as haku_rbac
 from cluster.cdk8s.haku.charts import console_chart
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
 from cluster.cdk8s.plaid_mcp import db as plaid_db, spend as plaid_spend
 from cluster.cdk8s.public_coder import app as public_coder_app
+from cluster.cdk8s.testing.manifests import find_resource
+
+pytest_plugins = ("cluster.cdk8s.agentplane.testing.fixtures",)
+
+_NAMESPACE = staging.ENV.namespace
+_ACCOUNTS_NAMESPACE = kubernetes_accounts_namespace(_NAMESPACE)
+
+
+@dataclass(frozen=True)
+class Rendering:
+    resources: list[dict[str, Any]]
+    rbac: Rbac
+    # Preset -> the policy sets a launch of it holds.
+    launches: dict[str, list[str]]
+    # Flux PolicyBinding name -> its spec.
+    bindings: dict[str, dict[str, Any]]
+
+    def launch(self, preset: str) -> set[Permission]:
+        return self.rbac.launch(self.launches[preset], namespace=_NAMESPACE)
+
+    def binding(self, name: str) -> set[Permission]:
+        return self.rbac.held(self.bindings[name]["policySets"])
 
 
 @pytest.fixture(scope="module")
-def model_resources() -> list[dict[str, Any]]:
-    """Synthesize just the charts that declare agent RBAC and Agentplane's grants."""
-    app = Cdk8sTesting.app()
-    charts = [
-        agent_rbac_base.chart(app),
-        agent_shared_rbac.chart(app),
-        staging.chart(app),
-        haku_rbac.chart(app),
-        ducktape_flux.chart(app),
-        plaid_db.chart(app),
-        plaid_spend.chart(app),
-        public_coder_app.rbac_chart(app),
-        clickhouse_installation.agent_diagnostics_rbac_chart(app),
-        console_chart(app),
-    ]
-    charts.extend(agent_namespace_rbac.chart(app, namespace) for namespace in NAMESPACE_DIAGNOSTICS)
-    return [doc for chart in charts for doc in cast(list[dict[str, Any]], Cdk8sTesting.synth(chart))]
+def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
+    """Roles and bindings owned outside Agentplane."""
+    # chart.to_json() validates the whole owning App. These charts are independent.
+    resources: list[dict[str, Any]] = []
+    for build in (
+        agent_rbac_base.chart,
+        agent_shared_rbac.chart,
+        haku_rbac.chart,
+        ducktape_flux.chart,
+        plaid_db.chart,
+        plaid_spend.chart,
+        public_coder_app.rbac_chart,
+        clickhouse_installation.agent_diagnostics_rbac_chart,
+        console_chart,
+    ):
+        resources.extend(build(scratch_app_factory()).to_json())
+    for namespace in NAMESPACE_DIAGNOSTICS:
+        resources.extend(agent_namespace_rbac.chart(scratch_app_factory(), namespace).to_json())
+    return resources
 
 
 @pytest.fixture(scope="module")
-def agent_rbac(model_resources: list[dict[str, Any]]) -> Rbac:
-    return Rbac(model_resources)
-
-
-@pytest.fixture(scope="module")
-def staging_app_config(model_resources: list[dict[str, Any]]) -> dict[str, Any]:
-    app_config = one(
-        doc for doc in model_resources if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "app-config"
+def rendering(static_resources: list[dict[str, Any]], staging_manifests: list[dict[str, Any]]) -> Rendering:
+    docs = static_resources + staging_manifests
+    presets = mounted_settings.app(docs)["sandbox_presets"]
+    bindings = [doc for doc in docs if doc["kind"] == "PolicyBinding"]
+    assert len({doc["metadata"]["name"] for doc in bindings}) == len(bindings)
+    return Rendering(
+        resources=docs,
+        rbac=Rbac(docs),
+        launches={name: list(dict.fromkeys(spec["policy_sets"])) for name, spec in presets.items()},
+        bindings={doc["metadata"]["name"]: doc["spec"]["forProvider"] for doc in bindings},
     )
-    config = yaml.safe_load(app_config["data"]["config.yaml"])
-    assert isinstance(config, dict)
-    return config
+
+
+def test_public_coder_and_haku_configured_diagnostics_are_secret_free(static_resources: list[dict[str, Any]]) -> None:
+    """Configured public diagnostics do not widen secret or exec access."""
+    read = {"get", "list", "watch"}
+    metadata_role = find_resource(static_resources, "ClusterRole", "agent-readable-namespace-metadata")
+    assert all(set(rule["verbs"]) == read for rule in metadata_role["rules"])
+    assert not {
+        "secrets",
+        "externalsecrets",
+        "secretstores",
+        "clustersecretstores",
+        "pushsecrets",
+        "clusterpushsecrets",
+        "pods/log",
+        "pods/exec",
+        "pods/attach",
+        "pods/portforward",
+    } & {resource for rule in metadata_role["rules"] for resource in rule["resources"]}
+
+    for name in (
+        "agent-clickhouse-diagnostics-reader",
+        "agent-haku-console-metadata-reader",
+        "agent-public-coder-extended-diagnostics-reader",
+    ):
+        role = find_resource(static_resources, "Role", name)
+        binding = find_resource(static_resources, "RoleBinding", name)
+        assert binding["roleRef"]["name"] == role["metadata"]["name"]
+        assert all(set(rule["verbs"]) == read for rule in role["rules"]), name
+        assert not {"secrets", "pods/log", "pods/exec"} & {
+            resource for rule in role["rules"] for resource in rule["resources"]
+        }, name
+
+    # The staging public-coder preset receives cluster diagnostics through its Agentplane grant.
+    haku_cluster_binding = find_resource(static_resources, "ClusterRoleBinding", "agent-cluster-diagnostics-reader")
+    assert {(s["kind"], s["name"], s.get("namespace")) for s in haku_cluster_binding["subjects"]} >= {
+        ("Group", "oidc-ksbx-groups:haku", None),
+        ("Group", "haku:access-profile:haku", None),
+        ("ServiceAccount", "haku", "haku-sandbox"),
+    }
+
+    grants = Rbac(static_resources).binding_rules(haku_cluster_binding)
+    required = {
+        Permission(None, group, resource, verb)
+        for group, resource in (
+            ("kustomize.toolkit.fluxcd.io", "kustomizations"),
+            ("redis.redis.opstreelabs.in", "redisreplications"),
+        )
+        for verb in read
+    }
+    assert not uncovered(required, grants)
+    # Authorization reviews query the apiserver and do not persist an object.
+    assert {grant for grant in grants if grant.verb not in read} <= {
+        Permission(None, "authorization.k8s.io", resource, "create")
+        for resource in ("subjectaccessreviews", "localsubjectaccessreviews")
+    }
 
 
 @pytest.fixture(scope="module")
-def staging_policy_sets(model_resources: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    return {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in model_resources if doc["kind"] == "PolicySet"}
-
-
-def one[T](values: Iterable[T]) -> T:
-    (value,) = tuple(values)
-    return value
-
-
-def test_namespace_diagnostics_cover_static_and_managed_bindings(
-    model_resources: list[dict[str, Any]],
-    staging_app_config: dict[str, Any],
-    staging_policy_sets: dict[str, list[dict[str, Any]]],
-) -> None:
-    expected = {
-        (namespace, f"agent-readable-namespace-{level}")
+def namespace_readers() -> set[BoundRole]:
+    return {
+        BoundRole("ClusterRole", f"agent-readable-namespace-{level}", namespace)
         for namespace, classification in NAMESPACE_DIAGNOSTICS.items()
         for level in (("metadata", "logs") if classification is AgentReadable.LOGS else ("metadata",))
     }
+
+
+def test_namespace_diagnostics_cover_static_and_managed_bindings(
+    rendering: Rendering, namespace_readers: set[BoundRole]
+) -> None:
     static_bindings = [
         doc
-        for doc in model_resources
+        for doc in rendering.resources
         if doc["kind"] == "RoleBinding"
         and doc["metadata"]["name"] in {"agent-diagnostics-metadata", "agent-diagnostics-logs"}
     ]
-    assert all(doc["roleRef"]["kind"] == "ClusterRole" for doc in static_bindings)
-    static = {(doc["metadata"]["namespace"], doc["roleRef"]["name"]) for doc in static_bindings}
-    assert static == expected
+    assert {
+        BoundRole(doc["roleRef"]["kind"], doc["roleRef"]["name"], doc["metadata"]["namespace"])
+        for doc in static_bindings
+    } == namespace_readers
 
-    for preset in ("haku", "public-coder", "finance-agent"):
-        selected_policy_sets = staging_app_config["sandbox_presets"][preset]["policy_sets"]
+    assert rendering.launches
+    for preset, sets in rendering.launches.items():
         managed = {
-            (namespace, rule["role"]["name"])
-            for name in selected_policy_sets
-            for rule in staging_policy_sets[name]
-            if rule["type"] == "kubernetes_role_binding"
-            and rule["role"]["kind"] == "ClusterRole"
-            and rule["role"]["name"] in {"agent-readable-namespace-metadata", "agent-readable-namespace-logs"}
-            for namespace in rule["namespaces"]
+            role
+            for role in rendering.rbac.held_roles(sets)
+            if role.kind == "ClusterRole"
+            and role.name in {"agent-readable-namespace-metadata", "agent-readable-namespace-logs"}
         }
-        assert managed == expected, preset
+        assert managed == namespace_readers, preset
 
 
 def test_agent_readable_log_namespaces_are_in_loki_anonymous_allowlist() -> None:
@@ -115,118 +185,167 @@ def test_agent_readable_log_namespaces_are_in_loki_anonymous_allowlist() -> None
         ("ServiceAccount", "haku", "haku-sandbox"),
     ],
 )
-def test_static_managed_agent_permission_parity(
-    agent_rbac: Rbac,
-    staging_app_config: dict[str, Any],
-    staging_policy_sets: dict[str, list[dict[str, Any]]],
-    kind: str,
-    name: str,
-    namespace: str,
-) -> None:
-    static = agent_rbac.identity(kind, name, namespace)
-    managed = agent_rbac.managed(staging_app_config, staging_policy_sets, "haku", namespace="agentplane-staging")
+def test_static_managed_agent_permission_parity(rendering: Rendering, kind: str, name: str, namespace: str) -> None:
+    static = rendering.rbac.identity(kind, name, namespace)
+    managed = rendering.launch("haku")
     assert not uncovered(static, managed)
     assert not uncovered(managed, static)
 
 
-def test_finance_spend_policy_role_is_named_get_only(
-    agent_rbac: Rbac, staging_policy_sets: dict[str, list[dict[str, Any]]]
-) -> None:
-    role_rule = one(
-        rule for rule in staging_policy_sets["spend-policy-config"] if rule["type"] == "kubernetes_role_binding"
-    )
-    assert role_rule == {
-        "type": "kubernetes_role_binding",
-        "role": {"kind": "Role", "name": "plaid-spend-finance-config-reader"},
-        "namespaces": ["plaid-mcp"],
-    }
-    assert agent_rbac.rules("Role", role_rule["role"]["name"], "plaid-mcp") == {
-        Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")
-    }
+def test_finance_spend_policy_role_is_named_get_only(rendering: Rendering) -> None:
+    role = BoundRole("Role", "plaid-spend-finance-config-reader", "plaid-mcp")
+    assert rendering.rbac.set_roles("spend-policy-config") == {role}
+    assert rendering.rbac.bound({role}) == {Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")}
 
 
-def test_agent_permission_superset_and_finance_parity(
-    agent_rbac: Rbac, staging_app_config: dict[str, Any], staging_policy_sets: dict[str, list[dict[str, Any]]]
-) -> None:
-    public = agent_rbac.managed(staging_app_config, staging_policy_sets, "public-coder", namespace="agentplane-staging")
-    haku = agent_rbac.managed(staging_app_config, staging_policy_sets, "haku", namespace="agentplane-staging")
-    finance = agent_rbac.managed(
-        staging_app_config, staging_policy_sets, "finance-agent", namespace="agentplane-staging"
-    )
+def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namespace_readers: set[BoundRole]) -> None:
+    # Expand the ServiceAccountGrant through its actual KubernetesRoleSets. An additional
+    # binding or an accidental promotion to a ClusterRoleBinding must be visible here.
+    shared = {
+        *namespace_readers,
+        BoundRole("ClusterRole", "cluster-diagnostics-reader", None),
+        BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
+        BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
+        BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),
+        BoundRole("Role", "agent-public-coder-extended-diagnostics-reader", "public-coder-agent"),
+        BoundRole("Role", "public-coder-agent-reader", "public-coder-agent"),
+    }
+    inventory = {
+        BoundRole("ClusterRole", "public-coder-agent-node-reader", None),
+        BoundRole("ClusterRole", "public-coder-agent-cluster-metadata-reader", None),
+    }
+    credentials = {
+        BoundRole("Role", "claude-ai-coinbase-reader", _NAMESPACE),
+        BoundRole("Role", "ovh-billing-reader", _NAMESPACE),
+        BoundRole("Role", "plaid-finance-diagnostics-reader", "plaid-mcp"),
+    }
+    expected = {
+        "public-coder": shared | inventory,
+        "finance-agent": shared
+        | inventory
+        | credentials
+        | {BoundRole("Role", "plaid-spend-finance-config-reader", "plaid-mcp")},
+        "haku": shared | credentials | {BoundRole("Role", "haku-sandbox-admin", "haku-sandbox")},
+    }
+    for account, roles in expected.items():
+        assert rendering.rbac.account_roles(_ACCOUNTS_NAMESPACE, account) == roles, account
+
+
+def test_agent_permission_superset_and_finance_parity(rendering: Rendering) -> None:
+    public = rendering.launch("public-coder")
+    haku = rendering.launch("haku")
+    finance = rendering.launch("finance-agent")
     assert not uncovered(public, haku)
     assert not uncovered(public, finance)
     assert uncovered(finance, public) == {
-        Permission("agentplane-staging", "", "secrets", "get", "coinbase-api-credentials"),
+        Permission(_NAMESPACE, "", "secrets", "get", "coinbase-api-credentials"),
+        Permission(_NAMESPACE, "", "secrets", "get", "ovh-billing-credentials"),
         Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy"),
     }
 
 
 @pytest.mark.parametrize("account", ["claude-ai", "haku-agent"])
-def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(agent_rbac: Rbac, account: str) -> None:
+def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
+    rendering: Rendering, account: str, namespace_readers: set[BoundRole]
+) -> None:
+    agent_rbac = rendering.rbac
     expected: set[Permission] = set()
     if account == "claude-ai":
         for kind, name, namespace in (
             ("ClusterRole", "cluster-diagnostics-reader", None),
-            ("Role", "claude-ai-coinbase-reader", "agentplane-staging"),
-            ("Role", "claude-ai-sandbox-reader", "agentplane-staging"),
+            ("Role", "claude-ai-coinbase-reader", _NAMESPACE),
+            ("Role", "claude-ai-sandbox-reader", _NAMESPACE),
             ("Role", "agent-haku-console-metadata-reader", "haku-console"),
             ("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
             ("Role", "public-coder-agent-reader", "public-coder-agent"),
             ("Role", "agent-public-coder-extended-diagnostics-reader", "public-coder-agent"),
         ):
             expected.update(agent_rbac.rules(kind, name, namespace))
-        for namespace, classification in NAMESPACE_DIAGNOSTICS.items():
-            expected.update(agent_rbac.rules("ClusterRole", "agent-readable-namespace-metadata", namespace))
-            if classification is AgentReadable.LOGS:
-                expected.update(agent_rbac.rules("ClusterRole", "agent-readable-namespace-logs", namespace))
-    actual = agent_rbac.identity("ServiceAccount", account, "agentplane-staging")
+        expected.update(agent_rbac.bound(namespace_readers))
+    actual = agent_rbac.identity("ServiceAccount", account, _NAMESPACE)
     assert not uncovered(actual, expected)
     assert not uncovered(expected, actual)
 
 
-def test_agent_permission_denials(
-    agent_rbac: Rbac, staging_app_config: dict[str, Any], staging_policy_sets: dict[str, list[dict[str, Any]]]
+@pytest.mark.parametrize("caller", ["claude-ai", "haku-agent"])
+def test_standing_identity_accounts_preserve_exact_previous_kubernetes_rights(
+    rendering: Rendering, caller: str
 ) -> None:
-    profiles = {
-        name: agent_rbac.managed(staging_app_config, staging_policy_sets, name, namespace="agentplane-staging")
-        for name in ("public-coder", "finance-agent", "haku")
-    }
+    """The new named account retains the old direct and mixed-policy Kubernetes rights."""
+    previous = rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
+    # Reconstruct the former direct grants independently of the account's role sets.
+    previous |= rendering.rbac.bound(
+        {
+            BoundRole("Role", "claude-ai-coinbase-reader", _NAMESPACE),
+            BoundRole("Role", "plaid-finance-diagnostics-reader", "plaid-mcp"),
+        }
+    )
+    current = rendering.binding(caller)
+
+    assert not uncovered(previous, current), f"Identity account lost {sorted(map(str, uncovered(previous, current)))}"
+    assert not uncovered(current, previous), f"Identity account gained {sorted(map(str, uncovered(current, previous)))}"
+
+
+def test_agent_permission_denials(rendering: Rendering) -> None:
+    rbac = rendering.rbac
+    profiles = {name: rendering.launch(name) for name in ("public-coder", "finance-agent", "haku")}
     profiles.update(
         {
-            "claude-ai": agent_rbac.identity("ServiceAccount", "claude-ai", "agentplane-staging"),
-            "haku-console": agent_rbac.identity("Group", "haku:access-profile:haku"),
-            "haku-oidc": agent_rbac.identity("Group", "oidc-ksbx-groups:haku"),
-            "haku-sa": agent_rbac.identity("ServiceAccount", "haku", "haku-sandbox"),
+            # Direct ServiceAccount RoleBindings remain independent of the standing Identity PolicyBinding.
+            caller: rbac.identity("ServiceAccount", caller, _NAMESPACE) | rendering.binding(caller)
+            for caller in ("claude-ai", "haku-agent")
+        }
+    )
+    profiles.update(
+        {
+            "haku-console": rbac.identity("Group", "haku:access-profile:haku"),
+            "haku-oidc": rbac.identity("Group", "oidc-ksbx-groups:haku"),
+            "haku-sa": rbac.identity("ServiceAccount", "haku", "haku-sandbox"),
         }
     )
     denied = {
         Permission("public-coder-agent", "", "secrets", "list"),
-        Permission("agentplane-staging", "", "pods/exec", "create"),
-        Permission("agentplane-staging", "agents.x-k8s.io", "sandboxes", "create"),
-        Permission("agentplane-staging", "agents.x-k8s.io", "sandboxes", "patch"),
-        Permission("agentplane-staging", "agents.x-k8s.io", "sandboxes", "delete"),
+        Permission(_NAMESPACE, "", "pods/exec", "create"),
+        Permission(_NAMESPACE, "agents.x-k8s.io", "sandboxes", "create"),
+        Permission(_NAMESPACE, "agents.x-k8s.io", "sandboxes", "patch"),
+        Permission(_NAMESPACE, "agents.x-k8s.io", "sandboxes", "delete"),
     }
     denied |= {
-        Permission("agentplane-staging", "agentplane.allegedly.works", "sandboxes", verb)
+        Permission(_NAMESPACE, "agentplane.allegedly.works", "sandboxes", verb)
         for verb in ("create", "patch", "delete")
     }
     denied |= {
-        Permission("agentplane-staging", "", "serviceaccounts/token", "create", "sandbox-controller"),
-        Permission("agentplane-staging", "apps", "deployments", "patch", "app"),
-        Permission("agentplane-staging", "apps", "deployments/scale", "patch", "runner-gateway"),
+        Permission(_NAMESPACE, "", "serviceaccounts/token", "create", "environments"),
+        Permission(_NAMESPACE, "apps", "deployments", "patch", "app"),
+        Permission(_NAMESPACE, "apps", "deployments/scale", "patch", "sessions"),
     }
     denied |= {
         Permission(namespace, "kustomize.toolkit.fluxcd.io", "kustomizations", "patch")
-        for namespace in ("flux-system", "ducktape-flux", "agentplane-staging")
+        for namespace in ("flux-system", "ducktape-flux", _NAMESPACE)
     }
-    coinbase = Permission("agentplane-staging", "", "secrets", "get", "coinbase-api-credentials")
+    # No agent may reach another account: not by impersonation, a token, or a grant of its own.
+    denied |= {Permission(None, "", resource, "impersonate") for resource in ("serviceaccounts", "users", "groups")}
     denied |= {
-        Permission("agentplane-staging", "", "secrets", verb)
+        Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate"),
+        Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts/token", "create"),
+    }
+    denied |= {
+        Permission(_NAMESPACE, "agentplane.m.allegedly.works", resource, verb)
+        for resource in ("serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets")
+        for verb in ("create", "patch", "update", "delete")
+    }
+    coinbase = Permission(_NAMESPACE, "", "secrets", "get", "coinbase-api-credentials")
+    denied |= {
+        Permission(_NAMESPACE, "", "secrets", verb)
         for verb in ("get", "list", "watch", "create", "update", "patch", "delete")
     }
     denied.add(Permission(None, "", "nodes/proxy", "get"))
     for name, permissions in profiles.items():
         assert bool(uncovered({coinbase}, permissions)) == (name == "public-coder"), name
+        ovh_billing = Permission(_NAMESPACE, "", "secrets", "get", "ovh-billing-credentials")
+        assert bool(uncovered({ovh_billing}, permissions)) == (name in {"public-coder", "claude-ai", "haku-agent"}), (
+            name
+        )
         assert uncovered(denied, permissions) == denied, name
         if name == "claude-ai":
             sandbox_writes = {
@@ -235,6 +354,42 @@ def test_agent_permission_denials(
                 for verb in ("create", "update", "patch", "delete")
             }
             assert uncovered(sandbox_writes, permissions) == sandbox_writes
+
+
+def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) -> None:
+    """The proxy's resolved bindings, wildcards and ClusterRoles included, let it impersonate only
+    ServiceAccounts of the accounts namespace, and each rendered account credential names one
+    it may impersonate."""
+    proxy = rendering.rbac.identity("ServiceAccount", egress.NAME, _NAMESPACE)
+    impersonation = {permission for permission in proxy if permission.verb in {"impersonate", "*"}}
+    assert impersonation == {Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate")}
+    accounts = {
+        Permission(account["namespace"], "", "serviceaccounts", "impersonate", account["name"])
+        for source in rendering.rbac.credentials.values()
+        if (account := source.get("kubernetesServiceAccount")) is not None
+    }
+    assert not uncovered(accounts, proxy)
+
+
+def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:
+    """No rendered binding names an account or its namespace, so beyond what every ServiceAccount
+    holds, an account's RoleBindings are what the Policy Controller expands its grants' role sets
+    to (`test_identity_catalog` checks it may bind each)."""
+    accounts = [
+        doc["metadata"]["name"]
+        for doc in rendering.resources
+        if doc["kind"] == "ServiceAccount" and doc["metadata"]["namespace"] == _ACCOUNTS_NAMESPACE
+    ]
+    assert accounts
+    for name in accounts:
+        direct = rendering.rbac.subjects(
+            {
+                ("ServiceAccount", name, _ACCOUNTS_NAMESPACE),
+                ("User", f"system:serviceaccount:{_ACCOUNTS_NAMESPACE}:{name}", ""),
+                ("Group", f"system:serviceaccounts:{_ACCOUNTS_NAMESPACE}", ""),
+            }
+        )
+        assert direct == set(), name
 
 
 def test_rule_coverage_is_not_role_name_equality() -> None:
@@ -311,9 +466,8 @@ def test_managed_profiles_include_standing_serviceaccount_group_bindings() -> No
             },
         ]
     )
-    config: dict[str, Any] = {"sandbox_presets": {"public": {"policy_sets": []}}}
-    assert rbac.managed(config, {}, "public", namespace="testing") == {Permission("testing", "", "pods", "get")}
-    assert not rbac.managed(config, {}, "public", namespace="staging")
+    assert rbac.launch([], namespace="testing") == {Permission("testing", "", "pods", "get")}
+    assert not rbac.launch([], namespace="staging")
 
 
 def test_aggregation_is_not_silently_ignored() -> None:

@@ -1,0 +1,39 @@
+name: Finish Attic upload
+description: >-
+  Stop setup-nix-attic's `attic watch-store` and push store paths added since setup.
+  Run last, with `if: always()`, in jobs that set up with `upload: true` so failed or
+  cancelled builds still cache their finished paths.
+
+inputs:
+  checkout_source:
+    description: >-
+      Omit this exact flake source path from the final push roots. Attic still
+      includes it if another path references it.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Push remaining new store paths to Attic
+      shell: bash
+      env:
+        CHECKOUT_SOURCE: ${{ inputs.checkout_source }}
+      run: |
+        set -euo pipefail
+        before="$RUNNER_TEMP/attic-store-paths-before"
+        if [[ ! -f "$before" ]]; then
+          echo "setup-nix-attic did not start an upload; nothing to finish"
+          exit 0
+        fi
+        pkill -f 'attic watch-store' || true
+        echo "::group::attic watch-store log"
+        cat "$RUNNER_TEMP/attic-watch-store.log"
+        echo "::endgroup::"
+        # Paths already in Attic (uploaded by the watcher, or substituted from it) are skipped.
+        nix path-info --all | LC_ALL=C sort | LC_ALL=C comm -13 "$before" - |
+          awk '$0 != ENVIRON["CHECKOUT_SOURCE"]' > "$RUNNER_TEMP/attic-new-paths"
+        echo "$(wc -l < "$RUNNER_TEMP/attic-new-paths") new store paths selected for Attic"
+        if [[ -s "$RUNNER_TEMP/attic-new-paths" ]]; then
+          attic push --jobs 1 --stdin ducktape:main < "$RUNNER_TEMP/attic-new-paths"
+        fi
