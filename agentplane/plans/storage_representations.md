@@ -393,6 +393,26 @@ up by the end and the archiver reported no new failures in either interval. Comp
 archive bytes, commit latency and CPU at comparable load over a backup cycle before revisiting
 the setting.
 
+#### WAL during historical cleanup
+
+On December 15 UTC, the [PostgreSQL dashboard counters](../../cluster/cdk8s/monitoring/dashboards/agentplane_postgres.py)
+showed different leading writers over two overlapping windows. Rates below use endpoint
+deltas on one primary. No sampled counter decreased. The [collector](../../cluster/cdk8s/agentplane/sampler_wal_metrics.yaml)
+groups top-level statements by database. History shares `sandbox_service`. The residual
+includes WAL outside statement accounting and cannot be assigned to a writer from these data.
+
+| UTC               | Cluster MiB/s | Sampler KiB/s | sandbox_service KiB/s | Notifications KiB/s | Residual KiB/s | Cluster images/s |
+| ----------------- | ------------: | ------------: | --------------------: | ------------------: | -------------: | ---------------: |
+| 02:45:41–04:44:41 |          0.95 |           324 |                   226 |                  68 |            341 |              112 |
+| 04:15:41–04:44:41 |          1.27 |           340 |                   513 |                  96 |            333 |              120 |
+
+The longer window recorded 426 successful archives and no increase in failures.
+[Sampler backlog](../../cluster/cdk8s/monitoring/dashboards/agentplane.py) samples from
+02:49:17 through 04:44:40 peaked at 1,120 entries and seven Sessions and returned to zero.
+Use the maximum across replicas for each gauge. Missing samples provide no backlog evidence.
+The workload includes the migration period. Measure statement deltas in `sandbox_service`
+during another burst before attributing it to History packing or cleanup.
+
 #### Why ordinary rows still churn
 
 The [Sampler exporter](../sampler/historyexport/exporter.go) reads the available prefix for

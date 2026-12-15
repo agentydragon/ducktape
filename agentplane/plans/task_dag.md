@@ -2671,12 +2671,10 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_JOURNAL_AUDIT[Verify exported journal prefixes]
+    SAMPLER_JOURNAL_AUDIT[Measure exact journal coverage and exclusions]
     HTTP_BODY_MIGRATION[In progress: guarded HTTP body cleanup]
-    JOURNAL_WAL_MONITORING[Track WAL and export backlog]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
     HTTP_BODY_MIGRATION -->|collect a clean control| SAMPLER_EXPORT_COALESCING_TRIAL
-    JOURNAL_WAL_MONITORING -->|compare WAL and backlog| SAMPLER_EXPORT_COALESCING_TRIAL
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
@@ -2703,29 +2701,28 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-The [replica estimate](storage_representations.md#estimate-the-exported-sampler-prefix)
-bounds candidate block bytes. Compare decoded entries and quantify exclusions for local
-recovery, pending work and retention. Keep deletion blocked on
-[durable History protection, recovery independence and floor-aware export and maintenance](sampler_journal_retention.md).
-A cumulative acknowledgement alone cannot prove the original events remain available.
+The December 15 04:51 UTC [read-only audit](../sampler/docs/journal_audit.md) found
+46 Sessions with a first differing entry and 62 stopped by inline diagnostics. Classify the
+differences without logging payloads, reconcile the unmatched binding and repeat after HTTP
+cleanup. Report verified bytes separately from metadata estimates and inspection limits.
+The [protection command](../sampler/README.md#protect-a-journal-prefix-in-history) changes
+History retention. Keep it out of the preview. Even a verified prefix needs
+[floor-aware readers and recovery](sampler_journal_retention.md#implementation-and-validation-gates)
+before local deletion.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
 **Staging Job logs, 2026-12-14 22:52 UTC.** The operator switched from a partial preview
 to the guarded apply at 1 MiB/s. Sampler began committing replacements. History waits for
-Sampler to succeed. Review both summaries and skipped ranges, check backup and archive
+Sampler to succeed. Verify former ServiceAccount writers against History before release.
+Review both summaries and skipped ranges, check backup and archive
 health, and verify remaining eligible bodies before retiring any compatibility paths.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
 
-### `JOURNAL_WAL_MONITORING` — track WAL and export backlog
-
-Use the [staging samples](storage_representations.md#staging-results-for-larger-batches-and-wal-compression)
-as the starting point. Track WAL by writer, full-page images, archive growth and export
-backlog continuously. Check that missing samples remain distinguishable from zero activity.
-
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
-Leave collection disabled. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
+Keep the coalescing window at zero. The [WAL and backlog samples](storage_representations.md#wal-during-historical-cleanup)
+include migration traffic. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
 found too few total or fresh entries in 77% of packing attempts. After the HTTP cleanup, collect
 a fresh zero-window control and run the [Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
 with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
@@ -2895,8 +2892,8 @@ flowchart LR
     CENTRAL_SESSION_NOTIFICATIONS[Blocked: environment-independent Session inbox delivery]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
-    SAMPLER_BLOCK_CAUSE_DESIGN[Decision: machine-readable sampler block causes]
-    SAMPLER_ADMIN_API_DESIGN[Decision: sampler administration and recovery authority]
+    SAMPLER_BLOCK_CAUSE_DESIGN[Decision: persist or derive evidence for remaining blocks]
+    SAMPLER_ADMIN_API_DESIGN[Decision: authority for residual recovery and compaction]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
@@ -3539,7 +3536,9 @@ payloads, ambiguous commits, mixed writers and changed admission authority.
 
 ### `SAMPLER_BLOCK_CAUSE_DESIGN` — represent blocked Session causes
 
-**Decision; unscheduled.** A staging sampler shutdown left a Session blocked with no unresolved
+**Decision, unscheduled.** HarnessHost already [derives a typed cause](../sampler/SPEC.md#harnesshost)
+from current state. Decide how to identify the original failure for blocks that survive
+automatic recovery. A staging sampler shutdown left a Session blocked with no unresolved
 work; its `blocked_reason` described the shutdown but is human-facing text, not a safe SQL recovery
 selector. The operator deferred this design and will request manual recovery after the shutdown
 mechanism is fixed. See the [sampler TODO](../sampler/TODO.md#decide-how-to-represent-blocked-session-causes).
@@ -3547,7 +3546,7 @@ mechanism is fixed. See the [sampler TODO](../sampler/TODO.md#decide-how-to-repr
 **Recommendation for review:** evaluate a durable typed cause and evidence alongside the display
 text, reusing the HarnessHost typed `Blocked` vocabulary where its semantics fit. Compare that with
 deriving the current blocker from the journal. Distinguish the original failure from current
-unsettled effects; identify unknown legacy state and prove owner/host fencing before any automatic
+unsettled effects; identify unknown legacy state and prove owner/host fencing before extending automatic
 recovery. A different replica's host ID alone does not prove the old host has stopped.
 
 **Question for review:** which causes and evidence must be persisted versus derived, who owns them,
@@ -3557,18 +3556,17 @@ authorized by this node.
 
 ### `SAMPLER_ADMIN_API_DESIGN` — decide sampler administration and recovery authority
 
-**Decision; unscheduled.** The sampler's separate `SamplerAdmin` RPCs have no authorized staging
-caller. Their service allowlist and per-Session owner check are distinct: allowing the app service
-alone would still refuse a Session owned by `spiffe://agentplane/sessions`. During the December 2026
-staging recovery investigation, the operator favored letting the app backend call the admin APIs,
-but deferred the authorization design.
+**Decision, unscheduled.** [Automatic recovery](../sampler/SPEC.md#automatic-recovery-after-execution-failure-or-incomplete-interrupt-cleanup)
+already settles uncertain native effects without replay. Operators inspect HarnessHost status
+and exported History. The [admin API](../sampler/api/sampler_admin.proto) has two mutations
+left. Assess `RecoverSession` against retained blocks and explicit executor rebinding before
+deciding whether to keep it. Decide separately who needs manual `Compact`.
 
-**Recommendation for review:** evaluate the app as an authorized administrative caller, alongside
-a Sessions-owned proxy or a narrower operator recovery service. Decide which diagnostics and mutation
-RPCs each caller needs, how operator authorization and caller provenance reach the sampler, and how
-administrative access to another service's Session is scoped and audited without weakening ordinary
-owner checks. Preserve cursor and lease fencing, evidence review, unknown outcomes and no-replay
-semantics; do not use human-facing block text as a recovery selector.
+**Recommendation for review.** Keep the existing caller and Session owner checks while
+inventorying those cases. If a cross-owner operation remains necessary, compare app delegation,
+a Sessions-owned proxy and a narrow operator service. Adding the app to the allowlist alone
+cannot authorize it to mutate a Sessions-owned Session. Require an authenticated operator,
+provenance and an audit trail for each permitted operation.
 
 **Question for review:** which service owns cross-owner administration, and what authority and
 delegation contract permits the app to use it? **Exit:** a reviewed API, authorization and rollout

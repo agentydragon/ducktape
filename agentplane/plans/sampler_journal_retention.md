@@ -66,23 +66,15 @@ operators can reconstruct retained fragmented tool output after export. See the
 
 ### Maintenance
 
-`verify-journal`, journal inventory, `compact-journal` and `prune-http-bodies` need to use the retained
-local range. Verification must still flag holes or overlaps within that range and report the reclaimed
-prefix separately. [Verifier and repacker](../sampler/internal/sessionstore/compact_journal.go) ·
-[Inventory](../sampler/internal/sessionstore/inventory_journal.go) · [Body
-pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
+[Floor-aware reads and maintenance](https://github.com/agentydragon/ducktape/pull/24839)
+use the local suffix after `reclaimed_through`. Verification reports the reclaimed prefix
+separately and rejects gaps in the suffix. The former ServiceAccount writer repair still
+requires a complete journal. Finish that repair before advancing the affected floors.
+[Inventory](../sampler/internal/sessionstore/inventory_journal.go) ·
+[Legacy repair](../sampler/internal/sessionstore/prune_legacy_writer.go)
 
-### Sampler code audit at `e3801538ea65`
+### Remaining dependencies before deletion
 
-- **No floor or History fallback exists at this base.** `sampler_session.cursor` is the absolute
-  logical tail. `Events` reads only `sampler_event` and `sampler_event_block`, attaches any local
-  `sampler_http_body`, and does not validate that returned cursors fill the requested interval.
-  With a nonzero floor, a local read from zero can silently
-  start at the local suffix. Appends and live block sealing still use the absolute cursor and recent
-  local rows; keep the configured tail. Keep absolute cursors and source IDs; read floor and local
-  rows in one snapshot, reject gaps, and never treat an empty page as success when it owes reclaimed
-  entries. [Journal reads](../sampler/internal/sessionstore/event_journal.go) ·
-  [Live sealing](../sampler/internal/sessionstore/live_event_block.go)
 - **Unfinished sampling recovery can still need old journal events.** `samplingReconciliation` uses
   `dispatch_turn_id`/`dispatch_sequence` and the intent source/item projections when present; otherwise
   it reverse-scans local entries in 256-entry pages. `RecoverSession` and code-host-loss recovery call
@@ -93,42 +85,21 @@ pruning](../sampler/internal/sessionstore/prune_http_bodies.go)
   [Reconciliation](../sampler/internal/sessionstore/sampling_recovery.go) ·
   [Recovery](../sampler/internal/sessionstore/recovery.go) · [Admission](../sampler/internal/sessionstore/admission.go) ·
   [Provider request](../sampler/internal/sessionstore/content_request.go)
-- **Export needs an explicit floor transition.** The exporter reads `Events` from History's initial
-  ACK and advances the destination checkpoint only after a completed snapshot. That checkpoint is
-  distinct from History protection. Keep the floor at or below both proven cursors. If another
-  export completes while a stream is open and GC advances the floor past its `sent` cursor, end that
-  stream and reannounce; resume only when the receiver ACK covers the floor. `PendingSessions` and export backlog use
-  `cursor - checkpoint`, not the retained local span. [Exporter](../sampler/historyexport/exporter.go) ·
-  [Outbox](../sampler/internal/sessionstore/exporter_outbox.go)
-- **Maintenance starts at cursor 1 today.** `VerifyJournalInventory` expects coverage from 1;
-  `CompactJournalWithOptions` starts with `through=0`; `audit-journal` compares from `pageStart=1`;
-  `prune-http-bodies` scans from `next=1`, and its work estimate sums full cursors. Make each use
-  `reclaimed_through` and report the prefix separately. Inventory currently counts any gap as
-  informational, so distinguish the intentional reclaimed prefix from corruption and require no
-  gaps within the suffix. Compaction checks ordering/overlap but can accept a cursor gap; gate it on
-  retained-range verification. Remove all pending `sampler_http_body` rows before reclaiming their
-  referenced cursors. Wait for normal History handoff/removal under the existing body policy; never
-  manually drop pending rows to qualify. Inline diagnostic payloads keep their independent gate.
-  `journalstats` currently reports block bytes/counts, not the local floor or retained span. [Inventory](../sampler/internal/sessionstore/inventory_journal.go) ·
-  [Audit](../sampler/internal/sessionstore/journal_audit.go) · [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
-  [Stats](../journalstats/service.go)
+- **Export and rollback.** [Export](../sampler/historyexport/exporter.go) reannounces a
+  Session if the floor overtakes the stream. Demonstrate that deployed readers, rollback
+  images and maintenance jobs all honor the floor. Fence incompatible versions.
+- **Diagnostics.** Wait for normal handoff of pending `sampler_http_body` rows before
+  reclaiming their cursors. Inline diagnostics keep their independent retention rules.
+  [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
+  [Audit](../sampler/internal/sessionstore/journal_audit.go)
 
-Before deletion, add the floor migration (zero for existing Sessions), floor-aware runtime/export and
-maintenance readers, floor-safe rollback images, and a writer/maintenance fence for older binaries.
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
 
-Add PostgreSQL coverage for zero/nonzero floors, absolute append cursors, local suffix
-gaps, missing proofs and recovery during History outages. Cover stale exporter reannouncement and
-checkpoint/protection races, projected and legacy sampling recovery, and duplicate admission
-after local deletion. Test verification, compaction, audit and body pruning at
-an aligned floor with a pending body row and a corrupt suffix gap. Relevant suites:
-[journal reads](../sampler/internal/sessionstore/event_journal_test.go),
-[sampling recovery](../sampler/internal/sessionstore/sampling_recovery_test.go),
-[export](../sampler/historyexport/exporter_test.go), [repacking](../sampler/internal/sessionstore/eventblock_repack_test.go),
-[journal audit](../sampler/internal/sessionstore/journal_audit_test.go), and
-[body pruning](../sampler/internal/sessionstore/prune_http_bodies_test.go). Update the direct-SQL
-`testing_store.py` event reader for nonzero floors too.
+[Simulated floor tests](../sampler/internal/sessionstore/exporter_test.go) exercise a
+packed suffix, gaps, stale exports and an older receiver. Extend coverage to actual deletion
+transactions, checkpoint and protection races, projected and legacy sampling recovery, and
+duplicate admission after deletion. Exercise recovery while History is unavailable.
 
 ## Proof of retention in History
 
@@ -162,8 +133,11 @@ original frames from Sampler before extending the rollout.
 
 ## Reclaim a local prefix
 
-Add a per-Session `reclaimed_through` cursor, initialized to zero, with the destination binding
-that owns any reclaimed data. Every cursor after it through `sampler_session.cursor` must have
+[Migration 0051](../sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
+store UUID, verified cursor and reclamation floor. A missing row means the entire journal
+is local. [`protect-journal`](../sampler/README.md#protect-a-journal-prefix-in-history)
+pins one verified page at a time and leaves `reclaimed_through` at zero.
+Every cursor after the floor through `sampler_session.cursor` must have
 one local entry. Keep the fixed source ID and origin sequences so source references into the
 prefix still resolve in History. Reclamation advances no logical cursor and emits no event.
 
@@ -207,8 +181,8 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-1. **Ship readers and an additive migration with deletion disabled.** Update Sampler exporters,
-   recovery, maintenance and compatible rollback images. Demonstrate old/new
+1. **Verify reader rollout with deletion disabled.** Check exporters, recovery,
+   maintenance and compatible rollback images. Demonstrate old/new
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.
 2. **Preview on retained data.** Report eligible rows, blocks and encoded bytes; quantify
