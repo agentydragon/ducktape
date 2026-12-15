@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ConstantCallSwap
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Machine
 
 public section
