@@ -221,7 +221,7 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 	})
 	facts.AutosuspendBlockers = blockers
 	if r.environment().Quiesced {
-		facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_DRAINING
+		facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING
 		current, _, err := lifecycle.ReadStatus(ctx, r.lifecycleState)
 		if err != nil {
 			return nil, err
@@ -231,9 +231,9 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 			return nil, err
 		}
 		if current.Generation == desiredState.Generation && current.Stage >= lifecycle.Flushing {
-			facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING
+			facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING
 			if current.Stage == lifecycle.Quiesced {
-				facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_QUIESCED
+				facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED
 			}
 		}
 	}
