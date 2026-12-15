@@ -1386,6 +1386,14 @@ resolver before a move runs:
   `import_order` ([why](../docs/import_cycles.md#evaluation-order)). The schedule check decides
   whether that order preserves the source's behavior.
 
+For a batch with entirely inferred imports, if the derived order fails or
+changes startup order, the [phase planner](#startup-phases) also tries the
+owners in original executable order. It keeps each owner's target and
+selected units intact. If the phase layout and the rebuilt batch both pass
+the graph checks with the original order, the batch uses those imports.
+Otherwise the original result stands. Explicit `imports:` or `chunk_imports:`
+prevent this retry.
+
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
