@@ -6,7 +6,6 @@ from google.protobuf.empty_pb2 import Empty
 
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.proto import identity_pb2
 
 
 def _descriptor(name: str, uid: str) -> environment_service_pb2.EnvironmentDescriptor:
@@ -14,7 +13,9 @@ def _descriptor(name: str, uid: str) -> environment_service_pb2.EnvironmentDescr
 
 
 def _removed(uid: str) -> environment_service_pb2.WatchEnvironmentsResponse:
-    return environment_service_pb2.WatchEnvironmentsResponse(removed=identity_pb2.EnvironmentTarget(uid=uid))
+    return environment_service_pb2.WatchEnvironmentsResponse(
+        removed=environment_service_pb2.EnvironmentRemoval(uid=uid)
+    )
 
 
 def test_inventory_completes_snapshot_then_applies_changes() -> None:

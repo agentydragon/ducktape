@@ -1,5 +1,4 @@
 import type { EnvironmentRef } from "./client";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import { ResourceWarningsProvider } from "./resources";
 import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
@@ -8,6 +7,7 @@ import {
   WatchEnvironmentResponseSchema,
   type EnvironmentChunk,
   type EnvironmentDescriptor,
+  type EnvironmentRemoval,
 } from "../../../environments/v1/environment_service_pb";
 import {
   useWatchCollection,
@@ -26,10 +26,10 @@ export function liveSandboxesUrl(): string {
   return "/upstream/environments/v1/environments:watch";
 }
 
-type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentTarget>;
+type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentRemoval>;
 
 // Keyed by UID: the server removes a replaced incarnation before it sends the same-name successor.
-const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentTarget> = {
+const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentRemoval> = {
   kind: "Environment inventory",
   key: (sandbox) => (sandbox.uid && sandbox.name ? sandbox.uid : undefined),
   removal: { key: ({ uid }) => uid },

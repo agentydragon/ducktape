@@ -130,7 +130,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 		index(name, podName)
 		old := previous[name]
 		if old != nil && (item == nil || old.GetUid() != item.GetUid()) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: proto.CloneOf(old.GetTarget())}}); err != nil {
+			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: &environmentpb.EnvironmentRemoval{Uid: old.GetUid()}}}); err != nil {
 				return err
 			}
 			delete(previous, name)
