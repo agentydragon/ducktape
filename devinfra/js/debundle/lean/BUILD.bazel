@@ -3246,10 +3246,53 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_external_call",
+    srcs = ["EsmSplit/CoreJS/ExternalCall.lean"],
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
+lean_library(
+    name = "corejs_machine_external_call",
+    srcs = ["EsmSplit/CoreJS/MachineExternalCall.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_external_call",
+        ":corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_external_call_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.ExternalCall",
+        "EsmSplit.CoreJS.MachineExternalCall",
+    ],
+    required_theorems = [
+        "CoreJS.ExternalCall.dispatch",
+        "CoreJS.ExternalCall.eval",
+        "CoreJS.ExternalCall.eval_object",
+        "CoreJS.ExternalCall.machine",
+        "CoreJS.ExternalCall.machine_num",
+    ],
+    deps = [":corejs_machine_external_call"],
+)
+
+executable_test(
+    name = "corejs_external_call_test",
+    src = "ExternalCallTest.lean",
+    module_system = True,
+    deps = [":corejs_machine_external_call"],
+)
+
+lean_library(
     name = "corejs_host_dispatch",
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,
-    deps = [":corejs_open_call"],
+    deps = [
+        ":corejs_external_call",
+        ":corejs_open_call",
+    ],
 )
 
 lean_proof_test(
