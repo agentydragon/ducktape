@@ -34,12 +34,12 @@ func both(name string, uid *string) recorded {
 // pair, and both must read the other's writes.
 func TestEnvironmentColumnsMirrorBothWriterGenerations(t *testing.T) {
 	db := baselineDB(t)
-	migratetest.UpTo(t, db, schema, 33)
+	provider := migratetest.UpTo(t, db, schema, 33)
 	retained, legacy := uuid.New(), uuid.New()
 	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,sandbox_namespace,sandbox_name,sandbox_uid)
 		VALUES($1,0,'test-namespace','retained-environment','retained-uid'),
 		      ($2,0,'test-namespace','legacy-environment',NULL)`, retained, legacy)
-	if err := Up(t.Context(), db); err != nil {
+	if _, err := provider.UpTo(t.Context(), 35); err != nil {
 		t.Fatal(err)
 	}
 	uid := func(s string) *string { return &s }
@@ -75,5 +75,24 @@ func TestEnvironmentColumnsMirrorBothWriterGenerations(t *testing.T) {
 	postgres.Exec(t, db, `UPDATE session_history SET last_cursor=1 WHERE id=$1`, newWriter)
 	if got, want := recordedEnvironment(t, db, newWriter), both("new-environment", uid("new-filled-uid")); got != want {
 		t.Errorf("unrelated update: %+v, want %+v", got, want)
+	}
+}
+
+func TestDroppingSandboxColumnsKeepsRecordedEnvironments(t *testing.T) {
+	db := baselineDB(t)
+	migratetest.UpTo(t, db, schema, 35)
+	retained, legacy := uuid.New(), uuid.New()
+	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,environment_name,environment_uid)
+		VALUES($1,0,'retained-environment','retained-uid'), ($2,0,'legacy-environment',NULL)`, retained, legacy)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM session_history WHERE id=$1
+		AND environment_name='retained-environment' AND environment_uid='retained-uid'`, retained) != 1 {
+		t.Error("dropping the sandbox columns lost a recorded environment")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM session_history WHERE id=$1
+		AND environment_name='legacy-environment' AND environment_uid IS NULL`, legacy) != 1 {
+		t.Error("dropping the sandbox columns lost a name-only record")
 	}
 }

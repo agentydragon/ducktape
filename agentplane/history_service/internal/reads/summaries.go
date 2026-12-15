@@ -59,29 +59,18 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 	return &historypb.BatchGetSessionSummariesResponse{Summaries: summaries}, err
 }
 
-// CLEANUP(added 2026-12-15): drop session_history.sandbox_* and the 00034 mirror trigger once every
-//   History replica runs an image that neither reads nor writes them.
-
 // FindSessions is every Session written by an environment with the exact name or UID, or whose name contains the text.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
 	var match, name string
 	var argument any
-	switch sandbox := request.GetSandbox().(type) {
+	switch environment := request.GetEnvironment().(type) {
 	case *historypb.FindSessionsRequest_EnvironmentName:
-		match, name, argument = "h.environment_name = $1", sandbox.EnvironmentName, sandbox.EnvironmentName
+		match, name, argument = "h.environment_name = $1", environment.EnvironmentName, environment.EnvironmentName
 	case *historypb.FindSessionsRequest_EnvironmentNameContains:
-		match, name = `h.environment_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(sandbox.EnvironmentNameContains)
+		match, name = `h.environment_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(environment.EnvironmentNameContains)
 		argument = name
 	case *historypb.FindSessionsRequest_EnvironmentUid:
-		match, name, argument = "h.environment_uid = $1", sandbox.EnvironmentUid, sandbox.EnvironmentUid
-	// CLEANUP(added 2026-12-15): remove with the sandbox_* request fields.
-	case *historypb.FindSessionsRequest_SandboxName:
-		match, name, argument = "h.environment_name = $1", sandbox.SandboxName, sandbox.SandboxName
-	case *historypb.FindSessionsRequest_SandboxNameContains:
-		match, name = `h.environment_name ILIKE '%' || $1 || '%'`, likeEscaper.Replace(sandbox.SandboxNameContains)
-		argument = name
-	case *historypb.FindSessionsRequest_SandboxUid:
-		match, name, argument = "h.environment_uid = $1", sandbox.SandboxUid, sandbox.SandboxUid
+		match, name, argument = "h.environment_uid = $1", environment.EnvironmentUid, environment.EnvironmentUid
 	}
 	if name == "" {
 		return nil, invalid("a non-empty environment name or UID match is required")
@@ -96,13 +85,11 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	response := &historypb.FindSessionsResponse{}
 	for rows.Next() {
 		var sessionID uuid.UUID
-		found := &historypb.SessionSandbox{}
+		found := &historypb.SessionEnvironment{}
 		if err := rows.Scan(&sessionID, &found.EnvironmentName, &found.EnvironmentUid); err != nil {
 			return nil, err
 		}
 		found.SessionId = sessionID.String()
-		// CLEANUP(added 2026-12-15): remove with SessionSandbox.sandbox. History no longer records the namespace.
-		found.Sandbox = &historypb.SandboxRef{Name: found.EnvironmentName, Uid: found.EnvironmentUid}
 		response.Sessions = append(response.Sessions, found)
 	}
 	return response, rows.Err()
@@ -149,10 +136,6 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 		}
 		if sandboxUID.Valid {
 			summary.EnvironmentUid = &sandboxUID.V
-		}
-		// CLEANUP(added 2026-12-15): remove with SessionSummary.sandbox. History no longer records the namespace.
-		if name.Valid {
-			summary.Sandbox = &historypb.SandboxRef{Name: name.V, Uid: summary.EnvironmentUid}
 		}
 		if epoch.Valid {
 			summary.ProjectionEpoch = &epoch.V
