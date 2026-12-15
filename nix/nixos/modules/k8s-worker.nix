@@ -399,7 +399,8 @@ in
       10250 # kubelet API
     ];
     # Cilium routes pod-to-local-host traffic for hostNetwork services through
-    # cilium_net. Allow the local Hubble peer and node-exporter ports there.
+    # cilium_net. Allow the local Hubble peer and node-exporter ports there;
+    # without them, local scrape SYNs on cilium_net end at nixos-fw-refuse.
     networking.firewall.interfaces.cilium_net.allowedTCPPorts = [
       4244 # Hubble peer
       9100 # node-exporter
