@@ -2608,7 +2608,7 @@ lean_library(
     srcs = ["Operations/MachineFamily.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_checkpoint",
+        ":operations_machine_sites",
         ":operations_suspend_exchange",
     ],
 )
@@ -2621,7 +2621,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.run",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.runAt",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.transfer",
+        "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
         "EsmSplit.Approaches.Operations.MachineFamily.beforeOfExchange",
+        "EsmSplit.Approaches.Operations.MachineFamily.callback",
         "EsmSplit.Approaches.Operations.MachineFamily.finish",
         "EsmSplit.Approaches.Operations.MachineFamily.globalCall",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
@@ -2635,7 +2637,7 @@ test_runner(
     src = "Operations/MachineFamilyTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_family",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -2656,7 +2658,7 @@ lean_library(
     srcs = ["Operations/StartupTransfer.lean"],
     module_system = True,
     deps = [
-        ":operations_suspend_exchange",
+        ":operations_machine_family",
         "//devinfra/js/debundle/lean:corejs_machine_shared",
     ],
 )
@@ -2669,6 +2671,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",
+        "EsmSplit.Approaches.Operations.checkWorldStartup",
+        "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedTransferUnits?",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],

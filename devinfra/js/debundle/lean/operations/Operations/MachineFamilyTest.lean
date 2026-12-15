@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineFamily
+import Operations.StartupTransfer
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -61,6 +61,28 @@ private def exercise {p q} (family : Checked p q) (d : Display) (reply : Request
         (state.cellAt send).bind Binding.value == some (.obj callback) do
       throw (IO.userError "wrong retained identity or live export")
 
+/-- Exercise the actual startup gates. An exact schedule transfer must
+still refuse an unanswered host request, user throw or failed drain. -/
+private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit := do
+  let .isTrue empty := (inferInstance : Decidable (graph.promises = []))
+    | throw (IO.userError "unexpected promises")
+  let .isTrue exactLevel := (inferInstance : Decidable (graph.layout.strength = .allOutcomes))
+    | throw (IO.userError "expected all outcomes")
+  have allowed : HostPromise.Worlds graph.promises w := by simp [empty, HostPromise.Worlds]
+  let d := graph.startupDisplay
+  let l := (← IO.ofExcept (checkLink graph.installed)).forWorld w d
+  let r := (← IO.ofExcept (checkLink graph.layout.installed)).forWorld w d
+  let some _ := transferSchedule graph.promises l r (referenceFuel - 8)
+    | throw (IO.userError "no schedule transfer")
+  let result := checkWorldStartup d graph.layout.holds allowed
+  unless result.isOk == normal do throw (IO.userError "unexpected startup verdict")
+  if normal then
+    let ⟨source⟩ ← show IO (PLift (StartupCompletes graph.promises graph.installed d w referenceFuel)) from
+      match hit : Machine.runProgram true w d referenceFuel graph.installed with
+      | .ok () final => pure ⟨allowed, final, hit⟩
+      | _ => throw (IO.userError "expected normal reference run")
+    let _ ← IO.ofExcept (checkStartup source graph.layout.holds exactLevel)
+
 public def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected the denial fixture")
   let text ← IO.FS.readFile path
@@ -71,6 +93,23 @@ public def main (args : List String) : IO Unit := do
   let grant := Request.done (.prim (.bool true))
   let denial := Request.done (.prim (.bool false))
   let refusal := Request.throw (.prim (.str "refused"))
+  startup graph (world grant) true
+  startup graph (world refusal) false
+  startup graph (world (.unknown "no answer")) false
+  startup graph (world grant false) false
+  -- Keep the global registration but resolve the second call lexically.
+  let direct ← split (text.replace "decide(grant)" "receive(grant)")
+  let w := world grant
+  let localCall := { w with talk := fun event state =>
+    match event, state with
+    | .host "report" (.prim .undef) [.prim (.num 7)] false, ["register"] =>
+      (.done (.prim .undef), ["seven"])
+    | _, _ => w.talk event state }
+  startup direct localCall true
+  let l := (← IO.ofExcept (checkLink graph.installed)).forWorld localCall d
+  let r := (← IO.ofExcept (checkLink direct.layout.installed)).forWorld localCall d
+  if (transferSchedule graph.promises l r 248).isSome then
+    throw (IO.userError "accepted changed callback resolution")
   exercise family d grant none 7
   exercise family d denial none 2
   exercise family d refusal (some (.str "refused")) 7
