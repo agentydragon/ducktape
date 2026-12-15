@@ -165,15 +165,16 @@ data:
         model_info:
           mode: chat
           supports_function_calling: true
-      - model_name: llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+      - model_name: tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
         litellm_params:
-          model: openai/qwen4
-          api_base: http://qwen4.ollama.svc:5000/v1
-          api_key: llamacpp
+          model: openai/qwen4-exl3-513
+          api_base: http://tabbyapi-model-switching.ollama.svc:5000/v1
+          api_key: tabbyapi
           timeout: 900
           stream_timeout: 900
           allowed_openai_params:
             - reasoning_effort
+          use_chat_completions_api: true
         model_info:
           mode: chat
           supports_function_calling: true

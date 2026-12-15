@@ -84,7 +84,7 @@ KEY_MODEL_LANES = {
     "tabbyapi_chat_client_models": ModelLaneRoutes(
         allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
     ),
-    "llamacpp_chat_client_models": ModelLaneRoutes(allowed=(QWEN4_35B_A3B,)),
+    "tabbyapi_qwen4_client_models": ModelLaneRoutes(allowed=(QWEN4_35B_A3B,)),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
 
@@ -96,5 +96,5 @@ AGENTPLANE_STAGING_MODEL_LANES = (
     "antigravity_client_models",
     "ollama_chat_client_models",
     "tabbyapi_chat_client_models",
-    "llamacpp_chat_client_models",
+    "tabbyapi_qwen4_client_models",
 )

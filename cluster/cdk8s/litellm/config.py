@@ -5,7 +5,6 @@ from __future__ import annotations
 from cluster.cdk8s.litellm.upstreams import UPSTREAM_BINDINGS
 from model_catalog.catalog import (
     HIDDEN_ALIASES,
-    LLAMACPP_CHAT,
     SERVED_ROUTES,
     TABBYAPI_CHAT,
     ApiShape,
@@ -31,12 +30,12 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         params["timeout"] = route.timeout
     if route.stream_timeout is not None:
         params["stream_timeout"] = route.stream_timeout
-    if route.default_reasoning_effort is not None and upstream.provider != Provider.LLAMACPP:
+    if route.default_reasoning_effort is not None and upstream != TABBYAPI_CHAT:
         # Local OpenAI-compatible model IDs are not in LiteLLM's OpenAI model
         # capability catalog, so drop_params=True would strip a top-level
         # reasoning_effort. extra_body preserves the default at the HTTP boundary.
-        # llama.cpp accepts this parameter top-level; putting its default in extra_body
-        # would override a caller's explicit low or xhigh effort.
+        # Tabby's Qwen4 template defaults to high. An extra_body default there
+        # would overwrite the caller's explicit low or xhigh effort.
         extra_body = params.setdefault("extra_body", {})
         extra_body["reasoning_effort"] = route.default_reasoning_effort
     if upstream.shape == ApiShape.OLM_EMBED:
@@ -51,10 +50,6 @@ def model_entry(entry: Route | RouteAlias) -> dict:
             # TabbyAPI implements Chat Completions; let LiteLLM translate Responses.
             use_chat_completions_api=True,
         )
-    elif upstream == LLAMACPP_CHAT:
-        # llama.cpp's OpenAI-compatible Chat Completions endpoint accepts reasoning_effort
-        # and returns reasoning_content. Preserve both through LiteLLM's drop_params filter.
-        params["allowed_openai_params"] = ["reasoning_effort"]
     elif route.num_ctx is not None:
         params["extra_body"] = {"options": {"num_ctx": route.num_ctx}}
     if upstream.provider == Provider.TANA:

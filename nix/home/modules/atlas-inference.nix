@@ -58,8 +58,8 @@ in
             qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
         }
         // lib.optionalAttrs (cfg.machine == "wyrm2") {
-          "llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m" = {
-            name = "Qwen4 35B-A3B UD Q5_K_XL (1M)";
+          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = {
+            name = "Qwen4 35B-A3B EXL3 5.13 bpw (1M)";
             capabilities = {
               tools = true;
               reasoning = {

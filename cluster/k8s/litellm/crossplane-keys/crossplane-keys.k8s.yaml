@@ -485,7 +485,7 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-      - llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+      - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -965,7 +965,7 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-      - llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+      - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
   providerConfigRef:
     kind: ProviderConfig
     name: default

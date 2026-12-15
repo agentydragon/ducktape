@@ -9,9 +9,9 @@ from model_catalog.catalog import GPT6_2_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, QWE
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES, ModelLaneRoutes
 
 
-def test_qwen4_access_is_independent_of_tabby_and_experiment_keys() -> None:
+def test_qwen4_access_is_independent_of_flash_next_and_experiment_keys() -> None:
     lanes = {name for name, lane in KEY_MODEL_LANES.items() if QWEN4_35B_A3B in lane.allowed}
-    assert lanes == {"llamacpp_chat_client_models"}
+    assert lanes == {"tabbyapi_qwen4_client_models"}
     assert lanes <= set(AGENTPLANE_STAGING_MODEL_LANES)
 
 

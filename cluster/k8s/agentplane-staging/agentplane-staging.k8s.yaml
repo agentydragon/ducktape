@@ -6275,9 +6275,9 @@ data:
             "medium"
           ]
         },
-        "llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m": {
+        "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m": {
           "connection": "llm-ingress",
-          "provider_model": "llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m",
+          "provider_model": "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m",
           "response_header_timeout_seconds": 900,
           "auto_compact_tokens": 983040,
           "api": "chat_completions",
@@ -6835,8 +6835,8 @@ data:
             - low
             - medium
             - high
-        - model: llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
-          display_name: Qwen4 35B-A3B UD Q5_K_XL (1M) — llama.cpp Chat Completions
+        - model: tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
+          display_name: Qwen4 35B-A3B EXL3 5.13 bpw (1M) — TabbyAPI Chat Completions
           reasoning_efforts:
             - low
             - high
@@ -6890,7 +6890,7 @@ data:
           - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions
           - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
           - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-          - llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+          - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
     thread_presets:
       public-coder-codex:
         title: Public coder / Codex
@@ -11994,8 +11994,8 @@ data:
                 - low
                 - medium
                 - high
-            - model: llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
-              display_name: Qwen4 35B-A3B UD Q5_K_XL (1M) — llama.cpp Chat Completions
+            - model: tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
+              display_name: Qwen4 35B-A3B EXL3 5.13 bpw (1M) — TabbyAPI Chat Completions
               reasoning_efforts:
                 - low
                 - high
@@ -12049,7 +12049,7 @@ data:
               - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k-chat-completions
               - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
               - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-              - llamacpp/oai-chat/qwen4-35b-a3b-ud-q5-k-xl-1m
+              - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
         templates:
           environment-tools:
             workspace_root: /state/workspaces

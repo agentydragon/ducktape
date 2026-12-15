@@ -61,7 +61,6 @@ class Provider(StrEnum):
     MISTRAL = "mistral"
     OLLAMA = "ollama"
     TABBYAPI = "tabbyapi"
-    LLAMACPP = "llamacpp"
     RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
@@ -572,16 +571,15 @@ QWEN4_CONTEXT_TOKENS = 1_048_576
 QWEN4_OUTPUT_TOKENS = 32_768
 QWEN4_INPUT_TOKENS = QWEN4_CONTEXT_TOKENS - QWEN4_OUTPUT_TOKENS
 QWEN4_AUTO_COMPACT_TOKENS = 983_040
-LLAMACPP_CHAT = Upstream(Provider.LLAMACPP, "openai", "chat", supports_function_calling=True)
 QWEN4_35B_A3B = Route(
     Model(
-        "qwen4-35b-a3b-ud-q5-k-xl-1m",
-        display_name="Qwen4 35B-A3B UD Q5_K_XL (1M)",
+        "qwen4-35b-a3b-exl3-5.13bpw-1m",
+        display_name="Qwen4 35B-A3B EXL3 5.13 bpw (1M)",
         limits=TokenLimits(max_input_tokens=QWEN4_INPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS),
         reasoning=True,
     ),
-    LLAMACPP_CHAT,
-    upstream_model="qwen4",
+    TABBYAPI_CHAT,
+    upstream_model="qwen4-exl3-513",
     reasoning_efforts=("low", "high", "xhigh"),
     default_reasoning_effort="high",
     publish_limits=True,

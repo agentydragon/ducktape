@@ -81,7 +81,6 @@ _PICKER_PROVIDER_NAMES = {
     Provider.ANTIGRAVITY: "Google Antigravity",
     Provider.OLLAMA: "cluster Ollama",
     Provider.TABBYAPI: "TabbyAPI",
-    Provider.LLAMACPP: "llama.cpp",
 }
 
 

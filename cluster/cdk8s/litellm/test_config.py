@@ -68,8 +68,8 @@ def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
     assert QWEN4_35B_A3B.id in agentplane["spec"]["forProvider"]["models"]
     [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == QWEN4_35B_A3B.id]
     params = entry["litellm_params"]
-    assert params["model"] == "openai/qwen4"
-    assert params["api_base"] == "http://qwen4.ollama.svc:5000/v1"
+    assert params["model"] == "openai/qwen4-exl3-513"
+    assert params["api_base"] == model_entry(TABBYAPI_QWEN_STOCK)["litellm_params"]["api_base"]
     assert params["timeout"] == params["stream_timeout"] == 900
     assert params["allowed_openai_params"] == ["reasoning_effort"]
     # LiteLLM's extra_body would overwrite an explicit low or xhigh in the request.
@@ -105,7 +105,7 @@ def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[s
     assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
 
 
-@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED])
+@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED, QWEN4_35B_A3B])
 def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Route) -> None:
     entries = {entry["model_name"]: entry for entry in main_proxy_config()["model_list"]}
     params = entries[route.id]["litellm_params"]
