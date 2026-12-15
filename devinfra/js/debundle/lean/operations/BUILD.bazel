@@ -4620,3 +4620,59 @@ js_test(
     entry_point = "return_argument_test.mjs",
     env = {"RETURN_ARGUMENT_RUNNER": "$(rootpath :return_argument_runner)"},
 )
+
+lean_library(
+    name = "operations_intrinsic_move",
+    srcs = ["Operations/IntrinsicMove.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
+        "//devinfra/js/debundle/lean:corejs_writable_global",
+    ],
+)
+
+lean_proof_test(
+    name = "intrinsic_move_axioms_test",
+    modules = ["Operations.IntrinsicMove"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.IntrinsicMove.Fresh.steps",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.Transfer.observed",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.installed",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.returned",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.raised",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.globalStep",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.hoistGlobal",
+        "EsmSplit.Approaches.Operations.IntrinsicMove.methodStep",
+    ],
+    deps = [":operations_intrinsic_move"],
+)
+
+test_runner(
+    name = "intrinsic_move_runner",
+    src = "Operations/IntrinsicMoveTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_intrinsic_move",
+        ":operations_reference",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_equal_arguments",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "intrinsic_move_test",
+    data = [
+        ":intrinsic_move_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "intrinsic_move_test.mjs",
+    env = {
+        "INTRINSIC_MOVE_RUNNER": "$(rootpath :intrinsic_move_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
