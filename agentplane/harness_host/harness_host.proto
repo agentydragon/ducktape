@@ -23,8 +23,13 @@ service HarnessHost {
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
 }
 
+message DeliveryGuard {
+  NativeContinuation continuation = 1;
+}
+
 message CreateSessionRequest {
   string session_id = 1;
+  DeliveryGuard guard = 6;
   agentplane.proto.SessionSpec spec = 2;
   optional string setup_script = 3;  // selected only at creation
   // The Identity the Dispatcher recorded from the Sandbox's `spec.identity` at creation, absent when
@@ -39,6 +44,7 @@ message CreateSessionResponse {
 // Command responses carry durable CommandAdmitted evidence, before any required startup.
 // Startup and delivery continue after caller disconnect; later failures are journal outcomes.
 message SubmitInputRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string text = 3;
@@ -49,6 +55,7 @@ message SubmitInputResponse {
 }
 
 message ChangeModelRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string model = 3;
@@ -59,6 +66,7 @@ message ChangeModelResponse {
 }
 
 message ChangeReasoningEffortRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string effort = 3;
@@ -69,6 +77,7 @@ message ChangeReasoningEffortResponse {
 }
 
 message InterruptTurnRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string turn_id = 3;

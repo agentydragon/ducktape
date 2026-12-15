@@ -21,22 +21,22 @@ func (h *harnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 }
 
 func (h *harnessHost) SubmitInput(ctx context.Context, request *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
-	admission, err := h.runtime.submitInput(ctx, request.GetSessionId(), request.GetCommandId(), request.GetText())
+	admission, err := h.runtime.submitInput(ctx, request.GetGuard(), request.GetSessionId(), request.GetCommandId(), request.GetText())
 	return &harnesshostpb.SubmitInputResponse{Admission: admission}, err
 }
 
 func (h *harnessHost) ChangeModel(ctx context.Context, request *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
-	admission, err := h.runtime.changeModel(ctx, request.GetSessionId(), request.GetCommandId(), request.GetModel())
+	admission, err := h.runtime.changeModel(ctx, request.GetGuard(), request.GetSessionId(), request.GetCommandId(), request.GetModel())
 	return &harnesshostpb.ChangeModelResponse{Admission: admission}, err
 }
 
 func (h *harnessHost) ChangeReasoningEffort(ctx context.Context, request *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
-	admission, err := h.runtime.changeReasoningEffort(ctx, request.GetSessionId(), request.GetCommandId(), request.GetEffort())
+	admission, err := h.runtime.changeReasoningEffort(ctx, request.GetGuard(), request.GetSessionId(), request.GetCommandId(), request.GetEffort())
 	return &harnesshostpb.ChangeReasoningEffortResponse{Admission: admission}, err
 }
 
 func (h *harnessHost) InterruptTurn(ctx context.Context, request *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
-	admission, err := h.runtime.interruptTurn(ctx, request.GetSessionId(), request.GetCommandId(), request.GetTurnId())
+	admission, err := h.runtime.interruptTurn(ctx, request.GetGuard(), request.GetSessionId(), request.GetCommandId(), request.GetTurnId())
 	return &harnesshostpb.InterruptTurnResponse{Admission: admission}, err
 }
 

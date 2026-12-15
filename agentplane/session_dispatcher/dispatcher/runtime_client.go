@@ -40,6 +40,7 @@ func (r *HarnessHostClient) target() string {
 
 // A resolved host owns the transport for both commands and activity watches.
 type harnessHostTarget struct {
+	guard     *harnesshostpb.DeliveryGuard
 	timeout   time.Duration
 	address   string
 	tokenFile string
@@ -81,7 +82,7 @@ func (r *HarnessHostClient) CreateSession(ctx context.Context, sandbox SandboxSn
 func (target harnessHostTarget) createSession(ctx context.Context, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
 	return target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 		_, err := client.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
-			SessionId: sessionID, Spec: spec, SetupScript: setupScript,
+			Guard: target.guard, SessionId: sessionID, Spec: spec, SetupScript: setupScript,
 			ExecutionIdentity: execution.Identity,
 		})
 		return err
@@ -102,7 +103,7 @@ func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, c
 		switch payload := command.GetOperation().(type) {
 		case *commandpb.Command_SubmitInput:
 			response, err := client.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Text: payload.SubmitInput.GetText(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Text: payload.SubmitInput.GetText(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -110,7 +111,7 @@ func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, c
 			return err
 		case *commandpb.Command_ChangeModel:
 			response, err := client.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Model: payload.ChangeModel.GetModel(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Model: payload.ChangeModel.GetModel(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -118,7 +119,7 @@ func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, c
 			return err
 		case *commandpb.Command_ChangeReasoningEffort:
 			response, err := client.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Effort: payload.ChangeReasoningEffort.GetEffort(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Effort: payload.ChangeReasoningEffort.GetEffort(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -126,7 +127,7 @@ func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, c
 			return err
 		case *commandpb.Command_InterruptTurn:
 			response, err := client.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), TurnId: payload.InterruptTurn.GetTurnId(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), TurnId: payload.InterruptTurn.GetTurnId(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()

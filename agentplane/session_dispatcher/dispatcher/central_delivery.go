@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -61,9 +62,13 @@ func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string,
 	return nil
 }
 
-func (r *SessionDeliveryRouter) hostTarget(sessionPlacement placement.SessionPlacement, sandbox SandboxSnapshot) (harnessHostTarget, error) {
-	if sessionPlacement == placement.EnvironmentHosted {
-		return r.Host.proxyTarget(sandbox)
+func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox SandboxSnapshot) (harnessHostTarget, error) {
+	if session.Placement == placement.EnvironmentHosted {
+		target, err := r.Host.proxyTarget(sandbox)
+		if session.Continuation != nil {
+			target.guard = &harnesshostpb.DeliveryGuard{Continuation: session.Continuation}
+		}
+		return target, err
 	}
 	if r.Target == nil {
 		return harnessHostTarget{}, status.Error(codes.FailedPrecondition, "central sampler service is not enabled")
@@ -88,7 +93,7 @@ func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox Sandb
 	if err := ValidateRuntime(session.Placement, setup, r.Target); err != nil {
 		return err
 	}
-	target, err := r.hostTarget(session.Placement, sandbox)
+	target, err := r.hostTarget(session, sandbox)
 	if err != nil {
 		return err
 	}
@@ -103,7 +108,7 @@ func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnap
 	if err := validateSessionExecutor(session, sandbox); err != nil {
 		return nil, err
 	}
-	target, err := r.hostTarget(session.Placement, sandbox)
+	target, err := r.hostTarget(session, sandbox)
 	if err != nil {
 		return nil, err
 	}
