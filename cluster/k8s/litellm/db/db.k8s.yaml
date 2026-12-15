@@ -109,7 +109,7 @@ spec:
         name: litellm-db-backups-s3-credentials
     wal:
       compression: gzip
-  retentionPolicy: 30d
+  retentionPolicy: 3d
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
