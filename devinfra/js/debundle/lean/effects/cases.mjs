@@ -941,8 +941,97 @@ const ctor = o.constructor === Object;
     expect: ["pure", "pure", "pure", "pure", "pure"],
   },
   {
-    // P1 does not hold when the bundle itself changes an intrinsic: every unit that is not a function declaration may
-    // read what it changed, through a prototype or a call of a standard function.
+    name: "a standard function called through a computed name",
+    source: `
+const k = "defineProperty";
+Object[k](Object.prototype, "tag", { value: "patched", configurable: true });
+const seen = ({}).tag;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
+    name: "a standard function forwarded through a spread wrapper",
+    source: `
+const apply = (f, ...a) => f(...a);
+apply(Object.defineProperty, Object.prototype, "tag", { value: "patched", configurable: true });
+const seen = ({}).tag;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
+    name: "same-spelled local copies can patch different statics in a skipped generator",
+    source: `
+function* install() { { const C = Array; C.tag = 1; } { const C = Object; C.tag = 2; } yield 1; }
+install().next();
+const seen = Object.tag;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
+    name: "a direct prototype copy keeps the patch while private literal constants commute",
+    source: `
+const a = 3;
+const b = 5;
+function* install() { const proto = Object.prototype; proto.tag = 9; yield 1; }
+install().next();
+const seen = ({}).tag;
+console.log(a + b, seen);
+`,
+    reorders: [
+      { order: [1, 0, 2, 3, 4, 5], behavior: "same", accepted: true },
+      { order: [0, 1, 2, 4, 3, 5], behavior: "differs" },
+    ],
+  },
+  {
+    name: "a patch through an alias in code the analysis does not run",
+    source: `
+function* g() { const O = Object; O.prototype.tag = "patched"; yield 1; }
+g().next();
+const seen = ({}).tag;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 2, 1, 3], behavior: "differs" }],
+  },
+  {
+    name: "a global defined with defineProperty on the global object",
+    source: `
+Object.defineProperty(globalThis, "Array", { value: class { static isArray() { return "patched"; } }, configurable: true, writable: true });
+const r = Array.isArray([]);
+console.log(r);
+`,
+    reorders: [{ order: [1, 0, 2], behavior: "differs" }],
+  },
+  {
+    name: "a copied computed Reflect member keeps its target through a spread",
+    source: `
+const method = "defineProperty";
+const define = Reflect[method];
+define(...[Object.prototype, "tag", { value: "patched" }]);
+const seen = ({}).tag;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 1, 3, 2, 4], behavior: "differs" }],
+  },
+  {
+    name: "a copied global definer leaves an unrelated intrinsic read independent",
+    source: `
+const define = Object.defineProperty;
+define(globalThis, "Array", { value: { isArray() { return false; } }, configurable: true });
+const count = Math.max(1, 2);
+const seen = Array.isArray([]);
+console.log(count, seen);
+`,
+    reorders: [
+      { order: [0, 2, 1, 3, 4], behavior: "same", accepted: true },
+      { order: [0, 3, 1, 2, 4], behavior: "differs" },
+    ],
+  },
+  {
+    // P1 does not hold when the bundle itself changes an intrinsic: even the object literal may
+    // depend on patched prototypes.
     name: "a store into an intrinsic prototype: every unit may read it",
     source: `
 const o = {};

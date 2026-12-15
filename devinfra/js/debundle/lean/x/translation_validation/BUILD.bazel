@@ -1,4 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 
 lean_library(
     name = "analysis_inventory_modules",
@@ -134,4 +134,14 @@ exports_files(
         "TranslateMain.lean",
     ],
     visibility = ["//devinfra/js/debundle/lean/mutants/no_writes:__pkg__"],
+)
+
+lean_proof_test(
+    name = "patches_axioms_test",
+    modules = ["Effects"],
+    required_theorems = [
+        "Effects.callPatches_contains",
+        "Effects.callPatches_mono",
+    ],
+    deps = [":effects"],
 )
