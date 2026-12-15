@@ -465,6 +465,14 @@ def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
     Except String OutcomeReport := do
   return { outcomes := ← buildOutcomeRows program source entities infos results }
 
+/-- Use the authored selector index, not the position after resolver filtering. -/
+def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := Id.run do
+  let location := s!"chunk {repr info.chunk}, module {repr info.logicalModule}, {info.selectorKind.label}[{info.selectorIndex}]"
+  let some target := info.targets[position]? | return location
+  let binding := target.targetBinding.map (fun name => s!", binding {repr name}")
+  let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
+  return location ++ binding.getD "" ++ exported.getD ""
+
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result)
@@ -480,8 +488,13 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
     if collisions.contains entityIndex then
-      let collisionIndex := collisionGroupIndex entities decisions entityIndex
-      throw s!"selector entity {entityIndex} shares a resolved source unit with selector entity {collisionIndex}; cannot export canonical placement"
+      -- The first member of a collision group is its own group index.
+      -- Report a different claimant on that unit, even for the first member.
+      let claimedUnit := fun index => (Resolution.firstResolved decisions index).map (·.unit)
+      let other := collisions.find? fun index =>
+        index != entityIndex && claimedUnit index == claimedUnit entityIndex
+      let peer := other.map fun index => infos[index]!.describeTarget 0
+      throw s!"{info.describeTarget 0} shares a resolved source unit with {peer.getD "another selector"}; cannot export canonical placement"
     for (decision, position) in decisions[entityIndex]!.zipIdx do
       match decision with
       | .resolved place _ =>
@@ -502,9 +515,9 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
           unit := { unit with members := unit.members.push (binding, readable) }
         units := units.set! (Selector.Source.SourceUnitOrdinal.toNat place.unit) unit
       | .ambiguous _ =>
-        throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
+        throw s!"{info.describeTarget position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
-        throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
+        throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
