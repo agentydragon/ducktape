@@ -38,9 +38,8 @@ Read what the repository currently defines:
 
 ```bash
 ls .github/workflows/
-sed -n '1,100p' devinfra/ci/artifacts.py
-cat nix/artifact-pins.json
-cat devinfra/image_pins.json 2>/dev/null
+cat devinfra/ci/artifact_targets.json skills/skills_registry.json  # release roster
+cat nix/artifact-pins.json devinfra/image_pins.json
 git log --oneline origin/devel | head -1
 ```
 
@@ -119,8 +118,8 @@ period for that workflow's purpose. Read failure logs for unsuccessful runs.
 ### 2d. Release pipeline status
 
 Read the workflow YAML to find which jobs build and publish each artifact. Query
-the latest relevant runs and compare the resulting GitHub releases with
-devinfra/ci/artifacts.py. Flag a missing or old release only when its publish
+the latest relevant runs and compare the resulting GitHub releases with the
+roster (`devinfra/ci/artifact_targets.json`, `skills/skills_registry.json`). Flag a missing or old release only when its publish
 step should have completed successfully. Scan the full paginated release list;
 rarely changed components can fall outside a newest-50 window.
 
@@ -146,20 +145,10 @@ configuration, since they may explain a pin that has not advanced.
 
 ## Phase 3 — Diagnose failures
 
-Classify each failure:
-
-- **Trivial / auto-fixable**: formatting, whitespace, import ordering, or minor
-  linting. Implement a fix commit and open a PR.
-- **Test failure**: read the test output and determine whether the cause is a
-  focused fix or needs deeper investigation.
-- **Infrastructure failure**: runner cannot reach a dependency, a required
-  secret is missing, a cache is full, or an external API is down. Report the
-  evidence and a specific diagnosis plan.
-- **Pin/release stuck**: trace the configured build, publish, and repin workflow
-  dependencies to locate the break.
-
-For non-trivial issues, give the user specific commands to confirm the root
-cause and describe the proposed fix.
+Fix trivial failures (formatting, lint) as a PR. For anything else, give the
+evidence, commands to confirm the root cause, and the proposed fix. For a stuck
+pin or release, trace build → publish → `sync-pins` to the break. `Bazel CI`
+failures: use the `buildbuddy` skill.
 
 ## Phase 4 — Report
 
@@ -220,7 +209,5 @@ CI state.
   active. Trace the build, publish, and repin steps before calling it stuck.
 - **Formatting churn**: repeated failures on the same file may indicate an
   unresolved formatter conflict.
-- **Image pin staleness**: an old digest is expected when its owned source paths
-  have not changed; flag it when a relevant change should have published.
 - **Build timeout**: compare the run with its configured timeout and the work
   performed. Retry only when logs indicate a transient failure.
