@@ -136,11 +136,13 @@ theorem Mono.hooks {a b : Mode} (h : Mono W n m a b) (hnm : n ≤ m) :
   expr _ _ := M.le_bind (h.run _) fun _ => M.le_refl _
   fuel := hnm
 
-theorem Mono.run_succ (hnm : n ≤ m) (c : Config) : (Machine.run false (n + 1) c : M W _) ⊑ Machine.run false (m + 1) c := by
+omit ih in
+theorem Mono.run_succ {mode : Mode} (sim : Mono W n m mode mode) (hnm : n ≤ m) (c : Config) :
+    (Machine.run mode (n + 1) c : M W _) ⊑ Machine.run mode (m + 1) c := by
   unfold Machine.run
   split
   · exact M.le_refl _
-  · exact M.le_bind (step_le (ih.hooks hnm) c) fun c => ih.run c
+  · exact M.le_bind (step_le (sim.hooks hnm) c) sim.run
 
 omit ih in
 private theorem withArgumentsTag_le {call call' : Call W} (h : Call.le call call')
