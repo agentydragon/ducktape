@@ -3,9 +3,9 @@
 ## Switching between Basalt and TabbyAPI
 
 [WYRM2_BACKEND](backend.py) selects the only GPU Deployment with a replica.
-Basalt takes one 5090. TabbyAPI takes both. The inactive Deployment stays at
-zero, so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays
-at zero independently.
+Either choice reserves both 5090s. The inactive Deployment stays at zero,
+so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays at
+zero independently.
 
 1. Let active generations finish. Check that the target image has a real
    `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
@@ -35,12 +35,20 @@ The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
 compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
 The picker offers high effort. Basalt uses its own tool handling.
 
-The [server](basalt.py) runs one generation at a time with NVFP4 weights and
-KV, RAM for PLE, DFlash2 and `--answer-room 0` to avoid shortening reasoning
-under small output caps. Kubernetes can assign either card. Readiness checks
-the `loaded` field because HTTP 200 alone also occurs during startup.
+The [server](basalt.py) runs one engine per 5090 in
+[pool mode](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/docs/configuration/gpus.md#request-pooling).
+Each engine can run four requests, up to eight across the pod. Each request
+stays on one GPU. The four slots on that GPU share a KV pool. A single
+request can use the full context. Long requests can queue or displace cached
+state, so plan for less than eight simultaneous 1M-token conversations.
+
+Each engine uses NVFP4 weights and KV, DFlash2 and `--answer-room 0` to
+preserve high effort under small output caps. `--resident-budget-gib 2`
+caps host copies of experts while keeping the 10.7 GiB n-gram table in RAM.
+Readiness checks both replica states in `/metrics`. Basalt's `/health`
+only reports the primary engine.
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
-for the tool and context checks and limits of the speed comparisons.
+for tool and context checks.
 
 The pod mounts a retained local volume read-only. To stage a missing pack on
 Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4

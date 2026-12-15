@@ -28,6 +28,12 @@ retrieved three values from 1,004,870 tokens in 44.85 s. QEngine reached
 478 tok/s on two cards but presented a cutoff midway through a JavaScript
 string as a complete tool call. Each rate is the median of three draws.
 
+[Basalt with four slots per GPU](runs/2026-12-15_basalt_pool/README.md)
+(`local~`) delivered 6,144 reasoning tokens in 5.64 s across eight streams.
+All 16 synthetic tool calls had exact arguments and 14 follow-ups echoed
+the exact value. A 1,004,870-token retrieval succeeded, but four short
+calls waited over 18 s for their first token during prefill.
+
 ## December Agentplane sampling and Qwen4
 
 On a 155,727-token prefix selected for prior reasoning failure, stock
