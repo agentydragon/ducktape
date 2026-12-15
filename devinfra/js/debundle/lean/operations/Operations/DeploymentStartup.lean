@@ -17,7 +17,7 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Only observable expando information is compared across layouts: heap
 handles are local to each run. Primitive values are compared as JS values. -/
-def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).specialize deployment.world)) :
+def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).startupWorld deployment.world)) :
     List (String × Lean.Json) :=
   let state : ReplayWindowState := s.world.state
   [("output", Lean.toJson s.out),
@@ -60,11 +60,11 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
     (baseline raw : Program) (templates : List LinkedInput.TemplateSite) (display : Display) where
   candidate : Program
   installed : LinkedInput.installTemplates raw templates = .ok candidate
-  admitted : HostPromise.Worlds promises ((HostPromise.premisesFor promises).specialize deployment.world)
+  admitted : HostPromise.Worlds promises ((HostPromise.premisesFor promises).startupWorld deployment.world)
   units : Nat
   collectionSites : Lean.Json
   observations : List (String × Lean.Json)
-  completed : let w := (HostPromise.premisesFor promises).specialize deployment.world
+  completed : let w := (HostPromise.premisesFor promises).startupWorld deployment.world
               ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
                 Machine.runProgram true w display referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
@@ -75,7 +75,7 @@ whose run supplies the post-drain fields of the deployment report. -/
 def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates display)
     (actual : Except String Program) : Prop :=
   (actual >>= (LinkedInput.installTemplates · templates)) = .ok startup.candidate ∧
-    let w := (HostPromise.premisesFor ps).specialize d.world
+    let w := (HostPromise.premisesFor ps).startupWorld d.world
     ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
       Machine.runProgram true w display referenceFuel startup.candidate = .ok () final ∧
       startup.observations = deployedObservations d ps final
@@ -113,10 +113,11 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
   if state.parts.any (·.standIn) then
     throw "deployment startup requires a fully lowered graph"
   let premises := HostPromise.premisesFor state.promises
-  let world := premises.specialize deployment.world
-  let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize deployment.world) state.promises
+  let world := premises.startupWorld deployment.world
   let original ← state.originalLink
   let link := original.link.forWorld world state.startupDisplay
+  let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld deployment.world) link.ready state.promises
+  let admitted := evidence.admitted
   let originalSites ← collectionSites premises (unitsOf link.linked)
   match trace : machineTrace referenceFuel 0 (unitsOf link.linked) link.ready with
   | .stopped _ _ unit stop =>

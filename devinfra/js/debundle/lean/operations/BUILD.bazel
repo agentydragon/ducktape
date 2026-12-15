@@ -2282,7 +2282,20 @@ lean_library(
     testonly = True,
     srcs = ["Operations/MachineStartup.lean"],
     module_system = True,
-    deps = [":operations_suspend_exchange"],
+    deps = [
+        ":operations_suspend_exchange",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
+    ],
+)
+
+executable_test(
+    name = "host_admission_test",
+    src = "Operations/HostAdmissionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_startup",
+        ":operations_reference",
+    ],
 )
 
 lean_proof_test(
@@ -2838,7 +2851,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_unit_trace",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_prefix_projection",

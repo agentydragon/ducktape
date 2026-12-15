@@ -323,7 +323,10 @@ can recover `up-to-stop` before a group falls back to `endings` (E4).
 Keep both strict refusals. [Closed dense spreads](Operations/Reference.lean)
 can use sealed native iteration. [Observation tables](../EsmSplit/CoreJS/HostPromise.lean)
 alone cannot prove those seals or `object-prototype-own-absent:*` (E6).
-Test later violations through aliases.
+[Startup admission](../EsmSplit/CoreJS/HostAdmission.lean) checks each
+explicit root guard and initial descriptor. [Alias regressions](certified_startup_test.mjs)
+exercise temporary writes and writable neighbors. The native iterator
+case still requires the separate closed-spread check.
 Track remaining model and frontend gaps (W3–W7, F4–F11)
 with native counterexamples. Preserve operation IDs and failed alternatives
 through retries and publication (Q3–Q9). Extend the axiom audit (E5) to
