@@ -1,0 +1,24 @@
+source_matches:
+  - match: |
+      function _getMessage() {
+        let internals = this._zod;
+        return internals.message ?? (internals.message = JSON.stringify(internals.def, EXPR, 2)), internals.message;
+      }
+    bindings: [_getMessage]
+  - match: |
+      function _setMessage(value) {
+        this._zod.message = value;
+      }
+    bindings: [_setMessage]
+  - match: |
+      function node(obj, key, make) {
+        return Object.prototype.hasOwnProperty.call(obj, key) || (key === "__proto__" ? Object.defineProperty(obj, key, { value: make(), writable: EXPR, enumerable: EXPR, configurable: EXPR }) : obj[key] = make()), obj[key];
+      }
+    bindings: [node]
+  - match: |
+      function toDotPath(_path) {
+        let segments = [], keys = _path.map((segment) => typeof segment == "object" ? segment.key : segment);
+        for (let segment of keys) STMT;
+        return segments.join("");
+      }
+    bindings: [toDotPath]

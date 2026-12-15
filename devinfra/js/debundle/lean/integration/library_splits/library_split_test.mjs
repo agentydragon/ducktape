@@ -110,7 +110,7 @@ function validateTimes(api) {
 }
 
 const input = path.resolve(process.argv[2]);
-const library = path.basename(input, ".mjs").replace(/\.min$/, "");
+const library = path.basename(input, ".min.mjs");
 const spec = path.join(import.meta.dirname, library);
 const out = path.join(process.env.TEST_TMPDIR, "split");
 const baseline = await smoke(library, input);

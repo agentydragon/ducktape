@@ -59,12 +59,7 @@ _LIBRARY_VARIANTS = _LIBRARY_CERT_VARIANTS + [
     for variant in _LIBRARY_VARIANTS
 ]
 
-_CENSUS_EXTRA = [
-    "acorn.min",
-    "lodash.min",
-    "semver.min",
-    "zod.min",
-]
+_MINIFIED = [library + ".min" for library in _LIBRARY_VARIANTS]
 
 [
     js_run_binary(
@@ -77,31 +72,24 @@ _CENSUS_EXTRA = [
         chdir = package_name(),
         tool = ":prepare",
     )
-    for variant in _CENSUS_EXTRA
+    for variant in _MINIFIED
 ]
 
-_CENSUS_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS + _CENSUS_EXTRA]
+_CENSUS_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS + _MINIFIED]
 
 _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_CERT_VARIANTS]
-
-_SPLIT_INPUTS = {
-    "acorn": "acorn.min",
-    "lodash": "lodash.min",
-    "semver": "semver.min",
-    "zod": "zod",
-}
 
 [
     js_test(
         name = library + "_split_test",
         size = "medium",
-        args = ["$(rootpath :real_bundles/" + variant + ".mjs)"],
+        args = ["$(rootpath :real_bundles/" + library + ".min.mjs)"],
         data = [
             library + "/config.yaml",
             library + "/js-files.txt",
             "entry_graph.mjs",
             "smoke.mjs",
-            ":real_bundles/" + variant + ".mjs",
+            ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle/lean:operations",
         ] + glob([library + "/modules/**/*.yaml"]),
         entry_point = "library_split_test.mjs",
@@ -110,7 +98,7 @@ _SPLIT_INPUTS = {
             "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         },
     )
-    for library, variant in _SPLIT_INPUTS.items()
+    for library in _LIBRARY_VARIANTS
 ]
 
 js_library(

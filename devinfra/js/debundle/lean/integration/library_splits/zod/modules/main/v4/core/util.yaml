@@ -1,0 +1,62 @@
+source_matches:
+  - match: |
+      function joinValues(array, separator = "|") {
+        return array.map(EXPR).join(separator);
+      }
+    bindings: [joinValues]
+  - match: |
+      function nullish(input) {
+        return input == null;
+      }
+    bindings: [nullish]
+  - match: |
+      function cleanRegex(source) {
+        let start = source.startsWith("^") ? 1 : 0, end = source.endsWith("$") ? source.length - 1 : source.length;
+        return source.slice(start, end);
+      }
+    bindings: [cleanRegex]
+  - match: |
+      function jsonStringifyReplacer(key, value) {
+        return typeof value == "bigint" ? value.toString() : value;
+      }
+    bindings: [jsonStringifyReplacer]
+  - match: |
+      function isObject(data) {
+        return typeof data == "object" && data !== null && !Array.isArray(data);
+      }
+    bindings: [isObject]
+  - match: |
+      function numKeys(data) {
+        let keyCount = 0;
+        for (let key in data) Object.prototype.hasOwnProperty.call(data, key) && keyCount++;
+        return keyCount;
+      }
+    bindings: [numKeys]
+  - match: |
+      function getElementAtPath(obj, path) {
+        return path ? path.reduce(EXPR, obj) : obj;
+      }
+    bindings: [getElementAtPath]
+  - match: |
+      function slugify(input) {
+        return input.toLowerCase().trim()
+          .replace(/[^\w\s-]/g, "")
+          .replace(EXPR, EXPR)
+          .replace(EXPR, EXPR);
+      }
+    bindings: [slugify]
+  - match: |
+      function escapeRegex(str) {
+        return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+    bindings: [escapeRegex]
+  - match: |
+      function stringifyPrimitive(value) {
+        return typeof value == "bigint" ? value.toString() + "n" : typeof value == "string" ? EXPR : EXPR;
+      }
+    bindings: [stringifyPrimitive]
+  - match: |
+      function getLengthableOrigin(input) {
+        return Array.isArray(input) ? "array" : typeof input == "string" ? "string" : "unknown";
+      }
+    bindings: [getLengthableOrigin]

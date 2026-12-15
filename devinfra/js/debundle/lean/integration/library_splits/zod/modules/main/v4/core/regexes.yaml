@@ -1,0 +1,14 @@
+source_matches:
+  - match: |
+      function nanoidOfLength(length) {
+        return new RegExp(`^[a-zA-Z0-9_-]{${length}}$`);
+      }
+    bindings: [nanoidOfLength]
+  - match: |
+      function timeSource(args) {
+        let timeBase = "(?:[01]\\d|2[0-3]):[0-5]\\d";
+        return typeof args.precision == "number"
+          ? args.precision === -1 ? EXPR : args.precision === 0 ? EXPR : EXPR
+          : args.seconds ? EXPR : EXPR;
+      }
+    bindings: [timeSource]

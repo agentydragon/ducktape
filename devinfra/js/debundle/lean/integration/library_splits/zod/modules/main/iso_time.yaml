@@ -1,7 +1,0 @@
-members:
-  - name: timeSource
-    selector:
-      binding: { name: timeSource, kind: function_declaration }
-  - name: time
-    selector:
-      binding: { name: time, kind: function_declaration }
