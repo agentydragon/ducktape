@@ -1567,6 +1567,7 @@ lean_library(
         ":operations_machine_sites",
         ":operations_public_identity",
         ":operations_reply_tree",
+        "//devinfra/js/debundle/lean:corejs_machine_external_call",
     ],
 )
 
@@ -3204,6 +3205,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_await_delivery",
+        ":operations_decision_prefix",
         ":operations_decision_world",
         ":operations_machine_family",
         ":operations_machine_sites",
@@ -3216,7 +3218,7 @@ lean_proof_test(
     name = "decision_sequence_axioms_test",
     modules = ["Operations.DecisionSequence"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.DecisionSequence.Sites.invoked",
+        "EsmSplit.Approaches.Operations.DecisionSequence.Checked.shared",
         "EsmSplit.Approaches.Operations.DecisionSequence.verified",
         "EsmSplit.Approaches.Operations.DecisionSequence.check",
     ],
