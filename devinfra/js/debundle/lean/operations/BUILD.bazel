@@ -1518,6 +1518,45 @@ filegroup(
     srcs = glob(["fixtures/resolved/**/*.yaml"]),
 )
 
+test_runner(
+    name = "d1_denial_runner",
+    src = "Operations/D1DenialTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "d1_denial_axioms_test",
+    modules = ["Operations.D1DenialTest"],
+    required_theorems = [
+        "D1Denial.machine_of_observe",
+        "D1Denial.missedDenial",
+    ],
+    deps = [":d1_denial_runner_modules"],
+)
+
+js_test(
+    name = "d1_denial_test",
+    data = [
+        "fixtures/d1_denial/config.yaml",
+        "fixtures/d1_denial/entry.mjs",
+        "fixtures/d1_denial/js-files.txt",
+        "fixtures/d1_denial/modules/input/cell.yaml",
+        "fixtures/d1_denial/modules/input/values.yaml",
+        ":d1_denial_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "d1_denial_test.mjs",
+    env = {
+        "D1_DENIAL": "$(rootpath :d1_denial_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 js_test(
     name = "authored_spec_test",
     data = [
