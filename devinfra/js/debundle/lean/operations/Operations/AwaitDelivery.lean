@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineCheckpoint
+public import Operations.PublicIdentity
 public import EsmSplit.CoreJS.MachineJob
 
 @[expose] public section
@@ -14,9 +15,7 @@ structure Projection (w : World) where
   reported : w.σ → Option (Nat × Val)
 
 /-- Identity across the two checkpoints, and across a checked pair. -/
-structure Ids where
-  send : Addr
-  current : Addr
+structure Ids extends PublicIdentity.Cells where
   watch : Addr
   slot : Nat
   callback : Addr
@@ -27,15 +26,12 @@ structure Ids where
 variable {w : World} {p : Program} {d : Display} {fuel : Nat} {i : Ids} {s t : State w}
 
 def Linked (w : World) (p : Program) (i : Ids) : Prop :=
-  ∃ cells, exports w p = some cells ∧ cells.lookup "send" = some i.send ∧
-    cells.lookup "current" = some i.current ∧ cells.lookup "watch" = some i.watch
+  ∃ cells, exports w p = some cells ∧ i.toCells.Exported cells "send" "current" ∧
+    cells.lookup "watch" = some i.watch
 
-def Public (i : Ids) (value : Val) (s : State w) : Prop :=
-  s.world.handed[i.slot]? = some i.callback ∧
-  s.world.handed.findIdx? (· == i.callback) = some i.slot ∧
-  (s.cellAt i.send).bind Binding.value = some (.obj i.callback) ∧
-  (s.cellAt i.watch).bind Binding.value = some (.obj i.promise) ∧
-  s.cellAt i.current = some ⟨some value, true⟩
+structure Public (i : Ids) (value : Val) (s : State w) : Prop where
+  writer : PublicIdentity.Writer i.toCells i.slot i.callback value s
+  watch : (s.cellAt i.watch).bind Binding.value = some (.obj i.promise)
 
 def job (handler : Addr) : Job :=
   .reaction .fulfill none (some (.obj handler)) (.num 0)
@@ -43,12 +39,11 @@ def job (handler : Addr) : Job :=
 /-- Both the registered closure and the next expression of the paused
 activation capture the exported mutable binding. -/
 def Saved (i : Ids) (s : State w) : Prop :=
-  ∃ env name f closed self,
+  ∃ env name,
     (s.objAt i.handler).bind Obj.code = some (.awaitContinuation
       [.exprStmt, .stmtsRest env [.expr (.call (.prim (.globalRef "report") []) [.var name])]] i.promise false) ∧
     env.vars.lookup name = some i.current ∧
-    (s.objAt i.callback).bind Obj.code = some (.closure f closed self) ∧
-    closed.vars.lookup name = some i.current
+    PublicIdentity.Captured s i.callback i.current (some name)
 
 def saved (i : Ids) (s : State w) : Except String (PLift (Saved i s)) := do
   match paused : (s.objAt i.handler).bind Obj.code with
@@ -57,12 +52,8 @@ def saved (i : Ids) (s : State w) : Except String (PLift (Saved i s)) := do
     let .isTrue same := (inferInstance : Decidable (promise = i.promise)) | throw "unrelated promise"
     let .isTrue live := (inferInstance : Decidable (env.vars.lookup name = some i.current))
       | throw "different observer cell"
-    match writer : (s.objAt i.callback).bind Obj.code with
-    | some (.closure f closed self) =>
-      let .isTrue capture := (inferInstance : Decidable (closed.vars.lookup name = some i.current))
-        | throw "different writer cell"
-      return ⟨env, name, f, closed, self, same ▸ paused, live, writer, capture⟩
-    | _ => throw "missing writer closure"
+    let ⟨capture⟩ ← PublicIdentity.capture s i.callback i.current (some name)
+    return ⟨env, name, same ▸ paused, live, capture⟩
   | _ => throw "missing report continuation"
 
 def linkedIds (p : Program) (view : Projection w) (s : State w) :
@@ -70,15 +61,14 @@ def linkedIds (p : Program) (view : Projection w) (s : State w) :
   match linked : exports w p with
   | none => throw "entry did not link"
   | some cells =>
-    match send : cells.lookup "send", current : cells.lookup "current", watch : cells.lookup "watch" with
-    | some a, some b, some c =>
-      let some slot := view.answered s.world.state | throw "missing decision"
-      let some callback := s.world.handed[slot]? | throw "missing handle"
-      let some (.obj promise) := (s.cellAt c).bind Binding.value | throw "missing watch"
-      let [.reaction .fulfill none (some (.obj handler)) _] := s.jobs.toList | throw "expected one observer"
-      return ⟨⟨a, b, c, slot, callback, promise, handler⟩, cells, linked, send, current, watch⟩
-    | _, _, _ => throw "missing public binding"
-
+    let ⟨pair, pairLinked⟩ ← (PublicIdentity.resolveCells cells "send" "current").mapError
+      (fun _ => "missing public binding")
+    let ⟨c, ⟨watch⟩⟩ ← PublicIdentity.need (cells.lookup "watch") "missing public binding"
+    let some slot := view.answered s.world.state | throw "missing decision"
+    let some callback := s.world.handed[slot]? | throw "missing handle"
+    let some (.obj promise) := (s.cellAt c).bind Binding.value | throw "missing watch"
+    let [.reaction .fulfill none (some (.obj handler)) _] := s.jobs.toList | throw "expected one observer"
+    return ⟨⟨pair, c, slot, callback, promise, handler⟩, cells, linked, pairLinked, watch⟩
 
 structure Delivered (fuel : Nat) (view : Projection w) (value : Val) (i : Ids)
     (s t : State w) : Prop where
@@ -95,6 +85,13 @@ structure Delivered (fuel : Nat) (view : Projection w) (value : Val) (i : Ids)
   settled : (t.objAt i.promise).bind Obj.promise = some (.fulfilled .undef)
   empty : t.jobs = #[]
 
+/-- Delivery preserves the actual callable object in both directions at
+the host boundary, even across the reentrant observer call. -/
+theorem Delivered.held {view : Projection w} {value : Val}
+    (e : Delivered fuel view value i s t) :
+    PublicIdentity.Held s i.slot i.callback ∧ PublicIdentity.Held t i.slot i.callback :=
+  ⟨PublicIdentity.retained_held e.before.writer.keeps, PublicIdentity.retained_held e.after.writer.keeps⟩
+
 theorem invoke {handler : Addr} {r : Machine.ReactionResult w}
     (queue : s.jobs.toList = [job handler])
     (ran : Machine.stepJob fuel s = .ok (some (job handler, r)) t) :
@@ -106,9 +103,12 @@ theorem invoke {handler : Addr} {r : Machine.ReactionResult w}
   exact ⟨v, called⟩
 
 def checkPublic (i : Ids) (value : Val) (s : State w) : Except String (PLift (Public i value s)) := do
-  let .isTrue ok := (show Decidable (Public i value s) from by unfold Public; infer_instance)
-    | throw "different public binding or handle"
-  return ⟨ok⟩
+  let failure := "different public binding or handle"
+  let ⟨obj, v, ⟨writer⟩⟩ ← PublicIdentity.checkWriter i.toCells i.slot s failure
+  let ⟨callback⟩ ← PublicIdentity.requireFact (obj = i.callback) failure
+  let ⟨current⟩ ← PublicIdentity.requireFact (v = value) failure
+  let ⟨watch⟩ ← PublicIdentity.requireFact ((s.cellAt i.watch).bind Binding.value = some (.obj i.promise)) failure
+  return ⟨callback ▸ current ▸ writer, watch⟩
 
 def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : State w) :
     Except String { t : State w // Delivered fuel view value i s t } := do

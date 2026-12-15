@@ -92,6 +92,10 @@ def main : IO Unit := do
   let c ← run retarget
   unless c.decision.cellAt (← lookup retarget "current") == a.decision.cellAt current do
     throw (IO.userError "retarget must have identical scalar and mutability")
+  -- Both links now agree on the *wrong* export. The writer still closes
+  -- over live, while the equal-valued exported cell is other.
+  if (check retarget retarget "send" "current" 0 c.decision c.decision).isOk then
+    throw (IO.userError "accepted callback capturing a private cell")
   if (check left retarget "send" "current" 0 a.decision c.decision).isOk then
     throw (IO.userError "accepted a different live cell with the same value")
 

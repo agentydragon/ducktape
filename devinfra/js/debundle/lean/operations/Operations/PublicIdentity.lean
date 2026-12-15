@@ -28,35 +28,6 @@ def retained (s : State w) (slot : Nat) (obj : Addr) : Bool :=
   s.world.handed[slot]? == some obj &&
     s.world.handed.findIdx? (· == obj) == some slot && isCallable s (.obj obj)
 
-structure Checked (left : CheckedLink p w d) (right : CheckedLink q w d)
-    (callback live : Name) (slot : Nat) (s t : State w) where
-  original : EntryExports.Bindings
-  installed : EntryExports.Bindings
-  callbackCell : Addr
-  liveCell : Addr
-  obj : Addr
-  current : Val
-  callbackMutable : Bool
-  source : EntryExports.resolve p.entry left.linked = .ok original
-  candidate : EntryExports.resolve q.entry right.linked = .ok installed
-  unique : (original.map Prod.fst).Nodup
-  names : original.Perm installed
-  cells : ∀ x ∈ original, sameCell s t x.2 = true
-  sent : original.lookup callback = some callbackCell
-  received : installed.lookup callback = some callbackCell
-  exported : original.lookup live = some liveCell
-  imported : installed.lookup live = some liveCell
-  distinct : callbackCell ≠ liveCell
-  callbackLeft : s.cellAt callbackCell = some ⟨some (.obj obj), callbackMutable⟩
-  callbackRight : t.cellAt callbackCell = some ⟨some (.obj obj), callbackMutable⟩
-  liveLeft : s.cellAt liveCell = some ⟨some current, true⟩
-  liveRight : t.cellAt liveCell = some ⟨some current, true⟩
-  displayLeft : s.display = d
-  displayRight : t.display = d
-  handles : s.world.handed = t.world.handed
-  retainedLeft : retained s slot obj = true
-  retainedRight : retained t slot obj = true
-
 def requireFact (P : Prop) [Decidable P] (msg : String) : Except String (PLift P) :=
   if h : P then .ok ⟨h⟩ else .error msg
 
@@ -71,6 +42,83 @@ def need (x : Option α) (msg : String) : Except String (Σ v, PLift (x = some v
   | none => .error msg
   | some v => .ok ⟨v, ⟨rfl⟩⟩
 
+/-- Public spellings need not be the local names in a closure. -/
+structure Cells where
+  send : Addr
+  current : Addr
+  deriving DecidableEq
+
+def Cells.Exported (c : Cells) (xs : EntryExports.Bindings) (callback live : Name) : Prop :=
+  xs.lookup callback = some c.send ∧ xs.lookup live = some c.current
+
+def resolveCells (xs : EntryExports.Bindings) (callback live : Name) :
+    Except String { c : Cells // c.Exported xs callback live } := do
+  let ⟨a, ⟨ha⟩⟩ ← need (xs.lookup callback) "missing callback export"
+  let ⟨b, ⟨hb⟩⟩ ← need (xs.lookup live) "missing live export"
+  return ⟨⟨a, b⟩, ha, hb⟩
+
+structure Writer (c : Cells) (slot : Nat) (obj : Addr) (value : Val) (s : State w) : Prop where
+  distinct : c.send ≠ c.current
+  callback : (s.cellAt c.send).bind Binding.value = some (.obj obj)
+  live : s.cellAt c.current = some ⟨some value, true⟩
+  keeps : retained s slot obj = true
+
+def checkWriter (c : Cells) (slot : Nat) (s : State w) (failure : String) :
+    Except String (Σ obj value, PLift (Writer c slot obj value s)) := do
+  let ⟨ne⟩ ← requireFact (c.send ≠ c.current) "live binding aliases the callback cell"
+  let ⟨⟨some (.obj obj), writable⟩, ⟨cb⟩⟩ ← need (s.cellAt c.send) "missing callback binding"
+    | throw "missing exported callback"
+  let ⟨⟨some value, true⟩, ⟨live⟩⟩ ← need (s.cellAt c.current) "missing live binding"
+    | throw "expected an initialized mutable live export"
+  let ⟨keeps⟩ ← requireFact (retained s slot obj = true) failure
+  return ⟨obj, value, ⟨ne, by rw [cb]; rfl, live, keeps⟩⟩
+
+def Captured (s : State w) (obj live : Addr) (expected : Option Name) : Prop :=
+  ∃ f closed self, (s.objAt obj).bind Obj.code = some (.closure f closed self) ∧
+    match expected with
+    | some name => closed.vars.lookup name = some live
+    | none => ∃ name, closed.vars.lookup name = some live
+
+/-- At registration find a visible local alias. A paused observer instead
+supplies the exact lexical name the writer must share. Use lookup, not list
+membership: a shadowed entry is not a capture. -/
+def capture (s : State w) (obj live : Addr) (expected : Option Name) :
+    Except String (PLift (Captured s obj live expected)) := do
+  match writer : (s.objAt obj).bind Obj.code with
+  | some (.closure f closed self) =>
+    match choice : expected with
+    | some name =>
+      let ⟨hit⟩ ← requireFact (closed.vars.lookup name = some live) "different writer cell"
+      return ⟨f, closed, self, writer, by rw [choice]; exact hit⟩
+    | none =>
+      let some (name, _) := closed.vars.find? (fun e => e.2 == live && closed.vars.lookup e.1 == some live)
+        | throw "different writer cell"
+      let ⟨hit⟩ ← requireFact (closed.vars.lookup name = some live) "different writer cell"
+      return ⟨f, closed, self, writer, by rw [choice]; exact ⟨name, hit⟩⟩
+  | _ => throw "missing writer closure"
+
+structure Checked (left : CheckedLink p w d) (right : CheckedLink q w d)
+    (callback live : Name) (slot : Nat) (s t : State w) where
+  original : EntryExports.Bindings
+  installed : EntryExports.Bindings
+  pair : Cells
+  obj : Addr
+  current : Val
+  source : EntryExports.resolve p.entry left.linked = .ok original
+  candidate : EntryExports.resolve q.entry right.linked = .ok installed
+  unique : (original.map Prod.fst).Nodup
+  names : original.Perm installed
+  cells : ∀ x ∈ original, sameCell s t x.2 = true
+  sourceCells : pair.Exported original callback live
+  installedCells : pair.Exported installed callback live
+  sourceWriter : Writer pair slot obj current s
+  installedWriter : Writer pair slot obj current t
+  sourceCapture : Captured s obj pair.current none
+  installedCapture : Captured t obj pair.current none
+  displayLeft : s.display = d
+  displayRight : t.display = d
+  handles : s.world.handed = t.world.handed
+
 /-- Resolve both entry namespaces from the links that justified these
 programs. Auxiliary exports can be uninitialized at registration. -/
 def check (left : CheckedLink p w d) (right : CheckedLink q w d)
@@ -81,22 +129,20 @@ def check (left : CheckedLink p w d) (right : CheckedLink q w d)
   let ⟨unique⟩ ← requireFact (xs.map Prod.fst).Nodup "duplicate entry name"
   let ⟨names⟩ ← requireFact (xs.Perm ys) (EntryExports.mismatch xs ys)
   let ⟨cells⟩ ← requireFact ((xs.all fun x => sameCell s t x.2) = true) "different public binding"
-  let ⟨a, ⟨ha⟩⟩ ← need (xs.lookup callback) "missing callback export"
-  let ⟨b, ⟨hb⟩⟩ ← need (xs.lookup live) "missing live export"
-  let ⟨ca⟩ ← requireFact (ys.lookup callback = some a) "different callback cell"
-  let ⟨cb⟩ ← requireFact (ys.lookup live = some b) "different live cell"
-  let ⟨ne⟩ ← requireFact (a ≠ b) "live binding aliases the callback cell"
-  let ⟨⟨some (.obj obj), writable⟩, ⟨hs⟩⟩ ← need (s.cellAt a) "missing callback binding" | throw "missing exported callback"
-  let ⟨⟨some v, true⟩, ⟨hv⟩⟩ ← need (s.cellAt b) "missing live binding" | throw "expected an initialized mutable live export"
-  let ⟨ht⟩ ← requireFact (t.cellAt a = some ⟨some (.obj obj), writable⟩) "different callback binding"
-  let ⟨hw⟩ ← requireFact (t.cellAt b = some ⟨some v, true⟩) "different live binding"
+  let ⟨pair, src⟩ ← resolveCells xs callback live
+  let ⟨ca⟩ ← requireFact (ys.lookup callback = some pair.send) "different callback cell"
+  let ⟨cb⟩ ← requireFact (ys.lookup live = some pair.current) "different live cell"
   let ⟨ds⟩ ← requireFact (s.display = d) "different source display"
   let ⟨dt⟩ ← requireFact (t.display = d) "different installed display"
   let ⟨handles⟩ ← requireFact (s.world.handed = t.world.handed) "different host handle table"
-  let ⟨ls⟩ ← requireFact (retained s slot obj = true) "source handle does not retain exported callback"
-  let ⟨lt⟩ ← requireFact (retained t slot obj = true) "installed handle does not retain exported callback"
-  return ⟨xs, ys, a, b, obj, v, writable, hx, hy, unique, names, List.all_eq_true.mp cells,
-    ha, ca, hb, cb, ne, hs, ht, hv, hw, ds, dt, handles, ls, lt⟩
+  let ⟨obj, v, ⟨ls⟩⟩ ← checkWriter pair slot s "source handle does not retain exported callback"
+  let ⟨other, u, ⟨lt⟩⟩ ← checkWriter pair slot t "installed handle does not retain exported callback"
+  let ⟨ho⟩ ← requireFact (other = obj) "different callback binding"
+  let ⟨hv⟩ ← requireFact (u = v) "different live binding"
+  let ⟨cx⟩ ← capture s obj pair.current none
+  let ⟨cy⟩ ← capture t obj pair.current none
+  return ⟨xs, ys, pair, obj, v, hx, hy, unique, names, List.all_eq_true.mp cells,
+    src, ⟨ca, cb⟩, ls, ho ▸ hv ▸ lt, cx, cy, ds, dt, handles⟩
 
 variable {left : CheckedLink p w d} {right : CheckedLink q w d} {callback live : Name}
   {slot : Nat} {s t : State w}
@@ -121,25 +167,31 @@ theorem retained_held {obj : Addr} (ok : retained s slot obj = true) : Held s sl
   simp only [retained, Bool.and_eq_true, beq_iff_eq] at ok
   exact ⟨by simp [fromW, ok.1.1], by simp [toW, ok.1.2], ok.2⟩
 
+theorem Writer.handed {c : Cells} {obj : Addr} {v : Val} (h : Writer c slot obj v s) :
+    s.world.handed[slot]? = some obj := by
+  have ok := h.keeps
+  simp only [retained, Bool.and_eq_true, beq_iff_eq] at ok
+  exact ok.1.1
+
 theorem Checked.handlesAgree (h : Checked left right callback live slot s t) :
     Held s slot h.obj ∧ Held t slot h.obj :=
-  ⟨retained_held h.retainedLeft, retained_held h.retainedRight⟩
+  ⟨retained_held h.sourceWriter.keeps, retained_held h.installedWriter.keeps⟩
 
 /-- A caller can write the shared live binding without rebinding the
 exported callback. The statement is about the real cell operations. -/
 theorem Checked.write (h : Checked left right callback live slot s t) (value : Val) :
-    writeCell h.liveCell value s = .ok () (s.assign h.liveCell value) ∧
-    writeCell h.liveCell value t = .ok () (t.assign h.liveCell value) ∧
-    readCell h.liveCell (s.assign h.liveCell value) = .ok value (s.assign h.liveCell value) ∧
-    readCell h.liveCell (t.assign h.liveCell value) = .ok value (t.assign h.liveCell value) ∧
-    (s.assign h.liveCell value).cellAt h.callbackCell = s.cellAt h.callbackCell ∧
-    (t.assign h.liveCell value).cellAt h.callbackCell = t.cellAt h.callbackCell := by
-  refine ⟨?_, ?_, ?_, ?_, State.cellAt_assign_other _ _ _ _ h.distinct,
-    State.cellAt_assign_other _ _ _ _ h.distinct⟩
-  · simp [writeCell, M.bind_apply, getState, h.liveLeft, setCell, State.assign]
-  · simp [writeCell, M.bind_apply, getState, h.liveRight, setCell, State.assign]
-  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.liveLeft, pure]
-  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.liveRight, pure]
+    writeCell h.pair.current value s = .ok () (s.assign h.pair.current value) ∧
+    writeCell h.pair.current value t = .ok () (t.assign h.pair.current value) ∧
+    readCell h.pair.current (s.assign h.pair.current value) = .ok value (s.assign h.pair.current value) ∧
+    readCell h.pair.current (t.assign h.pair.current value) = .ok value (t.assign h.pair.current value) ∧
+    (s.assign h.pair.current value).cellAt h.pair.send = s.cellAt h.pair.send ∧
+    (t.assign h.pair.current value).cellAt h.pair.send = t.cellAt h.pair.send := by
+  refine ⟨?_, ?_, ?_, ?_, State.cellAt_assign_other _ _ _ _ h.sourceWriter.distinct,
+    State.cellAt_assign_other _ _ _ _ h.sourceWriter.distinct⟩
+  · simp [writeCell, M.bind_apply, getState, h.sourceWriter.live, setCell, State.assign]
+  · simp [writeCell, M.bind_apply, getState, h.installedWriter.live, setCell, State.assign]
+  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.sourceWriter.live, pure]
+  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.installedWriter.live, pure]
 
 /-- Registration is after handing the argument to the host. The last
 boundary can be an abrupt exit with jobs still pending. No step here
