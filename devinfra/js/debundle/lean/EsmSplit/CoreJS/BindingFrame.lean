@@ -223,7 +223,7 @@ theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessib
 /-- The same allocation capability covers abrupt exits at every result type. -/
 abbrev NativeErrorsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
     (cells : List (Option Addr)) (A : HeapNode → Prop) : Prop :=
-  ∀ {α : Type} {P : α → Prop} (kind : NativeErrorKind) (message : String),
+  ∀ {α : Type} {P : α → Prop} (kind : NativeErrorKind) (message : Error.NativeMessage),
     ReachFrame G r R cells A P (Error.raiseNative kind message : M W α)
 
 theorem reachFrame_readVar {r R cells A} (away : Away r R A)

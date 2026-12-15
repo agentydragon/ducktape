@@ -4269,6 +4269,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "corejs_error_failure_test",
+    src = "EsmSplit/CoreJS/Runtime/ECMAScript/Error/FailureTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_program_link",
+        ":corejs_runtime_ecmascript_object_define_properties",
+        ":corejs_runtime_ecmascript_object_reflection",
+    ],
+)
+
 lean_proof_test(
     name = "corejs_error_identity_axioms_test",
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.Error.Identity"],
@@ -5105,7 +5116,9 @@ lean_proof_test(
         "CoreJS.callFn_reachFrame_of_steps",
         "CoreJS.dispatchCall_reachFrame",
         "CoreJS.constructTarget_reachFrame_of_steps",
-        "CoreJS.reachFrame_rejectDescriptor",
+        "CoreJS.errorPrototype_accessible",
+        "CoreJS.nativeErrorsFramed",
+        "CoreJS.reachFrame_reflectedGetWith",
         "CoreJS.reachFrame_prim_defineProperty",
         "CoreJS.reachFrame_prim_defineProperties",
         "CoreJS.reachFrame_prim_getPrototypeOf",

@@ -246,25 +246,48 @@ theorem prototype_region {snapshot kind proto} (found : prototype? snapshot kind
   | none => cases kind <;> cases found <;> rfl
   | some realm => cases realm <;> cases kind <;> cases found <;> rfl
 
+/-- An internal diagnostic need not be the engine's actual message. In that
+case an own read must stop, not fall through to the inherited empty string. -/
+inductive NativeMessage where
+  | known (text : String)
+  | unobserved (diagnostic : String)
+
+instance : Coe String NativeMessage := ⟨.known⟩
+
+def NativeMessage.diagnostic : NativeMessage → String
+  | .known text | .unobserved text => text
+
+def failureObject (proto : Addr) : NativeMessage → Obj
+  | .known message => object proto (some (.text message))
+  | .unobserved _ =>
+    let err := object proto none
+    { err with props := ("message", .unobserved) :: err.props }
+
 /-- Engine failures use the realm's intrinsic prototype, independent of
 the current lexical or global binding. A world without native prototypes
 retains the opaque value. Failed allocation propagates a model stop. -/
-def raiseNative {α : Type} (kind : NativeErrorKind) (message : String) : M W α :=
+def raiseNative {α : Type} (kind : NativeErrorKind) (message : NativeMessage) : M W α :=
   match prototype? W.errorRealm (some kind) with
-  | none => throwErr kind.opaqueKind message
+  | none => throwErr kind.opaqueKind message.diagnostic
   | some proto => do
-    let address ← alloc (object proto (some (.text message)))
+    let address ← alloc (failureObject proto message)
     throwVal (.obj address)
 
 abbrev raiseType {α : Type} (message : String) : M W α :=
   raiseNative .type message
 
-@[simp] theorem raiseNative_ne_ok {α : Type} (kind : NativeErrorKind) (message : String)
+abbrev raiseTypeUnobserved {α : Type} (diagnostic : String) : M W α :=
+  raiseNative .type (.unobserved diagnostic)
+
+abbrev nullishToObject {α : Type} : M W α :=
+  raiseTypeUnobserved "cannot convert undefined or null to object"
+
+@[simp] theorem raiseNative_ne_ok {α : Type} (kind : NativeErrorKind) (message : NativeMessage)
     (s t : State W) (v : α) : raiseNative kind message s ≠ .ok v t := by
   cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>
     simp [raiseNative, hp, throwErr, throwVal, M.bind_apply, alloc, row]
 
-theorem raiseNative_bind {α β : Type} (kind : NativeErrorKind) (message : String)
+theorem raiseNative_bind {α β : Type} (kind : NativeErrorKind) (message : NativeMessage)
     (f : α → M W β) : (raiseNative kind message >>= f) = raiseNative kind message := by
   funext s
   cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>

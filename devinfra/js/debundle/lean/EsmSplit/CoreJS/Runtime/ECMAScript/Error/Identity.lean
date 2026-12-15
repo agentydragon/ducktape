@@ -45,15 +45,15 @@ theorem perform_newError (call : Call W) (construct : Val → List Val → M W V
 
 /-- An engine throw allocates in the running region and keeps every earlier
 object intact. Rethrowing this caught value does not allocate a second error. -/
-theorem raiseNative_fresh (kind : NativeErrorKind) (s : State W) {objs proto} (message : String)
+theorem raiseNative_fresh {α : Type} (kind : NativeErrorKind) (s : State W) {objs proto} (message : NativeMessage)
     (row : s.heap[s.region]? = some objs)
     (found : prototype? W.errorRealm (some kind) = some proto) :
-    ∃ a t, (raiseNative kind message : M W Val) s = .throw (.obj a) t ∧
+    ∃ a t, (raiseNative kind message : M W α) s = .throw (.obj a) t ∧
       a.region = s.region ∧ s.objAt a = none ∧
-      t.objAt a = some (object proto (some (.text message))) ∧
+      t.objAt a = some (failureObject proto message) ∧
       (∀ b o, s.objAt b = some o → t.objAt b = some o) ∧
       (throwVal (.obj a) : M W Val) t = .throw (.obj a) t := by
-  have made : ∃ a t, alloc (object proto (some (.text message))) s = .ok a t := by
+  have made : ∃ a t, alloc (failureObject proto message) s = .ok a t := by
     simp [alloc, row]
   obtain ⟨a, t, step⟩ := made
   obtain ⟨fresh, kept⟩ := alloc_ok step
@@ -86,14 +86,13 @@ theorem toDesc_primitive_fresh (call : Call W) (value : Primitive) (s : State W)
     (found : prototype? W.errorRealm (some .type) = some proto) :
     ∃ a t, toDesc call value.val s = .throw (.obj a) t ∧
       a.region = s.region ∧ s.objAt a = none ∧
-      View t (.obj a) (.obj a) = some (.inl (descriptorFailure proto)) ∧
+      View t (.obj a) (.obj a) = some (.inl (failureObject proto (.unobserved "property description is not an object"))) ∧
       ∀ b o, s.objAt b = some o → t.objAt b = some o := by
-  have made : ∃ a t, alloc (descriptorFailure proto) s = .ok a t := by simp [alloc, row]
-  obtain ⟨a, t, step⟩ := made
-  obtain ⟨fresh, kept⟩ := alloc_ok step
-  refine ⟨a, t, ?_, alloc_region step, fresh, (thrown_view (alloc_objAt step)).2, kept.objs⟩
+  obtain ⟨a, t, step, region, fresh, atObj, kept, _⟩ :=
+    raiseNative_fresh (α := Addr) .type s (.unobserved "property description is not an object") row found
+  refine ⟨a, t, ?_, region, fresh, (thrown_view atObj).2, kept⟩
   have input : descriptorInput value.val s = .throw (.obj a) t := by
-    cases value <;> simp only [Primitive.val, descriptorInput, rejectDescriptor, found, M.bind_apply, step] <;> rfl
+    cases value <;> exact step
   rw [toDesc, M.bind_apply, input]
 
 end CoreJS.Error

@@ -220,9 +220,9 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     | cons source rest => exact ha source (by simp)
   unfold hostInvoke
   split
-  · exact reachFrame_getOwnPropertyDescriptors away outside objectRoot _ head
+  · exact reachFrame_getOwnPropertyDescriptors away errors outside objectRoot _ head
   split
-  · exact reachFrame_objectHasOwn away _ _ head
+  · exact reachFrame_objectHasOwn away errors _ _ head
   split
   · exact reachFrame_collectionCall r R cells A errors _ this args away ht ha
   simp only [getState, bind]

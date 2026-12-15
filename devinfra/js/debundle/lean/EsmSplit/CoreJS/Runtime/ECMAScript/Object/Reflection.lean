@@ -26,7 +26,7 @@ abbrev reflectedSetWith {m : Type → Type} [Monad m]
     return .bool (← sync (setFromWithResult call a receiver key value))
   | .host name => sync (unknown s!"Reflect.set reaches opaque host object {name}")
   | .error _ _ => sync (unknown "Reflect.set reaches an engine error")
-  | _ => sync (throwErr .type "Reflect.set target must be an object")
+  | _ => sync (Error.raiseTypeUnobserved "Reflect.set target must be an object")
 
 /-- `Reflect.get` follows ECMA-262's target check, property-key conversion,
 receiver default, and `[[Get]]` ordering. Only modeled heap objects have a
@@ -41,7 +41,7 @@ abbrev reflectedGetWith {m : Type → Type} [Monad m] (sync : {α : Type} → M 
     getFromWith sync call a receiver key
   | .host name => sync (unknown s!"Reflect.get reaches opaque host object {name}")
   | .error .. => sync (unknown "Reflect.get reaches an engine error")
-  | _ => sync (throwErr .type "Reflect.get target must be an object")
+  | _ => sync (Error.raiseTypeUnobserved "Reflect.get target must be an object")
 
 inductive OwnKeyKind where
   | all | names | symbols
@@ -80,10 +80,10 @@ def reflectedOwnKeys (kind : OwnKeyKind) (target : Val) : M W Val :=
     let o ← getForKeyOrder (← defaultProxyTarget a "ownKeys")
     constructArray (kind.values o)
   | .host _ | .error .. => unknown "own-key reflection requires the opaque object's internal methods"
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | primitive =>
     match kind, primitive with
-    | .all, _ => throwErr .type "Reflect.ownKeys requires an object"
+    | .all, _ => Error.raiseTypeUnobserved "Reflect.ownKeys requires an object"
     | .names, .str string =>
       constructArray (((List.range string.length).map fun i => .str (toString i)) ++ [.str "length"])
     | _, _ => constructArray []
@@ -115,7 +115,7 @@ def readStringOwnProperty (s : JSString) (k : PropertyKey) : M W (Option Propert
 /-- An own descriptor read consults no prototype and calls no getter. -/
 def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   match receiver with
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | .obj a =>
     let k ← toKey key
     fromPropertyDescriptor (← getOwnProperty a k)
@@ -135,7 +135,7 @@ Property-key conversion precedes the receiver check, as in `Object.prototype.has
 def hasOwnProperty (receiver key : Val) : M W Val := do
   let k ← toKey key
   match receiver with
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | .obj a =>
     return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
@@ -149,7 +149,7 @@ no observable effect and the wrapper cannot escape. Reuse the prototype
 method's own descriptor check, including string indices and symbol keys.
 Effectful key conversion and active descriptor traps stop at that boundary. -/
 def objectHasOwn (receiver key : Val) : M W Val :=
-  if isNullish receiver then throwErr .type "cannot convert undefined or null to object"
+  if isNullish receiver then Error.nullishToObject
   else hasOwnProperty receiver key
 
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
@@ -170,7 +170,7 @@ def ownDescriptors : Val → M W (List (PropertyKey × Property))
   | .str s =>
     let keys := (List.range s.length).map (fun i => PropertyKey.str (toString i)) ++ [.str "length"]
     ownDescriptorEntries (readStringOwnProperty s) keys
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .undef | .null => Error.nullishToObject
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure []
