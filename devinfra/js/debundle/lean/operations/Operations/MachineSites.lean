@@ -1,6 +1,6 @@
 module
 
-public import Operations.Reference
+public import Operations.MachineCheckpoint
 
 @[expose] public section
 
@@ -183,22 +183,13 @@ theorem Reached.before {c : Cut w n} (h : Reached p d c) :
     rw [ih, ok]
     exact found.run
 
-def checkpoint (fuel : Nat) : Res w Unit → Res w Unit
-  | .ok () t => Machine.drainJobs fuel fuel t
-  | .throw v t => .throw v t
-  | .unknown why t => .unknown why t
-  | .fuel => .fuel
-  | .violated promise => .violated promise
+def checkpoint (fuel : Nat) (r : Res w Unit) : Res w Unit :=
+  r.bindM (fun _ => Machine.drainJobs fuel fuel)
 
 theorem Reached.program {c : Cut w n} (h : Reached p d c) :
     Machine.runProgram true w d (n+15) p = checkpoint (n+15) (c.resume c.production) := by
   rw [← h.before]
-  simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-  cases link p (initialState w p.regions d) with
-  | ok linked s =>
-    simp only []
-    cases Machine.runUnits true (n+15) (unitsOf linked) s <;> rfl
-  | _ => rfl
+  exact MachineCheckpoint.finish w d (n+15) p
 
 /-- Check the evaluated request, rather than trusting a source spelling
 or a slot number in a plan. The direct-call receiver is always undefined. -/
