@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section
 
@@ -19,7 +20,7 @@ def NativeArrayIteration (s : State W) : Prop :=
   (∃ o, s.objAt arrayProto = some o ∧ o.proxy = none ∧
     o.props.lookup arrayIteratorKey = some (.data (.host "Array.prototype.values") true false true)) ∧
   (∃ o, s.objAt arrayIteratorProto = some o ∧ o.proxy = none ∧
-    o.props.lookup (.str "next") = some (.data (.host "ArrayIterator.prototype.next") true false true))
+    o.props.lookup (.str "next") = some (.data arrayIteratorNextValue true false true))
 
 theorem NativeArrayIteration.extend {s t : State W} (h : NativeArrayIteration s)
     (keep : ∀ a o, s.objAt a = some o → t.objAt a = some o) : NativeArrayIteration t := by
@@ -48,7 +49,7 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
   | some p, some q =>
     match hm : p.props.lookup arrayIteratorKey, hn : q.props.lookup (.str "next") with
     | some (.data (.host "Array.prototype.values") true false true),
-        some (.data (.host "ArrayIterator.prototype.next") true false true) =>
+        some (.data arrayIteratorNextValue true false true) =>
       if ordinary : p.proxy = none ∧ q.proxy = none then
         some ⟨⟨⟨p, hp, ordinary.1, hm⟩, ⟨q, hq, ordinary.2, hn⟩⟩⟩
       else none

@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.ModuleOrder
 public import Std.Data.HashMap.Lemmas
 
@@ -533,7 +534,7 @@ indices, length and the intrinsic array-values iterator. Only its iterator's nex
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
   match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
-  | some (.data (.host "ArrayIterator.prototype.next") ..) =>
+  | some (.data arrayIteratorNextValue ..) =>
     pure args
   | _ =>
     unknown "arguments spread uses a modified array iterator"

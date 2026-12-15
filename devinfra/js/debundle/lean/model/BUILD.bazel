@@ -262,6 +262,16 @@ test_runner(
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
+executable_test(
+    name = "array_iterator_test",
+    src = "ArrayIteratorTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
+    ],
+)
+
 js_test(
     name = "proxy_own_keys_differential_test",
     data = [
