@@ -24,19 +24,19 @@ type HTTPBodyPruneOptions struct {
 }
 
 type HTTPBodyPruneResult struct {
-	OpeningCursor       uint64
-	Through             uint64 // Estimated from the checkpoint in dry runs.
-	ScannedEvents       uint64
-	PrunedFragments     int64
-	PendingFragments    int64
-	OversizedSources    int64
-	UnfitBlocks         int64
-	OriginalBodyBytes   int64
-	PendingBodyBytes    int64
-	SourceBytes         int64
-	ReplacementBytes    int64
-	ChangedBlocks       int64
-	ChangedOrdinaryRows int64
+	OpeningCursor, ReclaimedThrough uint64
+	Through                         uint64 // Estimated from the checkpoint in dry runs.
+	ScannedEvents                   uint64
+	PrunedFragments                 int64
+	PendingFragments                int64
+	OversizedSources                int64
+	UnfitBlocks                     int64
+	OriginalBodyBytes               int64
+	PendingBodyBytes                int64
+	SourceBytes                     int64
+	ReplacementBytes                int64
+	ChangedBlocks                   int64
+	ChangedOrdinaryRows             int64
 }
 
 // HTTPBodyPruneWorkEstimate uses only Session cursor metadata. The scan opens each
@@ -45,7 +45,8 @@ func (s *Store) HTTPBodyPruneWorkEstimate(ctx context.Context) (uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var units uint64
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(cursor),0)+count(*) FROM sampler_session`).Scan(&units)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(sum(s.cursor-COALESCE(p.reclaimed_through,0)),0)+count(*) FROM sampler_session s
+ LEFT JOIN sampler_journal_protection p ON p.session_id=s.id`).Scan(&units)
 	return units, err
 }
 
@@ -57,10 +58,12 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID string, opt
 	if options.Apply && (s.httpBodyReleaseTarget == "" || options.ConfirmHandoff == nil || options.BeforeBatch == nil) {
 		return result, errors.New("applying legacy HTTP body pruning requires configured release, a live handoff, and a maintenance guard")
 	}
-	opening, err := s.CurrentCursor(ctx, sessionID)
+	bounds, err := s.journalBounds(ctx, sessionID)
 	if err != nil {
 		return result, err
 	}
+	opening := bounds.tail
+	result.ReclaimedThrough = bounds.floor
 	result.OpeningCursor = opening
 	packer, err := eventblock.NewPacker(s.eventBlockProfile)
 	if err != nil {
@@ -68,7 +71,7 @@ func (s *Store) PruneLegacyHTTPBodies(ctx context.Context, sessionID string, opt
 	}
 	var handoffChecked bool
 	var handoffErr error
-	for next, retries := uint64(1), 0; next <= opening; {
+	for next, retries := bounds.floor+1, 0; next <= opening; {
 		batch, err := s.readHTTPBodyPruneSource(ctx, sessionID, next, opening)
 		if err != nil {
 			return result, err

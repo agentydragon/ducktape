@@ -392,8 +392,12 @@ control pacing. Each invocation processes its full opening watermark. For a manu
 run, set the image in the
 [`compact-journal` Job template](ops/compact-journal-job.yaml) or
 [`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
-Verification inventories every owner and Session in one repeatable-read snapshot. It reports
-coverage gaps and rejects unsupported encodings, invalid records, overlaps and out-of-range entries.
+Verification inventories every owner and Session in one repeatable-read snapshot. It counts
+reclaimed entries separately and rejects gaps in the retained range, unsupported encodings,
+invalid records, overlaps and out-of-range entries. Only `reclaimed_through` changes the first
+required cursor; verification and export checkpoints alone do not. If the floor moves past an
+active export, the exporter reannounces the Session and requires History to acknowledge at least
+that floor before resuming. These readers do not advance the floor or enable deletion.
 The direct, read-only two-database [`audit-journal` preview](docs/journal_audit.md) measures exact
 local/History duplicates and reports them as unprotected candidates; it never deletes rows.
 

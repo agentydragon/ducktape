@@ -425,3 +425,18 @@ func installJournalAuditWriteGuards(t *testing.T, db *sql.DB, tables ...string) 
 		}
 	}
 }
+
+func TestAuditOnlyCountsRetainedSuffix(t *testing.T) {
+	fixture := newJournalAuditFixture(t)
+	splitAuditLocalBlock(t, fixture)
+	simulateReclaimedRows(t, fixture.store, fixture.session.ID, 1)
+	result, err := fixture.store.AuditJournalHistory(t.Context(), fixture.historyDB, JournalAuditOptions{
+		SessionID: fixture.session.ID, Destination: "history", RecentTail: 1, MaxSessions: 1, MaxEntriesPerSession: 100, MaxEncodedBytesPerSession: 1 << 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Sessions[0]; got.ReclaimedThrough != 1 || got.ExactMatchedEntries != 3 || got.ExactMatchedThrough != 4 {
+		t.Fatalf("suffix audit: %+v", got)
+	}
+}

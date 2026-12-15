@@ -70,7 +70,7 @@ func runAuditJournal(ctx context.Context, args []string) error {
 			level = slog.WarnContext
 		}
 		level(ctx, "sampler journal eligibility audit", "session_id", entry.SessionID,
-			"cursor", entry.Cursor, "checkpoint", entry.Checkpoint, "checkpoint_found", entry.CheckpointFound,
+			"cursor", entry.Cursor, "reclaimed_through", entry.ReclaimedThrough, "checkpoint", entry.Checkpoint, "checkpoint_found", entry.CheckpointFound,
 			"history_cursor", entry.HistoryCursor, "history_found", entry.HistoryFound,
 			"history_protection", entry.HistoryProtection, "quiescent", entry.Quiescent,
 			"quiescence_reasons", entry.QuiescenceReasons,

@@ -411,6 +411,21 @@ class Store:
 
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:
+            await connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            bounds = (
+                await connection.execute(
+                    text(
+                        "SELECT COALESCE(p.reclaimed_through, 0), s.cursor FROM sampler_session s "
+                        "LEFT JOIN sampler_journal_protection p ON p.session_id=s.id WHERE s.id=:session_id"
+                    ),
+                    {"session_id": session_id},
+                )
+            ).one_or_none()
+            if bounds is None:
+                return []
+            floor, tail = bounds
+            if after < floor:
+                raise ValueError(f"Requested after {after}, journal reclaimed through {floor}")
             entries = (
                 await connection.execute(
                     text(
@@ -452,6 +467,7 @@ class Store:
                     decoded.append(event_log_pb2.EventEntry.FromString(raw[offset : offset + size]))
                 offset += size
             assert offset == len(raw)
+        assert [entry.cursor for entry in decoded] == list(range(after + 1, min(after + limit, tail) + 1))
         return decoded
 
 

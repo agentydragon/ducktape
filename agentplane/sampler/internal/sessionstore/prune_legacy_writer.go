@@ -45,7 +45,11 @@ func (s *Store) PruneLegacyWriterHTTPBodies(ctx context.Context, historyDB *sql.
 	if err != nil {
 		return result, err
 	}
-	result.OpeningCursor, result.ScannedEvents = audit.Cursor, audit.ExactMatchedThrough
+	result.OpeningCursor, result.ReclaimedThrough = audit.Cursor, audit.ReclaimedThrough
+	result.ScannedEvents = uint64(audit.ExactMatchedEntries)
+	if audit.ReclaimedThrough != 0 {
+		return result, fmt.Errorf("legacy writer repair requires the complete local journal; reclaimed through %d", audit.ReclaimedThrough)
+	}
 	if !audit.Quiescent || audit.Cursor == 0 || !audit.CheckpointFound || audit.Checkpoint != audit.Cursor ||
 		audit.HistoryCursor != audit.Cursor || audit.ExactMatchedThrough != audit.Cursor || audit.InspectionTruncated ||
 		audit.Blocker != "prefix_matched_unprotected" {

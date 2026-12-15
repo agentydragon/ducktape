@@ -14,7 +14,7 @@ import (
 // attachHTTPBodies attaches locally retained fragments for History export.
 // Recovery and packing only read the immutable reference. After handoff the
 // digest remains present and the payload is unavailable, including on replay.
-func (s *Store) attachHTTPBodies(ctx context.Context, id string, entries []*eventlogpb.EventEntry) error {
+func attachHTTPBodies(ctx context.Context, q journalQueryer, id string, entries []*eventlogpb.EventEntry) error {
 	var references map[uint64]*eventpb.BoundaryRecord
 	for _, entry := range entries {
 		boundary := entry.GetEvent().GetBoundaryRecord()
@@ -28,7 +28,7 @@ func (s *Store) attachHTTPBodies(ctx context.Context, id string, entries []*even
 	if len(references) == 0 {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT sequence,payload,payload_format,COALESCE(original_bytes,0) FROM sampler_http_body
+	rows, err := q.QueryContext(ctx, `SELECT sequence,payload,payload_format,COALESCE(original_bytes,0) FROM sampler_http_body
 		WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`, id, entries[0].GetCursor(), entries[len(entries)-1].GetCursor())
 	if err != nil {
 		return err

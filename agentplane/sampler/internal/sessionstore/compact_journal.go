@@ -84,7 +84,7 @@ func (o JournalCompactionOptions) Validate() error {
 type JournalCompactionResult struct {
 	Events, Blocks, StoredBytes, PackedBytes int64
 	OutputBytes                              int64
-	OpeningCursor                            uint64
+	OpeningCursor, ReclaimedThrough          uint64
 	Batches                                  int64
 	Completed                                bool
 	LockHoldTotal, LockHoldMax               time.Duration
@@ -142,11 +142,12 @@ func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string,
 	if err := s.eventBlockProfile.Validate(); err != nil {
 		return result, err
 	}
-	opening, err := s.CurrentCursor(ctx, sessionID)
+	bounds, err := s.journalBounds(ctx, sessionID)
 	if err != nil {
 		return result, err
 	}
-	state := journalRepackState{opening: opening}
+	state := journalRepackState{opening: bounds.tail, through: bounds.floor}
+	result.ReclaimedThrough = bounds.floor
 	result.OpeningCursor = state.opening
 
 	var pending []repackPlan
@@ -298,7 +299,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			SELECT first_sequence,last_sequence,
 				CASE WHEN cumulative_bytes<=$4 THEN payload END,is_block,stored_bytes
 			FROM ordered
-			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<$4)
+			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<=$4)
 			ORDER BY first_sequence`, sessionID, state.through, state.opening, eventblock.MaxStoredBytes, eventblock.MaxEntries+1)
 		if err != nil {
 			return err
@@ -318,6 +319,9 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if source.first <= state.through && (!source.block || source.last <= state.through) ||
 				source.last < source.first || (previous != 0 && source.first <= previous) {
 				return fmt.Errorf("overlapping or invalid journal storage at cursor %d", source.first)
+			}
+			if source.first > max(previous, state.through)+1 {
+				return fmt.Errorf("missing sampler journal storage at cursor %d", max(previous, state.through)+1)
 			}
 			count := source.last - source.first + 1
 			if count > eventblock.MaxEntries {
@@ -339,6 +343,9 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		return repackPlan{}, err
 	}
 
+	if !hasMore && state.through < state.opening && (len(sources) == 0 || sources[len(sources)-1].last < state.opening) {
+		return repackPlan{}, fmt.Errorf("incomplete journal through cursor %d", state.opening)
+	}
 	var entries []packingEntry
 	decodedBytes := 0
 	for i, source := range sources {
