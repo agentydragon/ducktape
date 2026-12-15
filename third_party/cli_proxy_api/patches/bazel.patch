@@ -1,16 +1,7 @@
 diff --git a/internal/api/handlers/management/BUILD.bazel b/internal/api/handlers/management/BUILD.bazel
 --- a/internal/api/handlers/management/BUILD.bazel
 +++ b/internal/api/handlers/management/BUILD.bazel
-@@ -3,3 +3,4 @@
- go_library(
-     name = "management",
-     srcs = [
-+        "oidc.go",
-@@ -50,1 +51,3 @@
-     deps = [
-+        "@com_github_coreos_go_oidc_v3//oidc",
-+        "@org_golang_x_oauth2//:oauth2",
-@@ -92,2 +95,17 @@
+@@ -95,2 +95,17 @@
 +# OIDC boundary coverage is independently runnable from unrelated upstream tests.
 +go_test(
 +    name = "oidc_test",
