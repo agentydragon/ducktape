@@ -808,7 +808,12 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
     cases h : stringOwn s k with
-    | none => exact reachFrame_protoProp away call framed root _ _ _ hb k
+    | none =>
+      apply (reachFrame_getFrom away call framed (a := SpecRealm.stringPrototype) (intrinsic _) _ hb k).bind
+      intro value safe
+      split
+      · exact reachFrame_unknown r R cells A _ _
+      · exact reachFrame_pure r R cells A value safe
     | some value => exact reachFrame_lift value (fun v hv => stringOwn_safe (hv ▸ h))
   case num =>
     exact

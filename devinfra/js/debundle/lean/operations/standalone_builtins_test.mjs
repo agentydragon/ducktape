@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 
 const deployment = { version: 1, profile: "standalone-ecmascript" };
 
-function split(source, units, expected) {
+function split(source, units, expected, expectedThrow) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "builtins-"));
   const input = path.join(root, "entry.mjs");
   const out = path.join(root, "out");
@@ -24,6 +24,12 @@ function split(source, units, expected) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
+    if (expectedThrow !== undefined) {
+      assert.equal(verdict.reference.end, "threw", result.stdout);
+      const observe = "try { await import(process.argv[1]); } catch (value) { console.log(JSON.stringify(value)); }";
+      const actual = execFileSync(process.execPath, ["--input-type=module", "-e", observe, pathToFileURL(input).href]);
+      assert.deepEqual(JSON.parse(actual), expectedThrow);
+    }
     return verdict;
   }
   assert.equal(verdict.status, "accepted");
@@ -49,6 +55,40 @@ split(
   [0, 1, 2],
   [["north", "east"], 5, "F"]
 );
+
+// Each pair runs in fresh realms. The throwing polarity caught false normal
+// certificates when primitive reads synthesized a host method or skipped straight
+// to Object.prototype. The other polarity requires an executable split.
+for (const [setup, observation] of [
+  ["", '"abc".toLocaleUpperCase === saved.prototype.toLocaleUpperCase'],
+  ['String = Uint16Array; saved.prototype.marker = 7; const read = "".marker; String = saved;', "read === 7"],
+  ["saved.prototype.constructor = 7;", '"".constructor === 7'],
+  ["saved.prototype.endsWith = () => false;", '!"abc".endsWith("c")'],
+  ["saved.prototype.slice = function () { return this; };", '"abc".slice() === "abc"'],
+  ["delete saved.prototype.slice;", '"abc".slice === undefined'],
+  ['saved.prototype.part = saved.prototype.substring; saved.prototype.substring = () => "";', '"abc".part(1) === "bc"'],
+  ["saved.prototype[0] = 7; saved.prototype[5] = 8;", '"a"[0] === "a" && "a"[5] === 8 && "a".length === 1'],
+]) {
+  const source = `const saved = String;
+    ${setup}
+    const observed = ${observation};`;
+  split(`${source} if (observed) throw "marked"; export { saved };`, [0], null, "marked");
+  split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [0], [true]);
+}
+
+// The ambient profile still represents String as a host handle. Until that
+// identity is shared, a primitive cannot expose the original heap constructor.
+const inherited = `const saved = String;
+  const alias = "".constructor;
+  if (alias === saved) throw "same String";
+  export { saved };`;
+await assert.rejects(
+  import(`data:text/javascript,${encodeURIComponent(inherited)}`),
+  (value) => value === "same String"
+);
+const unresolved = split(inherited, [0], null);
+assert.equal(unresolved.reference.end, "stopped");
+assert.match(unresolved.reference.reason, /primitive String constructor identity/);
 
 // A lexical parameter must neither read nor replace the ambient binding.
 split(

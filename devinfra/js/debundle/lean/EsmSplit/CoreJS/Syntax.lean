@@ -231,8 +231,7 @@ inductive Prim where
   | sortNumericTuples
   | sortDistinctStringRecords
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
-  /-- Split a primitive string with a string separator. The host establishes
-  that the intrinsic String.prototype has no own Symbol.split. -/
+  /-- Split a primitive string, observing the separator's @@split hook. -/
   | stringSplit
   | checkArrayFrom
   | templateIterable

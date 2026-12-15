@@ -55,6 +55,11 @@ def addr (id : Id) : Addr :=
     | some a => a
     | none => panic! s!"no address for intrinsic {id}"
 
+/-- Primitive strings inherit from this realm slot even if the global String
+binding changes. Make region zero explicit for the reachability frame.
+`HeapMap.stringPrototype_addr` checks the link to the generated address. -/
+def stringPrototype : Addr := ⟨0, (addr "%String.prototype%").index⟩
+
 /-- The handwritten table reserves each integer-view constructor under the
 matching spec intrinsic name. -/
 theorem integerViewConstructorAlias (kind : IntegerViewKind) :
@@ -104,12 +109,14 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
-/-- Use the runtime's established dispatch handles without changing the
-intrinsic addresses used for object identity in the spec realm. -/
-def dispatchIdentity : Id → Id
-  | "%String%" => (IntrinsicIdentity.constructor "String").handle
-  | "%ArrayIteratorPrototype.next%" => "ArrayIterator.prototype.next"
-  | id => id
+/-- Preserve the runtime's dispatch names on the intrinsic function objects.
+Copying a method to a different property must leave its behavior intact. -/
+def dispatchIdentity (id : Id) (name : String) : Id :=
+  if id == "%String%" then (IntrinsicIdentity.constructor "String").handle
+  else if id == "%ArrayIteratorPrototype.next%" then "ArrayIterator.prototype.next"
+  else if id == IntrinsicName.ofPath ("String.prototype." ++ name) then
+    IntrinsicName.prototypeMethod "String.prototype" name
+  else id
 
 /-- A built-in function's `"length"` and `"name"` come first, as CreateBuiltinFunction defines them. -/
 def Object.toObj (o : Object) : Obj :=
@@ -120,7 +127,7 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host (dispatchIdentity o.id)),
+      code := some (.host (dispatchIdentity o.id name)),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }

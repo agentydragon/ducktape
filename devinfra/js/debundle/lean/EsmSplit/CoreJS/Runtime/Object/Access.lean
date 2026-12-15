@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.Object.Properties
 
@@ -18,12 +19,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
   | .str k =>
     if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
     else getFromWith sync call objectProto base (.str k)
-  | .symbol (.wellKnown sym) =>
-    if sym == .iterator && owner == "String.prototype" then
-      sync (unknown "String.prototype[Symbol.iterator] is a host method")
-    else getFromWith sync call objectProto base (.symbol (.wellKnown sym))
-  | .symbol (.fresh identity) => getFromWith sync call objectProto base (.symbol (.fresh identity))
-  | .symbol (.registered key) => getFromWith sync call objectProto base (.symbol (.registered key))
+  | .symbol sym => getFromWith sync call objectProto base (.symbol sym)
 
 def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
     (key : PropertyKey) : M W Val :=
@@ -44,7 +40,14 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     | some v =>
       sync (lift v)
     | none =>
-      protoPropWith sync call "String.prototype" stringProtoNames base k
+      -- String exotic own properties win. Inherited getters receive the primitive.
+      let value ← getFromWith sync call SpecRealm.stringPrototype base k
+      -- Ambient String can still be an opaque host identity. Exposing the
+      -- heap constructor here would let one intrinsic compare unequal to
+      -- itself, or let an alias bypass a promised static member read.
+      if k == .str "constructor" && value == .obj (SpecRealm.addr "%String%") then
+        sync (unknown "primitive String constructor identity is not unified with ambient String")
+      else pure value
   | .bigint _ => sync (unknown "BigInt prototype lookup")
   | .num _ =>
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))

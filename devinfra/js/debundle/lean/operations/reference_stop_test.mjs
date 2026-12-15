@@ -679,6 +679,21 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the ambient String and a primitive constructor alias cannot be compared as distinct objects", async () => {
+  for (const condition of ["alias === saved", "alias.fromCharCode === saved.fromCharCode"]) {
+    const source = `const saved = String;
+      const alias = "".constructor;
+      if (${condition}) throw "same intrinsic";
+      export { saved };`;
+    const { verdict, root } = runSplit({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"], 1);
+    await assert.rejects(import(pathToFileURL(path.join(root, "entry.mjs"))), (value) => value === "same intrinsic");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /primitive String constructor identity/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(path.join(root, "out")), false);
+  }
+});
+
 test("string searches use UTF-16 positions through primitive method dispatch", () => {
   const files = {
     "entry.mjs": `const marker = 1;
