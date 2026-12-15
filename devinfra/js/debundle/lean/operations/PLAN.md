@@ -133,8 +133,10 @@ establish general settlement or host scheduling.
 default runner and supplies the startup certificate. Port the remaining
 schedule rules and observation predicates to this machine, including
 changes of scope across suspension. Replace the shared-fragment argument
-as those proofs land. Remove the big-step differential oracle and the
-non-suspending mode once no proof or diagnostic needs them.
+as those proofs land. Remove the non-suspending mode once no proof needs it.
+The [trace observer](Operations/TraceObservation.lean) covers residual
+continuation cells on a machine stop. The synchronous schedule predicates
+still need corresponding transfer proofs before they can use this observer.
 
 ## Test inputs
 

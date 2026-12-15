@@ -96,6 +96,39 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
       · exact .inr rfl
       · exact M.le_bind (runJob_le le _) (fun _ => ih (Nat.le_of_succ_le_succ budget)) _
 
+/-- Finishing the drain consumes even jobs enqueued by earlier jobs. This
+says nothing about pending promises with no runnable reaction. -/
+theorem drainJobs_empty {budget : Nat} {s t : State W}
+    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] := by
+  induction budget generalizing s with
+  | zero =>
+    simp only [drainJobs] at done
+    split at done
+    · rename_i empty
+      cases done
+      exact Array.isEmpty_iff.mp empty
+    · contradiction
+  | succ budget ih =>
+    simp only [drainJobs] at done
+    split at done
+    · rename_i empty
+      cases done
+      exact Array.toList_inj.mp empty
+    · simp only [M.bind_apply] at done
+      split at done
+      · exact ih done
+      all_goals contradiction
+
+/-- A normal result reported by the production machine has no queued jobs. -/
+theorem normal_empty {p : Program} {d : Display} {t : State W}
+    (done : runProgram true W d n p = .ok () t) : t.jobs = #[] := by
+  simp only [runProgram, M.bind_apply] at done
+  split at done
+  · split at done
+    · exact drainJobs_empty done
+    all_goals contradiction
+  all_goals contradiction
+
 theorem fuel_mono {p : Program} {d : Display} {r : Res W Unit}
     (done : runProgram true W d n p = r) (nf : r ≠ .fuel) (le : n ≤ m) :
     runProgram true W d m p = r := by

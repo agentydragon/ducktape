@@ -5,11 +5,21 @@ function checkStop({ label, result, node, expectedStop }) {
   const { detail, out, region, left } = result;
   assert.equal(result.end, "unknown", label);
   assert(detail && !/^(model|world):/.test(detail), `${label}: invalid stop: ${detail}`);
-  assert(Number.isInteger(region) && region > 0, `${label}: missing stop position`);
+  // Only an explicitly expected stop outside a unit can name a residual
+  // job queue. Sliced programs still need a real position and progress.
+  const drain = expectedStop?.pendingJobs !== undefined;
+  if (drain) {
+    assert.equal(region, 0, `${label}: expected a stop outside the unit schedule`);
+    assert(Number.isInteger(result.pendingJobs) && result.pendingJobs >= 0, `${label}: missing job queue`);
+  } else {
+    assert(Number.isInteger(region) && region > 0, `${label}: missing stop position`);
+  }
   assert(out.length > 0, `${label}: stopped without progress at ${region}: ${detail}`);
   assert.deepEqual(out, node.out.slice(0, out.length), `${label}: differs before stop at ${region}: ${detail}`);
   if (expectedStop) {
-    assert.deepEqual({ detail, region, left, out }, expectedStop, `${label}: wrong replay boundary`);
+    const boundary = { detail, region, left, out };
+    if (drain) boundary.pendingJobs = result.pendingJobs;
+    assert.deepEqual(boundary, expectedStop, `${label}: wrong replay boundary`);
   }
 }
 
@@ -23,6 +33,7 @@ export function checkCompletion(job) {
   assert(!expectedStop, `${label}: unexpected boundary specification`);
   assert(["normal", "throw"].includes(result.end), `${label}: ${result.end}: ${result.detail}`);
   if (expectEnd != null) assert.equal(result.end, expectEnd, label);
+  if (result.end === "normal") assert.equal(result.pendingJobs, 0, `${label}: unfinished job drain`);
   assert.equal(result.end, node.end, label);
   assert.equal(result.detail, node.detail, label);
   assert.deepEqual(result.out, node.out, label);

@@ -8,11 +8,10 @@ public import EsmSplit.ESTree.Decode
 
 public section
 
-private def runAst (evaluator : CoreJS.Evaluator) (file : String) (runtime : Option CoreJS.World) :
-    IO UInt32 := do
+private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 := do
   for line in (← IO.FS.lines file) do
     IO.println
-      (CoreJS.runLine 100000 line (runtime := runtime) (evaluator := evaluator) fun j scripts => do
+      (CoreJS.runLine 100000 line (runtime := runtime) fun j scripts => do
         -- Each AST line is the entry Program with optional `providers` and `entry` fields beside its own.
         let providers ←
           match j.getObjVal? "providers" with
@@ -33,17 +32,9 @@ private def runAst (evaluator : CoreJS.Evaluator) (file : String) (runtime : Opt
           (Std.HashSet.ofList (scripts.map Prod.fst)) entry profile)
   pure 0
 
-private def run (evaluator : CoreJS.Evaluator) : List String → IO UInt32
-  | ["--ast", file] => runAst evaluator file none
-  | ["--ast-ecmascript", file] => runAst evaluator file (some CoreJS.ECMAScriptStartup.world)
-  | args => CoreJS.main args
-
-/-- Run through the FIFO drain by default. The two synchronous evaluators
-remain available for differential checks of the adequacy theorem. -/
 def main (args : List String) : IO UInt32 := do
   match args with
   | "--lowering-census" :: rest => CoreJS.LinkedInputCensus.runCensusArgs rest
-  | "--machine" :: rest => run .machine rest
-  | "--suspend" :: rest => run .suspending rest
-  | "--big-step" :: rest => run .bigStep rest
-  | _ => run .suspending args
+  | ["--ast", file] => runAst file none
+  | ["--ast-ecmascript", file] => runAst file (some CoreJS.ECMAScriptStartup.world)
+  | _ => CoreJS.main args
