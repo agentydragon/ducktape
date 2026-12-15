@@ -109,7 +109,7 @@ function validateTimes(api) {
 }
 
 const input = path.resolve(process.argv[2]);
-const library = path.basename(input, ".mjs");
+const library = path.basename(input, ".mjs").replace(/\.min$/, "");
 const spec = path.join(import.meta.dirname, library);
 const out = path.join(process.env.TEST_TMPDIR, "split");
 const baseline = await smoke(library, input);
@@ -121,12 +121,13 @@ const run = spawnSync(
   process.env.OPERATIONS,
   [
     ...(preview ? ["--placement-only"] : flags),
+    "--renames=on",
     "--spec-config",
     path.join(spec, "config.yaml"),
     "--modules-root",
     path.join(spec, "modules"),
     "--chunk",
-    `main=${library}.mjs`,
+    `main=${path.basename(input)}`,
     input,
     out,
   ],
@@ -146,6 +147,18 @@ const entry = path.join(out, path.basename(input));
 const observe = library === "zod" ? observeZodRealm : undefined;
 const graph = await entryGraph(entry, { observe });
 assert.ok(graph.modules.size > 1, "entry did not load a split");
+if (library === "semver") {
+  const checkRanges = ({ semver }) => [
+    semver.valid("1.0.0-beta.2"),
+    semver.maxSatisfying(["1.4.0", "2.0.0"], "^1"),
+    semver.subset("^1.2.0", ">=1.0.0"),
+    new semver.Range("~1.4").test(new semver.SemVer("1.5.0")),
+  ];
+  const original = await entryGraph(input);
+  const expected = checkRanges(original.api);
+  assert.deepEqual(expected, ["1.0.0-beta.2", "1.4.0", true, false]);
+  assert.deepEqual(checkRanges(graph.api), expected);
+}
 if (library === "zod") {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.referenceErrorRealm, "node");

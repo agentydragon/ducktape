@@ -108,17 +108,24 @@ js_test(
     },
 )
 
+_SPLIT_INPUTS = {
+    "acorn": "acorn",
+    "lodash": "lodash",
+    "semver": "semver.min",
+    "zod": "zod",
+}
+
 [
     js_test(
         name = library + "_split_test",
         size = "medium",
-        args = ["$(rootpath :real_bundles/" + library + ".mjs)"],
+        args = ["$(rootpath :real_bundles/" + variant + ".mjs)"],
         data = [
             library + "/config.yaml",
             library + "/js-files.txt",
             "entry_graph.mjs",
             "smoke.mjs",
-            ":real_bundles/" + library + ".mjs",
+            ":real_bundles/" + variant + ".mjs",
             "//devinfra/js/debundle/lean:operations",
         ] + glob([library + "/modules/**/*.yaml"]),
         entry_point = "library_split_test.mjs",
@@ -127,7 +134,7 @@ js_test(
             "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
         },
     )
-    for library in _LIBRARY_VARIANTS
+    for library, variant in _SPLIT_INPUTS.items()
 ]
 
 js_library(
