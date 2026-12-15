@@ -449,7 +449,8 @@ global pruned-through version.
 notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
 watch for every Session. A fresh snapshot includes matching current Dispatch rows and retained tombstones, ordered by version.
 Incremental reads return records with a version greater than the cursor. Both apply the existing Session
-read scope; a tombstone has no Sandbox name or UID to filter on directly. Token encoding and decoding use
+read scope. Sandbox filters match the retained Session’s Sandbox UID, including for tombstones
+that lack a Sandbox UID of their own. Token encoding and decoding use
 the shared `dispatcher/internal/resumetoken` package; wakeups use `postgres/wakeups.Hub`.
 When `postgres/wakeups.Hub.Generation()` changes after a listener reconnect, the receiver rescans from its current
 durable cursor so commits made during the disconnect are covered.

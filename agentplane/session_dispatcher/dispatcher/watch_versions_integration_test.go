@@ -141,8 +141,22 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatal("deletions replayed after their checkpoint")
 	}
 	empty.stop(t)
-	// A fresh legacy caller still sees retained deletion outcomes without sending a token.
-	fresh := startVersionWatch(t, ctx, queueStore, hub, &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_Sandbox{Sandbox: "test-resume-sandbox"}}, "")
+	// A same-name replacement must not enter the original Sandbox's list or watch.
+	const replacementUID = "00000000-0000-4000-8000-000000000002"
+	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", "test-resume-sandbox", replacementUID, input("test-replacement-command", "test-input")); err != nil {
+		t.Fatal(err)
+	}
+	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SandboxUid{SandboxUid: sandboxUID}}
+	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("original Sandbox list: %v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.SandboxUID != sandboxUID {
+			t.Fatalf("unexpected Sandbox in original list: %v", row)
+		}
+	}
+	fresh := startVersionWatch(t, ctx, queueStore, hub, original, "")
 	for range 3 {
 		if row := fresh.next(t).GetDispatch(); row == nil || row.GetSandboxUid() != sandboxUID {
 			t.Fatalf("fresh Sandbox snapshot omitted retained deletion: %v", row)
