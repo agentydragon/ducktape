@@ -55,11 +55,8 @@ export function previewAfterStop(source, operations, out, binding, level) {
   assert.equal(strict.reference.end, "stopped");
   assert.equal(strict.reference.reason, "unsupported host reference " + binding);
   assert.equal(strict.guarantee, level);
-  if (level === "up-to-stop") {
-    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-  } else {
-    assert.match(strict.reason, /^reference startup stopped at schedule position /);
-  }
+  assert.match(strict.reason, /^reference startup stopped at schedule position /);
+  assert.ok(strict.reason.endsWith(strict.reference.reason), strict.reason);
   const verdict = run(source, operations, out, 0, ["--placement-only"]);
   assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
