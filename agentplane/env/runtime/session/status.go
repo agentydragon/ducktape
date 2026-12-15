@@ -16,23 +16,24 @@ const AutosuspendSetup = "Setup"
 // journal checkpoint, lifecycle phase and native process observation. It is not a
 // transaction across those independently owned authorities.
 type Observation struct {
-	id                string
-	spec              *sessionpb.SessionSpec
-	cursor            uint64
-	activeTurn        string
-	nativeActiveTurn  bool
-	setup             sessionpb.SetupState
-	launch            sessionpb.LaunchOutcome
-	incarnation       *string
-	harnessFailure    *uint64
-	processID         string
-	processState      sessionpb.ProcessState
-	executionIdentity *identitypb.Identity
-	pid               *int64
-	shared            bool
-	ready             bool
-	preparing         bool
-	pending           uint32
+	id                 string
+	storeUID, nativeID string
+	spec               *sessionpb.SessionSpec
+	cursor             uint64
+	activeTurn         string
+	nativeActiveTurn   bool
+	setup              sessionpb.SetupState
+	launch             sessionpb.LaunchOutcome
+	incarnation        *string
+	harnessFailure     *uint64
+	processID          string
+	processState       sessionpb.ProcessState
+	executionIdentity  *identitypb.Identity
+	pid                *int64
+	shared             bool
+	ready              bool
+	preparing          bool
+	pending            uint32
 }
 
 func copied[T any](value *T) *T {
@@ -50,6 +51,7 @@ func (s *Session) Observe() Observation {
 	checkpoint := s.journal.RecoveryState()
 	live := s.process != nil && s.process.Running()
 	result := Observation{
+		storeUID: s.record.GetHarnessStoreUid(), nativeID: s.record.GetNativeSessionId(),
 		id: s.id, spec: s.sessionSpec(checkpoint), cursor: checkpoint.ThroughCursor,
 		activeTurn: checkpoint.ActiveTurnID, nativeActiveTurn: s.activeTurn != "", setup: s.setup, launch: s.launch,
 		harnessFailure: copied(s.harnessFailure),
@@ -107,6 +109,13 @@ func (o Observation) ProcessStatus() *sessionpb.HarnessProcessStatus {
 }
 
 func (s *Session) Attached() *sessionpb.Attached { return s.Observe().Attached() }
+
+func (o Observation) Continuation() *harnesshostpb.NativeContinuation {
+	if o.storeUID == "" {
+		return nil
+	}
+	return &harnesshostpb.NativeContinuation{HarnessStoreUid: o.storeUID, NativeSessionId: o.nativeID, Harness: o.spec.GetPlacement().GetEnvironmentHosted().GetHarness()}
+}
 
 func (o Observation) HarnessHostSession() *harnesshostpb.Session {
 	attachment := harnesshostpb.HarnessAttachment_STATE_DETACHED

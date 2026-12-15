@@ -41,7 +41,7 @@ func (h *harnessHost) InterruptTurn(ctx context.Context, request *harnesshostpb.
 }
 
 func (h *harnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	sessions, err := h.runtime.harnessHostSessions(ctx)
+	sessions, err := h.runtime.harnessHostSessions(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -51,9 +51,9 @@ func (h *harnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSes
 	return &harnesshostpb.ListSessionsResponse{Sessions: sessions}, err
 }
 
-func (h *harnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
+func (h *harnessHost) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
 	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
 		return err
 	}
-	return h.runtime.watchSessions(stream.Context(), stream.Send)
+	return h.runtime.watchSessions(stream.Context(), request.GetIncludeContinuation(), stream.Send)
 }

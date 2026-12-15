@@ -84,7 +84,17 @@ message ListSessionsResponse {
   repeated Session sessions = 1;
 }
 
-message WatchSessionsRequest {}
+message WatchSessionsRequest {
+  // Only the Dispatcher activity observer requests private continuation data.
+  bool include_continuation = 1;
+}
+
+message NativeContinuation {
+  string harness_store_uid = 1;
+  agentplane.proto.Harness harness = 2;
+  // Empty until the first successful handshake.
+  string native_session_id = 3;
+}
 
 message CaughtUp {}
 
@@ -113,6 +123,7 @@ message EnvironmentHostedSession {
   // This Session's setup script, in its cwd on this Sandbox.
   agentplane.proto.SetupState setup = 1;
   HarnessAttachment harness = 2;
+  NativeContinuation continuation = 3;
 }
 
 message HarnessAttachment {
