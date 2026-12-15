@@ -3438,6 +3438,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.RenameOperation.check_separated",
         "EsmSplit.Approaches.Operations.Renames.separated_empty",
         "EsmSplit.Approaches.Operations.Renames.Separated.restore_display",
+        "EsmSplit.Approaches.Operations.Renames.Separated.no_capture",
         "EsmSplit.Approaches.Operations.Renames.checked_emission",
         "EsmSplit.Approaches.Operations.Renames.checked_export_target",
         "EsmSplit.Approaches.Operations.Renames.display_set",
