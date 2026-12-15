@@ -674,12 +674,11 @@ restarted watch catching up.
 
 ### `HISTORY_SANDBOX_ASSOCIATION_SOURCE` — an authoritative Sandbox UID source for History
 
-**Unscheduled TODO (operator, #11835).** History resolves a writer's Sandbox UID from the controller
-ownerReference on its ServiceAccount ([README](../history_service/README.md#session-writer-and-execution-sandbox)).
-Consider whether the Sandbox Controller can expose a cleaner authoritative association instead; keep the
-ownerReference until that is reviewed. Related: a ServiceAccount recreated in place under the same Sandbox
-keeps failing as a different writer, and letting the Sandbox UID take over as the pin is a separate
-decision.
+**Unscheduled TODO (operator, #11835).** [History](../history_service/README.md#session-writer-and-execution-sandbox)
+uses the WorkloadCredential's Sandbox controller owner for Runtime pushes. The ServiceAccount
+owner lookup applied to legacy writers. Decide how to prove a new attachment and reject stale
+writers during Session reassignment. Keep the current writer and Sandbox UID checks until
+that handoff is defined; a Sandbox UID alone cannot replace writer authentication.
 
 ### Approved caller-privilege delegation implementation
 
@@ -3874,7 +3873,7 @@ flowchart LR
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
-    IDENTITY_SUBJECT_AUDIT[Unscheduled: find operations that assume a Sandbox caller]
+    IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without a Sandbox]
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
@@ -4018,8 +4017,8 @@ them. Do not invent UIDs for historical rows.
   Identity UID. A restart must never resolve a replacement by name.
 - The [Sandbox log](../app/frontend/egress/egress.tsx) filters by `identityUid`. Keep legacy
   decisions with unknown attribution out of exact-UID results.
-- Mailbox messages identify the sender by Identity. Sandbox provenance is optional; never
-  infer a missing sender Sandbox UID from its name.
+- Direct messages require a sender Identity and Sandbox name. Only the Sandbox UID is
+  optional; never infer it from the current name.
 
 **Caller and rollout audit.** The production paths checked
 carry the Identity UID wherever a stored reference or service handoff must preserve an incarnation:
@@ -4210,16 +4209,15 @@ issues the certificates and whether receivers accept JWT-SVIDs alongside X.509.
 
 ### `IDENTITY_SUBJECT_AUDIT` — find operations that assume a Sandbox caller
 
-**Unscheduled, operator direction 2026-12-11.** Start with
-[mailbox senders, recipient checks, History writers and launcher grants](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox).
-Trace caller authentication, policy checks, storage constraints, receipts, CLI and app displays.
-Classify each Sandbox dependency as principal, target, execution provenance or lifetime owner.
-Track concrete replacements wherever the authenticated Identity should be the principal.
-
-**Mail prerequisite, deferred for design.** Define which sender Identity may send mail to
-which recipient Identity and how a target Session maps to that recipient. Decide grant
-scope and defaults before broadening sender admission. Coordinate with
-`SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`.
+**Operator decision: mail without a Sandbox.** The
+[caller audit](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
+found that even self-mail requires a Sandbox owner. Should authenticated Identities without
+a Sandbox get the same self-mail exemption, or require an explicit grant for every send?
+Recommend keeping self-mail for the exact execution Identity and requiring an explicit
+sender-to-recipient Identity grant for other mail. Decide how to resolve the recipient for
+unattached Sessions. Keep existing Sandbox-targeted grants scoped to their targets.
+Resolve these questions with `SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`
+before expanding admission.
 
 Once authorized, an Identity without a Sandbox should be able to send and recover its receipt.
 Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
