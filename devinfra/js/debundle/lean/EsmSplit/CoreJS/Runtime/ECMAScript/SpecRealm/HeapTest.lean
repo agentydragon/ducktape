@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Realm
+import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
 
 public section
 
@@ -10,19 +10,24 @@ private def require (condition : Bool) (message : String) : IO Unit :=
   unless condition do
     throw (IO.userError message)
 
-private def hasIntegerViewConstructorAddress
-    (table : Std.HashMap SpecRealm.Id Addr) (kind : IntegerViewKind) : Bool :=
-  table.get? (IntrinsicName.ofPath kind.name) == some (integerViewConstructor kind)
+private def checkAddresses : IO Unit := do
+  let table := SpecRealm.addresses
+  let valid := SpecRealm.HeapMap.check
+  require (valid table) "the generated addresses do not correspond to the initial heap"
+  -- Even a permutation of in-bounds fresh slots preserves cardinality
+  -- and injectivity, but changes which object a reference reaches.
+  let a := "%Object%"
+  let b := "%ArrayIteratorPrototype.next%"
+  let swapped := (table.insert a (SpecRealm.addr b)).insert b (SpecRealm.addr a)
+  require (!valid swapped) "accepted a permutation of fresh objects"
+  require (!valid (table.insert a objectProto)) "accepted a fresh/reserved collision"
+  require (!valid (table.insert "%Function.prototype%" objectProto)) "accepted an alias collision"
+  require (!valid (table.erase b)) "accepted a missing function"
+  require (!valid (table.insert a { SpecRealm.addr a with region := 1 })) "accepted a wrong region"
+  require (!valid (table.insert a ⟨0, builtins.size⟩)) "accepted an out-of-bounds object"
 
 def main : IO Unit := do
-  let ids := SpecRealm.objects.map (·.id)
-  for (id, _) in SpecRealm.aliases do
-    require (ids.contains id) s!"alias {id} names no spec intrinsic"
-  require (builtins.size == SpecRealm.freshBase + SpecRealm.fresh.length)
-    "the spec intrinsics must follow the hand-written realm"
-  for o in SpecRealm.objects do
-    let a := SpecRealm.addr o.id
-    require (a.region == 0 && a.index < builtins.size) s!"{o.id} is outside the initial heap"
+  checkAddresses
   let arrayIterator := builtins[arrayIteratorProto.index]!
   let arrayIteratorNextAddr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
   let arrayIteratorNext := builtins[arrayIteratorNextAddr.index]!
@@ -57,12 +62,10 @@ def main : IO Unit := do
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
   for kind in IntegerViewKind.all do
-    require (hasIntegerViewConstructorAddress SpecRealm.addresses kind)
-      s!"the generated address table does not resolve {kind.name} to its realm constructor"
     let expected := integerViewConstructor kind
     let wrong := if integerViewProto kind == expected then objectProto else integerViewProto kind
     let mismatched := SpecRealm.addresses.insert (IntrinsicName.ofPath kind.name) wrong
-    require (!hasIntegerViewConstructorAddress mismatched kind)
+    require (!SpecRealm.HeapMap.check mismatched)
       s!"the address check did not detect a mismatched {kind.name} entry"
     require (global.props.lookup (.str kind.name) ==
         some (Property.data (.obj (integerViewConstructor kind)) true false true))
