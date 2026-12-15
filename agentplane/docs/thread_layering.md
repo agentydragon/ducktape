@@ -357,7 +357,7 @@ delivery and ordering; the app does not maintain a second command queue.
 ## Session creation and command ownership
 
 Sandbox creation and Session creation are separate operations. The app proxies authenticated management
-requests to EnvironmentService in Environments; `POST /sandboxes/{name}/sessions` sends a client-minted Session ID, the
+requests to EnvironmentService in Environments; `POST /environment-uids/{sandbox_uid}/sessions` sends a client-minted Session ID, the
 expected Sandbox UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
 the current Sandbox and commits a minimal Session resource with placement and materialization status;
 it delivers creation to the placement owner when the Sandbox is ready. A returned logical Session does

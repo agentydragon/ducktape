@@ -4018,25 +4018,23 @@ them. Do not invent UIDs for historical rows.
   The [template trigger](https://github.com/agentydragon/ducktape/pull/24236) is gone and
   [creates and rebinds](https://github.com/agentydragon/ducktape/pull/24242) require the acting
   Identity UID. A restart must never resolve a replacement by name.
-- The [Sandbox log](../app/frontend/egress/egress.tsx) uses `exactIdentity`.
-  [Egress filter removal](https://github.com/agentydragon/ducktape/pull/24404) migrates the
-  system-test client and retires name-only reads. Keep legacy decisions with unknown
-  attribution out of exact-UID results.
-- Remove mandatory sender Sandbox names as part of the
-  [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
+- The [Sandbox log](../app/frontend/egress/egress.tsx) filters by `identityUid`. Keep legacy
+  decisions with unknown attribution out of exact-UID results.
+- Mailbox messages identify the sender by Identity. Sandbox provenance is optional; never
+  infer a missing sender Sandbox UID from its name.
 
-**Caller and rollout audit, 2026-12-14 (Ducktape base `1d0bfb5451`).** The production paths checked
+**Caller and rollout audit.** The production paths checked
 carry the Identity UID wherever a stored reference or service handoff must preserve an incarnation:
 
-- `CreateEnvironment` and `BindEnvironment` require `identity_uid`; an optional name is a checked
-  projection. `Sandbox.spec.identity` and Crossplane declarations keep names as authored inputs.
+- `CreateEnvironment` and `BindEnvironment` use `acting_identity_uid` for a binding.
+  `Sandbox.spec.identity` and Crossplane declarations keep names as authored inputs.
   Environment records persist the acting UID, and `sandboxreader` resolves the spec name only to
   confirm that the live UID still matches.
 - Delegated Identity messages and `WorkloadCredential` subjects carry name and UID. Their readers
   resolve the name and reject a different live UID. `GetIdentity(name)` remains a lookup API, not a
   reference that follows a replacement.
-- The browser Session form sends `identity_name` to the App as a user selection. The App compares
-  the live PolicyService UID with the Sandbox record's UID, then sends the complete pair to
+- The browser Session form sends `identity_uid` to the App. The App checks it against the
+  Sandbox record and live PolicyService UID, then sends the complete pair to
   Dispatcher. `/identities/:name` and `/sandboxes/:name` remain lookup/display routes; Identity
   deletion targets the UID.
 - The Sandbox cleanup helper compares Session UIDs exactly. It uses the name only when a retained
@@ -4052,8 +4050,7 @@ only the recorded rows and writers. Keep `8eb639d` as the direct-reference rollb
 the supported-reader contract is confirmed.
 
 The `identity_ownership.md` unknown-UID UI behavior is an explicit legacy-data question, not a reason
-to resolve names to new UIDs. The mandatory mailbox Sandbox-name dependency remains with
-`IDENTITY_SUBJECT_AUDIT`.
+to resolve names to new UIDs.
 
 **Exit:** no stored reference or request between services identifies an Agentplane record by name;
 names remain in lookups, display copies and Git declarations.

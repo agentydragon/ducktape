@@ -141,15 +141,7 @@ export function finishSessionCreate(
 
 function normalizedPath(pathname: string): string {
   if (/^\/environment-uids\/[^/]+\/sessions$/.test(pathname)) return "/environment-uids/{sandbox_uid}/sessions";
-  const sandbox = pathname.match(/^\/sandboxes\/[^/]+(.*)$/);
-  if (sandbox) {
-    const suffix = sandbox[1];
-    if (suffix === "/sessions") return "/sandboxes/{name}/sessions";
-    if (suffix === "/sessions/{session_id}" || /^\/sessions\/[^/]+$/.test(suffix)) {
-      return "/sandboxes/{name}/sessions/{session_id}";
-    }
-    return "/sandboxes/{name}/<route>";
-  }
+  if (/^\/sandboxes\/[^/]+/.test(pathname)) return "/sandboxes/{name}/<route>";
   if (/^\/threads\/[^/]+(?:\/|$)/.test(pathname)) return "/threads/{thread_id}/<route>";
   if (/^\/actions\/[^/]+(?:\/|$)/.test(pathname)) return "/actions/{request_id}/<route>";
   if (pathname.startsWith("/upstream/")) return "/upstream/{service}/{route}";

@@ -37,7 +37,7 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
 
 
 def _create_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "https://app.test.invalid/sandboxes/test-sandbox/sessions")
+    request = httpx.Request("POST", "https://app.test.invalid/environment-uids/test-sandbox-uid/sessions")
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
 
 
