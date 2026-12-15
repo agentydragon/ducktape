@@ -857,29 +857,52 @@ def runUnits (suspends : Mode) (fuel : Nat) : List LinkedUnit → M W Unit
     let _ ← inRegion id (execStmt suspends fuel env s)
     runUnits suspends fuel rest
 
-/-- A job (NewPromiseReactionJob, ECMA-262 § 27.2.2.1) on a machine that suspends, with `fuel` steps for each
-machine it starts. -/
-def runJob (fuel : Nat) : Job → M W Unit
-  | .reaction type capability handler argument => do
+/-- A reaction can enqueue jobs twice, in the handler and in the resolving
+function. Keep the state between those calls. A capability-free reaction
+does not call a resolver, even when the handler returns `undefined`. -/
+structure ReactionResult (W : World) where
+  completion : Except Val Val
+  returned : State W
+  resolverResult : Option Val
+
+/-- [NewPromiseReactionJob](https://tc39.es/ecma262/#sec-newpromisereactionjob)
+on the suspending machine. Catch only a throw from the handler. A throw
+from a resolving function escapes the job. -/
+def executeJob (fuel : Nat) : Job → M W (ReactionResult W)
+  | .reaction kind capability handler argument => do
     let result ← attempt
-      (match handler, type with
+      (match handler, kind with
         | some h, _ => call true fuel h .undef [argument]
         | none, .fulfill => pure argument
         | none, .reject => throwVal argument)
-    match capability, result with
-    | none, .ok _ => pure ()
-    | none, .error _ => unknown "model: a reaction job without a capability threw"
-    | some c, .ok v => do let _ ← call true fuel c.resolve .undef [v]
-    | some c, .error e => do let _ ← call true fuel c.reject .undef [e]
+    let returned ← getState
+    let resolverResult ← match capability, result with
+      | none, .ok _ => pure none
+      | none, .error _ => unknown "model: a reaction job without a capability threw"
+      | some c, .ok v => some <$> call true fuel c.resolve .undef [v]
+      | some c, .error e => some <$> call true fuel c.reject .undef [e]
+    pure ⟨result, returned, resolverResult⟩
   | .resolveThenable .. => unknown "NewPromiseResolveThenableJob is not modeled"
+
+/-- Run a supplied job without dequeuing it. -/
+def runJob (fuel : Nat) (job : Job) : M W Unit :=
+  executeJob fuel job >>= fun _ => pure ()
+
+/-- Remove exactly the oldest job before dispatch, so both calls enqueue
+behind the remaining FIFO. Only an empty queue returns `none`. -/
+def stepJob (fuel : Nat) : M W (Option (Job × ReactionResult W)) := fun s =>
+  match s.jobs.toList with
+  | [] => .ok none s
+  | job :: later =>
+    ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := later.toArray }
 
 /-- Run queued jobs, oldest first, until none is left: at most `budget` of them. -/
 def drainJobs (fuel : Nat) : Nat → M W Unit
   | 0 => fun s => if s.jobs.isEmpty then .ok () s else .fuel
-  | budget + 1 => fun s =>
-    match s.jobs.toList with
-    | [] => .ok () s
-    | job :: later => (runJob fuel job >>= fun _ => drainJobs fuel budget) { s with jobs := later.toArray }
+  | budget + 1 => do
+    match ← stepJob fuel with
+    | none => pure ()
+    | some _ => drainJobs fuel budget
 
 /-- `runProgram` on the machine: each top-level statement takes at most `fuel` steps. A machine that `suspends`
 then runs the queued jobs (at most `fuel` of them), as a host does once module evaluation ends. -/
