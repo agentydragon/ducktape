@@ -605,14 +605,12 @@ func TestFrontendLinksRejectUnsafeEndpoints(t *testing.T) {
 	}
 }
 
-func TestLoadAcceptsPreviousLangfuseSettingsDuringIdentityFilterRollout(t *testing.T) {
+func TestLoadAcceptsLangfuseSearchWithoutIdentityKeys(t *testing.T) {
 	writeConfig(t, validSettingsYAML+`frontend_config:
   langfuse_search:
     base_url: https://langfuse.example.test/
     project_id: fixture-project
     session_metadata_key: session
-    sandbox_namespace_metadata_key: namespace
-    sandbox_service_account_metadata_key: account
 `)
 	config, err := Load()
 	if err != nil {
@@ -620,7 +618,7 @@ func TestLoadAcceptsPreviousLangfuseSettingsDuringIdentityFilterRollout(t *testi
 	}
 	if got := config.FrontendConfig.LangfuseSearch; got == nil ||
 		got.SandboxIdentityMetadataKey != "" || got.SandboxIdentityUIDMetadataKey != "" {
-		t.Fatalf("previous Langfuse settings = %#v, want Session settings with no Sandbox Identity filter", got)
+		t.Fatalf("langfuse settings = %#v, want Session settings with no Sandbox Identity filter", got)
 	}
 }
 
