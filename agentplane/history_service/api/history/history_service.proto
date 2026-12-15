@@ -251,10 +251,8 @@ message SessionSummary {
   FeedStatus feed_status = 12;
   // With FEED_STATUS_FAILED: why the runner's history was rejected.
   optional string feed_error = 13;
-  // CLEANUP(added 2026-12-15): remove once every History caller reads environment_{name,uid}
-  //   (the History contract change that reserves this tag).
-  // The execution Sandbox; the authenticated producer may be a central sampler. Absent until recorded.
-  optional SandboxRef sandbox = 14;
+  reserved 14;
+  reserved "sandbox";
   // When the harness last became idle: running with no turn in progress, from the event that
   // ended its last turn or started it. Absent while a turn runs, while the harness is stopped,
   // and until the fold meets the event that sets it. Display only: suspension reads the runner's
@@ -267,19 +265,10 @@ message SessionSummary {
   optional string environment_uid = 17;
 }
 
-message SandboxRef {
-  string namespace = 1;
-  string name = 2;
-  // The immutable Kubernetes Sandbox UID. Absent for legacy or non-Sandbox writers.
-  optional string uid = 3;
-}
-
 message FindSessionsRequest {
-  oneof sandbox {
-    // CLEANUP(added 2026-12-15): remove sandbox_* once every caller sends environment_*.
-    string sandbox_name = 1;
-    string sandbox_name_contains = 2;
-    string sandbox_uid = 3;
+  reserved 1 to 3;
+  reserved "sandbox_name", "sandbox_name_contains", "sandbox_uid";
+  oneof environment {
     // The environment's exact name.
     string environment_name = 4;
     // Text the environment's name contains, ignoring case.
@@ -290,13 +279,13 @@ message FindSessionsRequest {
 }
 
 message FindSessionsResponse {
-  repeated SessionSandbox sessions = 1;
+  repeated SessionEnvironment sessions = 1;
 }
 
-message SessionSandbox {
+message SessionEnvironment {
   string session_id = 1;
-  // CLEANUP(added 2026-12-15): remove once every caller reads environment_{name,uid}.
-  SandboxRef sandbox = 2;
+  reserved 2;
+  reserved "sandbox";
   string environment_name = 3;
   // Absent for legacy writers that recorded only a name.
   optional string environment_uid = 4;
