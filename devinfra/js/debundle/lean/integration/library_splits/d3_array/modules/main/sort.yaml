@@ -1,0 +1,17 @@
+source_matches:
+  - match: |
+      function sort(values, ...keys) {
+        if (EXPR) throw new TypeError("values is not iterable");
+        STMT_LIST;
+        return values.sort(compareDefined(ARGS));
+      }
+    bindings: [sort]
+  - match: |
+      function compareDefined(compare = ascending) {
+        if (EXPR) return ascendingDefined;
+        if (EXPR) throw new TypeError("compare is not a function");
+        STMT_LIST;
+      }
+    bindings: [compareDefined]
+  - match: "function ascendingDefined(left, right) { return EXPR - EXPR || (left < right ? -1 : EXPR); }"
+    bindings: [ascendingDefined]

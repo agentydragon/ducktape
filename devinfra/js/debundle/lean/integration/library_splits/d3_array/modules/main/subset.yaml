@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function subset(left, right) { return superset(right, left); }"
+    bindings: [subset]

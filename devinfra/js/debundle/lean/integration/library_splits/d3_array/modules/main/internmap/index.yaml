@@ -1,0 +1,23 @@
+source_matches:
+  - match: "class InternMap extends Map { constructor(values, convert = keyOf) { STMT_LIST; } ANYTHING; }"
+    bindings: [InternMap, keyOf]
+  - match: "class InternSet extends Set { ANYTHING; }"
+    bindings: [InternSet]
+  - match: |
+      function internGet({_intern: cache, _key: key}, value) {
+        STMT_LIST;
+        return cache.has(EXPR) ? cache.get(EXPR) : value;
+      }
+    bindings: [internGet]
+  - match: |
+      function internSet({_intern: cache, _key: key}, value) {
+        STMT_LIST;
+        return cache.has(EXPR) ? EXPR : (cache.set(ARGS), value);
+      }
+    bindings: [internSet]
+  - match: |
+      function internDelete({_intern: cache, _key: key}, value) {
+        STMT_LIST;
+        return EXPR && (EXPR, cache.delete(EXPR)), value;
+      }
+    bindings: [internDelete]

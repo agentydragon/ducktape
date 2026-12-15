@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function sum(values, accessor) {
+        let total = 0;
+        if (EXPR) for (let value of values) EXPR && (total += value);
+        else ANYTHING;
+        return total;
+      }
+    bindings: [sum]

@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function variance(values, accessor) {
+        STMT_LIST;
+        if (sampleSize > 1) return EXPR / (sampleSize - 1);
+      }
+    bindings: [variance]

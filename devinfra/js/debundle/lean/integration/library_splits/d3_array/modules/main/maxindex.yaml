@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function maxIndex(values, accessor) {
+        let best, position = -1, cursor = -1;
+        if (EXPR) for (const value of values) ++cursor, EXPR && (best < value || EXPR) && EXPR;
+        else ANYTHING;
+        return position;
+      }
+    bindings: [maxIndex]

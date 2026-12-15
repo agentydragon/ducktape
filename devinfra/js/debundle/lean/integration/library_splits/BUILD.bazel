@@ -107,6 +107,7 @@ js_library(
     srcs = glob([
         "*.mjs",
         "entries/*.mjs",
+        "d3_array/*.mjs",
         "operations_ladder/d3_shape*.mjs",
         "operations_ladder/replay.mjs",
         "operations_ladder/run.mjs",
@@ -238,6 +239,26 @@ js_test(
     ],
     entry_point = "zod_object_spread_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "operations_d3_array_test",
+    size = "small",
+    args = ["$(rootpath @d3_array_bundle//:dist/d3-array.min.mjs)"],
+    data = [
+        "d3_array/config.yaml",
+        "d3_array/js-files.txt",
+        "entry_graph.mjs",
+        "operations_ladder/replay.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "@d3_array_bundle//:dist/d3-array.min.mjs",
+    ] + glob(["d3_array/modules/**/*.yaml"]),
+    entry_point = "d3_array/array_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+    no_copy_to_bin = ["@d3_array_bundle//:dist/d3-array.min.mjs"],
 )
 
 _D3_SHAPE_SOURCES = [

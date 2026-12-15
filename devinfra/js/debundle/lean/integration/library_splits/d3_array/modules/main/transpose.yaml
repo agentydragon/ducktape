@@ -1,0 +1,10 @@
+source_matches:
+  - match: |
+      function transpose(matrix) {
+        STMT_LIST;
+        for (var DECLARATORS; EXPR;) for (var DECLARATORS; EXPR;) EXPR;
+        return EXPR;
+      }
+    bindings: [transpose]
+  - match: "function rowLength(row) { return row.length; }"
+    bindings: [rowLength]

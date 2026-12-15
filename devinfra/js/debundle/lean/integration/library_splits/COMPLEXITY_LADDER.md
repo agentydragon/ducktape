@@ -68,6 +68,7 @@ boundary for an unbundled static graph exercised through its public entry.
 | [Acorn 8.19.0](https://github.com/acornjs/acorn/tree/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src)      |           26 | `acorn/src/`, including the CLI and five generated Unicode tables                                  |
 | [semver 7.8.6](https://github.com/npm/node-semver/tree/b37b033b585ad5e575afeccadb426ea41bc6cea4)              |           50 | `index.js`, `preload.js`, and JS under `bin/`, `classes/`, `functions/`, `internal/`, `ranges/`    |
 | [D3 Shape 1.3.7](https://github.com/d3/d3-shape/tree/v1.3.7/src)                                              |           52 | `src/`                                                                                             |
+| [D3 Array 3.2.5](https://github.com/d3/d3-array/tree/v3.2.5/src)                                              |           61 | `src/`, including the public index                                                                 |
 | [Zod 4.6.7](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src) |          125 | `packages/zod/src/`, including v3, v4, Mini, and locales                                           |
 | [lodash-es 4.18.1](https://github.com/lodash/lodash/tree/d85490ebfb8f49ddc1eab84892aa33a3ef547894)            |          644 | Root `*.js` modules in the published ES module release                                             |
 | [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1)                                   |          396 | `excalidraw-app/` (34), `packages/excalidraw/` (342), `packages/math/` (14), `packages/utils/` (6) |
@@ -78,23 +79,33 @@ The source-file column counts JS, JSX, and TypeScript files (including TSX) in t
 
 Each test starts with a complete minified bundle. It runs Operations with
 the checked-in YAML and requires certified startup and matching consumer
-results. All three [passed together](https://app.buildbuddy.io/invocation/6cbcd5f8-95b7-4995-98dc-f846d42051b2).
+results.
 
 ```sh
 p=//devinfra/js/debundle/lean/integration/library_splits
 bbr test --test_output=all \
-  "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test"
+  "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test" \
+  "$p:operations_d3_array_test" "$p:zod_split_test"
 ```
 
-| Hand-written spec           | Input bytes | Recovered grouping                           | Public consumer                                |
-| --------------------------- | ----------: | -------------------------------------------- | ---------------------------------------------- |
-| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`      | Parse a declaration and inspect its expression |
-| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime | Parse versions and evaluate ranges             |
-| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency       | Draw curves, arcs and symbols and stack data   |
+| Hand-written spec           | Input bytes | Recovered grouping                                                           | Public consumer                                |
+| --------------------------- | ----------: | ---------------------------------------------------------------------------- | ---------------------------------------------- |
+| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                      | Parse a declaration and inspect its expression |
+| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                                 | Parse versions and evaluate ranges             |
+| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
+| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: 17 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
 
-The [Acorn and SemVer harness](library_split_test.mjs) and
-[D3 Shape replay](operations_ladder/d3_shape.mjs) load the emitted entries.
+The [shared harness](library_split_test.mjs) and [D3 replay](operations_ladder/replay.mjs)
+load the emitted entries. For D3 Array the public aliases cover 57 groups;
+the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
+The [Zod comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
+matched all 17 selected functions to upstream names and files.
 The grouping measurements are separate from the consumer checks.
+
+[Lodash](lodash/README.md) still stops during startup. Its separate preview
+compares public behavior but cannot count as a certified split.
+
 The sections below include historical runs with direct JSON moves.
 
 ### Trying adjacent releases
