@@ -172,8 +172,8 @@ changes which exception escapes.
 ## Browser smoke
 
 Serve the test-only `operations_placement_preview` over the original app routes. Chromium
-must fetch a split module, render the toolbar, draw a rectangle and enable Undo without
-console, page or network errors. The optional original-editor target runs the same interaction.
+must fetch a split module, render the toolbar, and draw and undo both a rectangle and
+an ellipse without console, page or network errors. The original-editor target runs the same interaction.
 Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_publication_test` exercises the production gate separately. It runs
@@ -184,6 +184,14 @@ no startup certificate.
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
+
+To inspect physical ownership without a source-map table, run
+`bbr --run_remotely=true run //devinfra/js/debundle/lean/integration/excalidraw:preview_inventory -- --moves`.
+It checks the preview against the original bundle and reports executable bodies by
+owner, excluding re-exports. On the [geometry trial](https://app.buildbuddy.io/invocation/4ec43452-e438-4c85-a953-4e953ea3d525)
+the six math modules held 37 bodies: point 12, vector 10, line 2, segment 4,
+polygon 6 and ellipse 3. The [browser checks](https://app.buildbuddy.io/invocation/f3aba0c2-8bf2-4162-ad00-0f3e4d820417)
+passed while strict publication still refused the layout with `up-to-stop`.
 
 ### Empty collection constructors
 

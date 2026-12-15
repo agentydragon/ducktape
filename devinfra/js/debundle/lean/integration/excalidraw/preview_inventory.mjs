@@ -78,8 +78,8 @@ function inventory(report, table, bundle, preview) {
     for (const [ordinal, node] of units(code).entries()) {
       const move = placements.get(ordinal);
       placements.delete(ordinal);
-      const info = table.get(chunk + ":" + ordinal);
-      if (inputs[chunk]) {
+      const info = table?.get(chunk + ":" + ordinal);
+      if (table && inputs[chunk]) {
         assert.equal(info?.kind, node.type, chunk + ":" + ordinal);
         table.delete(chunk + ":" + ordinal);
       }
@@ -104,7 +104,7 @@ function inventory(report, table, bundle, preview) {
       rows.push(...verify(expected, readFileSync(path.join(preview, file), "utf8"), file, source, renames));
     }
   }
-  assert.equal(table.size, 0);
+  if (table) assert.equal(table.size, 0);
   return rows;
 }
 
@@ -184,7 +184,21 @@ function reportRows(rows) {
 
 if (import.meta.main) {
   const report = JSON.parse(readFileSync(process.env.REPORT));
-  const table = origins(path.resolve(process.env.BUILD_WORKSPACE_DIRECTORY, process.argv[2]));
   const preview = process.env.PREVIEW;
-  reportRows(inventory(report, table, path.join(path.dirname(preview), "bundle"), preview));
+  const bundle = path.join(path.dirname(preview), "bundle");
+  if (process.argv[2] === "--moves") {
+    // The placement report gives target ownership without a source-map table.
+    // Count actual executable bodies after verification, excluding re-exports.
+    const rows = inventory(report, null, bundle, preview);
+    const physical = counts(
+      rows.filter((r) => r.moved),
+      (r) => r.file
+    );
+    for (const { chunk, owner, target } of report.moves) {
+      console.log(JSON.stringify({ chunk, owner, target, bodies: physical[target] ?? 0 }));
+    }
+  } else {
+    const table = origins(path.resolve(process.env.BUILD_WORKSPACE_DIRECTORY, process.argv[2]));
+    reportRows(inventory(report, table, bundle, preview));
+  }
 }
