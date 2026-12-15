@@ -270,6 +270,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "protect-journal" {
+		if err := runProtectJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler journal protection stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
 		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler HTTP body pruning stopped", "error", err)

@@ -13,6 +13,7 @@ go_library(
         "compact_journal.go",
         "main.go",
         "ownership.go",
+        "protect_journal.go",
         "prune_http_bodies.go",
         "verify_journal.go",
     ],
@@ -21,6 +22,7 @@ go_library(
     deps = [
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/httpbody/maintenance",
         "//agentplane/httpbody/maintenance/progress",
         "//agentplane/journalstats",
@@ -43,6 +45,7 @@ go_library(
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/migrations",
+        "@com_github_google_uuid//:uuid",
         "@io_opentelemetry_go_otel//:otel",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
@@ -56,6 +59,7 @@ go_test(
     srcs = [
         "compact_journal_test.go",
         "main_test.go",
+        "protect_journal_test.go",
         "prune_http_bodies_test.go",
     ],
     embed = [":main_lib"],
