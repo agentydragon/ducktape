@@ -39,6 +39,29 @@ These `local~` checks measure speed and tool handling. Code quality was
 not evaluated. Each burst and each long prompt ran once per configuration.
 No other request ran during either 1M check.
 
+## Memory on Wyrm2
+
+| Measurement in GiB                                         | Peer, 8 slots | Pool, 2 × 4 slots |
+| ---------------------------------------------------------- | ------------: | ----------------: |
+| Host RAM when ready                                        |          37.3 |              33.9 |
+| Host RAM after the 1M request                              |          38.1 |              34.9 |
+| Minimum host RAM available to the node                     |          25.1 |              30.6 |
+| Combined VRAM above baseline during the eight-stream burst |          40.1 |              43.2 |
+| Combined VRAM above baseline during the 1M request         |          47.0 |              50.4 |
+| Free VRAM on GPU 0 / GPU 1 during the 1M request           |  0.79 / 13.81 |      1.15 / 10.03 |
+
+Peer held 17.55 GiB of expert copies in host RAM. Pool held 2 GiB per
+engine and two 10.7 GiB n-gram tables. Basalt reported an elastic KV ceiling
+of 3,602,944 cells on GPU 0 for peer, and 3,661,568 plus 3,853,056 cells
+in separate pools for pool mode. Approaching these ceilings displaces GPU
+experts. They are capacity estimates, not measured throughput at saturation.
+
+Host RAM is container `anon + shmem` from `memory.stat`, excluding disk
+page cache. Node availability is the minimum `MemAvailable` across the run.
+For combined VRAM, take the largest simultaneous drop in total free VRAM
+relative to the start of that run. Per-card free VRAM is the sampled
+minimum on each card. Measurements include other activity such as the display.
+
 ## Method
 
 On Wyrm2, I ran `peer` first, then `pool`, in separate network-isolated
