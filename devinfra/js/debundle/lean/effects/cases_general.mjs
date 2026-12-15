@@ -1,10 +1,5 @@
-// Minimal programs for the general rules of the effect analysis. Each was accepted in an order Node runs differently by an
-// earlier version of the rules (found by a fresh agent that tried to break them); the programs that still are accepted
-// are in `debug/general_known_gaps/`. One unit per line; `order` lists the unit indexes of the reordered program, which
-// Node prints differently from the original and `translate` must not accept. Premises are `{}`: the world may add
-// accessors and conversion hooks to anything (P3 off). The cases made with `p3` set premise P3 (`noWorldHooks`), as the
-// fuzzers do: the generators of `../translation/gen` and the footprint oracle found them, and with P3 off a read of an
-// object the world holds is a call into the world, which hides some of them.
+// General rules of the effect analysis. One unit per line. Each reorder lists the unit indexes and the expected
+// behavior in Node. `translate` must refuse any reorder that changes the output.
 export const premises = {};
 
 const c = (name, source, order) => ({ name, source: source.trim() + "\n", reorders: [{ order, behavior: "differs" }] });
@@ -15,6 +10,74 @@ const getTrap = "get(target, key, receiver) { hits.n += 1; return Reflect.get(ta
 const proxy = (traps) => `const px = new Proxy(t, { ${traps} });`;
 
 export const cases = [
+  // Node can call an inspector at any argument position. Check the footprint under P3
+  // too, where reading the captured state is pure. A Boolean result cannot alias an escaped object.
+  ...["console.log({ nested: obj });", 'console.info("value %o", obj);'].flatMap((log) =>
+    [false, true].map((noWorldHooks) => ({
+      name: `Node custom inspection via ${log} (P3 ${noWorldHooks})`,
+      premises: { noWorldHooks },
+      source: `
+const state = { n: 0 };
+const obj = { [Symbol.for("nodejs.util.inspect.custom")]() { state.n++; return "hook"; } };
+${log}
+const seen = state.n === 1;
+console.log(seen);
+`,
+      expect: ["pure", "pure", "world writes obj state", noWorldHooks ? "pure" : "world", "world writes -"],
+      reorders: [{ order: [0, 1, 3, 2, 4], behavior: "differs", stdoutDiffers: true }],
+    }))
+  ),
+  p3(
+    "a cycle and repeated aliases do not hide an inherited Node inspector",
+    `
+const state = { n: 0 };
+const proto = { [Symbol.for("nodejs.util.inspect.custom")]() { state.n++; return "hook"; } };
+const obj = { __proto__: proto };
+const root = {};
+root.self = root;
+root.children = [obj, obj];
+console.log(root);
+const seen = state.n;
+console.log(seen);
+`,
+    [0, 1, 2, 3, 4, 5, 7, 6, 8]
+  ),
+  p3(
+    "Node inspection reads a nested symbol accessor",
+    `
+let hits = 0;
+const obj = { get [Symbol.for("nodejs.util.inspect.custom")]() { hits++; return () => "hook"; } };
+console.log({ nested: obj });
+const seen = hits;
+console.log(seen);
+`,
+    [0, 1, 3, 2, 4]
+  ),
+  p3(
+    "Node can inspect a program object behind an opaque proxy under P3",
+    `
+let hits = 0;
+const obj = { [Symbol.for("nodejs.util.inspect.custom")]() { hits++; return "hook"; } };
+const opaque = new Proxy(obj, {});
+console.log({ nested: opaque });
+const seen = hits;
+console.log(seen);
+`,
+    [0, 1, 2, 4, 3, 5]
+  ),
+  ...["inspect() { hits++; }", '[Symbol.for("nodejs.util.inspect.custom")]: 7'].map((member) => ({
+    name: `a hook-free cycle containing ${member} stays trace-only`,
+    source: `
+let hits = 0;
+const obj = { n: 1, ${member} };
+obj.self = obj;
+console.log({ nested: [obj] });
+const seen = hits + obj.n;
+console.log(seen);
+`,
+    expect: ["pure", "pure", "writes obj", "world writes -", "pure", "world writes -"],
+    reorders: [{ order: [0, 1, 2, 4, 3, 5], behavior: "same", accepted: true }],
+  })),
   c(
     "a method builds its result through a species constructor that the program assigned",
     `

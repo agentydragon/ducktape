@@ -168,7 +168,7 @@ export function generateCases(seed) {
     program(
       `Node inspection of ${shape}`,
       "inspect",
-      "intrinsic summaries",
+      undefined,
       [
         meter,
         `const hooked = { [Symbol.for("nodejs.util.inspect.custom")]() { meter.n += ${score()}; return "hook"; } };`,

@@ -47,9 +47,8 @@ Positions in a summary: `0` is the receiver (`this`), `i + 1` is argument `i`.
 
 A standard function may also run the program's code through a protocol: it calls a callback (`calls`), iterates its
 argument (`iterates`), reads the properties of an argument, so that a getter runs (`readsContents`, `copiesRest`), or calls a
-method by name (`callsMethods`: `test` calls `exec`, `replace` calls the `Symbol.replace` of its pattern). A row says
-which, and nothing else runs. A protocol the row does not list is a limit of the rules:
-`effects/debug/general_known_gaps` has a program for each one known.
+method by name (`callsMethods`: `test` calls `exec`, `replace` calls the `Symbol.replace` of its pattern).
+Node's console may also inspect nested values (`inspectsArgs`). A protocol the row omits is a limit of the rules.
 
 Not listed means a world call. A row is added when a real bundle needs it, with the reason it is safe.
 -/
@@ -130,8 +129,10 @@ structure Summary where
   /-- positions whose contents it converts to strings (`join`) -/
   convertsContents : List Nat := []
   /-- the call reads or changes the environment (the console, the clock, a listener table): an effect that orders it
-      against the other such effects. It does not run code of the program, and touches no object but the ones below. -/
+      against the other such effects. Any callback or mutation needs a separate summary field. -/
   world : Bool := false
+  /-- Formatting can invoke Node's custom inspection protocol on any argument. -/
+  inspectsArgs : Bool := false
   /-- May update the realm's legacy match state if a built-in match succeeds.
       See legacyMatchAccess in Effects; this does not replace callback handling. -/
   matchAttempt : Bool := false
@@ -156,6 +157,10 @@ structure Summary where
       the positions `as`, as the standard function does through its protocol (`RegExp.prototype.test` calls `exec`) -/
   callsMethods : List (Nat × String × List Nat) := []
   deriving Inhabited
+
+/-- Browser consoles need not invoke Node's symbol. The shared rows must also cover
+[Node formatting](https://nodejs.org/api/console.html#consolelogdata-args). -/
+def consoleFormat : Summary := { world := true, inspectsArgs := true }
 
 open Ret in
 /-- Rows by path. `X.prototype.m` is a method of every `X` instance; `prim.m` a method of a string, number, boolean,
@@ -294,12 +299,11 @@ def table : Std.HashMap String Summary :=
       ("Promise", { ret := inst "Promise.prototype", callsWithWorld := [1] }),
       ("Promise.resolve", { ret := inst "Promise.prototype", world := true, retains := [1] }),
       ("Promise.reject", { ret := inst "Promise.prototype" }),
-      -- the environment of a browser or of Node: effects on the world, no code of the program runs
-      ("env:console.log", { world := true }), ("env:console.warn", { world := true }),
-      ("env:console.error", { world := true }), ("env:console.info", { world := true }),
-      ("env:console.debug", { world := true }), ("env:console.trace", { world := true }),
-      ("env:console.group", { world := true }), ("env:console.groupEnd", { world := true }),
-      ("env:console.table", { world := true }), ("env:console.time", { world := true }),
+      ("env:console.log", consoleFormat), ("env:console.warn", consoleFormat),
+      ("env:console.error", consoleFormat), ("env:console.info", consoleFormat),
+      ("env:console.debug", consoleFormat), ("env:console.trace", consoleFormat),
+      ("env:console.group", consoleFormat), ("env:console.groupEnd", { world := true }),
+      ("env:console.table", consoleFormat), ("env:console.time", { world := true }),
       ("env:console.timeEnd", { world := true }),
       ("env:window.addEventListener", { world := true, retains := [2] }),
       ("env:window.removeEventListener", { world := true }),

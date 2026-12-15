@@ -1,6 +1,7 @@
 module
 
 public import Effects.Domain
+public import Effects.Inspection
 public import Intrinsics
 public import EsmSplit.Lower
 public import Std.Data.HashMap
@@ -890,6 +891,9 @@ def isStandardMember (k : String) : Bool :=
   k == "length" || k == "size" ||
     ["Array", "Map", "Set", "Object"].any fun p => members.contains (p ++ ".prototype." ++ k)
 
+def hookFns (f : AV) : M AV := do
+  return f.filter (hookCandidate (← get).objs)
+
 mutual
 /-- Call functions that the language runs without a call expression (a getter, a setter, a conversion hook, a method a
 standard function calls through its protocol) on the object `recv`. A standard function used as one can reach itself
@@ -912,17 +916,8 @@ partial def callHooks (recv : AV) (fns : AV) (args : List AV) (fr : Fr) (site : 
 /-- Run the candidate accessors with the original receiver as `this` and the value as the setter's argument. The
 receiver can differ from the object where the accessor was found. -/
 partial def runAccessors (recv : AV) (fns : AV) (args : List AV) (tag : String) : M AV := do
-  let mut programs : AV := #[]
-  let mut unknown := false
-  for d in fns do
-    if d == 1 then
-      unknown := true
-    else if d ≥ 2 then
-      match (← getObj (d - 1)).kind with
-      | .func .. | .klass .. | .bound .. | .builtin _ =>
-        programs := programs.join (AV.ofObj (d - 1))
-      | _ =>
-        pure ()
+  let programs := (← hookFns fns).filter (· != 1)
+  let unknown := fns.contains 1
   if unknown then
     escapeAV fns
     escapeAV recv
@@ -1601,6 +1596,10 @@ partial def applySummary (s : Summary) (thisV : AV) (args : List AV) (fr : Fr) (
     modify fun st => { st with reads := st.reads.insert matchAttempt }
   if s.world then
     setTrace ("call of " ++ (← get).callLabel)
+  if s.inspectsArgs && Inspection.mayRun (← get).objs args (← get).fuel then
+    -- A hook can mutate its receiver or a captured binding, return another object to
+    -- inspect, or throw. Escape the arguments but keep the console's primitive result.
+    let _ ← worldCall args
   for p in s.convertsContents do
     convert [← contentsOf (pos p)] fr (mixHash site (UInt64.ofNat p))
   for p in s.iterates do
@@ -1848,21 +1847,6 @@ partial def convert (vs : List AV) (fr : Fr) (site : UInt64) : M Unit := do
       if p == 1 || (p ≥ 2 && (← chainHasHook (p - 1) (o :: seen))) then
         return true
     return false
-/-- The candidates for a hook: the functions of the program and the standard ones (a standard function used as a hook
-does what its row says: `valueOf: Array.prototype.shift` changes its receiver), and a value the world made, which may
-be a function of the program that came back. -/
-partial def hookFns (f : AV) : M AV := do
-  let mut r : AV := #[]
-  for d in f do
-    if d == 1 then
-      r := r.join AV.top
-    else if d ≥ 2 then
-      match (← getObj (d - 1)).kind with
-      | .func .. | .klass .. | .bound .. | .builtin _ =>
-        r := r.join (AV.ofObj (d - 1))
-      | _ =>
-        pure ()
-  return r
 /-- A standard function calls a method of an object through its protocol (`test` calls `exec`, `replace` calls the
 `Symbol.replace` of its pattern): the functions the program defined under that name are called with `args`. -/
 partial def runProtocol (target : AV) (name : String) (args : List AV) (fr : Fr) (site : UInt64) :
