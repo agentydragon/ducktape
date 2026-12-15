@@ -80,6 +80,7 @@ func (a *commands) createEnvironmentCommand() *cobra.Command {
 		return err
 	})}
 	cmd.Flags().StringVar(&r.Template, "template", "", "runtime template")
+	cmd.Flags().StringVar(&r.Bootstrap, "bootstrap", "", "bootstrap script; reuse the exact original script with a retained harness store")
 	cmd.Flags().StringVar(&r.ActingIdentityUid, "identity-uid", "", "exact acting Identity UID")
 	cmd.Flags().StringVar(&r.HarnessStoreUid, "harness-store-uid", "", "attach an independent HarnessStore")
 	cmd.Flags().StringVar(&r.WorkspaceVolumeUid, "workspace-volume-uid", "", "attach an independent Workspace")

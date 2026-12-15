@@ -99,6 +99,9 @@ The CLI uses `agentplane environments volumes list` (continue with `--after`),
 Use an authorized manager SVID as described by `agentplane environments --help`.
 Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
 `agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
+When reusing a harness store with a recorded bootstrap, pass the original
+script byte for byte with `--bootstrap` or in the App. The runtime remembers
+the completed script and rejects a different one before startup.
 
 Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
 and positive capacity in bytes. For example, a workspace can request HDD storage
