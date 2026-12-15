@@ -238,6 +238,14 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}
 	valid := commands[0].command
 	changed := sandbox
+	changed.PlacementGeneration++
+	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("obsolete generation delivery = %v", err)
+	}
+	if err := router.CreateSession(ctx, changed, "test-session", spec, nil, execution); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("obsolete generation creation = %v", err)
+	}
+	changed = sandbox
 	changed.UID = "test-replacement"
 	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("replacement Sandbox = %v", err)

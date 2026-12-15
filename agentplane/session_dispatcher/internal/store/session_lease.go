@@ -40,7 +40,11 @@ func (s *Store) AcquireSessionLease(ctx context.Context, sessionID string) (*Ses
 		if err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, "SELECT generation FROM session_placement WHERE session_id=$1 FOR SHARE", sessionID).Scan(&generation)
+		err = tx.QueryRowContext(ctx, "SELECT generation FROM session_placement WHERE session_id=$1 FOR SHARE", sessionID).Scan(&generation)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err
