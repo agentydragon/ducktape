@@ -4139,6 +4139,50 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_host_exchange",
+    testonly = True,
+    srcs = ["Operations/HostExchange.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_interaction_laws",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_private_call",
+        "//devinfra/js/debundle/lean:corejs_visible_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "host_exchange_axioms_test",
+    modules = ["Operations.HostExchange"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.equivalent",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.exported",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.frame",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.matched",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.realize",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.returns",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.stranded",
+        "EsmSplit.Approaches.Operations.HostExchange.Installed.equivalent",
+        "EsmSplit.Approaches.Operations.HostExchange.hit",
+        "EsmSplit.Approaches.Operations.HostExchange.literal",
+    ],
+    deps = [":operations_host_exchange"],
+)
+
+executable_test(
+    name = "host_exchange_test",
+    src = "Operations/HostExchangeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_host_exchange",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_protocol_branching",
     testonly = True,
     srcs = ["Operations/ProtocolBranching.lean"],
