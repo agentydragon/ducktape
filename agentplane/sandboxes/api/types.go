@@ -12,6 +12,8 @@ type SandboxSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
+	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
+	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
 	// Template is the display name and watch key of the template chosen at create.
 	Template string `json:"template"`
 	// TemplateUID is the canonical reference. The record store keeps it in a UUID column.

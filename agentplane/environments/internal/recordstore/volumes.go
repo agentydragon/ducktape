@@ -211,6 +211,7 @@ func attachVolumes(ctx context.Context, tx *sql.Tx, sb *sandboxapi.Sandbox, defa
 			return err
 		}
 	}
+	sb.Spec.ScopeRuntimeState = sb.Spec.HarnessStoreUID != ""
 	sb.Status.Volumes = bindings
 	object, err := record(sb)
 	if err != nil {

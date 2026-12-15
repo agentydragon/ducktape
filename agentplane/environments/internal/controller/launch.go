@@ -34,8 +34,9 @@ func LaunchConfigMapName(sandbox string) string { return sandbox + "-launch" }
 // launch gives the Environment Runtime its Sandbox identity, the destination its Sessions give the
 // agent, and the bootstrap to run once before its first Session.
 type launch struct {
-	Sandbox   launchSandbox `json:"sandbox"`
-	Bootstrap string        `json:"bootstrap,omitempty"`
+	Sandbox           launchSandbox `json:"sandbox"`
+	ScopeRuntimeState bool          `json:"scopeRuntimeState,omitempty"`
+	Bootstrap         string        `json:"bootstrap,omitempty"`
 }
 
 type launchSandbox struct {
@@ -48,8 +49,9 @@ type launchSandbox struct {
 // Pod is never stopped for it. A changed bootstrap reaches the Sandbox's next incarnation only.
 func (r *Reconciler) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
 	content, err := json.Marshal(launch{
-		Sandbox:   launchSandbox{Namespace: sandbox.Namespace, Name: sandbox.Name, UID: string(sandbox.UID)},
-		Bootstrap: sandbox.Spec.Bootstrap,
+		Sandbox:           launchSandbox{Namespace: sandbox.Namespace, Name: sandbox.Name, UID: string(sandbox.UID)},
+		ScopeRuntimeState: sandbox.Spec.ScopeRuntimeState,
+		Bootstrap:         sandbox.Spec.Bootstrap,
 	})
 	if err != nil {
 		return nil, err

@@ -528,7 +528,6 @@ function Storage({
         />
         <Select
           label="Harness store"
-          description={store ? "Reuse the original bootstrap script. A different script blocks startup." : undefined}
           searchable
           clearable
           placeholder="Template default"

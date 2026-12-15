@@ -92,7 +92,7 @@ func TestAdoptStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.Get(ctx, client.ObjectKeyFromObject(sb))
-	if err != nil || got.Spec.HarnessStoreUID != plan.Slots[0].Volume.UID.String() || got.Spec.WorkspaceVolumeUID != plan.Slots[1].Volume.UID.String() {
+	if err != nil || got.Spec.ScopeRuntimeState || got.Spec.HarnessStoreUID != plan.Slots[0].Volume.UID.String() || got.Spec.WorkspaceVolumeUID != plan.Slots[1].Volume.UID.String() {
 		t.Fatalf("references: %v %v", got, err)
 	}
 	for _, slot := range plan.Slots {

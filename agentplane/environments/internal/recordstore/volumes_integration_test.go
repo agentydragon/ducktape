@@ -101,6 +101,9 @@ func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
 	if err := s.Create(ctx, box); err != nil {
 		t.Fatal(err)
 	}
+	if !get(t, s, box).Spec.ScopeRuntimeState {
+		t.Fatal("new attachment would reload the prior Environment's runtime records")
+	}
 	if got := get(t, s, box).Status.Volumes.State; got.Name != pin.Name || got.UID != pin.UID {
 		t.Fatal(got)
 	}

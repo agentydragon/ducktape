@@ -623,8 +623,8 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
 
         first_uid = ""
         for suffix in ("original", "replacement"):
-            # The harness store pins the bootstrap script. Only the first session writes data.
-            bootstrap = "true\n"
+            # Distinct bootstrap scripts exercise per-Environment selection on the same store.
+            bootstrap = f"echo {suffix}\n"
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=f"{name}-{suffix}",

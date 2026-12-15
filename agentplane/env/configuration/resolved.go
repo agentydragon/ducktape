@@ -26,6 +26,7 @@ type SandboxIdentity struct {
 }
 
 type SandboxLaunch struct {
+	ScopeRuntimeState    bool            `json:"scopeRuntimeState,omitempty"`
 	Sandbox              SandboxIdentity `json:"sandbox"`
 	Bootstrap            *string         `json:"bootstrap"`
 	PlatformInstructions string          `json:"-"`
