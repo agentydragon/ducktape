@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from agentplane.llm_ingress.models import ModelConfig
+from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
 from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
     ANTIGRAVITY_GEMINI_38_FLASH_HIGH,
@@ -10,6 +11,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
+    BASALT_QWEN4,
     GPT6_RESPONSES_ROUTES,
     OPENAI_API_ROUTES,
     QWEN4_35B_A3B,
@@ -54,28 +56,34 @@ def chat_completions_id(route: Route, responses_routes: tuple[Route, ...]) -> st
 
 
 TABBY_FLASH_NEXT_CHAT_ROUTES = (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
-QWEN4_CHAT_ROUTES = (QWEN4_35B_A3B,)
+# These routes share the 1M Qwen Chat Completions policy. Only the selected backend's route is
+# exposed for Wyrm2.
+QWEN4_CHAT_ROUTES = (QWEN4_35B_A3B, BASALT_QWEN4)
 
 
-STAGING_APP_MODELS = HarnessRoutes(
-    central_sampler_chat=(*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES),
-    claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
-    codex=(
-        *GPT6_RESPONSES_ROUTES,
-        *OPENAI_API_ROUTES,
-        *_AGENTPLANE_ANTIGRAVITY_ROUTES,
-        TABBYAPI_QWEN_STOCK,
-        TABBYAPI_QWEN_318,
-        TABBYAPI_QWEN_ABLITERATED,
-    ),
-    central_sampler=(
-        *GPT6_RESPONSES_ROUTES,
-        *OPENAI_API_ROUTES,
-        *_AGENTPLANE_ANTIGRAVITY_ROUTES,
-        TABBYAPI_QWEN_STOCK,
-        *ANTHROPIC_API_ROUTES,
-    ),
-)
+def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
+    """Select routes for the configured Wyrm2 backend without exposing its retired peer."""
+    common_routes = (*GPT6_RESPONSES_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
+    if backend is Backend.BASALT:
+        return HarnessRoutes(
+            central_sampler_chat=(BASALT_QWEN4,),
+            claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
+            codex=common_routes,
+            central_sampler=(*common_routes, *ANTHROPIC_API_ROUTES),
+        )
+    if backend is Backend.TABBYAPI:
+        return HarnessRoutes(
+            central_sampler_chat=(*TABBY_FLASH_NEXT_CHAT_ROUTES, QWEN4_35B_A3B),
+            claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
+            codex=(*common_routes, *TABBY_FLASH_NEXT_CHAT_ROUTES),
+            central_sampler=(*common_routes, TABBYAPI_QWEN_STOCK, *ANTHROPIC_API_ROUTES),
+        )
+    raise ValueError(f"Unsupported Wyrm2 backend: {backend}")
+
+
+STAGING_APP_MODELS = staging_app_models_for_backend(WYRM2_BACKEND)
+HAKU_MODEL_ROUTE = BASALT_QWEN4 if WYRM2_BACKEND is Backend.BASALT else TABBYAPI_QWEN_STOCK
+HAKU_REASONING_EFFORT = "high" if WYRM2_BACKEND is Backend.BASALT else "medium"
 
 # Client context budgets, not inferred from Ollama num_ctx or provider limits. The ingress serves
 # Claude's as `ModelConfig`; `codex_models.py` turns Codex's into catalog entries.

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from model_catalog.catalog import (
     ANTHROPIC_SUBSCRIPTION_ROUTES,
     ANTIGRAVITY_ROUTES,
+    BASALT_QWEN4,
     CHATGPT_MESSAGES_ROUTES,
     GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
@@ -85,6 +86,7 @@ KEY_MODEL_LANES = {
         allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
     ),
     "tabbyapi_qwen4_client_models": ModelLaneRoutes(allowed=(QWEN4_35B_A3B,)),
+    "basalt_qwen4_client_models": ModelLaneRoutes(allowed=(BASALT_QWEN4,)),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
 
@@ -97,4 +99,5 @@ AGENTPLANE_STAGING_MODEL_LANES = (
     "ollama_chat_client_models",
     "tabbyapi_chat_client_models",
     "tabbyapi_qwen4_client_models",
+    "basalt_qwen4_client_models",
 )

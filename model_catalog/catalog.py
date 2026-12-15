@@ -56,6 +56,7 @@ class Provider(StrEnum):
     ANTHROPIC_API = "anthropic-api"
     ANTHROPIC_MAX20 = "anthropic-max20"
     ANTIGRAVITY = "antigravity"
+    BASALT = "basalt"
     TANA = "tana"
     GOOGLE = "google"
     MISTRAL = "mistral"
@@ -542,6 +543,7 @@ def _ollama_routes(variant: ollama.ChatVariant, *, openai_reasoning_efforts: tup
 _QWEN_EFFORTS = ("low", "medium", "high")
 
 TABBYAPI_CHAT = Upstream(Provider.TABBYAPI, "openai", "chat", supports_function_calling=True)
+BASALT_CHAT = Upstream(Provider.BASALT, "openai", "chat", supports_function_calling=True)
 TABBYAPI_QWEN_STOCK = Route(
     Model("qwen3.8-flash-next-exl3-256k", display_name="Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)", reasoning=True),
     TABBYAPI_CHAT,
@@ -581,6 +583,21 @@ QWEN4_35B_A3B = Route(
     TABBYAPI_CHAT,
     upstream_model="qwen4-exl3-513",
     reasoning_efforts=("low", "high", "xhigh"),
+    default_reasoning_effort="high",
+    publish_limits=True,
+    timeout=900,
+    stream_timeout=900,
+)
+BASALT_QWEN4 = Route(
+    Model(
+        "qwen4-35b-a3b-nvfp4-1m",
+        display_name="Qwen4 35B-A3B NVFP4 (1M)",
+        limits=TokenLimits(max_input_tokens=QWEN4_INPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS),
+        reasoning=True,
+    ),
+    BASALT_CHAT,
+    upstream_model="qwen4-35b-a3b-nvfp4-1m",
+    reasoning_efforts=("high",),
     default_reasoning_effort="high",
     publish_limits=True,
     timeout=900,
@@ -840,6 +857,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     QWEN4_35B_A3B,
+    BASALT_QWEN4,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,

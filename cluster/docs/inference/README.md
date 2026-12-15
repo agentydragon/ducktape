@@ -64,7 +64,12 @@ one deployment go here; reusable service scripts live with the workload
 
 ## Current state
 
-One TabbyAPI server shares both RTX 5090s on `wyrm2` across four EXL3
+The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
+Basalt serves Qwen4-35B-A3B NVFP4 on one 5090 with 1,048,576 tokens including
+generation. The [engine comparison](runs/2026-12-15_qwen4_engines/README.md)
+covers throughput, tool calls and the QEngine streaming issue.
+
+When selected, TabbyAPI shares both RTX 5090s on `wyrm2` across four EXL3
 checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock
 2.68 bpw, 3.18 bpw and abliterated 2.50 bpw. Qwen4-35B-A3B 5.13 bpw
 uses 1,048,576 tokens including generation. The server loads one
@@ -117,6 +122,6 @@ agent results; E1–E5 are completed historical baselines. Record runs per
 
 ## See also
 
-- <../../cdk8s/ollama/> — TabbyAPI deployment and retained Ollama configuration
+- <../../cdk8s/ollama/> — Basalt and TabbyAPI switch and retained Ollama configuration
 - <../../../x/local_llm/> — wyrm2 host scripts (vLLM/Ollama/comfyui)
 - <../gpu.md> — GPU/CDI runtime stack on wyrm2

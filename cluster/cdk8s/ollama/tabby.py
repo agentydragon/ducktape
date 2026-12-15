@@ -11,15 +11,15 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 )
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import cilium, namespaces
+from cluster.cdk8s import namespaces
 from cluster.cdk8s.container_resources import quantities
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
-from cluster.cdk8s.monitoring import alloy_endpoints
-from cluster.cdk8s.ollama.tabby_endpoint import MODEL_NAME, NAME, NAMESPACE, PORT, SWITCHING_SERVICE
+from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.ollama import gpu
+from cluster.cdk8s.ollama.backend import NAMESPACE
+from cluster.cdk8s.ollama.tabby_endpoint import MODEL_NAME, NAME, PORT, SWITCHING_SERVICE
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from model_catalog.catalog import TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED
 
-_NODE = "wyrm2"
 _SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
 # CUDA 12 image for 9c60108, the fork's upstream parent. Includes ExLlamaV3 1.7.4.
 _CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3"
@@ -34,7 +34,6 @@ _REVISION_318 = "2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c"
 _QWEN4 = "qwen4-exl3-513"
 _QWEN4_REVISION = "34fe0e015c89c25f80704ef724f48934e90dca70"
 STAGING_NAMESPACE = "tabbyapi-checkpoints"
-_MODELS_ROOT = "/games/llm-models"
 _FLASH_NEXT = (
     ("weights", MODEL_NAME, "tabbyapi-flash-next", "100Gi"),
     ("weights-318", _MODEL_318, "tabbyapi-flash-next-318", "100Gi"),
@@ -43,7 +42,6 @@ _FLASH_NEXT = (
 _CHECKPOINTS = (*_FLASH_NEXT, ("weights-qwen4", _QWEN4, "tabbyapi-qwen4-513", "43Gi"))
 _PREFIX_CACHE = "tabbyapi-prefix-cache"
 _PREFIX_CACHE_PATH = "/prefix-cache"
-_HOSTNAME_LABEL = "kubernetes.io/hostname"
 _SWITCHING_LABEL = {"ducktape.org/tabbyapi-model-switching": "true"}
 _PODS = Pods.for_app(namespace=NAMESPACE, name=NAME)
 SERVICE = ServiceRef(name=NAME, port=Port(name="http", number=PORT), pods=_PODS)
@@ -51,51 +49,11 @@ MODELS_PATH = "/v1/models"
 _SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
 
 
-def _local_claim(scope: Construct, path: str, claim: str, capacity: str, namespace: str = NAMESPACE) -> None:
-    size = k8s.Quantity.from_string(capacity)
-    volume = f"{_NODE}-{claim}"
-    k8s.KubePersistentVolume(
-        scope,
-        f"{claim}-pv",
-        metadata=k8s.ObjectMeta(name=volume),
-        spec=k8s.PersistentVolumeSpec(
-            access_modes=["ReadWriteOnce"],
-            capacity={"storage": size},
-            claim_ref=k8s.ObjectReference(name=claim, namespace=namespace),
-            local=k8s.LocalVolumeSource(path=path),
-            node_affinity=k8s.VolumeNodeAffinity(
-                required=k8s.NodeSelector(
-                    node_selector_terms=[
-                        k8s.NodeSelectorTerm(
-                            match_expressions=[
-                                k8s.NodeSelectorRequirement(key=_HOSTNAME_LABEL, operator="In", values=[_NODE])
-                            ]
-                        )
-                    ]
-                )
-            ),
-            persistent_volume_reclaim_policy="Retain",
-            storage_class_name="",
-        ),
-    )
-    k8s.KubePersistentVolumeClaim(
-        scope,
-        f"{claim}-pvc",
-        metadata=k8s.ObjectMeta(name=claim, namespace=namespace),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name="",
-            volume_name=volume,
-            resources=k8s.VolumeResourceRequirements(requests={"storage": size}),
-        ),
-    )
-
-
 def checkpoint_chart(app: App) -> Chart:
     chart = Chart(app, STAGING_NAMESPACE, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=STAGING_NAMESPACE, vpa=namespaces.Vpa.DISABLED)
     claim = "checkpoint-staging"
-    _local_claim(chart, _MODELS_ROOT, claim, "100Gi", STAGING_NAMESPACE)
+    gpu.local_claim(chart, gpu.MODELS_ROOT, claim, "100Gi", STAGING_NAMESPACE)
     _stage(
         chart,
         claim,
@@ -138,7 +96,7 @@ def _stage(chart: Chart, claim: str, *, name: str, model: str, repo: str, revisi
                 spec=k8s.PodSpec(
                     restart_policy="OnFailure",
                     automount_service_account_token=False,
-                    node_selector={_HOSTNAME_LABEL: _NODE},
+                    node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     containers=[
                         k8s.Container(
@@ -175,14 +133,14 @@ def _stage(chart: Chart, claim: str, *, name: str, model: str, repo: str, revisi
     )
 
 
-def _deploy(scope: Construct, config: ConfigMap) -> None:
+def _deploy(scope: Construct, config: ConfigMap, *, enabled: bool) -> None:
     models = k8s.HttpGetAction(path=MODELS_PATH, port=k8s.IntOrString.from_string(SERVICE.port.name))
     k8s.KubeDeployment(
         scope,
         "tabbyapi-deployment",
         metadata=k8s.ObjectMeta(name=NAME, namespace=NAMESPACE, labels=_PODS.selector),
         spec=k8s.DeploymentSpec(
-            replicas=1,
+            replicas=int(enabled),
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=_PODS.selector),
             template=k8s.PodTemplateSpec(
@@ -191,7 +149,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                     automount_service_account_token=False,
                     image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
                     runtime_class_name="nvidia",
-                    node_selector={_HOSTNAME_LABEL: _NODE},
+                    node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     init_containers=[
                         k8s.Container(
@@ -280,8 +238,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
     )
 
 
-def add_tabbyapi(scope: Construct) -> None:
-    forgejo_images_creds_external_secret(scope, "forgejo-images-creds", namespace=NAMESPACE)
+def add_tabbyapi(scope: Construct, *, enabled: bool) -> None:
     sources = Runfiles.CreateOrRaise().root() / _SOURCE_DIR
     config = ConfigMap(
         scope,
@@ -293,10 +250,10 @@ def add_tabbyapi(scope: Construct) -> None:
         },
     )
     for _, name, claim, capacity in _CHECKPOINTS:
-        root = f"{_MODELS_ROOT}/{STAGING_NAMESPACE}" if name in {_MODEL_318, _QWEN4} else _MODELS_ROOT
-        _local_claim(scope, f"{root}/{name}", claim, capacity)
-    _local_claim(scope, "/games/tabbyapi-prefix-cache", _PREFIX_CACHE, "16Gi")
-    _deploy(scope, config)
+        root = f"{gpu.MODELS_ROOT}/{STAGING_NAMESPACE}" if name in {_MODEL_318, _QWEN4} else gpu.MODELS_ROOT
+        gpu.local_claim(scope, f"{root}/{name}", claim, capacity)
+    gpu.local_claim(scope, "/games/tabbyapi-prefix-cache", _PREFIX_CACHE, "16Gi")
+    _deploy(scope, config, enabled=enabled)
     PodMonitor(
         scope,
         "tabbyapi-monitor",
@@ -320,31 +277,4 @@ def add_tabbyapi(scope: Construct) -> None:
         metadata=k8s.ObjectMeta(name=SWITCHING_SERVICE, namespace=NAMESPACE, labels=_PODS.selector),
         spec=k8s.ServiceSpec(selector={**_PODS.selector, **_SWITCHING_LABEL}, ports=[SERVICE.k8s_service_port()]),
     )
-    # LiteLLM authenticates clients; Gatus probes health and Alloy scrapes metrics.
-    k8s.KubeNetworkPolicy(
-        scope,
-        "tabbyapi-ingress",
-        metadata=k8s.ObjectMeta(name=f"{NAME}-ingress", namespace=NAMESPACE),
-        spec=k8s.NetworkPolicySpec(
-            pod_selector=k8s.LabelSelector(match_labels=_PODS.selector),
-            policy_types=["Ingress"],
-            ingress=[
-                k8s.NetworkPolicyIngressRule(
-                    from_=[
-                        k8s.NetworkPolicyPeer(
-                            namespace_selector=k8s.LabelSelector(
-                                match_labels={"kubernetes.io/metadata.name": peer.namespace}
-                            ),
-                            pod_selector=k8s.LabelSelector(match_labels=peer.selector),
-                        )
-                        for peer in (
-                            Pods.for_app(namespace="litellm", name="litellm"),
-                            cilium.PROBER,
-                            alloy_endpoints.NODE,
-                        )
-                    ],
-                    ports=[k8s.NetworkPolicyPort(port=k8s.IntOrString.from_number(SERVICE.pod_port), protocol="TCP")],
-                )
-            ],
-        ),
-    )
+    gpu.ingress(scope, SERVICE)

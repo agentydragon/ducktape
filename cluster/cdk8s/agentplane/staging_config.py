@@ -46,8 +46,9 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     PLAID_POSTGRES_READ_POLICY,
     POSTSCANMAIL_READ_POLICY,
 )
+from cluster.cdk8s.agentplane.model_selections import HAKU_MODEL_ROUTE, HAKU_REASONING_EFFORT
 from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DATASOURCE_UID
-from model_catalog.catalog import GPT6_LUNA_RESPONSES, TABBYAPI_QWEN_STOCK
+from model_catalog.catalog import GPT6_LUNA_RESPONSES
 from util.urls import HttpEndpointUrl
 
 _THREAD_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
@@ -144,18 +145,17 @@ def config(
     # haku-gitlab, haku-mailbox; finance-agent:
     # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
-    # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
-    # configured for the runner; the OpenAI-compatible wire carries reasoning effort.
-    # Agentplane offers Qwen through the central sampler with standard Responses and JSON exec.
+    # Haku follows the selected Wyrm2 backend. TabbyAPI retains its stock EXL3 route and
+    # Basalt uses Qwen4 NVFP4 through central Chat Completions.
     # TODO(#9121): consider switching Haku back to a Claude default after validating the
     # Antigravity routes and their quotas in Agentplane. Existing Haku Threads retain
     # their existing harness; this preset affects new sessions only.
     cfg.thread_presets[_THREAD_PRESET_HAKU_CODEX] = ThreadPreset(
         title="Haku",
         harness=Harness.CENTRAL_SAMPLER,
-        model=TABBYAPI_QWEN_STOCK.id,
+        model=HAKU_MODEL_ROUTE.id,
         cwd="/state/workspaces/{session_id}/haku-state",
-        reasoning_effort="medium",
+        reasoning_effort=HAKU_REASONING_EFFORT,
         # Keep Haku's identity and run-procedure pointer aligned with its other runtimes.
         # Add the hosted Thread's repository layout and durability rule.
         instructions=(

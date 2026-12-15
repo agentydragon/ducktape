@@ -1,7 +1,8 @@
 """Identity of the cluster's TabbyAPI service and loaded checkpoint."""
 
+from cluster.cdk8s.ollama.backend import NAMESPACE
+
 NAME = "tabbyapi"
-NAMESPACE = "ollama"
 PORT = 5000
 MODEL_NAME = "qwen38-exl3-268"
 SWITCHING_SERVICE = "tabbyapi-model-switching"

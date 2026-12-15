@@ -861,7 +861,7 @@ def environment() -> Environment:
                     api="chat_completions",
                     exec_encoding="json",
                     reasoning_efforts={"", *route.reasoning_efforts},
-                    auto_compact_tokens=QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024,
+                    auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
                     chat_compaction=ChatCompactionConfig(
                         max_tokens=8_192,
                         keep_recent_tokens=16_000,
@@ -902,10 +902,16 @@ def environment() -> Environment:
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
                 "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
                 # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
-                "tabby-qwen3.8-flash-next": [
-                    chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-                    for route in TABBY_FLASH_NEXT_CHAT_ROUTES
-                ],
+                **(
+                    {
+                        "tabby-qwen3.8-flash-next": [
+                            chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+                            for route in TABBY_FLASH_NEXT_CHAT_ROUTES
+                        ]
+                    }
+                    if any(route in STAGING_APP_MODELS.central_sampler_chat for route in TABBY_FLASH_NEXT_CHAT_ROUTES)
+                    else {}
+                ),
             },
             connections={
                 "llm-ingress": ConnectionConfig(

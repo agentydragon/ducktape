@@ -3,10 +3,12 @@
 from dataclasses import dataclass
 
 from cluster.cdk8s.ollama import tabby_endpoint
+from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from model_catalog.catalog import (
     ANTHROPIC_API,
     ANTHROPIC_SUBSCRIPTION,
     ANTIGRAVITY_MESSAGES,
+    BASALT_CHAT,
     CHATGPT_MESSAGES,
     CHATGPT_RESPONSES,
     GOOGLE_EMBED,
@@ -56,6 +58,7 @@ UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
         api_base="https://app.tana.inc/functions", api_key="os.environ/TANA_FIREBASE_REFRESH_TOKEN"
     ),
     TABBYAPI_CHAT: UpstreamBinding(api_base=tabby_endpoint.SWITCHING_API_BASE, api_key="tabbyapi"),
+    BASALT_CHAT: UpstreamBinding(api_base=BASALT_API_BASE, api_key="basalt"),
     OLLAMA_NATIVE: UpstreamBinding(api_base=_OLLAMA_BASE, api_key=None),
     OLLAMA_OPENAI: UpstreamBinding(api_base=f"{_OLLAMA_BASE}/v1", api_key="ollama"),
     RUGGED_LOCAL_OPENAI: UpstreamBinding(

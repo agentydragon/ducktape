@@ -202,9 +202,9 @@ data:
         conditions:
           - "[STATUS] == 200"
           - "[BODY].flows[0].type == m.login.sso"
-      - name: TabbyAPI
+      - name: Basalt
         group: ai
-        url: http://tabbyapi.ollama.svc.cluster.local:5000/v1/models
+        url: http://basalt.ollama.svc.cluster.local:8080/v1/models
         interval: 60s
         conditions:
           - "[STATUS] == 200"

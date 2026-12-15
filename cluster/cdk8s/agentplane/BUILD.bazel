@@ -445,6 +445,7 @@ py_test(
         ":codex_models",
         "//:conftest",
         "//cluster/cdk8s/agentplane:model_selections",
+        "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
@@ -817,6 +818,7 @@ py_library(
         ":egress_staging_credentials",
         ":gaffer_archive",
         ":kubernetes_account_ref",
+        ":model_selections",
         "//agentplane/app:action_federation_settings",
         "//agentplane/app:presets",
         "//agentplane/app:sandbox_models",
@@ -1248,6 +1250,7 @@ py_test(
         ":workload_tls",
         "//agentplane/env/runtime:harness",
         "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/testing:manifests",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
@@ -1758,6 +1761,7 @@ py_library(
     ],
     deps = [
         "//agentplane/llm_ingress:models",
+        "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
     ],
 )
@@ -1771,7 +1775,9 @@ py_test(
         ":app_settings",
         ":model_selections",
         "//:conftest",
+        "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
