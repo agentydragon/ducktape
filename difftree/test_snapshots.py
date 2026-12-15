@@ -4,7 +4,7 @@ import pytest
 import pytest_bazel
 
 from difftree.config import DEFAULT_CONFIG, Column, RenderConfig, SortMode
-from difftree.conftest import make_diff_tree, render_to_string as render_renderable
+from difftree.conftest import make_diff_tree, render_to_string
 from difftree.parser import FileChange
 
 
@@ -24,12 +24,12 @@ def complex_changes() -> list[FileChange]:
     ]
 
 
-def render_to_string(
+def render_changes(
     changes: list[FileChange], sort_by: SortMode = SortMode.SIZE, config: RenderConfig | None = None
 ) -> str:
     """Helper to render tree to string."""
     diff_tree = make_diff_tree(changes, config=config, sort_by=sort_by)
-    result = render_renderable(diff_tree, width=120, legacy_windows=False, color_system="standard")
+    result = render_to_string(diff_tree, width=120)
 
     assert "…" not in result, "Output contains ellipsis character (…)"
     return result
@@ -49,7 +49,7 @@ def render_to_string(
 )
 def test_snapshot_config_variants(snapshot, complex_changes, test_id, sort_by, config):
     """Snapshot test for different configuration variants."""
-    output = render_to_string(complex_changes, sort_by=sort_by, config=config)
+    output = render_changes(complex_changes, sort_by=sort_by, config=config)
     assert output == snapshot(name=test_id)
 
 
@@ -99,7 +99,7 @@ def test_snapshot_config_variants(snapshot, complex_changes, test_id, sort_by, c
     ],
 )
 def test_snapshot_scenarios(snapshot, test_id, changes):
-    output = render_to_string(changes)
+    output = render_changes(changes)
     assert output == snapshot(name=test_id)
 
 
