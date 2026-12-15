@@ -578,18 +578,9 @@ func TestAbandonedWriteStdinIsARecoverableToolError(t *testing.T) {
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("executor disconnected")); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !blocked.Blocked {
-		t.Fatal("unconfirmed executor process did not block the session")
-	}
-	if err := store.Release(t.Context(), owner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "remote process outcome reviewed", ""); err != nil {
-		t.Fatal(err)
+	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	if err != nil || recovered.Blocked {
+		t.Fatalf("automatic recovery after executor disconnect: session=%+v err=%v", recovered, err)
 	}
 	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
