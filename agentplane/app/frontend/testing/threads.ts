@@ -132,6 +132,7 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
 ];
 
 for (const thread of THREADS_WITH_SANDBOXES) {
-  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.sandbox?.name);
-  if (sandbox?.target?.uid && thread.summary.sandbox) thread.summary.sandbox.uid = sandbox.target.uid;
+  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.environmentName);
+  if (sandbox?.target?.uid && thread.summary.environmentName !== undefined)
+    thread.summary.environmentUid = sandbox.target.uid;
 }

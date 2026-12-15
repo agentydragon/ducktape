@@ -297,7 +297,7 @@ async def dispatcher_central_setup_tool_and_retained_answer(
         host_status = await deployed.sampler_session_status(session_id)
         assert host_status.central_sampler_v1.setup == session_pb2.SETUP_STATE_SUCCEEDED
         summary = await wait_for_history_fold(deployed, session_id, terminal.cursor)
-        assert summary.sandbox.uid == deployed.sandbox_uid
+        assert summary.environment_uid == deployed.sandbox_uid
         assert summary.attached.session_id == session_id
         assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
         retained = await deployed.history.read_session_events(session_id, limit=1000)
@@ -483,7 +483,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         assert result["output"].splitlines() == ["before-resume", "after-resume"]
 
         summary = await wait_for_history_fold(deployed, session_id, terminal)
-        assert summary.sandbox.uid == deployed.sandbox_uid
+        assert summary.environment_uid == deployed.sandbox_uid
         retained = await deployed.history.read_session_events(session_id, limit=1000)
         (incarnation_change,) = [
             json.loads(boundary.payload)

@@ -517,7 +517,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
       signal
     ),
   ]);
-  if (!metadata || !summary || !summary.sandbox?.name) return null;
+  if (!metadata || !summary || !summary.environmentName) return null;
   validateThread(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
@@ -661,6 +661,15 @@ function validateSummary(summary: ThreadSummary): void {
     assertKnownEnum(attachment.historicalHarness, HarnessSchema, "historical Harness");
   }
   if (summary.lastTurnStatus !== undefined) assertKnownEnum(summary.lastTurnStatus, TurnStatusSchema, "TurnStatus");
+}
+
+/** The environment History recorded for a Thread, absent until History records its name. */
+export function summaryEnvironment(
+  summary: Pick<ThreadSummary, "environmentName" | "environmentUid">
+): { name: string; uid?: string } | undefined {
+  return summary.environmentName === undefined
+    ? undefined
+    : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
 export function sessionEnvironment(session: Session | undefined): ExactEnvironment | undefined {

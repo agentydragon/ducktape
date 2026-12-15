@@ -347,7 +347,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	store := storage.NewStore(db, storage.Options{})
 	// No live Policy identity exists for the retained name/UID.
 	identity := storage.Identity{Name: "retired", UID: uuid.NewString()}
-	executor := storage.Sandbox{Namespace: "test", Name: "executor", UID: uuid.NewString()}
+	executor := storage.Environment{Name: "executor", UID: uuid.NewString()}
 	seed := func(writer string) string {
 		t.Helper()
 		id := uuid.New()
@@ -363,7 +363,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	req := &session_ingresspb.GetHTTPBodyHandoffRequest{
 		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
 		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
-		Executor:          &identitypb.EnvironmentTarget{Namespace: executor.Namespace, Name: executor.Name, Uid: executor.UID},
+		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
 	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
 	binding := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) *session_ingresspb.SamplerJournalBinding {
@@ -392,7 +392,6 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		"Identity UID": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Uid = uuid.NewString() },
 		"Identity":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Name = "other" },
 		"executor":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Uid = uuid.NewString() },
-		"namespace":    func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Namespace = "other" },
 		"name":         func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Name = "other" },
 	} {
 		wrong := proto.CloneOf(req)

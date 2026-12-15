@@ -42,8 +42,8 @@ var (
 	ErrNotFound = errors.New("session history not found")
 	// ErrWriterMismatch means the Session is bound to another writer.
 	ErrWriterMismatch = errors.New("session is bound to another writer")
-	// ErrSandboxMismatch means the Session is pinned to another Sandbox incarnation.
-	ErrSandboxMismatch = errors.New("session is bound to another sandbox")
+	// ErrEnvironmentMismatch means the Session is pinned to another environment incarnation.
+	ErrEnvironmentMismatch = errors.New("session is bound to another environment")
 	// ErrExecutionIdentityMismatch means a Session's immutable execution Identity is absent or differs.
 	ErrExecutionIdentityMismatch = errors.New("session execution Identity does not match retained identity")
 	// ErrInvalidArgument means the request names a page the store cannot serve.
@@ -73,9 +73,9 @@ type Identity struct{ Name, UID string }
 
 func (i Identity) valid() bool { return i.Name != "" && i.UID != "" }
 
-// Sandbox is optional attribution to an execution Sandbox. Namespace and Name are stored together;
-// UID may be absent, and a central Session may have no Sandbox attribution.
-type Sandbox struct{ Namespace, Name, UID string }
+// Environment is optional attribution to an execution environment. A UID is recorded with a Name;
+// legacy rows may hold only a Name, and a central Session may have no environment attribution.
+type Environment struct{ Name, UID string }
 
 // ReadScope limits retained reads to exact execution Identities, or
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
@@ -220,7 +220,7 @@ type historyRow struct {
 	feedState        []byte
 	// writer is nil while no push has bound the Session.
 	writer            Writer
-	sandboxUID        *string
+	environmentUID    *string
 	executionIdentity *Identity
 }
 
@@ -233,7 +233,7 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
 		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
 		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.sandboxUID,
+		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.environmentUID,
 			&identityName, &identityUID, &executionIdentityName, &executionIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
@@ -272,35 +272,35 @@ func (row *historyRow) checkpoint() (Checkpoint, error) {
 // BindWriter binds the Session to a ServiceAccount writer if it has no writer yet, creating its row;
 // any other writer is refused. Of two concurrent first writers, the row lock lets one bind and
 // refuses the other. The account is writer provenance and establishes no execution owner.
-func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, sandboxUID string) (Checkpoint, error) {
-	return s.bindWriter(ctx, sessionID, writer, Sandbox{Namespace: writer.Namespace, Name: writer.Name, UID: sandboxUID}, nil)
+func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environmentUID string) (Checkpoint, error) {
+	return s.bindWriter(ctx, sessionID, writer, Environment{Name: writer.Name, UID: environmentUID}, nil)
 }
 
-// BindIdentityWriter is BindWriter for an Environment Runtime authenticated as an Identity, pinned to the Sandbox
-// that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
+// BindIdentityWriter is BindWriter for an Environment Runtime authenticated as an Identity, pinned to the
+// environment that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
 // executing as, is retained independently of writer provenance.
-func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if !writer.valid() || sandbox.Namespace == "" || sandbox.Name == "" || sandbox.UID == "" {
+func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if !writer.valid() || environment.Name == "" || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // BindSamplerWriter retains the producer identity independently of its fixed execution target.
-func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if sandbox.Namespace == "" || sandbox.Name == "" || sandbox.UID == "" {
+func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if environment.Name == "" || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // BindServiceWriter retains a component's exact certificate identity and the separately authenticated
-// execution Identity. Sandbox attribution is optional and never establishes the Session's read scope.
-func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if writer.SPIFFEID == "" || (sandbox.Namespace == "") != (sandbox.Name == "") {
+// execution Identity. Environment attribution is optional and never establishes the Session's read scope.
+func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if writer.SPIFFEID == "" || environment.Name == "" && environment.UID != "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // writerColumns are writer_{namespace,name,uid}, writer_identity_{name,uid}, and writer_service_uri.
@@ -317,23 +317,22 @@ func writerColumns(writer Writer) []any {
 	}
 }
 
-func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writer, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
+func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writer, environment Environment, identity *Identity) (Checkpoint, error) {
 	if identity != nil && !identity.valid() {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	namespace, name, sandboxUID := sandbox.Namespace, sandbox.Name, sandbox.UID
+	name, environmentUID := environment.Name, environment.UID
 	written := writerColumns(writer)
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.bind_writer", func(tx *sql.Tx) error {
 		created := false
 		changed := false
-		var sandboxUIDValue any
-		if sandboxUID != "" {
-			sandboxUIDValue = sandboxUID
+		var environmentUIDValue, environmentNameValue any
+		if environmentUID != "" {
+			environmentUIDValue = environmentUID
 		}
-		var sandboxNamespaceValue, sandboxNameValue any
-		if namespace != "" {
-			sandboxNamespaceValue, sandboxNameValue = namespace, name
+		if name != "" {
+			environmentNameValue = name
 		}
 		var executionIdentityName, executionIdentityUID any
 		if identity != nil {
@@ -349,10 +348,10 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			result, err := tx.ExecContext(ctx, `INSERT INTO session_history
-				(id, writer_namespace, writer_name, writer_uid, sandbox_namespace, environment_name, environment_uid,
+				(id, writer_namespace, writer_name, writer_uid, environment_name, environment_uid,
 				writer_identity_name, writer_identity_uid, writer_service_uri, execution_identity_name, execution_identity_uid, source_id, last_cursor)
-				VALUES ($1, $2, $3, $4, $6, $7, $5, $8, $9, $10, $11, $12, NULL, 0) ON CONFLICT DO NOTHING`,
-				sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
+				VALUES ($1, $2, $3, $4, $6, $5, $7, $8, $9, $10, $11, NULL, 0) ON CONFLICT DO NOTHING`,
+				sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
 				written[3], written[4], written[5], executionIdentityName, executionIdentityUID)
 			if err != nil {
 				return err
@@ -374,30 +373,30 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		switch {
 		case row.writer == nil:
 			if _, err := tx.ExecContext(ctx, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4,
-				sandbox_namespace = COALESCE(sandbox_namespace, $6), environment_name = COALESCE(environment_name, $7), environment_uid = $5,
-				writer_identity_name = $8, writer_identity_uid = $9, writer_service_uri = $10
-				WHERE id = $1`, sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
+				environment_name = COALESCE(environment_name, $6), environment_uid = $5,
+				writer_identity_name = $7, writer_identity_uid = $8, writer_service_uri = $9
+				WHERE id = $1`, sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
 				written[3], written[4], written[5]); err != nil {
 				return err
 			}
-			row.sandboxUID = optionalString(sandboxUID)
+			row.environmentUID = optionalString(environmentUID)
 			changed = true
 		case row.writer != writer:
 			return fmt.Errorf("%w: %s", ErrWriterMismatch, sessionID)
 		}
 		if row.writer != nil && row.writer == writer {
 			switch {
-			case row.sandboxUID == nil && sandboxUID != "":
-				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, sessionID, sandboxUID); err != nil {
+			case row.environmentUID == nil && environmentUID != "":
+				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, sessionID, environmentUID); err != nil {
 					return err
 				}
-				row.sandboxUID = optionalString(sandboxUID)
+				row.environmentUID = optionalString(environmentUID)
 				changed = true
-			case row.sandboxUID != nil && *row.sandboxUID != sandboxUID:
+			case row.environmentUID != nil && *row.environmentUID != environmentUID:
 				// A service writer may reconnect without optional environment attribution.
-				// Existing account and Identity writers retain their exact Sandbox fence.
-				if _, serviceWriter := writer.(ServiceWriter); !serviceWriter || sandboxUID != "" {
-					return fmt.Errorf("%w: %s", ErrSandboxMismatch, sessionID)
+				// Existing account and Identity writers retain their exact environment fence.
+				if _, serviceWriter := writer.(ServiceWriter); !serviceWriter || environmentUID != "" {
+					return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
 				}
 			}
 		}

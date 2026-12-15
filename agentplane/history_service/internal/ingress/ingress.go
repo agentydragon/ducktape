@@ -46,11 +46,11 @@ type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
 
-// identityPusher is a runner authenticated as an Identity, with the Sandbox owning its workload
+// identityPusher is a runner authenticated as an Identity, with the environment owning its workload
 // credential.
 type identityPusher struct {
-	writer  storage.IdentityWriter
-	sandbox storage.Sandbox
+	writer      storage.IdentityWriter
+	environment storage.Environment
 }
 
 type serviceSamplerPusher struct{ actor storage.ServiceWriter }
@@ -117,8 +117,8 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{
-		writer:  storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
-		sandbox: storage.Sandbox{Namespace: caller.Workload.Namespace, Name: owner.Name, UID: owner.UID},
+		writer:      storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
+		environment: storage.Environment{Name: owner.Name, UID: owner.UID},
 	}, nil
 }
 
@@ -184,7 +184,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		case delegatingServiceSamplerPusher, serviceSamplerPusher:
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
-			sandboxUID = caller.sandbox.UID
+			sandboxUID = caller.environment.UID
 		}
 	}
 	// The Dispatcher records the Identity a Session executes as; only a writer that can vouch for it
@@ -230,16 +230,16 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	switch caller := caller.(type) {
 	case identityPusher:
-		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.sandbox, executionIdentity)
+		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Sandbox{
-			Namespace: executor.GetTarget().GetNamespace(), Name: executor.GetTarget().GetName(), UID: sandboxUID,
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
+			Name: executor.GetTarget().GetName(), UID: sandboxUID,
 		}, executionIdentity)
 	case delegatingServiceSamplerPusher:
 		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Sandbox{
-			Namespace: executor.GetTarget().GetNamespace(), Name: executor.GetTarget().GetName(), UID: sandboxUID,
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
+			Name: executor.GetTarget().GetName(), UID: sandboxUID,
 		}, executionIdentity)
 	}
 	if err != nil {
@@ -387,9 +387,9 @@ func (c *pushCall) failure(err error) error {
 	case errors.Is(err, storage.ErrWriterMismatch):
 		c.log.Warn("push refused: the Session belongs to another writer", "error", err)
 		return status.Error(codes.PermissionDenied, "the Session belongs to another writer")
-	case errors.Is(err, storage.ErrSandboxMismatch):
-		c.log.Warn("push refused: the Session belongs to another Sandbox", "error", err)
-		return status.Error(codes.PermissionDenied, "the Session belongs to another Sandbox")
+	case errors.Is(err, storage.ErrEnvironmentMismatch):
+		c.log.Warn("push refused: the Session belongs to another environment", "error", err)
+		return status.Error(codes.PermissionDenied, "the Session belongs to another environment")
 	case errors.Is(err, storage.ErrExecutionIdentityMismatch):
 		c.log.Warn("push refused: the Session execution principal differs from retained identity", "error", err)
 		return status.Error(codes.PermissionDenied, "the Session execution principal differs from retained identity")

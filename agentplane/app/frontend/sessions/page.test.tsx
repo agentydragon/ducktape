@@ -88,7 +88,7 @@ import {
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
 import { reconnected, serveEventStreams, ServedWatch, stubWatchFetch } from "../testing/watch";
 
-const COMMAND_TARGET = { sandbox: THREAD.summary.sandbox!.name, sandboxUid: "20000000-0000-4000-8000-000000000001" };
+const COMMAND_TARGET = { sandbox: THREAD.summary.environmentName!, sandboxUid: "20000000-0000-4000-8000-000000000001" };
 
 type ThreadView = ThreadClientModule.ThreadView;
 
@@ -119,8 +119,8 @@ function inventorySandbox(scenario: "ready" | "suspended" = "ready", wakeOnSend 
   const uid = "20000000-0000-4000-8000-000000000001";
   const sandbox =
     scenario === "ready"
-      ? readySandbox(THREAD.summary.sandbox!.name, uid)
-      : suspendedSandbox(THREAD.summary.sandbox!.name, uid);
+      ? readySandbox(THREAD.summary.environmentName!, uid)
+      : suspendedSandbox(THREAD.summary.environmentName!, uid);
   sandbox.identityName = "composer-test-identity";
   sandbox.identityUid = "00000000-0000-4000-8000-000000000003";
   if (sandbox.kubernetesDiagnostics?.pod) sandbox.kubernetesDiagnostics.pod.uid = "test-pod-1";
@@ -894,7 +894,7 @@ it("allows drafting and offers resume for a fresh suspended Sandbox without wake
   expect(resume).toBeDefined();
   await act(async () => resume?.click());
   expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.sandbox!.name, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -1044,7 +1044,7 @@ it("shows the thread id in the More menu, not inline once a name is set", async 
 it("shows a historical Thread as read only and hides live Session controls", async () => {
   const historical = threadView({
     metadata: { threadId: THREAD.metadata.threadId, name: "Retained thread" },
-    summary: { sandbox: undefined },
+    summary: { environment: undefined },
     session: undefined,
     historical: true,
   });
@@ -1070,7 +1070,7 @@ it("lists the thread's Sandbox and harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(THREAD.summary.sandbox!.name);
+  expect(menu?.textContent).toContain(THREAD.summary.environmentName!);
   expect(menu?.textContent).toContain("Claude");
 });
 
@@ -1104,7 +1104,7 @@ it("offers to resume a suspended Sandbox, and only from a current inventory", as
   const button = buttonIn(container, "Resume Sandbox");
   await act(async () => button?.click());
   expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.sandbox!.name, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -1257,7 +1257,7 @@ it.each([
   ["unknown", SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN],
 ])("shows materialization %s without treating missing History as a deleted Sandbox", async (label, materialization) => {
   sharedThread = {
-    summary: { sandbox: undefined, attached: undefined },
+    summary: { environment: undefined, attached: undefined },
     session: {
       sessionId: THREAD.metadata.threadId,
       placement: {
@@ -1305,7 +1305,7 @@ it.each([
 });
 
 it("does not infer deletion when no exact Sandbox identity is known", async () => {
-  sharedThread = { summary: { sandbox: undefined, attached: undefined }, session: undefined };
+  sharedThread = { summary: { environment: undefined, attached: undefined }, session: undefined };
   const container = await renderAfterThreadsSnapshot();
   expect(container.textContent).toContain("Sandbox identity unavailable");
   expect(container.textContent).not.toContain("Sandbox no longer exists");

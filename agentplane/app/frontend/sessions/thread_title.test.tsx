@@ -21,7 +21,7 @@ const THREAD: ThreadView = threadView({
     createdAt: timestampFromDate(new Date(CREATED_AT)),
     name: "Test stored name",
   },
-  summary: { sandbox: { name: "title-test" } },
+  summary: { environment: { name: "title-test" } },
 });
 let container: HTMLDivElement;
 beforeEach(() => {
@@ -132,7 +132,7 @@ it("sends nothing when the committed name is the stored one", async () => {
 it("keeps historical Thread names read only", async () => {
   const historical = threadView({
     metadata: { ...THREAD.metadata, name: "Historical name" },
-    summary: { sandbox: undefined },
+    summary: { environment: undefined },
     historical: true,
     session: undefined,
   });

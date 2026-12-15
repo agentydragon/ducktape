@@ -277,11 +277,11 @@ func TestASessionBindsToItsFirstSandboxUID(t *testing.T) {
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
 		t.Fatalf("same Sandbox reconnect: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("same-name replacement: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("same-name replacement: %v, want ErrEnvironmentMismatch", err)
 	}
 	var got string
-	if err := db.QueryRowContext(t.Context(), `SELECT sandbox_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT environment_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got != "sandbox-uid-first" {
@@ -298,8 +298,8 @@ func TestAReconnectedWriterFillsAnUnknownSandboxUIDOnce(t *testing.T) {
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
 		t.Fatalf("fill unknown UID: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("replacement after fill: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("replacement after fill: %v, want ErrEnvironmentMismatch", err)
 	}
 }
 
@@ -753,7 +753,7 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 
 var (
 	testIdentityWriter  = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
-	testIdentitySandbox = Sandbox{Namespace: "testing", Name: "test-sandbox", UID: "test-sandbox-uid"}
+	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
 
 func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
@@ -772,7 +772,7 @@ func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
 	otherSandbox := testIdentitySandbox
 	otherSandbox.Name, otherSandbox.UID = "test-other-sandbox", "test-other-sandbox-uid"
 	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherSandbox, nil)
-	assertError(t, err, ErrSandboxMismatch)
+	assertError(t, err, ErrEnvironmentMismatch)
 	_, err = store.BindWriter(t.Context(), sessionID, testWriter, "")
 	assertError(t, err, ErrWriterMismatch)
 
@@ -792,28 +792,27 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Sandbox{}, &identity); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, &identity); err != nil {
 		t.Fatalf("reconnect without Sandbox provenance: %v", err)
 	}
 	replacementSandbox := testIdentitySandbox
 	replacementSandbox.UID = "replacement-sandbox-uid"
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementSandbox, &identity); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("replacement Sandbox UID: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementSandbox, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("replacement Sandbox UID: %v, want ErrEnvironmentMismatch", err)
 	}
 	var serviceURI, identityName, identityUID string
-	var accountUID, sandboxNamespace, sandboxName, sandboxUID sql.NullString
+	var accountUID, environmentName, environmentUID sql.NullString
 	if err := db.QueryRowContext(t.Context(), `SELECT writer_service_uri, writer_uid, execution_identity_name, execution_identity_uid,
-		sandbox_namespace, sandbox_name, sandbox_uid FROM session_history WHERE id=$1`, sessionID).Scan(
-		&serviceURI, &accountUID, &identityName, &identityUID, &sandboxNamespace, &sandboxName, &sandboxUID,
+		environment_name, environment_uid FROM session_history WHERE id=$1`, sessionID).Scan(
+		&serviceURI, &accountUID, &identityName, &identityUID, &environmentName, &environmentUID,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if serviceURI != serviceWriter.SPIFFEID || accountUID.Valid || identityName != identity.Name || identityUID != identity.UID ||
-		!sandboxNamespace.Valid || sandboxNamespace.String != testIdentitySandbox.Namespace ||
-		!sandboxName.Valid || sandboxName.String != testIdentitySandbox.Name ||
-		!sandboxUID.Valid || sandboxUID.String != testIdentitySandbox.UID {
-		t.Fatalf("writer=%q account=%v execution identity=%s/%s sandbox=%v/%v/%v", serviceURI, accountUID,
-			identityName, identityUID, sandboxNamespace, sandboxName, sandboxUID)
+		!environmentName.Valid || environmentName.String != testIdentitySandbox.Name ||
+		!environmentUID.Valid || environmentUID.String != testIdentitySandbox.UID {
+		t.Fatalf("writer=%q account=%v execution identity=%s/%s environment=%v/%v", serviceURI, accountUID,
+			identityName, identityUID, environmentName, environmentUID)
 	}
 
 	listed := func(scope ReadScope) bool {
@@ -842,21 +841,21 @@ func TestAServiceWriterMayBindWithoutSandboxProvenance(t *testing.T) {
 	serviceWriter := ServiceWriter{SPIFFEID: "spiffe://agentplane/central-sampler"}
 	sessionID := uuid.New()
 	for range 2 {
-		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Sandbox{}, nil); err != nil {
+		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var serviceURI string
-	var sandboxNamespace, sandboxName, sandboxUID sql.NullString
-	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, sandbox_namespace, sandbox_name, sandbox_uid
-		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &sandboxNamespace, &sandboxName, &sandboxUID); err != nil {
+	var environmentName, environmentUID sql.NullString
+	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, environment_name, environment_uid
+		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &environmentName, &environmentUID); err != nil {
 		t.Fatal(err)
 	}
-	if serviceURI != serviceWriter.SPIFFEID || sandboxNamespace.Valid || sandboxName.Valid || sandboxUID.Valid {
-		t.Fatalf("service writer=%q sandbox=%v/%v/%v", serviceURI, sandboxNamespace, sandboxName, sandboxUID)
+	if serviceURI != serviceWriter.SPIFFEID || environmentName.Valid || environmentUID.Valid {
+		t.Fatalf("service writer=%q environment=%v/%v", serviceURI, environmentName, environmentUID)
 	}
-	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Sandbox{Namespace: "testing"}, nil); !errors.Is(err, ErrInvalidArgument) {
-		t.Fatalf("incomplete Sandbox attribution: %v", err)
+	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("environment UID without a name: %v", err)
 	}
 }
 
@@ -962,7 +961,7 @@ func samplerHTTPBodyStore(t *testing.T, policy *HTTPBodyRetentionPolicy) (*Store
 	store := NewStore(testDB(t), Options{HTTPBodyRetention: policy, SamplerServiceActor: testSamplerSPIFFEID})
 	sessionID := uuid.New()
 	identity := Identity{Name: "http-body-test", UID: uuid.NewString()}
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Sandbox{}, &identity); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, &identity); err != nil {
 		t.Fatal(err)
 	}
 	return store, sessionID, identity
@@ -1169,7 +1168,7 @@ func TestLegacyInlineSamplerReplayRemainsCompatibleAndDoesNotRewriteRows(t *test
 	otherStore := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
 	otherID := uuid.New()
 	otherActor := ServiceWriter{SPIFFEID: "spiffe://agentplane/another-service"}
-	if _, err := otherStore.BindServiceWriter(t.Context(), otherID, otherActor, Sandbox{}, nil); err != nil {
+	if _, err := otherStore.BindServiceWriter(t.Context(), otherID, otherActor, Environment{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	otherLegacy := samplerHTTPBodyEntry(1, payload, false, time.Now().UTC())

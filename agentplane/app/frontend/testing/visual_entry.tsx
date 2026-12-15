@@ -210,7 +210,6 @@ import {
   ThreadCommandOutcome,
   ThreadEntityKind,
   FeedStatus,
-  SandboxRefSchema,
   SessionSummarySchema,
   WatchSessionSummariesResponseSchema,
 } from "../../../history_service/api/history/history_service_pb";
@@ -469,8 +468,9 @@ function addDispatcherActivityHost(): void {
   ];
   for (const thread of fixtures) {
     if (THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === thread.metadata.threadId)) continue;
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.sandbox?.name);
-    if (sandbox?.target?.uid && thread.summary.sandbox) thread.summary.sandbox.uid = sandbox.target.uid;
+    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.environmentName);
+    if (sandbox?.target?.uid && thread.summary.environmentName !== undefined)
+      thread.summary.environmentUid = sandbox.target.uid;
     THREADS_WITH_SANDBOXES.push(thread);
   }
 }
@@ -679,11 +679,8 @@ function autosuspendStarting(): void {
           metadata: { ...mapped.metadata, name: "Thread waiting for Sandbox startup" },
           summary: {
             ...mapped.summary,
-            sandbox: {
-              ...mapped.summary.sandbox!,
-              name: "starting-sandbox",
-              uid: "0f9c1d2e-0000-4000-8000-000000000077",
-            },
+            environmentName: "starting-sandbox",
+            environmentUid: "0f9c1d2e-0000-4000-8000-000000000077",
             feedStatus: FeedStatus.ENDED,
             attached: {
               ...mapped.summary.attached!,
@@ -1929,7 +1926,7 @@ routes.push(
     /^\/threads$/,
     (_match, query) => ({
       threads: THREADS.filter(
-        (thread) => !query.has("sandbox") || thread.summary.sandbox?.name === query.get("sandbox")
+        (thread) => !query.has("sandbox") || thread.summary.environmentName === query.get("sandbox")
       ).map((thread) => ({
         metadata: toJson(ThreadMetadataSchema, thread.metadata),
         summary: toJson(SessionSummarySchema, create(SessionSummarySchema, thread.summary)),
@@ -2337,21 +2334,6 @@ routes.push(
   ],
   [
     "GET",
-    /^\/upstream\/history\/v1\/sessions:find$/,
-    (_match, query) => {
-      const search = query.get("sandbox_name_contains")?.toLowerCase();
-      return {
-        sessions: THREADS_WITH_SANDBOXES.map(mapThread)
-          .filter((thread) => search === undefined || thread.summary.sandbox?.name.toLowerCase().includes(search))
-          .map((thread) => ({
-            sessionId: thread.metadata.threadId,
-            sandbox: thread.summary.sandbox,
-          })),
-      };
-    },
-  ],
-  [
-    "GET",
     /^\/upstream\/history\/v1\/sessions\/([0-9a-f-]+)\/observations$/,
     (_match, query) => historyObservationPage(query),
   ],
@@ -2483,7 +2465,7 @@ function sessionInventoryFrames() {
           kind: {
             case: "environmentHosted",
             value: {
-              environment: { name: thread.summary.sandbox?.name, uid: thread.summary.sandbox?.uid },
+              environment: { name: thread.summary.environmentName, uid: thread.summary.environmentUid },
               harness: Harness.CLAUDE,
             },
           },
@@ -3188,11 +3170,8 @@ const visualHarness = {
     if (!target) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     const spec = thread.summary.attached?.spec;
     if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
-    thread.summary.sandbox = create(SandboxRefSchema, {
-      namespace: target.namespace,
-      name: target.name,
-      uid: target.uid,
-    });
+    thread.summary.environmentName = target.name;
+    thread.summary.environmentUid = target.uid;
     spec.placement = create(SessionPlacementSchema, {
       kind: {
         case: "centralSamplerV1",
@@ -3252,11 +3231,12 @@ const visualHarness = {
     );
   },
   mountNotificationStatus(threadId: string, deleted: boolean): void {
-    const sandbox = THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId)?.summary.sandbox;
-    if (!sandbox) throw new Error(`Missing Sandbox for Thread ${threadId}`);
+    const sandbox = THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId)?.summary
+      .environmentName;
+    if (sandbox === undefined) throw new Error(`Missing Sandbox for Thread ${threadId}`);
     mount(
       <NotificationStatus
-        sandbox={sandbox.name}
+        sandbox={sandbox}
         sessionIds={[threadId]}
         deletedEnvironmentSessionIds={deleted ? [threadId] : []}
         opened

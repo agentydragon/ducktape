@@ -45,7 +45,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 			service, db := newService(t, testSilenceLimit)
 			sessionID := uuid.New()
 			identity := storage.Identity{Name: "test-runner", UID: uuid.NewString()}
-			sandbox := storage.Sandbox{Namespace: testNamespace, Name: "test-runner", UID: uuid.NewString()}
+			sandbox := storage.Environment{Name: "test-runner", UID: uuid.NewString()}
 			frames := &frameReader{queue: make(chan received, burst.count+2), done: make(chan struct{})}
 			announcement := announce(sessionID, 0, "")
 			announcement.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
@@ -60,7 +60,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 				log: slog.Default(), service: service, revalidate: func(context.Context) error { return nil },
 			}
 			err := c.failure(c.run(context.Background(), identityPusher{
-				writer: storage.IdentityWriter{Identity: identity}, sandbox: sandbox,
+				writer: storage.IdentityWriter{Identity: identity}, environment: sandbox,
 			}))
 			if err != nil {
 				t.Fatal(err)
@@ -88,7 +88,7 @@ func TestSamplerCommitBoundariesWithNoReadAhead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			service, db := newService(t, testSilenceLimit)
 			id := uuid.New()
-			if _, err := service.History.BindServiceWriter(t.Context(), id, storage.ServiceWriter{SPIFFEID: transport.CentralSamplerURI}, storage.Sandbox{}, nil); err != nil {
+			if _, err := service.History.BindServiceWriter(t.Context(), id, storage.ServiceWriter{SPIFFEID: transport.CentralSamplerURI}, storage.Environment{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			frames := &frameReader{queue: make(chan received), done: make(chan struct{})}

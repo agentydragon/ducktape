@@ -56,7 +56,7 @@ export function threadFixture(fixture: ThreadFixture): ThreadView {
       ...(firstEventAgo === undefined ? {} : { firstEventAt: at(firstEventAgo) }),
       ...(lastEventAgo === undefined ? {} : { lastEventAt: at(lastEventAgo) }),
       feedStatus: fixture.feedStatus ?? FeedStatus.ACTIVE,
-      sandbox: { namespace: "agentplane-visual", name: sandbox.name },
+      environmentName: sandbox.name,
       attached: {
         sessionId: id,
         ...(sandbox.harness ? { spec: visualNativeSpec(sandbox.harness, sandbox.name) } : {}),

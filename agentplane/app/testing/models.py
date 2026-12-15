@@ -59,8 +59,6 @@ def thread_view_from_proto_json(
     attachment = attached if isinstance(attached, dict) else {}
     spec_value = attachment.get("spec")
     spec = spec_value if isinstance(spec_value, dict) else {}
-    sandbox_value = summary.get("sandbox")
-    sandbox = sandbox_value if isinstance(sandbox_value, dict) else {}
     placement_value = spec.get("placement")
     placement = placement_value if isinstance(placement_value, dict) else {}
     native_value = placement.get("environmentHosted")
@@ -78,8 +76,8 @@ def thread_view_from_proto_json(
     return ThreadView.model_validate(
         {
             "id": metadata["threadId"],
-            "sandbox": sandbox.get("name", ""),
-            "sandbox_uid": sandbox.get("uid"),
+            "sandbox": summary.get("environmentName", ""),
+            "sandbox_uid": summary.get("environmentUid"),
             "harness": harness,
             "model": spec.get("model"),
             "cwd": spec.get("cwd"),

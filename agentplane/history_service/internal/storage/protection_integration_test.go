@@ -21,7 +21,7 @@ func protectionFixture(t *testing.T, events []*eventlogpb.EventEntry) (*Store, S
 	store := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID, SettleDeltas: true})
 	journal := SamplerJournal{
 		SessionID: uuid.New(), Writer: ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Source: events[0].Origin.SourceId,
-		Identity: Identity{Name: "retired", UID: uuid.NewString()}, Executor: Sandbox{Namespace: "test", Name: "executor", UID: uuid.NewString()},
+		Identity: Identity{Name: "retired", UID: uuid.NewString()}, Executor: Environment{Name: "executor", UID: uuid.NewString()},
 	}
 	if _, err := store.BindServiceWriter(t.Context(), journal.SessionID, journal.Writer, journal.Executor, &journal.Identity); err != nil {
 		t.Fatal(err)

@@ -61,7 +61,8 @@ it("keeps app metadata and History SessionSummary in their generated message sha
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "thread-id",
-    sandbox: { name: "sandbox", uid: "sandbox-uid" },
+    environmentName: "sandbox",
+    environmentUid: "sandbox-uid",
     attached: {
       sessionId: "thread-id",
       spec: {
@@ -159,7 +160,8 @@ it.each([
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
     feedStatus: FeedStatus.ENDED,
-    sandbox: { name: "archived-sandbox", uid: "archived-sandbox-uid" },
+    environmentName: "archived-sandbox",
+    environmentUid: "archived-sandbox-uid",
     attached: {
       spec: { model: "archived-model" },
       historicalHarness,

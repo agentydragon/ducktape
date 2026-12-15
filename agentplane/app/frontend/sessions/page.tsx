@@ -3,7 +3,7 @@ import { type JSX, useEffect, useState } from "react";
 
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
-import { type ThreadView, getThread, sessionEnvironment } from "./client";
+import { type ThreadView, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -88,7 +88,10 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
-  const target = thread?.historical ? undefined : (sessionEnvironment(thread?.session) ?? thread?.summary.sandbox);
+  const target =
+    thread === null || thread.historical
+      ? undefined
+      : (sessionEnvironment(thread.session) ?? summaryEnvironment(thread.summary));
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) =>

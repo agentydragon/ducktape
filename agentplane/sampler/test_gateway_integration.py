@@ -591,7 +591,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             for entity in entities.entities
         )
         summary = await history.reader.get_session_summary(session_id)
-        assert summary.sandbox.uid == sandbox.uid
+        assert summary.environment_uid == sandbox.uid
 
 
 async def test_parent_cli_delegates_to_native_and_central_children(
