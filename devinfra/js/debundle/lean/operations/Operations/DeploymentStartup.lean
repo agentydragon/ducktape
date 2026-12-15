@@ -74,7 +74,7 @@ whose run supplies the post-drain fields of the deployment report. -/
 @[expose]
 def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline program templates display)
     (actual : Except String Program) : Prop :=
-  (actual >>= (LinkedInput.installTemplates · templates)) = .ok startup.candidate ∧
+  reinstall actual templates = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).startupWorld d.world
     ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
       Machine.runProgram true w display referenceFuel startup.candidate = .ok () final ∧

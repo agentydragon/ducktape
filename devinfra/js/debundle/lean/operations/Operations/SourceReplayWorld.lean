@@ -105,22 +105,17 @@ projection to the physical files; the links constrain the active schedule. -/
 structure Certified (p : CallableReceiver.Plan) (tree : Readback) where
   view : View p tree
   candidate : Program
-  decoded : (GraphRealization.decode p.input p.final tree >>=
-    (LinkedInput.installTemplates · p.final.templates)) = .ok candidate
+  decoded : reinstall (GraphRealization.decode p.input p.final tree) p.final.templates = .ok candidate
   links : HoistedFunctionLink.OrderedLinks p.initial.installed candidate
 
 def check (p : CallableReceiver.Plan) (tree : Readback) : Except String (Certified p tree) := do
   let view ← LiveClosureSource.check p tree
   if tag : (p.final.layout.proof matches .ordered _) = true then
-    match decoded : GraphRealization.decode p.input p.final tree >>=
-        (LinkedInput.installTemplates · p.final.templates) with
-    | .error why => throw why
-    | .ok candidate =>
-      have installed := Except.ok.inj (decoded.symm.trans view.gate.physical.installed)
-      return ⟨view, candidate, decoded, by
-        rw [installed]
-        exact GraphState.applyAll_orderedLinks p.moved (by
-          cases h : p.final.layout.proof <;> simp [h] at tag ⊢)⟩
+    let ⟨candidate, decoded, installed⟩ ← view.gate.physical.output
+    return ⟨view, candidate, decoded, by
+      rw [installed]
+      exact GraphState.applyAll_orderedLinks p.moved (by
+        cases h : p.final.layout.proof <;> simp [h] at tag ⊢)⟩
   else throw "source replay requires ordered links"
 
 /-- Both executions use the final display and the same authenticated view.

@@ -48,8 +48,7 @@ inside the conclusion so the caller cannot substitute a planned program. -/
 theorem orderedReadback {input initial final ops}
     (physical : GraphRealization.Realized input initial final ops tree)
     (links : HoistedFunctionLink.OrderedLinks initial.installed final.layout.installed) :
-    ∃ candidate, (GraphRealization.decode input final tree >>=
-      (LinkedInput.installTemplates · final.templates)) = .ok candidate ∧
+    ∃ candidate, reinstall (GraphRealization.decode input final tree) final.templates = .ok candidate ∧
       SameExports initial.installed candidate ∧
       ∀ (w : World) (call : Nat → Call w) (fuel : Nat),
         let start := LiveClosureSource.run call final.startupDisplay fuel
@@ -60,8 +59,7 @@ theorem orderedReadback {input initial final ops}
 Even independently verified readbacks of this plan give the same result,
 including stops. Constructing the certificate requires neither execution. -/
 theorem Checked.preserves (c : Checked p tree unit) :
-    ∃ candidate, (GraphRealization.decode p.input p.final tree >>=
-      (LinkedInput.installTemplates · p.final.templates)) = .ok candidate ∧
+    ∃ candidate, reinstall (GraphRealization.decode p.input p.final tree) p.final.templates = .ok candidate ∧
       SameExports p.initial.installed candidate ∧
       ∀ {other : Readback} (reference : Checked p other unit) w fuel,
         reference.start w fuel p.initial.installed = c.start w fuel candidate := by
@@ -148,7 +146,7 @@ The two reads on that cell recover the physical declaration's identifier
 and exact UTF-16 slice, with the latter independently predicted from input. -/
 theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W fuel name) :
     ∃ candidate src dst label text,
-      (GraphRealization.decode p.input p.final tree >>= (LinkedInput.installTemplates · p.final.templates)) =
+      reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
         .ok candidate ∧
       CallableSource.locations? p.input p.initial p.final tree unit = some (src, dst) ∧
       declaration? src = some c.original ∧ declaration? dst = some label ∧

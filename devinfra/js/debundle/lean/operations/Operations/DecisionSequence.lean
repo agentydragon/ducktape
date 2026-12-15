@@ -109,15 +109,14 @@ def historiesEq : SyntaxMatch.MatchEq Histories
 
 def check {initial existing mode input sources excluded attempts}
     {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
-    {tree actual output} (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
-    (full : input.standIns = [])
-    (read : (actual >>= (LinkedInput.installTemplates · plan.names.state.templates)) = .ok output)
+    {tree actual output}
+    (files : Installed (input := input) sources excluded attempts run failed plan tree actual output)
     (family : MachineFamily.Checked initial.installed plan.names.state.layout.installed) :
     Except String (PLift (Checked initial.installed output plan.names.state.startupDisplay)) := do
   let ⟨external⟩ ← PublicIdentity.requireFact (worldFunction spec.decideName = none) "primitive decision"
   let route := DecisionPrefix.Dispatch.decide (s := spec) rfl external 241
   let one (r : Reply) := branch route initial.installed output plan.names.state.startupDisplay r
-    (SelectorBindings.transfer staged full read (family.before (host r) _ 248)).1
+    (SelectorBindings.transfer files (family.before (host r) _ 248)).1
   let ⟨h, ⟨all⟩⟩ ← ReplyTree.uniform historiesEq
     (Verified initial.installed output plan.names.state.startupDisplay) one [.grant, .deny, .refuse]
   return ⟨h, fun r => all r (by cases r <;> simp)⟩

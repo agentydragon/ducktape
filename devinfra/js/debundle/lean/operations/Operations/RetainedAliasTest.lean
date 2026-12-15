@@ -81,15 +81,15 @@ private def checkCut (state : GraphState) (layout : Layout state)
         | throw (IO.userError "incorrect alias")
       match layout with
       | .ordered ordered =>
-        let _all := RetainedAlias.transfer checked checked.installed ordered pair
+        let _all := RetainedAlias.transfer checked.certified ordered pair
           (List.mem_of_find?_eq_some found) resolved binding reached.hit reached.callee
           reached.argument reached.route reached.allocated
         pure ()
       | .exchanged proof =>
         if outside : reached.site.id ∉ proof.left.map LinkedUnit.id then
-          let replies := proof.replies checked checked.installed outside reached.hit reached.callee
+          let replies := proof.replies checked.certified outside reached.hit reached.callee
             reached.argument reached.route reached.allocated
-          let _all := RetainedAlias.ofReplies checked checked.installed pair
+          let _all := RetainedAlias.ofReplies checked.certified pair
             (List.mem_of_find?_eq_some found) resolved binding replies
           pure ()
         else throw (IO.userError "registration inside exchanged prefix")

@@ -198,8 +198,8 @@ def Expected {w : World} (stop : End) (res : Res w Unit) : Prop :=
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {tree : Tree}
     (all : Covered state.installed state.layout.installed h state.startupDisplay n k tree)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (files : state.CertifiedOutput actual output)
     (pair : CheckedProbePair state.installed state.layout.installed)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
@@ -211,7 +211,7 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
       let run := runProgram (h.world r.path) state.startupDisplay (n + 4)
       Expected r.stop (run state.installed) ∧ Expected r.stop (run output) ∧
       ∀ res, run state.installed = res ↔ run output = res := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   obtain ⟨table, right, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
   refine ⟨⟨pair.before, cells, resolved, same⟩, ⟨pair.after, table, right,

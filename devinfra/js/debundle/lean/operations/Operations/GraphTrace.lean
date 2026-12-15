@@ -170,8 +170,8 @@ theorem StartupCompletes.transfer {ps before after display w fuel}
 /-- The file graph has no model-only template provider. Recreate it with the
 checked registry and compare the result to the actual target of the proof. -/
 def GraphState.checkInstallation (state : GraphState) (actual : Except String Program) :
-    Except String (PLift ((actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)) := do
-  match installed : actual >>= (LinkedInput.installTemplates · state.templates) with
+    Except String (PLift (reinstall actual state.templates = .ok state.layout.installed)) := do
+  match installed : reinstall actual state.templates with
   | .error why => throw why
   | .ok candidate =>
     let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
@@ -183,22 +183,38 @@ mode its reinstallation also carries the original startup witness. -/
 structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
     (actual : Except String Program) : Prop where
   decoded : actual = .ok state.checked.program
-  installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
+  installed : reinstall actual state.templates = .ok state.layout.installed
   startup : placementOnly = false → ∀ candidate,
-    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
+    reinstall actual state.templates = .ok candidate →
       MatchedStartup state.promises state.installed candidate state.startupDisplay
 
 /-- Transfer the witness through the installation equality, including for
 exact exchanges that don't preserve executable order. -/
 theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
     (read : actual = .ok state.checked.program)
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)
+    (installed : reinstall actual state.templates = .ok state.layout.installed)
     (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay) :
     state.Readback placementOnly actual := by
   refine ⟨read, installed, ?_⟩
   intro certified candidate output
   rw [Except.ok.inj (output.symm.trans installed)]
   exact matched certified
+
+/-- The program obtained by reinstalling a strict readback. Keep the
+decoder result and the candidate together, even when the caller computed
+the candidate independently. A placement-only readback cannot supply this. -/
+structure GraphState.CertifiedOutput (state : GraphState) (actual : Except String Program)
+    (output : Program) : Prop where
+  files : state.Readback false actual
+  installed : reinstall actual state.templates = .ok output
+
+theorem GraphState.Readback.certified {state : GraphState} {actual}
+    (files : state.Readback false actual) : state.CertifiedOutput actual state.layout.installed :=
+  ⟨files, files.installed⟩
+
+theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
+    (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
+  Except.ok.inj (checked.installed.symm.trans checked.files.installed)
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable

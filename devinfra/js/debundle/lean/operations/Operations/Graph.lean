@@ -681,6 +681,13 @@ structure GraphState where
   bindings : Thunk BindingCache
   layout : CheckedLayout promises installed before.modules
 
+/-- Reinstall the model-only provider on the decoded files. A decoder
+failure must propagate before we consult the template registry. -/
+@[expose]
+def reinstall (actual : Except String Program) (templates : List LinkedInput.TemplateSite) :
+    Except String Program :=
+  actual >>= (LinkedInput.installTemplates · templates)
+
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
   module : String

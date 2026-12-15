@@ -167,11 +167,11 @@ theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Answer}
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n spec)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output) :
+    {output : Program}
+    (files : state.CertifiedOutput actual output) :
     ∃ a : Cut state.installed w state.startupDisplay n, ∃ b : Cut output w state.startupDisplay n,
       Equivalent spec.contract a.step b.step none none ∧ Equivalent spec.contract b.step a.step none none := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   exact ⟨cert.source, cert.target, cert.equivalent, cert.equivalent.symm⟩
 
 end EsmSplit.Approaches.Operations.InteractiveCall

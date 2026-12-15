@@ -265,8 +265,8 @@ def check (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n count dep
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {plan : Plan} {op : String}
     (all : Covered state.installed state.layout.installed w state.startupDisplay n op k choices plan)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (files : state.CertifiedOutput actual output)
     (pair : CheckedProbePair state.installed state.layout.installed)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
@@ -275,7 +275,7 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
     Covered state.installed output w state.startupDisplay n op k choices plan ∧
       ∃ (link : CheckedLink output World.probe []), ∃ table,
         EntryExports.resolve original.name link.linked = .ok table ∧ k.aliases table := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   obtain ⟨table, right, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
   exact ⟨all, pair.after, table, right, perm.mem_iff.mp same.1, perm.mem_iff.mp same.2⟩

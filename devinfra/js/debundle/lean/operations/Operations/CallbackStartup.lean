@@ -412,7 +412,7 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
 /-- The post-startup result is conditional on a finite input list, independent
 of the CLI's certificate of normal startup. -/
 def Validated.Output (v : Validated state spec) (actual : Except String Program) : Prop :=
-  ∀ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
+  ∀ candidate, reinstall actual state.templates = .ok candidate →
     let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
     ∀ n bits, v.Observed candidate d n bits ∧
       (v.evidence.checked.guarded = true → ∀ reason later, v.Abrupt candidate d n bits reason later)

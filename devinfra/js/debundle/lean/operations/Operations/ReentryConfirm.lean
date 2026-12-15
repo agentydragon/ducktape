@@ -121,8 +121,8 @@ def check (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {scripts}
     (all : Covered state.installed state.layout.installed h state.startupDisplay n k scripts)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (files : state.CertifiedOutput actual output)
     (pair : CheckedProbePair state.installed state.layout.installed)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
@@ -132,7 +132,7 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
     Covered state.installed output h state.startupDisplay n k scripts ∧
     ∀ r ∈ routes scripts, TreePrefix.Correspond state.installed output (h.world r.path)
       state.startupDisplay n none := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   obtain ⟨table, right, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
   refine ⟨⟨pair.before, cells, resolved, same⟩, ⟨pair.after, table, right,

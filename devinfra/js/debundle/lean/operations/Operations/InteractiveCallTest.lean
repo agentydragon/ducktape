@@ -105,7 +105,7 @@ private def readback : IO Unit := do
         let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
         let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-        have _matched := cert.installed files installed
+        have _matched := cert.installed files.certified
         pure (.ok ())
     IO.ofExcept result
 

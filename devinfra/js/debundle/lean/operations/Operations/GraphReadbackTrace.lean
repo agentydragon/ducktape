@@ -49,14 +49,15 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     {cells : EntryExports.Bindings}
     (resolved : EntryExports.resolve original.name source.linked = .ok cells)
     {name : String} {addr : Addr} (member : (name, addr) ∈ cells) :
-    (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok next.layout.installed ∧
+    reinstall actual next.templates = .ok next.layout.installed ∧
       StartupTraceReadback next.layout.installed next.startupDisplay fuel original.name name addr
         final ending (readCell addr final) := by
   have accepted := GraphState.applyKeepGoing_accepted run
   have installedGraph := GraphState.applyAll_installation initialized accepted
-  have installed : (actual >>= (LinkedInput.installTemplates · next.templates)) =
+  have installed : reinstall actual next.templates =
       .ok next.layout.installed := by
-    simpa only [decoded, bind, Except.bind] using installedGraph
+    rw [decoded]
+    exact installedGraph
   have baseline := GraphState.applyKeepGoing_baseline run
   have context := GraphState.applyKeepGoing_context run
   have exportsPreserved : PreservesPublicExports state.before.modules state.installed next.layout.installed := by

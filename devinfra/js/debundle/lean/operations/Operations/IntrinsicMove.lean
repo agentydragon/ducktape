@@ -153,7 +153,7 @@ theorem installed {ps entry input} {state next : GraphState} {ops : List Operati
     (accepted : applyAll (·.apply · existing) state ops = .ok next)
     (ordered : (next.layout.proof matches .ordered _) = true)
     (decoded : actual = .ok next.checked.program) :
-    ∃ output, (actual >>= (LinkedInput.installTemplates · next.templates)) = .ok output ∧
+    ∃ output, reinstall actual next.templates = .ok output ∧
       PreservesPublicExports state.before.modules state.installed output ∧
       ∀ {world : World} {n site l tail} {s : State world},
         AtCall state.installed next.startupDisplay n site l tail s →

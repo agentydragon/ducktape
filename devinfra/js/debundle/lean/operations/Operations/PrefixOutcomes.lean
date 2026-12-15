@@ -180,12 +180,12 @@ def check (cut : ExchangeCut.Checked p q) (world : Bool → World) (d : Display)
   return ⟨fun b => by cases b; exact no; exact yes⟩
 
 theorem installed {state : GraphState} {actual : Except String Program}
-    (readback : state.Readback false actual) {output : Program}
-    (installation : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (readback : state.CertifiedOutput actual output)
     {world : Bool → World}
     (evidence : ∀ b, Branch state.installed state.layout.installed (world b) state.startupDisplay n b) :
     ∀ b, Branch state.installed output (world b) state.startupDisplay n b := by
-  rw [Except.ok.inj (installation.symm.trans readback.installed)]
+  rw [readback.target]
   exact evidence
 
 end EsmSplit.Approaches.Operations.PrefixOutcomes

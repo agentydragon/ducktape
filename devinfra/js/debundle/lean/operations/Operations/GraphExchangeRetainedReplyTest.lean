@@ -132,7 +132,7 @@ private def parseGraph : IO InitializedGraph := do
 private structure StagedGraphReadback (state : GraphState) where
   actual : Except String Program
   decoded : actual = .ok state.checked.program
-  installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
+  installed : reinstall actual state.templates = .ok state.layout.installed
 
 private def printGraph (input : GraphInput) (state : GraphState) : IO (StagedGraphReadback state) := do
   let checked := state.checked

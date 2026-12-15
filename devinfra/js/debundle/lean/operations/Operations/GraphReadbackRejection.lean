@@ -83,8 +83,7 @@ def run (w : World) (valid : State w → Addr → PromiseCapability → Bool) (c
 def staged (w : World) (valid : State w → Addr → PromiseCapability → Bool) (cells : Cells)
     (display : Display) (fuel : Nat) (actual : Except String Program)
     (templates : List LinkedInput.TemplateSite) : Except String (Res w (Observation × State w)) := do
-  let program ← actual
-  let installed ← LinkedInput.installTemplates program templates
+  let installed ← reinstall actual templates
   pure (run w valid cells display fuel installed)
 
 /-- Transport the complete post-step result, including all cell reads,
@@ -93,14 +92,14 @@ theorem staged_eq {source installed : Program} {actual : Except String Program}
     {templates : List LinkedInput.TemplateSite} {display : Display} {fuel : Nat}
     {module : String} {final : State w} (valid : State w → Addr → PromiseCapability → Bool)
     (cells : Cells) (sourceRun : beforeJobs w display fuel source = .ok () final)
-    (installation : (actual >>= (LinkedInput.installTemplates · templates)) = .ok installed)
+    (installation : reinstall actual templates = .ok installed)
     (readback : StartupTraceReadback installed display fuel module "progress"
       cells.progress final (.ok ()) (readCell cells.progress final)) :
     staged w valid cells display fuel actual templates =
       .ok (run w valid cells display fuel source) := by
   obtain ⟨_, _, _, _, _, installedRun, _⟩ := readback
   unfold staged
-  rw [← bind_assoc, installation]
+  rw [installation]
   change Except.ok (run w valid cells display fuel installed) = _
   simp [run, sourceRun, installedRun]
 

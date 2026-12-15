@@ -15,8 +15,7 @@ theorem installed {state : GraphState} {actual : Except String Program} {output 
     {W : World} {n left right answers globals}
     (cert : Certificate state.installed state.layout.installed W state.startupDisplay
       n left right answers globals)
-    (files : state.Readback false actual)
-    (reinstalled : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output) :
+    (files : state.CertifiedOutput actual output) :
     ∃ target : CheckedLink output W state.startupDisplay,
       let p := protocol answers globals (cert.names.map Prod.snd)
       let a := path cert.source n left
@@ -25,7 +24,7 @@ theorem installed {state : GraphState} {actual : Except String Program} {output 
       Interaction.Equivalent p.contract step step b a ∧
       Related p (.finish (runProgram W state.startupDisplay (n + 3) state.installed))
         (.finish (runProgram W state.startupDisplay (n + 3) output)) := by
-  rw [Except.ok.inj (reinstalled.symm.trans files.installed)]
+  rw [files.target]
   exact ⟨cert.target, cert.equivalent, cert.equivalent.symm, cert.production⟩
 
 end EsmSplit.Approaches.Operations.InteractivePath

@@ -104,8 +104,8 @@ def checkEffects (cut : ExchangeCut.Checked p q) (h : Handlers) (d : Display) (n
   return ⟨fun r mem => done r (coverage.mem_iff.mp mem)⟩
 
 theorem installedEffects {state : GraphState} {actual : Except String Program}
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    {output : Program}
+    (files : state.CertifiedOutput actual output)
     (all : ∀ r ∈ spec.allowed, Nonempty (Effect state.installed state.layout.installed h state.startupDisplay n spec r)) :
     ∀ r ∈ spec.allowed,
       Nonempty (Effect state.installed output h state.startupDisplay n spec r) ∧
@@ -113,7 +113,7 @@ theorem installedEffects {state : GraphState} {actual : Except String Program}
       Observed (runProgram (h.world r) state.startupDisplay (n + 4) state.installed) ∧
       runProgram (h.world r) state.startupDisplay (n + 4) state.installed =
         runProgram (h.world r) state.startupDisplay (n + 4) output := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   intro reply allowed
   obtain ⟨e⟩ := all reply allowed
   obtain ⟨left, right⟩ := e.dispatched.runs

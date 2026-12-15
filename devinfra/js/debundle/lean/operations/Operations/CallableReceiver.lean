@@ -122,19 +122,16 @@ layout. Probe executions are diagnostics, never startup certificates. -/
 structure Replay (plan : Plan) (tree : Readback) (fuel : Nat) where
   physical : GraphRealization.Realized plan.input plan.initial plan.final plan.ops tree
   program : Program
-  decoded : (GraphRealization.decode plan.input plan.final tree >>=
-    (LinkedInput.installTemplates · plan.final.templates)) = .ok program
+  decoded : reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates = .ok program
   original : Run plan.initial.installed [] fuel
   staged : Run program plan.final.startupDisplay fuel
 
 def replay? (plan : Plan) (tree : Readback) (fuel : Nat) : Option (Replay plan tree fuel) := do
   let ⟨checked⟩ ← (GraphRealization.check plan.input plan.initial plan.final tree).toOption
-  match hd : GraphRealization.decode plan.input plan.final tree >>=
-      (LinkedInput.installTemplates · plan.final.templates) with
-  | .error _ => none
-  | .ok program =>
-    return ⟨checked.strict plan.initialized plan.moved, program, hd,
-      ← run? plan.initial.installed [] fuel, ← run? program plan.final.startupDisplay fuel⟩
+  let physical := checked.strict plan.initialized plan.moved
+  let ⟨program, hd, _⟩ ← physical.output.toOption
+  return ⟨physical, program, hd,
+    ← run? plan.initial.installed [] fuel, ← run? program plan.final.startupDisplay fuel⟩
 
 variable {plan : Plan} {tree : Readback} {r : Replay plan tree n}
 

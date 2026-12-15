@@ -57,9 +57,8 @@ def Transfer (source output : Program) (display : Display) (owner name : String)
 /-- Alias preservation needs the reply contract, independent of how the
 two calls were matched. -/
 theorem ofReplies {state : GraphState} {actual : Except String Program}
-    (checked : state.Readback false actual)
     {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    (checked : state.CertifiedOutput actual output)
     (pair : CheckedProbePair state.installed output)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
@@ -70,7 +69,7 @@ theorem ofReplies {state : GraphState} {actual : Except String Program}
     (replies : RetainedReplyTransfer (source := state.installed) (candidate := output)
       state.startupDisplay n site rest s host a o) :
     Transfer state.installed output state.startupDisplay original.name name cell n site rest s host a o := by
-  have same := Except.ok.inj (installed.symm.trans checked.installed)
+  have same := checked.target
   subst output
   obtain ⟨published, target, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
@@ -106,9 +105,8 @@ theorem ofReplies {state : GraphState} {actual : Except String Program}
 
 /-- Ordered strict readback at an already reached call. -/
 theorem transfer {state : GraphState} {actual : Except String Program}
-    (checked : state.Readback false actual)
     {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output)
+    (checked : state.CertifiedOutput actual output)
     (ordered : OrderedLinks state.installed output)
     (pair : CheckedProbePair state.installed output)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
@@ -122,7 +120,7 @@ theorem transfer {state : GraphState} {actual : Except String Program}
     (callee : site.callee = .host host) (arg : site.argument = .obj a)
     (route : hostFallback s host a) (allocated : s.objAt a = some o) :
     Transfer state.installed output state.startupDisplay original.name name cell n site rest s host a o :=
-  ofReplies checked installed pair member resolved found
+  ofReplies checked pair member resolved found
     (ordered.retainedReplies hit callee arg route allocated)
 
 end EsmSplit.Approaches.Operations.RetainedAlias

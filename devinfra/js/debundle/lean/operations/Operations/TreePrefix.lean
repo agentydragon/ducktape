@@ -211,12 +211,12 @@ def check (cut : ExchangeCut.Checked p q) (host : Host) (d : Display) (n count :
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {routes : List Route}
     (all : Covered state.installed state.layout.installed host state.startupDisplay n routes)
-    (files : state.Readback false actual) {output : Program}
-    (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok output) :
+    {output : Program}
+    (files : state.CertifiedOutput actual output) :
     Covered state.installed output host state.startupDisplay n routes ∧
     ∀ route ∈ routes, Correspond state.installed output (host.world route.replies)
       state.startupDisplay n route.frontier := by
-  rw [Except.ok.inj (installed.symm.trans files.installed)]
+  rw [files.target]
   refine ⟨all, ?_⟩
   intro route mem
   obtain ⟨_, _, valid⟩ := all
