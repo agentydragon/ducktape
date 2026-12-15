@@ -28,7 +28,7 @@ structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
   step : ∀ (w : World) n (s : State w),
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
+    CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
 
 private def write? : (u : LinkedUnit) → Option (Write u)
@@ -47,6 +47,160 @@ private def write? : (u : LinkedUnit) → Option (Write u)
             simp only [initVar, dest]
             rfl⟩
       | _, _ => none
+    else none
+  | _ => none
+
+/-- A declaration that copies one already initialized lexical cell into
+another. Its step is conditional on the source cell being live at the
+reached state; unlike `Write`, it is not a total operation on arbitrary
+machine states. -/
+private structure AliasRead (u : LinkedUnit) where
+  cell : Addr
+  source : Addr
+  step : ∀ (w : World) n (s : State w) v,
+    (s.cellAt source).bind Binding.value = some v →
+    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
+      .ok .normal {s.assign cell v with region := 0}
+
+private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
+    (lexical : kind ≠ .var) (destLookup : env.vars.lookup x = some dest)
+    (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
+    (initialized : (s.cellAt src).bind Binding.value = some v) :
+    CoreJS.inRegion id (Machine.execStmt true (n+8) env (.decl kind x (.var source))) s =
+      .ok .normal {s.assign dest v with region := 0} := by
+  have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      readVar env source t = .ok v t := by
+    obtain ⟨⟨stored, mutable⟩, cell, valueLive⟩ := Option.bind_eq_some_iff.mp live
+    cases stored with
+    | none => simp at valueLive
+    | some found =>
+      have equal : found = v := by simpa [cell] using valueLive
+      subst found
+      simp [readVar, sourceLookup, M.bind_apply, getState, cell]
+      rfl
+  have mappedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      ((fun a => ((Control.ret (Ret.val a), []) : Next)) <$> readVar env source) t =
+        .ok (.ret (.val v), []) t := by
+    simp only [Functor.map, readLive t live]
+    rfl
+  have guardedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      guarded (do give (.val (← readVar env source))) t = .ok (.ret (.val v), []) t := by
+    simp [guarded, attempt, give, M.bind_apply, mappedRead t live]
+    rfl
+  have nextRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      (((Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source)))) : M w Next) t) =
+        .ok (.ret (.val v), [.declStmt env kind x]) t := by
+    change (guarded (do give (.val (← readVar env source))) >>= fun next =>
+      pure (Next.over [.declStmt env kind x] next)) t = _
+    rw [M.bind_apply, guardedRead t live]
+    rfl
+  have runVar (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) t =
+        (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) : M w Ret) t := by
+    have lookup :
+        (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) =
+          (Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source))) >>= Machine.run true (n+6)) := rfl
+    rw [lookup]
+    simp only [M.bind_apply, nextRead t live]
+  have execAt (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
+      (Machine.execStmt true (n+8) env (.decl kind x (.var source)) : M w Flow) t =
+        (((Next.over [] <$> guarded (do
+          if kind == .var then writeVar env x v else initVar env x v
+          give (.flow .normal))) >>=
+          Machine.run true (n+5) >>= Ret.flow?) t) := by
+    unfold Machine.execStmt
+    change ((Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) >>= Ret.flow?) t = _
+    simp only [M.bind_apply]
+    rw [runVar t live]
+    rfl
+  unfold CoreJS.inRegion
+  simp only [M.bind_apply, modifyState]
+  have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
+    simpa [State.cellAt] using initialized
+  rw [execAt _ live]
+  cases kind with
+  | var => exact (lexical rfl).elim
+  | let_ | «const» =>
+    simp only [initVar, destLookup]
+    rfl
+
+private def aliasRead? : (u : LinkedUnit) → Option (AliasRead u)
+  | (id, .decl kind x (.var source), env) => do
+    if lexical : kind ≠ .var then
+      match destLookup : env.vars.lookup x, sourceLookup : env.vars.lookup source with
+      | some dest, some src =>
+        return ⟨dest, src, by
+          intro w n s v initialized
+          exact aliasStep lexical destLookup sourceLookup n s v initialized⟩
+      | _, _ => none
+    else none
+  | _ => none
+
+private theorem commuteAliasAt {a b : LinkedUnit} (x : AliasRead a) (y : Write b)
+    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell)
+    (n : Nat) (s : State w) (v : Val)
+    (initialized : (s.cellAt x.source).bind Binding.value = some v) :
+    (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
+      Machine.runUnits true (n+8) [b, a] s := by
+  have one := x.step w n s v initialized
+  have two := y.step w n s
+  have twoAfter := y.step w n {s.assign x.cell v with region := 0}
+  have liveAfter : (({s.assign y.cell y.value with region := 0} : State w).cellAt x.source).bind Binding.value =
+      some v := by
+    change ((s.assign y.cell y.value).cellAt x.source).bind Binding.value = some v
+    rw [State.cellAt_assign_other s y.cell y.value x.source sourceDifferent]
+    exact initialized
+  have oneAfter := x.step w n {s.assign y.cell y.value with region := 0} v liveAfter
+  obtain ⟨i, stmtA, envA⟩ := a
+  obtain ⟨j, stmtB, envB⟩ := b
+  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at one two twoAfter oneAfter
+  have states :
+      {({s.assign x.cell v with region := 0}).assign y.cell y.value with region := 0} =
+        {({s.assign y.cell y.value with region := 0}).assign x.cell v with region := 0} := by
+    simpa only [State.assign] using
+      congrArg (fun t : State w => {t with region := 0})
+        (s.assign_comm x.cell y.cell v y.value destDifferent)
+  simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
+  rw [states]
+
+private def aliasFirst? (a b : LinkedUnit) (n : Nat) (s : State w) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let alias ← aliasRead? a
+  let literal ← write? b
+  if distinct : alias.cell ≠ literal.cell ∧ alias.source ≠ literal.cell then
+    match initialized : (s.cellAt alias.source).bind Binding.value with
+    | none => none
+    | some v => return ⟨commuteAliasAt alias literal distinct.1 distinct.2 n s v initialized⟩
+  else none
+
+/-- Reorder a single pair in the source and recheck the entire resulting
+schedule against the candidate, including the captures of the untouched
+suffix. Only the prefix before the pair has to run. -/
+def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
+    Option (PLift (Machine.runUnits true (n+8) us initial =
+      Machine.runUnits true (n+8) vs initial)) := do
+  let [index] ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id)) | none
+  match split : us.drop index with
+  | a :: b :: tail => do
+    let pre := us.take index
+    let swapped := pre ++ ([b, a] ++ tail)
+    let ⟨same⟩ ← sameUnits? swapped vs
+    if ok : OrderedMachine.compatible swapped vs then
+      match ran : Machine.runUnits true (n+8) pre initial with
+      | .ok () reached =>
+        let ⟨pair⟩ ← aliasFirst? a b n reached <|>
+          (aliasFirst? b a n reached).map (fun ⟨rev⟩ => ⟨rev.symm⟩)
+        return ⟨by
+          refine Eq.trans ?_ (congrFun (OrderedMachine.run_same same ok n) initial)
+          have cut := List.take_append_drop index us
+          rw [split] at cut
+          have left : us = pre ++ ([a, b] ++ tail) := cut.symm
+          change Machine.runUnits true (n+8) us initial =
+            Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
+          rw [left, append, append (n+8) pre ([b, a] ++ tail)]
+          simp only [M.bind_apply, ran, append (n+8) [a, b] tail, append (n+8) [b, a] tail, pair]⟩
+      | _ => none
     else none
   | _ => none
 
