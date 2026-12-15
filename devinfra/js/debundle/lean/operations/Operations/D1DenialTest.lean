@@ -128,6 +128,44 @@ private def loadFiles (root : System.FilePath) (names : List String) : IO Progra
     input ← IO.ofExcept (input.push file)
   return (← IO.ofExcept (GraphState.init [] "entry.mjs" input)).installed
 
+-- Stop at the first suspended activation in the real linked order. The
+-- full-program check below independently executes the decision initializer.
+private def registered (p : Program) (fuel : Nat) : IO (State (protocol .grant)) := do
+  let .ok linked ready := link p (initialState (protocol .grant) p.regions [])
+    | throw (IO.userError "could not link callback client")
+  let mut state := ready
+  for u in unitsOf linked do
+    let .ok () t := Machine.runUnits true fuel [u] state
+      | throw (IO.userError "stopped before queuing the observer")
+    if pending t then return t
+    state := t
+  throw (IO.userError "no suspended observer")
+
+private def exerciseDecision (p : Program) (n : Nat) : IO Unit := do
+  let a ← registered p n
+  match saved : a.world.state with
+  | .registered k =>
+    let call := Machine.converse true (n + 2) hostCode [] (W := protocol .grant)
+    let .unknown _ _ := call (decision spec) { a with world := { a.world with handed := #[] } }
+      | throw (IO.userError "decision used an unhanded slot")
+    let .unknown _ early := call (report spec 7) a
+      | throw (IO.userError "report skipped the callback")
+    unless early.world.state == .invalid do throw (IO.userError "premature report remained usable")
+    let .unknown _ _ := call (decision spec) early
+      | throw (IO.userError "malformed message followed by a valid answer")
+    let during := atPhase a (.calling k)
+    for msg in [Told.value (.prim (.num 2)), .threw (.prim (.num 7)), report spec 7] do
+      let .unknown _ _ := call msg during | throw (IO.userError "accepted an invalid callback return")
+    match run : call (decision spec) a with
+    | .ok (.bool true) b =>
+      if done : b.world.state = .answered k then
+        let _callback := (decision_iff (s := spec) (r := .grant) n (by decide) saved done).mp run
+        let .ok () final := Machine.drainJobs n n b | throw (IO.userError "observer did not complete")
+        unless final.world.state == .reported k 7 do throw (IO.userError "wrong grant observation")
+      else throw (IO.userError "grant did not answer the registered slot")
+    | _ => throw (IO.userError "missing grant")
+  | _ => throw (IO.userError "no registered callback")
+
 public def main (args : List String) : IO Unit := do
   let [original, emitted, mutant] := args | throw (IO.userError "expected three module roots")
   let names := ["entry.mjs", "main/values.mjs", "main/cell.mjs"]
@@ -135,6 +173,8 @@ public def main (args : List String) : IO Unit := do
   let q ← loadFiles emitted names
   let bad ← loadFiles mutant names
   let fuel := 256
+  exerciseDecision p fuel
+  exerciseDecision q fuel
   let .error .grant := check p p 0 | throw (IO.userError "accepted matching fuel exhaustion")
   let _ ← IO.ofExcept ((check p q fuel).mapError fun r => s!"split failed on {repr r}")
   for r in [Reply.grant, .refuse] do
