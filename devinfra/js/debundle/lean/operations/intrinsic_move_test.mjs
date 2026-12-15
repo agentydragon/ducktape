@@ -95,18 +95,51 @@ const throwing = split(source.replace("return 11;", 'throw "callback";'), units,
 assert.equal(throwing.verdict.reference.end, "threw");
 assert.equal(native(throwing.file), "callback");
 
-const bad = out + "-stale";
-cpSync(out, bad, { recursive: true });
+// Keep the direct-expression schedule above. Put setup and verification
+// into local functions for the machine's checked scope fragment.
+const queued = source
+  .replace("[37].values()", "makeIterator()")
+  .replace("function replace", "function makeIterator() { return [37].values(); }\nfunction replace")
+  .replace("return 11;", "pending = later(); return 11;")
+  .replace("const second", "function verify() {\nconst second")
+  .replace(
+    "export {",
+    `return [first, second, oldSize, newSize];
+}
+async function later() { await 1; return 99; }
+var pending;
+const results = verify();
+const first = results["0"];
+const second = results["1"];
+const oldSize = results["2"];
+const newSize = results["3"];
+export { pending,`
+  );
+const moved = [...units, 4];
+const direct = queued.replace("async function later() { await 1;", "function later() {");
+const normal = split(direct, moved, 0);
+const suspended = normal.file + "-suspended.mjs";
+writeFileSync(suspended, queued);
+assert.deepEqual(native(suspended), expected);
+assert.deepEqual(native(normal.file), expected);
+assert.deepEqual(native(path.join(normal.out, "entry.mjs")), expected);
+const raised = split(queued.replace("return 11;", 'throw "callback";'), moved, 1);
+assert.equal(raised.verdict.reference.end, "threw");
+
+const bad = normal.out + "-stale";
+cpSync(normal.out, bad, { recursive: true });
 const entry = path.join(bad, "entry.mjs");
 const emitted = readFileSync(entry, "utf8");
 const stale = emitted.replace(/fresh\s*=\s*Uint8Array/, "fresh = byteConstructor");
 assert.notEqual(stale, emitted);
 writeFileSync(entry, stale);
 // Change only an untaken branch. The native run alone cannot detect this.
-const other = out + "-unseen";
-cpSync(out, other, { recursive: true });
+const other = normal.out + "-unseen";
+cpSync(normal.out, other, { recursive: true });
 const altered = emitted.replace("unseen", "edited");
 assert.notEqual(altered, emitted);
 writeFileSync(path.join(other, "entry.mjs"), altered);
 assert.deepEqual(native(path.join(other, "entry.mjs")), expected);
-execFileSync(process.env.INTRINSIC_MOVE_RUNNER, [file, out, bad, other], { stdio: "inherit" });
+execFileSync(process.env.INTRINSIC_MOVE_RUNNER, [normal.file, normal.out, bad, other, suspended, raised.file], {
+  stdio: "inherit",
+});
