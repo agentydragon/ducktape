@@ -1513,6 +1513,9 @@ partial def callBuiltin (path : String) (thisV : AV) (args : List AV) (fr : Fr) 
         recBuiltinsRead (AV.joinAll (thisV :: args))
         noteChange (args[0]?.getD #[]) "Reflect.set target"
         noteChange recv "Reflect.set receiver"
+        -- A joined argument list can stand for both three and four arguments. A possible
+        -- data write installs the value on the default or explicit receiver, even under P3.
+        setAV (recv.join (args[0]?.getD #[])) none (args[2]?.getD #[])
         let _ ← worldCall (thisV :: args)
         return AV.prim
     applySummary s thisV args fr site

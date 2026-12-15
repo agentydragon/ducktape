@@ -197,15 +197,18 @@ export function generateCases(seed) {
       generator: [`function* install() { ${direct} yield 1; }`, "install().next();"],
       apply: [`Reflect.apply(${fn}, null, [${argumentsText}]);`],
     };
-    return Object.entries(forms).map(([dispatch, installation]) =>
-      program(
+    return Object.entries(forms).flatMap(([dispatch, installation]) => {
+      const strict = dispatch === "apply";
+      const test = program(
         `install ${kind} via ${dispatch}`,
         "installed_hook",
-        "P3",
+        strict ? undefined : "P3",
         [meter, "const box = {};", ...installation],
         observe
-      )
-    );
+      );
+      if (!strict) return [test];
+      return [test, { ...test, name: `${test.name} (P3)`, premises: { noWorldHooks: true } }];
+    });
   });
   return [...species, ...factories, ...inspect, ...regexp, ...intrinsicPatches(pick, score), ...hooks].map((test) => ({
     ...test,

@@ -749,6 +749,19 @@ console.log(w);
 `,
     reorders: [{ order: [0, 1, 2, 4, 3, 5], behavior: "differs" }],
   },
+  ...[false, true].map((noWorldHooks) => ({
+    name: `Reflect.apply of Object.defineProperty installs an observable getter (P3 ${noWorldHooks})`,
+    premises: { noWorldHooks },
+    source: `
+const o = { n: 0 };
+const obj = {};
+Reflect.apply(Object.defineProperty, null, [obj, "g", { get() { o.n++; return 1; } }]);
+obj.g;
+const seen = o.n;
+console.log(seen);
+`,
+    reorders: [{ order: [0, 1, 2, 4, 3, 5], behavior: "differs", stdoutDiffers: true }],
+  })),
   {
     name: "an aliased Reflect.apply forwards an aliased intrinsic setter",
     premises: {},
