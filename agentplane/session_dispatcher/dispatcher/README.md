@@ -45,8 +45,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   A delayed or uncertain delivery follows the same receipt and recovery rules as other commands.
 - **Creating a Session**: `CreateSession` durably commits the logical Session using the caller-minted
   canonical lowercase UUID `session_id` and returns a minimal `Session` resource. Its `placement`
-  projects the shared `SessionPlacement` in `SessionSpec.placement`; the read projection does not
-  expose SessionSpec or instructions. `status` reports owner materialization, not harness readiness
+  and `placement_generation` describe the checked attachment without exposing instructions.
+  The creation spec retains the initial target for idempotent retries. `status` reports owner materialization, not harness readiness
   ([contract](SPEC.md#session-resource)).
   `environment_hosted` carries one exact environment and the native Claude/Codex harness selection;
   `central_sampler_v1` carries one exact `executor_environment`; its identity, admission, notification,
