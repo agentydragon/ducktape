@@ -284,9 +284,7 @@ class RunnerDriver:
         runner = await self.gateway.control.runner()
         response = await runner.Quiesce(session_pb2.QuiesceRequest())
         await self.gateway.control.wait_for_facts(
-            environment_runtime_state_pb2.EnvironmentRuntimeFacts(
-                quiesce_stage=environment_runtime_state_pb2.EnvironmentRuntimeFacts.QUIESCE_STAGE_QUIESCED
-            )
+            environment_runtime_state_pb2.EnvironmentRuntimeFacts(quiesce_stage=session_pb2.QUIESCE_STAGE_QUIESCED)
         )
         sessions = await self.gateway.control.list_sessions()
         for session in sessions:
