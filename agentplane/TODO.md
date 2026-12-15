@@ -1,5 +1,16 @@
 # Agentplane TODOs
 
+- [ ] Stop persisting ProtoJSON. It is keyed by field names: any proto field rename or removal breaks
+      strict `protojson.Unmarshal` of stored rows and needs a data migration (e.g. History 00033 strips
+      `ExactEnvironment.name` from `thread_history_summary.attached`). Binary is tag-based, so renames
+      are free. Persist `bytea` or project into typed columns. Sites:
+      History `thread_history_summary.attached` (`history_service/internal/projection/lifecycle.go:88`),
+      `thread_entity.state` (`projection/recording.go:67,311`); Action Service execution-error resume
+      fields (`action_service/internal/store/execution_error.go:115,120`); Environments create intent
+      (`environments/internal/service/management/access.go:543`); Dispatcher mailbox payload embedding
+      notification `Source` (`session_dispatcher/internal/store/subscription.go:305`); sampler code-mode
+      action receipt in a protocol event (`sampler/internal/residentruntime/session/codemode_actions.go:253`).
+
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
       Kubernetes declarations and PolicyService clients together, including unknown future variants.

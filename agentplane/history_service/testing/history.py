@@ -30,6 +30,22 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 # gazelle:include_dep @pypi//protobuf
 
 
+def summary_attachment(attached: session_pb2.Attached) -> session_pb2.Attached:
+    """`attached` as History's summary stores it: without the retiring placement environment name.
+
+    Mirrors the strip in `history_service/internal/projection/lifecycle.go`.
+    """
+    stored = session_pb2.Attached()
+    stored.CopyFrom(attached)
+    placement = stored.spec.placement
+    match placement.WhichOneof("kind"):
+        case "environment_hosted":
+            placement.environment_hosted.environment.ClearField("name")
+        case "central_sampler_v1":
+            placement.central_sampler_v1.executor_environment.ClearField("name")
+    return stored
+
+
 class History:
     """One test's scripted history in the database `service` runs on."""
 
@@ -197,7 +213,7 @@ class History:
                 return True
             # The summary's snapshot is the runner's with the entries after it applied.
             if attached.last_cursor == committed:
-                return summary.attached == attached
+                return summary.attached == summary_attachment(attached)
             return summary.attached.last_cursor == committed
 
         await self.service.settled(session_id, shows)
