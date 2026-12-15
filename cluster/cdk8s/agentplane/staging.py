@@ -765,6 +765,7 @@ def environment() -> Environment:
         ),
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
+        independent_volume_defaults=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

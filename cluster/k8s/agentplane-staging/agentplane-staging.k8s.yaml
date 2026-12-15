@@ -12010,6 +12010,7 @@ data:
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true
             creates_missing_cwd: true
+      independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
     policy_service:

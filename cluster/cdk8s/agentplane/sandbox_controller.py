@@ -281,6 +281,7 @@ class SandboxController(Construct):
         serving = EnvironmentService(
             rpc=client.spiffe_listener(environments.port.number),
             policy_namespace=namespace,
+            independent_volume_defaults=env.independent_volume_defaults,
             service_readers=tuple(sorted(authority.service_readers)),
             service_managers=tuple(sorted(authority.service_managers)),
             service_launchers=tuple(sorted(authority.service_launchers)),
