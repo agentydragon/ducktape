@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
