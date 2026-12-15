@@ -30,7 +30,8 @@ threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
 ## Basalt
 
 `basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m` is available to Agentplane staging's
-central sampler via Chat Completions and to Wyrm2's OpenCode client.
+central sampler via Chat Completions. On wyrm2, rugged, iguana and atlas,
+Home Manager exposes it to OpenCode under `atlas-inference`.
 The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
 compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
 The picker offers high effort. Basalt uses its own tool handling.
@@ -139,12 +140,13 @@ On wyrm2, rugged, iguana and atlas, Home Manager exposes these routes to OpenCod
 opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
 ```
 
-Each machine has its own `atlas-inference-<machine>` virtual key for the three
-Flash-Next routes. The Qwen4 grant is specific to Wyrm2. Flux and each
-machine read its SOPS Secret. OpenCode reads the decrypted file at runtime.
+Each machine has its own `atlas-inference-<machine>` virtual key for Basalt
+Qwen4 and the three Flash-Next routes. Wyrm2 also has TabbyAPI Qwen4 EXL3.
+Flux and each machine read its SOPS Secret. OpenCode reads the decrypted
+file at runtime.
 For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
-The routes share a generation slot, and switching checkpoints reloads weights and can
-disrupt concurrent requests.
+The TabbyAPI routes share a generation slot. Switching checkpoints reloads
+weights and can disrupt concurrent requests.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
 on the wyrm2 NVMe read-only. For Flash-Next only, the ConfigMap overlays a chat template that supports

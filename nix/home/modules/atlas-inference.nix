@@ -66,6 +66,7 @@ in
           };
         in
         {
+          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = qwen4 "Qwen4 35B-A3B NVFP4 (1M)" [ "high" ];
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw" =
             qwen "Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)";
@@ -78,7 +79,6 @@ in
             "low"
             "xhigh"
           ];
-          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = qwen4 "Qwen4 35B-A3B NVFP4 (1M)" [ "high" ];
         };
     };
 

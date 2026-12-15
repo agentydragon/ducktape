@@ -55,10 +55,9 @@ def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Call
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     key = find_resource(resources, "Key", f"key-atlas-inference-{host}", namespace="litellm")
     provider = key["spec"]["forProvider"]
-    expected = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
+    expected = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id, BASALT_QWEN4.id}
     if host == "wyrm2":
         expected.add(QWEN4_35B_A3B.id)
-        expected.add(BASALT_QWEN4.id)
     assert set(provider["models"]) == expected
     assert provider["keyWoSecretRef"] == {"name": f"litellm-client-key-atlas-inference-{host}", "key": "api-key"}
     assert provider["keyWoVersion"] == "1"
