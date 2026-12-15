@@ -42,10 +42,6 @@ main = do
       route idRoute
       compile compressCssCompiler
 
-    match "CNAME" $ do
-      route idRoute
-      compile copyFileCompiler
-
     match ("about.markdown" .||. "found.markdown" .||. "nfc.markdown") $ do
       route $ setExtension "html"
       compile $ pandocCompiler
