@@ -2,6 +2,9 @@ package sessionstore
 
 import (
 	"context"
+	"database/sql"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -64,15 +67,26 @@ func (s *Store) PendingSessions(ctx context.Context, target, after string, limit
 }
 
 func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyexport.Snapshot, error) {
-	session, err := s.GetSession(ctx, sessionID, "")
-	if err != nil {
-		return historyexport.Snapshot{}, err
-	}
-	description, err := Describe(session)
-	if err != nil {
-		return historyexport.Snapshot{}, err
-	}
-	return historyexport.Snapshot{Description: description, SourceID: session.SourceID, Cursor: session.Cursor}, nil
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	var result historyexport.Snapshot
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		session, err := getSession(ctx, tx, sessionID, "")
+		if err != nil {
+			return err
+		}
+		description, err := Describe(session)
+		if err != nil {
+			return err
+		}
+		bounds, err := readJournalBounds(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		result = historyexport.Snapshot{Description: description, SourceID: session.SourceID, Cursor: session.Cursor, ReclaimedThrough: bounds.floor}
+		return nil
+	})
+	return result, err
 }
 
 func (s *Store) CurrentCursor(ctx context.Context, sessionID string) (uint64, error) {

@@ -59,7 +59,7 @@ func runCompactJournal(ctx context.Context, args []string) error {
 		}
 		level(ctx, "sampler journal repack", "session_id", id, "apply", *apply,
 			"profile_target_bytes", profile.TargetBytes, "profile_target_entries", profile.TargetEntries, "profile_level", profile.Level,
-			"lock_wait", options.LockBudget.Wait, "lock_hold", options.LockBudget.Hold, "opening_cursor", result.OpeningCursor, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", options.MaxBlocksPerTxn,
+			"lock_wait", options.LockBudget.Wait, "lock_hold", options.LockBudget.Hold, "opening_cursor", result.OpeningCursor, "reclaimed_through", result.ReclaimedThrough, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", options.MaxBlocksPerTxn,
 			"events", result.Events, "blocks", result.Blocks, "stored_bytes", result.StoredBytes,
 			"output_bytes", result.OutputBytes,
 			"packed_bytes", result.PackedBytes, "lock_hold_total_ms", result.LockHoldTotal.Milliseconds(),

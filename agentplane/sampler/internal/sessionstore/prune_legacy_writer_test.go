@@ -11,6 +11,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestLegacyWriterRepairRequiresCompleteJournal(t *testing.T) {
+	f, writer := legacyWriterFixture(t)
+	splitAuditLocalBlock(t, f)
+	simulateReclaimedRows(t, f.store, f.session.ID, 1)
+	_, err := f.store.PruneLegacyWriterHTTPBodies(t.Context(), f.historyDB, f.session.ID, writer, HTTPBodyPruneOptions{})
+	if err == nil || !strings.Contains(err.Error(), "complete local journal") {
+		t.Fatalf("repair after reclamation: %v", err)
+	}
+}
+
 func legacyWriterFixture(t *testing.T) (journalAuditFixture, *identitypb.ServiceAccountIdentity) {
 	t.Helper()
 	f := newJournalAuditFixture(t)

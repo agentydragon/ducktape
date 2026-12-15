@@ -42,6 +42,7 @@ type JournalAuditOptions struct {
 type JournalAuditSession struct {
 	SessionID                string
 	Cursor                   uint64
+	ReclaimedThrough         uint64
 	Checkpoint               uint64
 	CheckpointFound          bool
 	HistoryCursor            uint64
@@ -257,9 +258,14 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		SessionID: id, HistoryProtection: "absent",
 		QuiescenceReasons: auditQuiescenceReasons(header),
 	}
+	bounds, err := readJournalBounds(ctx, samplerTx, id)
+	if err != nil {
+		return JournalAuditSession{}, err
+	}
+	result.ReclaimedThrough = bounds.floor
 	result.Cursor = header.cursor
 	result.Quiescent = len(result.QuiescenceReasons) == 0
-	result.RecentTailEntries = min(header.cursor, o.RecentTail)
+	result.RecentTailEntries = min(header.cursor-bounds.floor, o.RecentTail)
 	if err := samplerTx.QueryRowContext(ctx, `SELECT cursor FROM sampler_export_checkpoint WHERE session_id=$1 AND destination=$2`, id, o.Destination).Scan(&result.Checkpoint); err == nil {
 		result.CheckpointFound = true
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -277,7 +283,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	} else {
 		through = min(through, result.Checkpoint)
 	}
-	if through == 0 {
+	if through <= bounds.floor {
 		result.Blocker = auditZeroPrefixBlocker(result)
 		return result, nil
 	}
@@ -293,11 +299,11 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	}
 	result.HistoryFound, result.HistoryCursor = meta.found, meta.cursor
 	if reason != "" {
-		result.Blocker, result.BlockedAt = reason, 1
+		result.Blocker, result.BlockedAt = reason, bounds.floor+1
 		return result, nil
 	}
 
-	pageStart := uint64(1)
+	pageStart := bounds.floor + 1
 	for pageStart <= through {
 		if result.ExactMatchedEntries >= int64(o.MaxEntriesPerSession) || result.ExactMatchedEncodedBytes >= o.MaxEncodedBytesPerSession {
 			result.InspectionTruncated, result.Blocker, result.BlockedAt = true, "inspection_budget", pageStart

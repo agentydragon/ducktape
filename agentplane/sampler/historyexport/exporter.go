@@ -22,13 +22,17 @@ import (
 	"k8s.io/client-go/util/workqueue"
 )
 
+// ErrJournalReclaimed means a peer advanced the local floor past a live stream.
+var ErrJournalReclaimed = errors.New("requested sampler journal prefix has been reclaimed")
+
 // Snapshot is the Session description and event cursor read from the same durable sampler row.
 // Keeping the cursor beside the description prevents an export from announcing newer metadata
 // than the event prefix it is prepared to send.
 type Snapshot struct {
-	Description *sampleradminpb.SessionDescription
-	SourceID    string
-	Cursor      uint64
+	Description      *sampleradminpb.SessionDescription
+	SourceID         string
+	Cursor           uint64
+	ReclaimedThrough uint64
 }
 
 type samplerJournal interface {
@@ -128,6 +132,9 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			if err != nil {
 				return err
 			}
+			if first.GetCursor() < session.ReclaimedThrough {
+				return fmt.Errorf("History cursor %d below reclaimed journal floor %d", first.GetCursor(), session.ReclaimedThrough)
+			}
 			if err := checkExportAcknowledgement(callCtx, outbox, sessionID, target, first, 0, session.Cursor); err != nil {
 				return err
 			}
@@ -201,6 +208,11 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			return nil
 		}()
 		cancel()
+		if errors.Is(err, ErrJournalReclaimed) {
+			// Reannounce within the same bounded scheduling quantum. Only a new
+			// receiver ACK can authorize skipping the reclaimed entries.
+			continue
+		}
 		if err != nil {
 			return exportTurn{}, err
 		}

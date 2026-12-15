@@ -8,7 +8,9 @@ import (
 	"math"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -27,14 +29,53 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 	if after >= math.MaxInt32 {
 		return nil, nil
 	}
-	entries, err := readJournalRange(ctx, s.db, id, after+1, min(after+uint64(limit), math.MaxInt32))
+	var entries []*eventlogpb.EventEntry
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		bounds, err := readJournalBounds(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if after < bounds.floor {
+			return fmt.Errorf("%w: requested after %d, reclaimed through %d", historyexport.ErrJournalReclaimed, after, bounds.floor)
+		}
+		if after >= bounds.tail {
+			return nil
+		}
+		last := min(after+uint64(limit), bounds.tail)
+		entries, err = readJournalRange(ctx, tx, id, after+1, last)
+		if err != nil {
+			return err
+		}
+		return attachHTTPBodies(ctx, tx, id, entries)
+	})
 	if err != nil {
 		return nil, err
 	}
-	if err := s.attachHTTPBodies(ctx, id, entries); err != nil {
-		return nil, err
-	}
 	return entries, nil
+}
+
+// The floor is inclusive. Verification and export checkpoints alone never
+// change which absolute cursors must still exist locally.
+type journalBounds struct{ floor, tail uint64 }
+
+func (s *Store) journalBounds(ctx context.Context, id string) (journalBounds, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	return readJournalBounds(ctx, s.db, id)
+}
+
+func readJournalBounds(ctx context.Context, q protectionQueryer, id string) (journalBounds, error) {
+	var b journalBounds
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(p.reclaimed_through,0), s.cursor
+ FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
+ WHERE s.id=$1`, id).Scan(&b.floor, &b.tail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return b, protocol.ErrMissing
+	}
+	if err == nil && b.floor > b.tail {
+		return b, fmt.Errorf("journal floor %d exceeds tail %d", b.floor, b.tail)
+	}
+	return b, err
 }
 
 type journalFrame struct {
@@ -51,6 +92,9 @@ func readJournalRange(ctx context.Context, q journalQueryer, sessionID string, f
 	frames, err := journalFrames(ctx, q, sessionID, first, last)
 	if err != nil {
 		return nil, err
+	}
+	if last >= first && uint64(len(frames)) != last-first+1 {
+		return nil, fmt.Errorf("missing sampler journal storage in cursors %d–%d", first, last)
 	}
 	var entries []*eventlogpb.EventEntry
 	for _, frame := range frames {

@@ -111,7 +111,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 			level = slog.WarnContext
 		}
 		level(ctx, "sampler legacy HTTP body scan", "session_id", id, "basis", basis, "destination", destination,
-			"opening_cursor", result.OpeningCursor, "through", result.Through, "scanned_events", result.ScannedEvents,
+			"opening_cursor", result.OpeningCursor, "reclaimed_through", result.ReclaimedThrough, "through", result.Through, "scanned_events", result.ScannedEvents,
 			"eligible_fragments", result.PrunedFragments, "pending_fragments", result.PendingFragments, "oversized_sources", result.OversizedSources, "unfit_blocks", result.UnfitBlocks,
 			"eligible_body_bytes", result.OriginalBodyBytes, "pending_body_bytes", result.PendingBodyBytes,
 			"changed_blocks", result.ChangedBlocks, "changed_ordinary_rows", result.ChangedOrdinaryRows,

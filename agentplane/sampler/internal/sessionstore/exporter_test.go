@@ -752,3 +752,98 @@ func TestHTTPBodyHandoffDuringPartialExport(t *testing.T) {
 		t.Fatal("corrupt HTTP fragment was served")
 	}
 }
+
+// Simulate a future GC transaction at a standalone-row boundary.
+func simulateReclaimedRows(t *testing.T, store *Store, id string, floor int) {
+	t.Helper()
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_journal_protection
+ (session_id,destination,store_id,writer_service_uri,binding,verified_through,reclaimed_through)
+ VALUES($1,'history',gen_random_uuid(),'fixture','fixture',$2,$2)`, id, floor)
+	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence<=$2`, id, floor)
+}
+
+func TestJournalReclaimedPrefixAndCorruptSuffix(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	session := exportFixtureSession(t, store)
+	id := session.ID
+	appendAPBTestJournalThrough(t, store, id, 8)
+	simulateReclaimedRows(t, store, id, 2)
+	replaceRowsWithBlock(t, store, id, 3, 6)
+	if _, err := store.Events(ctx, id, 1, 8); !errors.Is(err, historyexport.ErrJournalReclaimed) {
+		t.Fatalf("below floor: %v", err)
+	}
+	page, err := store.Events(ctx, id, 2, 10)
+	if err != nil || len(page) != 6 || page[0].GetCursor() != 3 || page[5].GetCursor() != 8 {
+		t.Fatalf("suffix: %v %v", page, err)
+	}
+	inv, err := store.VerifyJournalInventory(ctx)
+	if err != nil || inv.Totals().ReclaimedEntries != 2 || inv.Totals().VerificationError() != nil {
+		t.Fatalf("inventory: %+v %v", inv, err)
+	}
+	work, err := store.HTTPBodyPruneWorkEstimate(ctx)
+	if err != nil || work != 7 {
+		t.Fatalf("estimated work: %d %v", work, err)
+	}
+	prune, err := store.PruneLegacyHTTPBodies(ctx, id, HTTPBodyPruneOptions{})
+	if err != nil || prune.ScannedEvents != 6 {
+		t.Fatalf("prune: %+v %v", prune, err)
+	}
+	result, err := store.CompactJournal(ctx, id, false)
+	if err != nil || result.Events != 6 {
+		t.Fatalf("repack: %+v %v", result, err)
+	}
+	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=7`, id)
+	if _, err := store.Events(ctx, id, 2, 10); err == nil {
+		t.Fatal("read crossed gap")
+	}
+	inv, err = store.VerifyJournalInventory(ctx)
+	if err != nil || inv.Totals().MissingSequences != 1 || inv.Totals().VerificationError() == nil {
+		t.Fatalf("gap: %+v %v", inv, err)
+	}
+	if _, err := store.CompactJournal(ctx, id, true); err == nil {
+		t.Fatal("repacked across gap")
+	}
+}
+
+type advancingJournal struct {
+	*Store
+	advance func()
+}
+
+func (j *advancingJournal) Events(ctx context.Context, id string, after uint64, limit int) ([]*eventlogpb.EventEntry, error) {
+	if j.advance != nil {
+		j.advance()
+		j.advance = nil
+	}
+	return j.Store.Events(ctx, id, after, limit)
+}
+
+func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	session := exportFixtureSession(t, store)
+	appendAPBTestJournalThrough(t, store, session.ID, 6)
+	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
+	target, token := startFixtureHistory(t, history)
+	outbox := &advancingJournal{Store: store, advance: func() {
+		// A peer completes the first two entries after this stream receives ACK 0.
+		history.mu.Lock()
+		history.cursor = 2
+		history.mu.Unlock()
+		simulateReclaimedRows(t, store, session.ID, 2)
+	}}
+	if err := historyexport.ExportSession(ctx, outbox, session.ID, target, token, nil, fixturePaging); err != nil {
+		t.Fatal(err)
+	}
+	history.mu.Lock()
+	defer history.mu.Unlock()
+	if history.cursor != 6 || len(history.entries) != 4 || len(history.snapshots) != 1 {
+		t.Fatalf("cursor=%d entries=%d completed=%d", history.cursor, len(history.entries), len(history.snapshots))
+	}
+	stale := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
+	staleTarget, staleToken := startFixtureHistory(t, stale)
+	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleToken, nil, fixturePaging); err == nil {
+		t.Fatal("accepted receiver below reclaimed floor")
+	}
+}

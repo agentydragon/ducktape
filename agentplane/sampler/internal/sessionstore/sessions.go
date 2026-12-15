@@ -179,7 +179,11 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	session, err := scanSession(s.db.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort, source_id, cursor,
+	return getSession(ctx, s.db, id, ownerKey)
+}
+
+func getSession(ctx context.Context, q protectionQueryer, id, ownerKey string) (*Session, error) {
+	session, err := scanSession(q.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort, source_id, cursor,
 		active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason FROM sampler_session WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
