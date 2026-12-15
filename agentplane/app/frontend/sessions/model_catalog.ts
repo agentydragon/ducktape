@@ -40,3 +40,28 @@ export function modelsForHarness(catalog: ListModelsResponse, harness: Harness):
     return option ? [option] : [];
   });
 }
+
+/** Default a new form to the route's configured effort, preserving the historical low fallback. */
+export function defaultReasoningEffort(
+  option: Pick<ModelOption, "defaultReasoningEffort" | "reasoningEfforts">
+): string {
+  if (option.defaultReasoningEffort && option.reasoningEfforts.includes(option.defaultReasoningEffort)) {
+    return option.defaultReasoningEffort;
+  }
+  return option.reasoningEfforts.includes("low") ? "low" : (option.reasoningEfforts[0] ?? "");
+}
+
+/** Choose an effort for a model, preserving existing choices unless its declared default applies. */
+export function effortSelectionForModel(
+  option: Pick<ModelOption, "defaultReasoningEffort" | "reasoningEfforts">,
+  currentEffort: string,
+  currentSelectionModel: string | null,
+  targetModel: string
+): { effort: string; selectionModel: string | null } {
+  const canKeepEffort =
+    option.reasoningEfforts.includes(currentEffort) &&
+    (currentSelectionModel === targetModel || !option.defaultReasoningEffort);
+  return canKeepEffort
+    ? { effort: currentEffort, selectionModel: currentSelectionModel }
+    : { effort: defaultReasoningEffort(option), selectionModel: targetModel };
+}

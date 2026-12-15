@@ -25,9 +25,10 @@ func (c *ModelCatalog) NormalizeHarnessNames() {
 }
 
 type ModelOption struct {
-	Model            string   `mapstructure:"model" json:"model"`
-	DisplayName      string   `mapstructure:"display_name" json:"display_name"`
-	ReasoningEfforts []string `mapstructure:"reasoning_efforts" json:"reasoning_efforts"`
+	Model                  string   `mapstructure:"model" json:"model"`
+	DisplayName            string   `mapstructure:"display_name" json:"display_name"`
+	ReasoningEfforts       []string `mapstructure:"reasoning_efforts" json:"reasoning_efforts"`
+	DefaultReasoningEffort *string  `mapstructure:"default_reasoning_effort" json:"default_reasoning_effort,omitempty"`
 }
 
 // TemplateRuntimeConfig applies configured offers and path guidance only to

@@ -270,13 +270,25 @@ def chart(app: App) -> Chart:
         )
 
     for name, models, consumer, team in (
-        ("claude-subscription-clients", "claude_client_models", "laptop-litellm-claude", None),
-        ("codex-clients", "codex_client_models", "laptop-codex-claude, agent-box-codex", "team-codex-clients"),
-        ("gemini-clients", "gemini_client_models", "laptop-gemini-claude", "team-gemini-clients"),
-        ("antigravity-clients", "antigravity_client_models", "laptop-antigravity-claude", "team-antigravity-clients"),
+        ("claude-subscription-clients", ("claude_client_models",), "laptop-litellm-claude", None),
+        ("codex-clients", ("codex_client_models",), "laptop-codex-claude, agent-box-codex", "team-codex-clients"),
+        ("gemini-clients", ("gemini_client_models",), "laptop-gemini-claude", "team-gemini-clients"),
+        (
+            "antigravity-clients",
+            ("antigravity_client_models",),
+            "laptop-antigravity-claude",
+            "team-antigravity-clients",
+        ),
         # Keep nix/home/modules/atlas-inference.nix aligned with this lane.
         *(
-            (f"atlas-inference-{host}", "tabbyapi_chat_client_models", f"{host}-atlas-inference", None)
+            (
+                f"atlas-inference-{host}",
+                ("tabbyapi_chat_client_models", "tabbyapi_qwen4_client_models")
+                if host == "wyrm2"
+                else ("tabbyapi_chat_client_models",),
+                f"{host}-atlas-inference",
+                None,
+            )
             for host in ("wyrm2", "rugged", "iguana", "atlas")
         ),
     ):
@@ -294,7 +306,7 @@ def chart(app: App) -> Chart:
             metadata=ApiObjectMetadata(name=f"key-{name}", namespace=NAMESPACE),
             spec=_key_spec(
                 alias=name,
-                models=_lane_models(models),
+                models=_lane_models(*models),
                 metadata_secret=metadata_secret,
                 team=team,
                 client_secret=f"litellm-client-key-{name}",

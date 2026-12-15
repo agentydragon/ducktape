@@ -17,7 +17,7 @@ in
     };
 
     ducktape.opencode.providers.atlas-inference = {
-      name = "Atlas inference (TabbyAPI)";
+      name = "Atlas inference";
       package = "@opencode/ai/providers/openai-compatible";
       settings = {
         baseURL = "https://litellm.allegedly.works/v1";
@@ -25,7 +25,7 @@ in
         # Checkpoint switches and cold prefills can take several minutes.
         headerTimeout = 900000;
       };
-      # Keep these route IDs in sync with tabbyapi_chat_client_models in
+      # Keep these route IDs in sync with the host's model lanes in
       # model_catalog/policies.py, used by cluster/cdk8s/litellm/crossplane_keys.py.
       models =
         let
@@ -56,6 +56,27 @@ in
             qwen "Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated" =
             qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
+        }
+        // lib.optionalAttrs (cfg.machine == "wyrm2") {
+          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = {
+            name = "Qwen4 35B-A3B EXL3 5.13 bpw (1M)";
+            capabilities = {
+              tools = true;
+              reasoning = {
+                supported = true;
+                effort = [
+                  "high"
+                  "low"
+                  "xhigh"
+                ];
+              };
+            };
+            compatibility.reasoningField = "reasoning_content";
+            limit = {
+              context = 1048576;
+              output = 32768;
+            };
+          };
         };
     };
 

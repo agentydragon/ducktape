@@ -17,6 +17,7 @@ models:
     - model: model-a
       display_name: Model A
       reasoning_efforts: [low]
+      default_reasoning_effort: low
   harnesses:
     HARNESS_CLAUDE: [model-a]
     HARNESS_CODEX: []
@@ -266,6 +267,24 @@ func TestLoadEnvironmentServicePeerUsesControllerTargetAndSVID(t *testing.T) {
 	}
 	if config.SessionDispatcherTarget != "session-dispatcher:9090" {
 		t.Fatalf("EnvironmentService peer changed dispatcher target: %q", config.SessionDispatcherTarget)
+	}
+}
+
+func TestLoadModelDefaultReasoningEffort(t *testing.T) {
+	writeConfig(t, validSettingsYAML)
+	config, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Models.Models) != 1 || config.Models.Models[0].DefaultReasoningEffort == nil ||
+		*config.Models.Models[0].DefaultReasoningEffort != "low" {
+		t.Fatalf("model default reasoning effort = %+v, want low", config.Models.Models)
+	}
+
+	invalid := strings.Replace(validSettingsYAML, "default_reasoning_effort: low", "default_reasoning_effort: high", 1)
+	writeConfig(t, invalid)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "default reasoning effort \"high\" is not supported") {
+		t.Fatalf("unsupported model default effort error = %v", err)
 	}
 }
 

@@ -26,6 +26,7 @@ from cluster.cdk8s.litellm.secrets import LANGFUSE_EXPORTERS_TEMPLATE
 from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LOCAL_LLM_KEY_ENV
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     RUGGED_LOCAL_OPENAI,
@@ -48,14 +49,36 @@ def deployment_env(scratch_app_factory: Callable[[], App]) -> dict[str, dict[str
 
 
 @pytest.mark.parametrize("host", ["wyrm2", "rugged", "iguana", "atlas"])
-def test_atlas_inference_key_is_limited_to_tabby_checkpoints(scratch_app_factory: Callable[[], App], host: str) -> None:
+def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Callable[[], App], host: str) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     key = find_resource(resources, "Key", f"key-atlas-inference-{host}", namespace="litellm")
     provider = key["spec"]["forProvider"]
-    assert set(provider["models"]) == {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
+    expected = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
+    if host == "wyrm2":
+        expected.add(QWEN4_35B_A3B.id)
+    assert set(provider["models"]) == expected
     assert provider["keyWoSecretRef"] == {"name": f"litellm-client-key-atlas-inference-{host}", "key": "api-key"}
     assert provider["keyWoVersion"] == "1"
     assert "teamIdRef" not in provider
+
+
+def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
+    resources = crossplane_keys_chart(scratch_app_factory()).to_json()
+    agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
+    assert QWEN4_35B_A3B.id in agentplane["spec"]["forProvider"]["models"]
+    [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == QWEN4_35B_A3B.id]
+    params = entry["litellm_params"]
+    assert params["model"] == "openai/qwen4-exl3-513"
+    assert params["api_base"] == model_entry(TABBYAPI_QWEN_STOCK)["litellm_params"]["api_base"]
+    assert params["timeout"] == params["stream_timeout"] == 900
+    assert params["allowed_openai_params"] == ["reasoning_effort"]
+    # LiteLLM's extra_body would overwrite an explicit low or xhigh in the request.
+    assert "reasoning_effort" not in params.get("extra_body", {})
+    info = entry["model_info"]
+    assert info["mode"] == "chat"
+    assert info["supports_function_calling"]
+    assert info["max_input_tokens"] >= 1_004_870  # The measured long prompt.
+    assert info["max_input_tokens"] + info["max_output_tokens"] == 1_048_576
 
 
 def test_tana_routes_project_to_the_in_process_provider() -> None:
@@ -82,7 +105,7 @@ def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[s
     assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
 
 
-@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED])
+@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED, QWEN4_35B_A3B])
 def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Route) -> None:
     entries = {entry["model_name"]: entry for entry in main_proxy_config()["model_list"]}
     params = entries[route.id]["litellm_params"]
@@ -91,8 +114,9 @@ def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Ro
     assert params["use_chat_completions_api"] is True
 
 
-def test_tabby_chat_adapter_preserves_message_history() -> None:
-    params = model_entry(TABBYAPI_QWEN_STOCK)["litellm_params"]
+@pytest.mark.parametrize(("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh")])
+def test_chat_adapter_preserves_message_history(route: Route, effort: str) -> None:
+    params = model_entry(route)["litellm_params"]
     model, provider, *_ = litellm.get_llm_provider(model=params["model"])
     config = litellm.ProviderConfigManager.get_provider_chat_config(
         model=model, provider=litellm.LlmProviders(provider)
@@ -107,13 +131,13 @@ def test_tabby_chat_adapter_preserves_message_history() -> None:
     request = config.transform_request(
         model,
         messages,
-        {"reasoning_effort": "medium"},
+        {"reasoning_effort": effort},
         {"api_base": params["api_base"], "custom_llm_provider": provider},
         {},
     )
     assert [m["role"] for m in request["messages"]] == ["user", "assistant", "system", "user"]
     assert request["messages"][1]["reasoning_content"] == "replay marker"
-    assert request["reasoning_effort"] == "medium"
+    assert request["reasoning_effort"] == effort
 
 
 def test_route_timeouts_are_projected_independently() -> None:
