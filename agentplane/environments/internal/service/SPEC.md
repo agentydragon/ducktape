@@ -138,8 +138,7 @@ a manager can retry CreateVolume with the request returned by GetVolume.
 
 Enable this option only after upgrading every replica. It defaults off, leaving
 omitted slots on the existing template claim lifecycle. Changing it does not
-migrate existing Environments. For staging, see the
-[one-time adoption procedure](../../cmd/adoptstaging/README.md).
+migrate existing Environments.
 
 The Sandbox insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Sandbox row
