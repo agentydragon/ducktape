@@ -59,7 +59,7 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
     | _, _ => none
   | _, _ => none
 
-private theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
+theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
     (hObj : s.objAt a = some o) : a.index < s.objectCount := by
   unfold State.objAt at hObj
   obtain ⟨region, hRegion, hLookup⟩ := Option.bind_eq_some_iff.mp hObj

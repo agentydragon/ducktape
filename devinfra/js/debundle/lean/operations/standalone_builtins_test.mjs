@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 
 const deployment = { version: 1, profile: "standalone-ecmascript" };
 
@@ -102,3 +103,16 @@ await assert.rejects(
 const gated = split(same, [0], null);
 assert.equal(gated.reference.end, "stopped");
 assert.deepEqual(gated.reference.unansweredHostRef, { kind: "binding", name: "Object" });
+
+// Only the explicit write to the prototype redirects inherited reads.
+runInNewContext(`
+  const saved = Object;
+  const replacement = {};
+  Object = replacement;
+  if (Object !== replacement || ({}).constructor !== saved) throw "wrong binding";
+  if (({}).constructor(replacement) !== replacement || new saved(replacement) !== replacement) throw "wrong result";
+  class Child extends saved {}
+  if (new Child(replacement).constructor !== Child) throw "lost new target";
+  saved.prototype.constructor = replacement;
+  if (({}).constructor !== replacement) throw "stale prototype";
+`);
