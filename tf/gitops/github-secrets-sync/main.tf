@@ -7,8 +7,7 @@
 # BUILDBUDDY_API_KEY is synchronized separately so build/test jobs can receive
 # only the BuildBuddy capability instead of the broader CI decryption identity.
 # The Forgejo registry credentials are synchronized to both repositories from the
-# same Kubernetes Secret used by the Forgejo tenant and its pull consumers. The
-# GitLab registry push token (tf/gitops/gitlab) goes to ducktape only.
+# same Kubernetes Secret used by the Forgejo tenant and its pull consumers.
 #
 # Auth: fine-grained GitHub PAT stored as K8s Secret (SOPS-deployed by Flux).
 # Required PAT permissions are documented in README.md.
@@ -58,13 +57,6 @@ data "kubernetes_secret" "forgejo_images_creds" {
   metadata {
     name      = "forgejo-images-creds"
     namespace = "forgejo-images"
-  }
-}
-
-data "kubernetes_secret" "gitlab_images_ci" {
-  metadata {
-    name      = "ducktape-images-gitlab-ci"
-    namespace = "gitlab"
   }
 }
 
@@ -135,18 +127,6 @@ resource "github_actions_secret" "forgejo_images_password" {
   repository      = "ducktape"
   secret_name     = "FORGEJO_IMAGES_PASSWORD"
   plaintext_value = data.kubernetes_secret.forgejo_images_creds.data["password"]
-}
-
-resource "github_actions_secret" "gitlab_images_username" {
-  repository      = "ducktape"
-  secret_name     = "GITLAB_IMAGES_USERNAME"
-  plaintext_value = data.kubernetes_secret.gitlab_images_ci.data["username"]
-}
-
-resource "github_actions_secret" "gitlab_images_password" {
-  repository      = "ducktape"
-  secret_name     = "GITLAB_IMAGES_PASSWORD"
-  plaintext_value = data.kubernetes_secret.gitlab_images_ci.data["password"]
 }
 
 resource "github_actions_secret" "forgejo_images_username_gaffer_private" {

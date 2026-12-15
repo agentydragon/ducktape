@@ -20,14 +20,9 @@ class Registry(StrEnum):
 
     GHCR = "ghcr"
     FORGEJO = "forgejo"
-    GITLAB = "gitlab"
 
 
-REGISTRY_PREFIX = {
-    Registry.GHCR: "ghcr.io/agentydragon",
-    Registry.FORGEJO: "git.allegedly.works/ducktape-ci",
-    Registry.GITLAB: "registry-gitlab.allegedly.works/agentydragon/ducktape",
-}
+REGISTRY_PREFIX = {Registry.GHCR: "ghcr.io/agentydragon", Registry.FORGEJO: "git.allegedly.works/ducktape-ci"}
 
 #: `rules_oci` writes an image's content digest to this sidecar of the OCI layout.
 DIGEST_SUFFIX = ".json.sha256"
