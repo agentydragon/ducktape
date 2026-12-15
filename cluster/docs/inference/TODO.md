@@ -169,7 +169,6 @@ some operational workflow.
 
 ## How to claim an item
 
-Follow <PLAN.md>. A new run gets a `runs/<run-id>/` directory holding the
-manifests/scripts that ran and a `README.md` with the numbers; add a row to
-<results.md> (with a source/trust mark), not to <benchmarks.md>. Link the run
-here when the item is complete.
+Record the run per [Experiment records](README.md#experiment-records); add its
+<results.md> row there, not to <benchmarks.md>. Link the run here when the item
+is complete.

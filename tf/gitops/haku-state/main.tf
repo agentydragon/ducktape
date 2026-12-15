@@ -1,5 +1,5 @@
 # Forgejo repo + service user for Haku, the personal background agent
-# (see haku/PLAN.md).
+# (see haku/README.md).
 #
 # Provisions a private `haku/haku-state` repo owned by a dedicated `haku`
 # service user (full read/write on its own repo; scan runs commit+push items,

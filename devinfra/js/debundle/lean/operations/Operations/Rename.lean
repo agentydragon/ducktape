@@ -30,8 +30,7 @@ error message text. CoreJS reads the `name` of a function or class named by a
 module-scope binding from the state's display table (`State.display`), and
 every certificate holds under every table, so a rename changes no proof. The
 names that opaque code gives keep their spelling (`.fixed`), so `check`
-refuses a binding that opaque code may name; see
-`operations/plans/binding_identities.md`.
+refuses a binding that opaque code may name.
 -/
 
 namespace EsmSplit.Approaches.Operations

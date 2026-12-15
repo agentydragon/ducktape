@@ -5,8 +5,7 @@ write-scoped Airlock provider (`cluster/cdk8s/airlock.py`'s `OAUTH_CONFIG`) whos
 ESO-mirrored into *this namespace only* -- never into claude-sandbox, haku-sandbox, or
 agentplane-staging directly. The agent reaches Gmail/Calendar only through agentplane's
 approval-gated MCP tool calls; it never holds the raw Google token. See
-`plans/personal_agents/personal_data_agent.md` and `docs/personal_agents/verdicts.md` for why
-that boundary matters.
+`docs/personal_agents/verdicts.md` § Credentials for why that boundary matters.
 
 Everything google-mcp needs is generated into one Kustomization, mirroring ha_mcp.py's shape:
 its Namespace, ConfigMap-free Deployment/Service/CiliumNetworkPolicy, and its own ESO-minted

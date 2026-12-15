@@ -5,8 +5,8 @@
 # ///
 """Minimal inference-bench harness for a served OpenAI-compatible endpoint.
 
-Measures the deployment-dependent things the PLAN says we always measure
-locally: allocated/effective context, latency (TTFT + decode tok/s), and
+Measures the deployment-dependent properties we always measure locally:
+allocated/effective context, latency (TTFT + decode tok/s), and
 tool-call round-trip reliability. Quality comes from external evals, not here.
 
 Run against a port-forwarded vLLM service:
@@ -15,7 +15,7 @@ Run against a port-forwarded vLLM service:
     uv run --script bench.py --base-url http://localhost:8000/v1 \
         --model qwen3-coder-awq --out summary.json
 
-The script is deliberately small and standalone (see PLAN.md "hobbyist scale").
+The script is deliberately small and standalone (see ../../README.md § Experiment records).
 """
 
 from __future__ import annotations

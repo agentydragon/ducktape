@@ -30,7 +30,7 @@ one deployment go here; reusable service scripts live with the workload
 
 - <PLAN.md> — active program for mapping agent-capable models across context,
   quality, latency, conventional GPU serving, and exotic RAM/SSD/CPU-offload
-  runtimes on `wyrm2`. Owns the measurement conventions and the experiment order.
+  runtimes on `wyrm2`. Owns the measurement plan and the experiment order.
 - <results.md> — hand-maintained comparison table of current configurations,
   with source/trust marks on every number.
 - <rugged_local_llm.md> — what runs offline on `rugged` (Ollama Vulkan, LiteRT-LM,
@@ -90,6 +90,19 @@ steps are in the [workload README](../../cdk8s/ollama/README.md).
   cluster baseline. The [September host run](runs/2026-09-24_qwen38_ssd/README.md)
   includes the earlier launch commands.
 
+## Experiment records
+
+Keep one dated `runs/<run-id>/` directory per experiment, with its exact launch configuration,
+measurements, anomalies, and verdict. Pin the runtime commit or image digest and checkpoint revision.
+Add a source-linked row to <results.md>; preserve accepted historical measurements. Use `local` for
+measured results, `local~` for smoke probes, `ext` for comparable external evidence, and `ext?` when
+precision, runtime, or task protocol differs. Avoid a new evaluation framework or generated report pipeline.
+
+Use ad-hoc Kubernetes workloads (applied by hand, not Flux-managed) where the runtime fits that
+environment; use host runs for experiments requiring direct storage/cache control. Promote only a
+selected configuration to Flux and LiteLLM, then verify tool calls and a representative coding task
+through the intended agent client.
+
 ## Tracking
 
 Add new lessons here as we accumulate them. When investigating a specific
@@ -99,9 +112,8 @@ incident or migration, write a focused doc and link it from this README.
 
 The active program prioritizes coding capability, including GPU/RAM offload and
 SSD-streamed models. Keep model-card quality separate from local quantized
-agent results; E1–E5 are completed historical baselines. Each run is a `runs/<run-id>/` directory (manifests/scripts + a
-README with the numbers); current comparisons land in <results.md>. Persistent
-individual tasks remain in <TODO.md>.
+agent results; E1–E5 are completed historical baselines. Record runs per
+[Experiment records](#experiment-records). Persistent individual tasks remain in <TODO.md>.
 
 ## See also
 

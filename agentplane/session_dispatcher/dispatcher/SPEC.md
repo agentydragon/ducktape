@@ -204,7 +204,7 @@ the Notification Service's sources retry their appends. Reads stay available.
 
 With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
 PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
-([ownership plan](../../plans/identity_ownership.md), decision 4). With `disabled` it makes no claim call. The setting is
+([PolicyService identity claims](../../policy_controller/SPEC.md#identity-claims)). With `disabled` it makes no claim call. The setting is
 required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
 PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
 

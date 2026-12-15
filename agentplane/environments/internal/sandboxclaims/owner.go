@@ -1,6 +1,6 @@
 // Package sandboxclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
-// meanwhile (plans/identity_ownership.md, "Identity claims").
+// meanwhile (agentplane/policy_controller/SPEC.md, "Identity claims").
 //
 // The claim key is the Sandbox's own `namespace/name/uid`. The UID does not exist before the Sandbox does, so a create
 // registers right after the Sandbox is created and deletes it again if that fails; every other bind registers before
