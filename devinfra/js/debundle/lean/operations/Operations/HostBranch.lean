@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.WindowGuard
 
@@ -7,7 +8,7 @@ public import EsmSplit.CoreJS.WindowGuard
 
 namespace CoreJS.HostBranch
 
-open WindowGuard
+open WindowGuard EsmSplit.Approaches.Operations.MachineCheckpoint
 
 def guardStmt := WindowGuard.stmt "x" "present"
 def result := Stmt.decl .const "result" (probe "y")
@@ -85,22 +86,20 @@ theorem result_step (obj : W.hostInObject "window" = true)
   rw [step]
   rfl
 
-/-- Only the returning branch requires a second answer. The result index records
-the exported Boolean, or none when the guard throws. -/
-inductive Path (W : World) : Option Bool → W.σ → Prop where
-  | present {finish} (x : Answers W "x" W.init true finish) : Path W none finish
+/-- Only the returning branch requires a second answer. Index the path
+by its exact synchronous exit, including the region of a throwing guard. -/
+inductive Path (W : World) (display : Display) : Option Val → State W → Prop where
+  | present {finish} (x : Answers W "x" W.init true finish) :
+      Path W display (some (.str "present")) { ready W display with region := 1, world := ⟨finish, #[]⟩ }
   | absent {afterX reply finish} (x : Answers W "x" W.init false afterX)
-      (y : Answers W "y" afterX reply finish) : Path W (some reply) finish
-
-def ending (W : World) (display : Display) (finish : W.σ) : Option Bool → Res W Unit
-  | none => .throw (.str "present") { ready W display with region := 1, world := ⟨finish, #[]⟩ }
-  | some reply => .ok () { ready W display with
-      world := ⟨finish, #[]⟩
-      cells := #[#[], #[], #[⟨some (.bool reply), false⟩]] }
+      (y : Answers W "y" afterX reply finish) :
+      Path W display none { ready W display with
+        world := ⟨finish, #[]⟩
+        cells := #[#[], #[], #[⟨some (.bool reply), false⟩]] }
 
 theorem schedule_progress (obj : W.hostInObject "window" = true)
-    {reply finish} (path : Path W reply finish) (env : Env) (display : Display) :
-    runUnits 4 (schedule env) (ready W display) = ending W display finish reply := by
+    {display error s} (path : Path W display error s) (env : Env) :
+    runUnits 4 (schedule env) (ready W display) = ending error s s := by
   cases path with
   | present x =>
     rw [schedule, guardStmt, run_guard obj (fuel := 4) (by decide) 0 "x" "present" env _ _ x]
@@ -112,13 +111,13 @@ theorem schedule_progress (obj : W.hostInObject "window" = true)
     rfl
 
 theorem progress (obj : W.hostInObject "window" = true)
-    {reply finish} (path : Path W reply finish) (display : Display) {fuel : Nat} (enough : 4 ≤ fuel) :
-    runProgram W display fuel original = ending W display finish reply ∧
-    runProgram W display fuel splitGuard = ending W display finish reply := by
-  have done : ending W display finish reply ≠ .fuel := by cases reply <;> simp [ending]
+    {display error s} (path : Path W display error s) {fuel : Nat} (enough : 4 ≤ fuel) :
+    runProgram W display fuel original = ending error s s ∧
+    runProgram W display fuel splitGuard = ending error s s := by
+  have done : ending error s s ≠ .fuel := by cases error <;> simp [ending]
   constructor
-  · exact fuel_mono ((source_schedule display).trans (schedule_progress obj path _ display)) done enough
-  · exact fuel_mono ((split_schedule display).trans (schedule_progress obj path _ display)) done enough
+  · exact fuel_mono ((source_schedule display).trans (schedule_progress obj path _)) done enough
+  · exact fuel_mono ((split_schedule display).trans (schedule_progress obj path _)) done enough
 
 end CoreJS.HostBranch
 

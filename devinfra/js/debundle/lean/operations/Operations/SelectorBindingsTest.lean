@@ -32,18 +32,6 @@ private abbrev host (answer : Request) : World where
       | _, _ => .unknown "unexpected interaction"
     (request, msg :: log)
 
-private def reached {w} (result : Res w Unit) (refused : Bool) :
-    Except String { s : State w // result = SelectorBindings.exit s
-      (if refused then some ⟨.str "refused", rfl⟩ else none) } := do
-  match hit : result with
-  | .ok () s =>
-    if h : refused = false then return ⟨s, by simp [hit, h, SelectorBindings.exit]⟩
-    throw "expected refusal"
-  | .throw e s =>
-    if h : refused = true ∧ e = .str "refused" then return ⟨s, by simp [hit, h.1, h.2, SelectorBindings.exit]⟩
-    throw "wrong exception"
-  | _ => throw "no checkpoint"
-
 private def exercise {initial existing mode input sources excluded attempts}
     {run : Selection initial existing mode} {failed scan enabled} {plan : Plan run scan enabled}
     {tree actual} (staged : Staged (input := input) sources excluded attempts run failed plan tree actual)
@@ -61,7 +49,9 @@ private def exercise {initial existing mode input sources excluded attempts}
   let ⟨published, resolved⟩ ← SelectorBindings.resolve out original.name "current" "send"
   if (SelectorBindings.resolve out original.name "current" "deliver").isOk then
     throw "the printed local name leaked into the public namespace"
-  let ⟨s, hit⟩ ← reached (beforeJobs w d 256 initial.installed) refused
+  let error := if refused then some (Val.str "refused") else none
+  let sourceExit ← MachineCheckpoint.select (beforeJobs w d 256 initial.installed) error
+  let s := sourceExit.paused
   let [.value _, _, .host "register" _ [.handle slot] _] := s.world.state | throw "bad registration"
   let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := s.jobs.toList | throw "missing await"
   let some (.awaitContinuation _ _ false) := (s.objAt handler).bind Obj.code | throw "wrong job"
@@ -74,7 +64,7 @@ private def exercise {initial existing mode input sources excluded attempts}
   let ⟨_name⟩ ← checkPin staged full v source pin cell
   if (checkPin staged full v source pin values).isOk then throw "accepted wrong callback owner"
   have same := family.before w d 248
-  have _proof := SelectorBindings.checkpoint staged full read l out member names same hit v
+  have _proof := SelectorBindings.checkpoint staged full read l out member names same sourceExit v
   unless published == ids && v.value == .num expected do throw "changed export"
   let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
     | throw "missing accepted name"
@@ -83,7 +73,7 @@ private def exercise {initial existing mode input sources excluded attempts}
   if (SelectorBindings.inspect s d ids "live" (slot + 1)).isOk then throw "accepted missing handle"
   -- Refusal returns the undrained state. Only a separate host checkpoint
   -- may report then. The normal path drains as part of runProgram.
-  let ⟨ending, _⟩ ← reached (Machine.runProgram true w d 256 output) refused
+  let ending := (← MachineCheckpoint.select (Machine.runProgram true w d 256 output) error).paused
   let final ← if refused then do
       unless ending.jobs.size == 1 do throw "premature drain"
       let .ok () t := Machine.drainJobs 256 256 ending | throw "host checkpoint failed"
@@ -93,8 +83,14 @@ private def exercise {initial existing mode input sources excluded attempts}
   let after ← SelectorBindings.inspect final d published "live" slot
   unless final.jobs.isEmpty && n == expected && after.value == .num n && after.callback == v.callback do
     throw "changed callback, live cell or report"
-  if (reached (beforeJobs w d 0 initial.installed) false).isOk then throw "accepted fuel stop"
-  if (reached (beforeJobs (host (.unknown "no answer")) d 256 initial.installed) false).isOk then
+  if (MachineCheckpoint.select (beforeJobs w d 0 initial.installed) none).isOk then
+    throw "accepted fuel stop"
+  let diagnostic := Val.error .reference "unbound"
+  if (MachineCheckpoint.select (.throw diagnostic s) (some diagnostic)).isOk then
+    throw "accepted engine diagnostic"
+  if refused && (MachineCheckpoint.select (beforeJobs w d 256 initial.installed) (some (.str "other"))).isOk then
+    throw "accepted wrong exception"
+  if (MachineCheckpoint.select (beforeJobs (host (.unknown "no answer")) d 256 initial.installed) none).isOk then
     throw "accepted unknown answer"
 
 private def suite (root out : System.FilePath) (source : String) (direct : Bool) : IO Unit := do

@@ -4843,6 +4843,7 @@ lean_library(
     srcs = ["Operations/HostBranch.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_window_guard",
     ],
@@ -5244,6 +5245,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_checkpoint",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
         "//devinfra/js/debundle/lean:corejs_writable_global",
     ],

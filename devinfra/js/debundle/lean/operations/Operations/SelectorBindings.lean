@@ -203,12 +203,6 @@ def checkPin (staged : Staged sources excluded attempts run failed plan tree act
     intro n
     rw [v.reads.2.2.2.2 n, render, display]⟩
 
-/-- Select an exact checkpoint, excluding model stops and exhausted fuel.
-A refusal carries the actual thrown value and the undrained state. -/
-def exit (s : State w) : Option { v : Val // v.engineError = false } → Res w Unit
-  | none => .ok () s
-  | some v => .throw v.val s
-
 /-- From a single reached source checkpoint, recover both public addresses,
 the registered closure and its live capture on the actual installation.
 Only a normal return drains jobs as part of the machine run. -/
@@ -221,19 +215,20 @@ theorem checkpoint (staged : Staged sources excluded attempts run failed plan tr
     (names : Public l original.name current send ids)
     (same : beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
       beforeJobs w plan.names.state.startupDisplay fuel plan.names.state.layout.installed)
-    {thrown} (hit : beforeJobs w plan.names.state.startupDisplay fuel initial.installed = exit s thrown)
-    (v : Snapshot s plan.names.state.startupDisplay ids lexical slot) :
+    {error} (source : MachineCheckpoint.Reached
+      (beforeJobs w plan.names.state.startupDisplay fuel initial.installed) error)
+    (v : Snapshot source.paused plan.names.state.startupDisplay ids lexical slot) :
     replay run.state scan plan.rows = .ok plan.names.state ∧
     Public r original.name current send ids ∧ v.Observations ∧
-    beforeJobs w plan.names.state.startupDisplay fuel output = exit s thrown ∧
+    beforeJobs w plan.names.state.startupDisplay fuel output =
+      MachineCheckpoint.ending error source.paused source.paused ∧
     Machine.runProgram true w plan.names.state.startupDisplay fuel output =
-      match thrown with
-      | none => Machine.drainJobs fuel fuel s
-      | some e => .throw e.val s := by
-  have reached := (transfer staged full read same).1.symm.trans hit
-  refine ⟨(retained staged full).1, linked staged full read l r member names, v.reads, reached, ?_⟩
-  rw [MachineCheckpoint.finish, reached]
-  cases thrown <;> rfl
+      match (generalizing := false) error with
+      | none => Machine.drainJobs fuel fuel source.paused
+      | some e => .throw e source.paused := by
+  have reached := (transfer staged full read same).1.symm.trans source.hit
+  exact ⟨(retained staged full).1, linked staged full read l r member names, v.reads, reached,
+    MachineCheckpoint.production reached⟩
 
 end EsmSplit.Approaches.Operations.SelectorBindings
 
