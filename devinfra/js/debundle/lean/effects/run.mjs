@@ -260,7 +260,9 @@ for (const [category, count] of observedGaps) console.log(`${count} expected wro
 if (generatedGaps) {
   for (const [family, count] of observedGapFamilies)
     console.log(`${family}: ${count}/${familyCounts.get(family)} divergent reorders accepted`);
-  const unobserved = Object.keys(requiredFamilies).filter((family) => !observedGapFamilies.has(family));
+  // Fixed families still require divergent Node output and rejection of every unsafe reorder.
+  const expectedGaps = new Set(cases.filter((c) => c.reorders.some((r) => r.knownGap)).map((c) => c.family));
+  const unobserved = [...expectedGaps].filter((family) => !observedGapFamilies.has(family));
   if (unobserved.length) throw new Error(`no known gap reproduced for ${unobserved.join(", ")}`);
 }
 console.log(`${caseCount} cases`);
