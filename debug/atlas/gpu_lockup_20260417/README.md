@@ -90,4 +90,3 @@ suspend explained this lockup (they remain in git history).
 
 - <../wyrm_gpu_lockup.md> — prior GPU lockup investigation (Feb 2026)
 - <../black_screen_lockup.md> — host-level chipset/VFIO instability (resolved)
-- <../gpu_strategy.md> — GPU strategy overview

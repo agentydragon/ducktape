@@ -104,7 +104,7 @@
     # renders + NVENC-encodes on a passed-through RTX 5090. Not in Debian,
     # and upstream's Cloudsmith apt repo ships no amd64 builds (Raspberry Pi
     # arches only) — Flathub is the supported x86_64 path.
-    # See debug/atlas/gpu_strategy.md.
+    # See nix/debug/wyrm2/remote_desktop/README.md.
     - name: Install flatpak
       ansible.builtin.apt:
         name: flatpak
