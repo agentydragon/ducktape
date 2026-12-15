@@ -75,9 +75,8 @@ names from disassembly alone.
 
 This is manual but systematic — every string is a naming anchor.
 
-## Future: `-literals` and `GARBLE_EXPERIMENTAL_CONTROLFLOW`
+## Future: `GARBLE_EXPERIMENTAL_CONTROLFLOW`
 
-Not used in environment-manager. If encountered: `-literals` encrypts string literals
-with per-string XOR init functions (defeat: static emulation or Frida hook on
-`runtime.convTstring`). `GARBLE_EXPERIMENTAL_CONTROLFLOW` inserts junk blocks into
-the CFG (defeat: Ghidra's `DecompilerSwitchAnalyzer`).
+Not used in environment-manager. If encountered: it inserts junk blocks into the
+CFG (defeat: Ghidra's `DecompilerSwitchAnalyzer`). `-literals` is covered in
+SKILL.md § Go-Specific: Garble Literal Deobfuscation.
