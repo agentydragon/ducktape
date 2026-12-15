@@ -1,6 +1,6 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-## Status on 2026-12-12
+## Status on 2026-12-15
 
 GitLab is authoritative for the six repositories below. The first five Forgejo originals have been deleted;
 `haku/haku-state` is archived on Forgejo. The checkboxes track repository cutover. Remaining workload checks are
@@ -49,12 +49,15 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
   publishes images and that Flux deploys them. On December 12, `main` pipelines 13 and 17 failed on
   `//ui/frontend:vitest_test` timing out while the job's HDD node was saturated with I/O.
 
-- **CPAP** — restore the gateway on `optiplex` (last seen pending for insufficient schedulable memory).
-  Check the `cpap-card` endpoints, then verify a real daily sync through to GitLab and fetch with the analysis reader.
+- **CPAP** — the `cpap-gateway` VM runs on `optiplex` again. On December 15 a Job made from the `cpap-sync`
+  CronJob pulled 31 files from the card and pushed `d551ea8` to GitLab `main`. The scheduled runs from
+  December 12 to 14 had failed. Fetch with the analysis reader.
 - **Thrive** — the image with the push rejection handling (gaffer-private #1723),
   `thrive-scrape:main-20261212103010-15fdf43`, was built and pushed by hand on December 12 because
-  gaffer-private's GitHub Actions are blocked on billing. Flux rolled the CronJob onto it. Verify its first
-  scheduled Monday run.
+  gaffer-private's GitHub Actions are blocked on billing. Flux rolled the CronJob onto it. The December 14
+  scheduled run and a December 15 manual run failed before any Git work: the Thrive session imported on
+  November 17 has an expired cookie, so Platform Sessions answers `502`. Import a fresh session at
+  `sessions.allegedly.works`, then verify a scheduled run.
 - **Personal Git access** — keep SSH on port 2223. Consider HTTPS with OAuth later.
 
 ## Backup status
