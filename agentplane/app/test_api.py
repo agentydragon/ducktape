@@ -197,7 +197,7 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
     frontend = await http.get("/upstream/app-config/v1/frontend-config")
     assert frontend.status_code == 200, frontend.text
     # The generated gateway encodes unset message fields as ProtoJSON null; the frontend adapter maps both to null.
-    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None}}
+    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None, "headlamp": None}}
 
     models = await http.get("/upstream/app-config/v1/models")
     assert models.status_code == 200, models.text

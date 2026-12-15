@@ -61,6 +61,17 @@ class LangfuseSearchSettings(BaseModel):
     )
 
 
+class HeadlampSettings(BaseModel):
+    """Headlamp cluster that Sandbox pages link their Kubernetes objects into."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: HttpEndpointUrl = Field(description="Headlamp base URL, without query or fragment.")
+    cluster_name: str = Field(
+        min_length=1, description="Headlamp's name for the cluster, the `/c/<name>` path segment."
+    )
+
+
 class FrontendConfig(BaseModel):
     """Browser-safe settings exposed by the generated AppService frontend-config route."""
 
@@ -72,6 +83,9 @@ class FrontendConfig(BaseModel):
     langfuse_search: LangfuseSearchSettings | None = Field(
         default=None,
         description="Optional Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.",
+    )
+    headlamp: HeadlampSettings | None = Field(
+        default=None, description="Optional Headlamp links to a Sandbox's Kubernetes objects."
     )
 
 
