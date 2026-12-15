@@ -12,15 +12,25 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecPostRenderersKustomizePatchesTarget,
     HelmReleaseSpecUpgrade,
     HelmReleaseSpecUpgradeRemediation,
+    HelmReleaseSpecValuesFrom,
+    HelmReleaseSpecValuesFromKind,
+)
+from flux_receiver_crds.io.fluxcd.toolkit.notification import (
+    Receiver,
+    ReceiverSpec,
+    ReceiverSpecSecretRef,
+    ReceiverSpecType,
 )
 
 from cluster.cdk8s import node_scheduling, piraeus_storage
 from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.cnpg import cluster
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
+from cluster.cdk8s.providers.flux.notification import ReceiverResource
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.vpa_policy import (
@@ -62,6 +72,11 @@ REGISTRY_BUCKET = "gitlab-registry"
 BACKUP_BUCKET = "gitlab-backups"
 BACKUP_TMP_BUCKET = "gitlab-backup-tmp"
 BACKUP_S3CFG_SECRET = "gitlab-backups-s3cfg"
+# tf/gitops/gitlab writes both Secrets and derives the notification URL's path from this
+# Receiver's token, name and namespace; keep the names in sync with it.
+REGISTRY_RECEIVER = "registry"
+REGISTRY_WEBHOOK_SECRET = "gitlab-registry-webhook"
+REGISTRY_NOTIFICATIONS_SECRET = "gitlab-registry-notifications"
 
 WEB = ServiceRef(
     name=f"{NAME}-webservice-default",
@@ -322,7 +337,39 @@ def chart(app: App) -> Chart:
                 )
             )
         ],
+        # The registry's push notification endpoint. Its URL path is the Receiver's only secret,
+        # so it comes from a Secret, not committed values. Optional until OpenTofu first writes it.
+        values_from=[
+            HelmReleaseSpecValuesFrom(
+                kind=HelmReleaseSpecValuesFromKind.SECRET,
+                name=REGISTRY_NOTIFICATIONS_SECRET,
+                values_key="values.yaml",
+                optional=True,
+            )
+        ],
         values=_values(),
+    )
+    # Generic because Flux has no receiver type for registry notifications. The filter keeps
+    # a push to one image from rescanning the others.
+    Receiver(
+        chart,
+        "registry-receiver",
+        metadata=ApiObjectMetadata(name=REGISTRY_RECEIVER, namespace=NAMESPACE),
+        spec=ReceiverSpec(
+            type=ReceiverSpecType.GENERIC,
+            secret_ref=ReceiverSpecSecretRef(name=REGISTRY_WEBHOOK_SECRET),
+            resources=[
+                ReceiverResource.image_repository(
+                    name,
+                    namespace=image_automation.NAMESPACE,
+                    filter=(
+                        "req.events.exists(e, e.action == 'push' && "
+                        f"e.target.repository == 'agentydragon/ducktape/{name}')"
+                    ),
+                )
+                for name in image_automation.GITLAB_IMAGES
+            ],
+        ),
     )
     https_route(
         chart,

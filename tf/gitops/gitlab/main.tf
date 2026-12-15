@@ -693,3 +693,53 @@ resource "kubernetes_secret_v1" "ducktape_images_pull" {
     })
   }
 }
+
+# Registry push notifications go to the generic `registry` Receiver in `gitlab`
+# (cluster/cdk8s/gitlab/app.py), which rescans that image's ImageRepository. The URL path,
+# sha256(token, receiver name, namespace), is the Receiver's only secret, so the GitLab
+# HelmRelease reads the endpoint from this Secret instead of committed values.
+resource "random_password" "registry_webhook" {
+  length  = 40
+  special = false
+}
+
+resource "kubernetes_secret_v1" "registry_webhook" {
+  metadata {
+    name      = "gitlab-registry-webhook"
+    namespace = "gitlab"
+  }
+
+  data = {
+    token = random_password.registry_webhook.result
+  }
+}
+
+resource "kubernetes_secret_v1" "registry_notifications" {
+  metadata {
+    name      = "gitlab-registry-notifications"
+    namespace = "gitlab"
+    # Lets helm-controller upgrade the release as soon as this Secret changes.
+    labels = {
+      "reconcile.fluxcd.io/watch" = "Enabled"
+    }
+  }
+
+  data = {
+    "values.yaml" = yamlencode({
+      global = {
+        registry = {
+          notifications = {
+            endpoints = [{
+              name       = "flux"
+              url        = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.registry_webhook.result, "registry", "gitlab"]))}"
+              timeout    = "2s"
+              maxretries = 3
+              backoff    = "1s"
+              ignore     = { actions = ["pull"] }
+            }]
+          }
+        }
+      }
+    })
+  }
+}
