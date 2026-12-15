@@ -56,10 +56,15 @@ func (r *Reconciler) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandb
 	if err != nil {
 		return nil, err
 	}
+	// Keep this outside launch.json: older Runtime images reject unknown JSON fields.
+	data := map[string]string{LaunchFile: string(content)}
+	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
+		data[LaunchFile+".harness-store-uid"] = uid
+	}
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).
 			WithLabels(sandboxLabels(sandbox)).
-			WithData(map[string]string{LaunchFile: string(content)}), "ConfigMapConflict")
+			WithData(data), "ConfigMapConflict")
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.

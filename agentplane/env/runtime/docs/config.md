@@ -21,6 +21,8 @@ composes it into the runtime configuration. The [protocol contract](../SPEC.md) 
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
 3. The Sandbox Controller supplies `launch.json`: namespace, name, UID and optional bootstrap source.
+   For a managed HarnessStore it also mounts `launch.json.harness-store-uid` alongside it.
+   The file contains the Volume UID, not the PVC or Environment UID. Older readers ignore it.
    Deployment policy and platform instructions cannot be supplied by this file.
 4. `SessionSpec.placement.environment_hosted` supplies the exact environment and native harness;
    the spec also supplies absolute working directory, model, optional reasoning effort, task

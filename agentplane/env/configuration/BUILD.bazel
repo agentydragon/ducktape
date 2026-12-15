@@ -11,6 +11,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/configuration",
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/env/runtime/codexappserver",
         "//agentplane/env/runtime/execution/backend",
         "//agentplane/env/runtime/execution/settings",
