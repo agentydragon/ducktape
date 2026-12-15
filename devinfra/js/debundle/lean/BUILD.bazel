@@ -567,6 +567,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineSem.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_machine_compose",
         ":corejs_rule_approx",
     ],
@@ -4310,6 +4311,71 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_eval_ops",
+    srcs = ["EsmSplit/CoreJS/Runtime/EvalOps.lean"],
+    module_system = True,
+    deps = [":corejs_runtime"],
+)
+
+lean_library(
+    name = "corejs_runtime_function_ops",
+    srcs = ["EsmSplit/CoreJS/Runtime/FunctionOps.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_eval_ops"],
+)
+
+lean_library(
+    name = "corejs_runtime_class_ops",
+    srcs = ["EsmSplit/CoreJS/Runtime/ClassOps.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_eval_ops"],
+)
+
+lean_library(
+    name = "corejs_runtime_host_interaction",
+    srcs = ["EsmSplit/CoreJS/Runtime/HostInteraction.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_iterator",
+        ":corejs_runtime_ecmascript_error_calls",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_async_ops",
+    srcs = ["EsmSplit/CoreJS/Runtime/AsyncOps.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_async_prefix",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_evaluator_ops",
+    srcs = ["EsmSplit/CoreJS/Runtime/EvaluatorOps.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_async_ops",
+        ":corejs_runtime_class_ops",
+        ":corejs_runtime_eval_ops",
+        ":corejs_runtime_function_ops",
+        ":corejs_runtime_host_interaction",
+    ],
+)
+
+lean_library(
+    name = "corejs_program_link",
+    srcs = ["EsmSplit/CoreJS/ProgramLink.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_function_ops",
+        ":module_order",
+    ],
+)
+
+lean_library(
     name = "corejs_eval",
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
     module_system = True,
@@ -4322,9 +4388,10 @@ lean_library(
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
         ":corejs_iterator",
+        ":corejs_program_link",
         ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_error_calls",
-        ":module_order",
+        ":corejs_runtime_evaluator_ops",
     ],
 )
 
@@ -4389,7 +4456,13 @@ lean_library(
     name = "corejs_machine",
     srcs = ["EsmSplit/CoreJS/Machine.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [
+        ":corejs_async_prefix",
+        ":corejs_call_dispatch",
+        ":corejs_iterator",
+        ":corejs_program_link",
+        ":corejs_runtime_evaluator_ops",
+    ],
 )
 
 lean_library(

@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.MachineCompose
 public import EsmSplit.CoreJS.RuleApprox
+public import EsmSplit.CoreJS.Eval
 
 @[expose] public section
 

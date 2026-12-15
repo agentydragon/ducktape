@@ -1,6 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.CallDispatch
+public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.EvaluatorOps
+public import EsmSplit.CoreJS.ProgramLink
 
 @[expose] public section
 
