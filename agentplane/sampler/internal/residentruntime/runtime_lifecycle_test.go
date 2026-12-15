@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -838,11 +839,10 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 		}
 		return claim(ctx, conversationID, lease)
 	}
-	releaseCompleted := make(chan struct{})
-	release := f.runtime.releaseLease
+	releaseCompleted := make(chan error, 1)
 	f.runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
-		err := release(ctx, owner)
-		close(releaseCompleted)
+		err := f.store.Release(ctx, owner)
+		releaseCompleted <- err
 		return err
 	}
 	cancel, done := startRuntimeForTest(t, f.runtime)
@@ -854,12 +854,10 @@ func TestDrainDiagnosticsRetainBindingAndDatabaseAfterDriverRelease(t *testing.T
 		t.Fatalf("close fake Code Mode peer: %v", err)
 	}
 	select {
-	case <-f.released:
-	case <-time.After(5 * time.Second):
-		t.Fatal("runtime did not release the failed binding")
-	}
-	select {
-	case <-releaseCompleted:
+	case err := <-releaseCompleted:
+		if !errors.As(err, new(*sessionstore.LostOwnershipError)) {
+			t.Fatalf("driver release after automatic recovery = %v, want fenced owner", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runtime did not complete the owner release")
 	}

@@ -162,15 +162,9 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Store.Claim(ctx, session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.Store.NextCommand(ctx, owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
+	// Model a retained block from before automatic execution recovery.
 	const privateEvidence = "private test executor output"
-	if err := h.Store.FailExecution(ctx, owner, session.ID, &input.CommandId, errors.New(privateEvidence)); err != nil {
+	if _, err := h.Store.DB().ExecContext(ctx, `UPDATE sampler_session SET blocked=true,blocked_reason=$2 WHERE id=$1`, session.ID, privateEvidence); err != nil {
 		t.Fatal(err)
 	}
 	blocked, err := h.Store.GetSession(ctx, session.ID, peertls.SessionsURI)

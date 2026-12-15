@@ -298,8 +298,8 @@ scans also read those rows, so missed or coalesced notifications do not strand w
 Pod CPU and memory limits are aggregate bounds for the Go service and the shared host, so container
 exhaustion can interrupt all live Sessions. `store()` / `load()` values and live JavaScript cells
 remain process memory and cannot be restored after host exit. Completed-cell outcomes and provider
-continuation are checkpointed in PostgreSQL. Lost live cells and unresolved effects block automatic
-continuation; executor operations whose transport outcome is unknown are settled as abandoned and
+continuation are checkpointed in PostgreSQL. The sampler abandons lost cells and records uncertain effects before
+continuation. Executor operations whose transport outcome is unknown are settled as abandoned and
 remain inspectable without blocking the JavaScript cell, model step, or Session. Model-facing `exec`
 and `wait`, yielded process handles, stdin and external interrupts use the pinned upstream protocol.
 For an ordinary step, the originating `exec` or `wait` result reports the outcome: a yield includes
@@ -664,8 +664,7 @@ opens. A host restart within one Pod rotates that generation. Before the next mo
 owner compares it under the lease fence. If it differs, or an older owner generation left an intent
 or live cell behind without blocking the Session (that generation is fenced and can never settle
 them), the sampler settles the lost work in one transaction and continues; it never blocks the
-Session on it. A native-uncertainty block an owner recorded on the host still serving the Session
-is left alone until that host is replaced or an operator recovers it. Every unresolved
+Session on it. A retained block from an older image on the current host still requires review. Every unresolved
 intent is abandoned as an unknown remote outcome with no automatic replay: nested tool and executor
 intents, the cell intent of the running cell, and a pending provider sampling or compaction
 intent, whose partial stream is not committed as model output (`ConversationReconciled` marks its
@@ -834,14 +833,26 @@ reconciliation, which continues with unrelated live handles. The delegate bindin
 for later tool calls; uncaught JavaScript promise rejections still follow the normal cell failure
 behavior.
 
-When a Session is blocked, HarnessHost reports the cause in `central_sampler_v1.blocked` and
-points operators to the linked boundary evidence. Ordinary executor connection or operation
-uncertainty is settled at its tool boundary and does not by itself block a Session. A blocked
-Session whose recorded JavaScript host is gone is selected by the next runtime's work scan,
-settled and unblocked as described above without an operator. A Session blocked on the host that
-still serves it after native cleanup could not confirm every handle waits: it settles the same
-way once that host is replaced, or an operator recovers it earlier. Provider-only failures use
-the attempt chain above and do not require this operator path. An authenticated caller for the same account can
+### Automatic recovery after execution failure or incomplete interrupt cleanup
+
+A driver failure ends the turn as failed. An interrupt with uncertain cleanup ends it as interrupted.
+When effects are uncertain, the affected command retains its unknown outcome. In the same transaction,
+the fenced owner pairs unanswered model calls with failed outputs, abandons outstanding native intents
+and live handles, advances the JavaScript epoch and releases ownership. The recovery event records
+`automatic_recovery`, the abandoned work and `automatic_replay: false`. The next owner can process
+queued or newly admitted input. Recovery itself never starts a new turn.
+
+The next model request includes a notice describing lost JavaScript state, possible external effects,
+and available operation and process IDs. A process may still be running after its handle is abandoned.
+For Action submissions the tool intent ID is the idempotency key. Reconcile external state before
+repeating work. Recovery keeps the executor incarnation fence and never reissues an uncertain operation.
+
+Setup failures remain terminal. Unresolved provider requests require separate stream reconciliation.
+If the sampler cannot validate the pending intent or its ownership, it leaves the Session blocked or
+rejects the transaction. HarnessHost reports persistent blocks in `central_sampler_v1.blocked`.
+A retained block from a previous image may also settle when its recorded JavaScript host is replaced.
+
+An authenticated caller for the same account can
 call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note
 to abandon a blocked cell/runtime or provider-sampling failure. Its transaction locks the conversation
 before its session and requires an expired owner lease and an exact cursor match. It supports

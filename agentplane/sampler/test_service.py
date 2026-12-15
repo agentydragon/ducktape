@@ -518,7 +518,7 @@ async def test_interrupt_admission_survives_unavailable_executor(
                         CustomToolCall(
                             "remote-process",
                             "exec",
-                            'text(await tools.exec_command({cmd: "read line", tty: true, yield_time_ms: 1}));',
+                            'text(await tools.exec_command({cmd: "printf x >> interrupt-effect; read line", tty: true, yield_time_ms: 1}));',
                         )
                     ],
                     model="test-model",
@@ -534,9 +534,30 @@ async def test_interrupt_admission_survives_unavailable_executor(
             assert receipt.admission.event.command_admitted.command.interrupt_turn.turn_id == "remote"
             assert (await turn_completed(stub, SESSION_ID, "remote")).status == event_pb2.TURN_STATUS_INTERRUPTED
         session = await store.get_session(request.session_id)
-        assert session.blocked
+        assert not session.blocked
         outcome = await store.get_command(request.session_id, "remote-interrupt")
         assert outcome.outcome == sampler_pb2.COMMAND_OUTCOME_UNKNOWN
+        assert (tmp_path / "interrupt-effect").read_text() == "x"
+
+        await submit_input(
+            stub,
+            session_id=request.session_id,
+            command_id="continue-after-interrupt-recovery",
+            text="Continue safely without repeating the interrupted operation.",
+            timeout_s=None,
+        )
+        async with await endpoint.next() as exchange:
+            prompt = json.dumps(exchange.request.body["input"])
+            assert "automatic recovery" in prompt.lower()
+            assert "not replayed" in prompt.lower()
+            assert "store()/load()" in prompt
+            await exchange.send(
+                *response_stream([Message("continued after interrupt recovery")], model="test-model").events
+            )
+        assert (
+            await turn_completed(stub, request.session_id, "continue-after-interrupt-recovery")
+        ).status == event_pb2.TURN_STATUS_COMPLETED
+        assert (tmp_path / "interrupt-effect").read_text() == "x"
 
 
 async def test_restart_settles_live_javascript_and_continues(

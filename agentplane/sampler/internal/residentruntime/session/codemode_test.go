@@ -367,16 +367,6 @@ func TestRecoveryUsesNewLogicalSessionWithoutRestartingSharedHost(t *testing.T) 
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("executor reply lost")); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Release(t.Context(), owner); err != nil {
-		t.Fatal(err)
-	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "abandon the detached runtime", ""); err != nil {
-		t.Fatal(err)
-	}
 	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)

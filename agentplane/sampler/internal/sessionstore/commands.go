@@ -382,6 +382,9 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		if err != nil || !accepted {
 			return err
 		}
+		if result == TurnEffectsUnknown && (session.Blocked || session.ActiveCommand == nil || *session.ActiveCommand != commandID) {
+			return protocol.ErrPrecondition
+		}
 		session.ActiveCommand = nil
 		// Codex records pending turn input when a turn finishes and clears it when the turn aborts.
 		recorded, err := s.settleNotifications(ctx, tx, conversation, session, result == TurnDone)
@@ -392,7 +395,15 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		if err := setCommandOutcome(ctx, tx, sessionID, commandID, outcome, nil); err != nil {
 			return err
 		}
-		session.Blocked = result == TurnEffectsUnknown
+		session.Blocked = false
+		if result == TurnEffectsUnknown {
+			recovered, err := s.recoverExecution(ctx, tx, conversation, session, true)
+			if err != nil {
+				return err
+			}
+			session.Blocked = !recovered
+			recorded = recorded || recovered
+		}
 		session.BlockedReason = nil
 		if session.Blocked {
 			reason, err := blockedReason(ctx, tx, conversation, "the command ended with an unknown effect outcome")
@@ -608,6 +619,9 @@ func blockedReason(ctx context.Context, tx *sql.Tx, conversation *Conversation, 
 func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	commandID *string, failure error,
 ) error {
+	if session.Blocked || (session.ActiveCommand != nil && (commandID == nil || *session.ActiveCommand != *commandID)) {
+		return protocol.ErrPrecondition
+	}
 	var command *Command
 	confirmedInput := false
 	if commandID != nil {
@@ -641,9 +655,10 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 	}
 	var knownFailure *protocol.KnownFailureError
 	known := errors.As(failure, &knownFailure) && knownFailure != nil
-	// Provider-only failures settle through FailProviderCommand. This path retains the
-	// block for native uncertainty and cleanup that could not confirm every handle.
-	session.Blocked = !known || conversation.Pending != nil || unresolved || liveCell || liveProcess
+	// Preserve the command's unknown outcome even when recovery makes the
+	// Session safe for new input. Provider-only failures use FailProviderCommand.
+	uncertain := !known || conversation.Pending != nil || unresolved || liveCell || liveProcess
+	session.Blocked = uncertain
 	session.ActiveCommand = nil
 	// Deviation: Codex records pending input after a failed turn; a failed turn here may still hold
 	// an unresolved intent whose output must precede it, so queued notify() outputs are discarded.
@@ -653,6 +668,14 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 	reason := "execution stopped; inspect durable boundary evidence"
 	if failure != nil {
 		reason = protocol.DisplayText(failure.Error())
+	}
+	conversation.Stopped = true
+	if uncertain {
+		recovered, err := s.recoverExecution(ctx, tx, conversation, session, false)
+		if err != nil {
+			return err
+		}
+		session.Blocked = !recovered
 	}
 	session.BlockedReason = nil
 	if session.Blocked {
@@ -664,7 +687,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 	}
 	if command != nil {
 		outcome := samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
-		if session.Blocked {
+		if uncertain {
 			outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN
 		}
 		if err := setCommandOutcome(ctx, tx, session.ID, command.ID, outcome, &reason); err != nil {
@@ -679,7 +702,6 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 			}
 		}
 	}
-	conversation.Stopped = true
 	phase := eventpb.ExecutionProgress_PHASE_FAILED
 	if session.Blocked {
 		phase = eventpb.ExecutionProgress_PHASE_BLOCKED

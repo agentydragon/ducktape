@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -76,9 +75,7 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("driver failed at boundary")); err != nil {
-				t.Fatal(err)
-			}
+			seedLegacyBlock(t, store, session)
 			sessions, err := store.HostSessions(t.Context(), "fixture-account")
 			if err != nil || len(sessions) != 1 {
 				t.Fatalf("sessions=%v err=%v", sessions, err)

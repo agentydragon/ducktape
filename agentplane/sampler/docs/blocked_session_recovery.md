@@ -1,7 +1,8 @@
 # Recovering a blocked Session
 
-A blocked Session has unresolved native effects, a required one-shot setup failure, or a live
-runtime handle whose cleanup cannot safely be confirmed. Provider sampling and compaction recover
+Check current Session status before intervening. A failed turn or an interrupt with uncertain cleanup
+can leave the Session ready for input. A failed or interrupted one-shot setup still requires a new
+Session. Provider sampling and compaction recover
 through bounded durable attempts; permanent or exhausted provider failure ends the command and
 leaves the Session available for the next input. Ordinary
 executor connection and operation uncertainty is settled at the nested tool boundary and does not
@@ -91,11 +92,17 @@ owner had blocked whose recorded host is gone, so it settles when the next runti
 Reconcile any possibly completed external effect before asking the model to repeat it: the notice
 is the model's only signal that a nested `exec_command` or `apply_patch` may have run.
 
-The rest of this document covers the state that still waits for an operator: a Session blocked on
-the host that still serves it after an interrupt whose cleanup could not confirm every handle.
-It settles the same way once that host is replaced, or an operator recovers it earlier with
-`RecoverSession`. The same API also handles retained blocks from earlier sampler images, including blocks with no
-remaining unresolved handles or intents after the operator reviews the recorded boundary evidence.
+## Execution failure and uncertain interrupt cleanup
+
+Look for a committed `RECOVERY` boundary with status `automatic_recovery`. The previous command can
+have an unknown outcome even though the Session is ready. Queued inputs remain admitted. The next
+model request includes failed outputs for unanswered calls and a warning about lost JavaScript state,
+unconfirmed operations and potentially running processes. Check the external system before repeating
+work. For an Action submission, use the tool intent ID as the idempotency key to recover its receipt.
+The sampler never repeats the operation during recovery.
+
+The operator path below applies to remaining blocks, including older Sessions and unresolved provider
+requests. If setup failed or was interrupted, inspect its retained output and open a new Session.
 
 The Code Mode host binding is independent of executor reachability. Attaching JavaScript does not
 open an executor stream or prepare the workspace; the sampler acquires execution when a command,

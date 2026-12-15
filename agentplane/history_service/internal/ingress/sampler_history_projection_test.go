@@ -440,31 +440,27 @@ func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing
 		failWithNilCommandID bool
 		providerFailure      bool
 		wantActive           samplerpb.CommandOutcome
-		wantQueued           samplerpb.CommandOutcome
-		wantQueueError       bool
 		wantReasonContains   string
 	}{
 		{
 			name: "known failure", failure: &protocol.KnownFailureError{Message: "provider rejected request"},
-			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED, wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
 		},
 		{
 			name: "permanent provider attempt", providerFailure: true,
-			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED, wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
 		},
 		{
 			name: "unknown loss", wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
-			wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED, wantQueueError: true,
 		},
 		{
 			name: "ordinary execution error", failure: errors.New("unexpected EOF while reading provider stream"),
-			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN, wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
-			wantQueueError: true, wantReasonContains: "unexpected EOF while reading provider stream",
+			wantActive:         samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
+			wantReasonContains: "unexpected EOF while reading provider stream",
 		},
 		{
 			name: "successor fails before loading durable active command", failure: errors.New("code host reconciliation failed"),
 			failWithNilCommandID: true, wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
-			wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED, wantQueueError: true,
 			wantReasonContains: "code host reconciliation failed",
 		},
 	}
@@ -497,7 +493,7 @@ func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing
 				t.Fatal(err)
 			}
 			for commandID, want := range map[string]samplerpb.CommandOutcome{
-				"active-input": test.wantActive, "queued-input": test.wantQueued,
+				"active-input": test.wantActive, "queued-input": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 			} {
 				response, err := scenario.CommandResult(t.Context(), commandID)
 				if err != nil {
@@ -510,21 +506,18 @@ func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing
 					t.Fatalf("GetCommand(%q) failure_reason=%q, want it to contain %q", commandID, response.FailureReason, test.wantReasonContains)
 				}
 			}
-			if test.wantReasonContains != "" {
-				blockedReason, err := scenario.BlockedReason(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if blockedReason == nil || !strings.Contains(*blockedReason, test.wantReasonContains) {
-					t.Fatalf("GetSession blocked_reason=%v, want it to contain %q", blockedReason, test.wantReasonContains)
-				}
+			if reason, err := scenario.BlockedReason(t.Context()); err != nil || reason != nil {
+				t.Fatalf("failed turn left a blocked session: reason=%v err=%v", reason, err)
 			}
 			sourceCursor, err := scenario.Cursor(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := scenario.Release(t.Context()); err != nil {
-				t.Fatal(err)
+			// Automatic recovery already fenced and released the failed owner.
+			if test.wantActive != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
+				if err := scenario.Release(t.Context()); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			exportSamplerHistoryThrough(t, fixture, session, sourceCursor)
@@ -537,9 +530,6 @@ func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing
 				t.Fatalf("confirmed input History outcome=%q, want effected", got)
 			}
 			wantQueued := historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING
-			if test.wantQueueError {
-				wantQueued = historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_FAILED
-			}
 			queuedCommand := projected.commands["queued-input"]
 			if queuedCommand == nil {
 				t.Fatal("History did not project the admitted queued input")

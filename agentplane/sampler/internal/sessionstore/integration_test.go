@@ -447,6 +447,14 @@ func TestStoreIntentJournalBlocksReplayAndPersistsKnownRejection(t *testing.T) {
 	}
 }
 
+// Older samplers persisted a block instead of retiring uncertain handles.
+func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
+	t.Helper()
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_session SET blocked=true, blocked_reason='driver failed at boundary' WHERE id=$1`, session.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
 	executor := &identitypb.SandboxDestination{
@@ -498,9 +506,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if err := store.CellResult(t.Context(), owner, cellID, "live"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("code host detached")); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyBlock(t, store, session)
 	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
 	if err != nil {
 		t.Fatal(err)
@@ -660,7 +666,7 @@ func assertRecoveredToolFailure(t *testing.T, store *Store, sessionID, callID, w
 	}
 }
 
-func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
+func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
@@ -679,22 +685,10 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	const reason = "wait requires a known live cell_id"
-	// Reproduce the old failure path: Reject saves the known result but retains
-	// Pending because an unrelated process is still live.
 	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "dispatched": false}}); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !blocked.Blocked {
-		t.Fatal("fixture did not reproduce the blocked rejection")
-	}
-	if err := store.Release(t.Context(), owner); err != nil {
-		t.Fatal(err)
-	}
-	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed unrelated process", "")
+	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -734,7 +728,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	}
 }
 
-func TestStoreRecoverSessionSupportsLostRuntimeWithoutPendingIntent(t *testing.T) {
+func TestAutomaticRecoverySupportsLostRuntimeWithoutPendingIntent(t *testing.T) {
 	for _, kind := range []string{"cell", "process"} {
 		t.Run(kind, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
@@ -751,15 +745,9 @@ func TestStoreRecoverSessionSupportsLostRuntimeWithoutPendingIntent(t *testing.T
 			if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("runtime lost")); err != nil {
 				t.Fatal(err)
 			}
-			blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-			if err != nil {
-				t.Fatal(err)
-			}
-			expireLease(t, store, session)
-			if recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "runtime was lost", ""); err != nil {
-				t.Fatal(err)
-			} else if recovered.Blocked {
-				t.Fatal("recovered session remains blocked")
+			recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			if err != nil || recovered.Blocked {
+				t.Fatalf("lost runtime: session=%v err=%v", recovered, err)
 			}
 			if kind == "process" {
 				var status string
@@ -1076,59 +1064,67 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 	}
 }
 
-// The state staging Session d05a1f28 was left in: blocked by an earlier owner on host loss with
-// one unresolved nested intent and nothing live. A later runtime must pick it up, settle it and
-// unblock it without an operator.
-func TestStoreCodeHostLossSettlesUnresolvedExecutorIntentAndUnblocks(t *testing.T) {
+// An uncertain native execution is recovered in the same transaction that fails the command.
+func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	logged := testsupport.CaptureLogs(t)
 	owner := claim(t, store, session)
-	previous := uuid.NewString()
-	if err := store.StampCodeHostInstance(t.Context(), owner, previous); err != nil {
+	for _, id := range []string{"uncertain-turn", "queued-after-recovery"} {
+		admitInput(t, store, session.ID, id, id)
+	}
+	active, err := store.NextCommand(t.Context(), owner, session.ID)
+	if err != nil || active == nil || active.ID != "uncertain-turn" {
+		t.Fatalf("active command=%v err=%v", active, err)
+	}
+	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "uncertain-call", Name: "exec", Input: "text(1)", ID: "uncertain-item"}
+	if err := store.Finish(t.Context(), owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+		t.Fatal(err)
+	}
+	toolCall := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, CallID: call.CallID, Name: call.Name, Input: call.Input}
+	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell, Call: &toolCall}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	actionID, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"tool_name": map[string]string{"namespace": "fixture", "name": "send"}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	intentID, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FailExecution(t.Context(), owner, session.ID, nil, &protocol.UnknownEffectError{Reason: "previous JavaScript host was lost with an unresolved effect"}); err != nil {
+	commandID := active.ID
+	if err := store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.UnknownEffectError{Reason: "native execution outcome is unknown"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Release(t.Context(), owner); err != nil {
-		t.Fatal(err)
-	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil || !blocked.Blocked {
-		t.Fatalf("fixture is not blocked: blocked=%v err=%v", blocked.Blocked, err)
-	}
-	successor := uuid.NewString()
-	if recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, previous); err != nil || len(recoverable) != 0 {
-		t.Fatalf("the host that blocked the Session re-selected it: %v err=%v", recoverable, err)
-	}
-	recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, successor)
-	if err != nil || len(recoverable) != 1 || recoverable[0] != session.ID {
-		t.Fatalf("blocked Session with a lost host was not selected: %v err=%v", recoverable, err)
-	}
-	newOwner := claim(t, store, session)
-	if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, protocol.ExecEncodingFreeform); err != nil || !changed {
-		t.Fatalf("host loss with an unresolved intent did not settle: changed=%v err=%v", changed, err)
-	}
-	settled := logged("central sampler settled lost JavaScript host work")
-	if settled["session_id"] != session.ID || settled["abandoned_intents"] != int64(1) || settled["host_lost"] != true {
-		t.Fatalf("settlement record=%v", settled)
-	}
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "not replayed")
 	result, err := intentResultForDB(t, store, intentID)
 	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
 		t.Fatalf("abandoned intent result=%v err=%v", result, err)
+	}
+	unblocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	if err != nil || unblocked.Blocked || unblocked.BlockedReason != nil {
+		t.Fatalf("automatic recovery left the Session blocked: %+v err=%v", unblocked, err)
+	}
+	newOwner := claim(t, store, session)
+	epoch, err := store.CodeSessionEpoch(t.Context(), newOwner)
+	if err != nil || epoch != 1 {
+		t.Fatalf("fresh JavaScript epoch=%d err=%v", epoch, err)
 	}
 	work, err := store.LiveWork(t.Context(), newOwner)
 	if err != nil || work != (LiveWork{}) {
 		t.Fatalf("live work after settlement=%+v err=%v", work, err)
 	}
-	unblocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil || unblocked.Blocked || unblocked.BlockedReason != nil {
-		t.Fatalf("settlement left the Session blocked: %+v err=%v", unblocked, err)
+	queued, err := store.GetCommand(t.Context(), session.ID, "queued-after-recovery")
+	if err != nil || queued.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		t.Fatalf("queued command was not retained: command=%+v err=%v", queued, err)
+	}
+	command, err := store.NextCommand(t.Context(), newOwner, session.ID)
+	if err != nil || command == nil || command.ID != "queued-after-recovery" {
+		t.Fatalf("queued command after automatic recovery=%v err=%v", command, err)
 	}
 	conversation, err := store.Read(t.Context(), newOwner)
 	if err != nil {
@@ -1138,14 +1134,13 @@ func TestStoreCodeHostLossSettlesUnresolvedExecutorIntentAndUnblocks(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if conversation.Pending != nil || !bytes.Contains(contextWire, []byte("process/start")) || !bytes.Contains(contextWire, []byte("store()/load() values has been lost")) {
-		t.Fatalf("continuation lacks the abandonment notice: pending=%v context=%s", conversation.Pending, contextWire)
+	contextText := strings.ToLower(string(contextWire))
+	if conversation.Pending != nil || !strings.Contains(contextText, actionID) || !strings.Contains(contextText, "idempotency key") || !bytes.Contains(contextWire, []byte("process/start")) ||
+		!strings.Contains(contextText, "automatic recovery") || !strings.Contains(contextText, "not replayed") {
+		t.Fatalf("continuation lacks the automatic recovery notice: pending=%v context=%s", conversation.Pending, contextWire)
 	}
-	if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, protocol.ExecEncodingFreeform); err != nil || changed {
-		t.Fatalf("settlement repeated: changed=%v err=%v", changed, err)
-	}
-	if recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, successor); err != nil || len(recoverable) != 0 {
-		t.Fatalf("settled idle Session still selected: %v err=%v", recoverable, err)
+	if _, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"}); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("old owner was not fenced after automatic recovery: %v", err)
 	}
 }
 
@@ -1815,8 +1810,8 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 				t.Fatal(err)
 			}
 			observed, err := store.GetSession(t.Context(), session.ID, "")
-			if err != nil || !observed.Blocked {
-				t.Fatalf("other effect uncertainty was cleared: blocked=%v err=%v", observed.Blocked, err)
+			if err != nil || observed.Blocked {
+				t.Fatalf("other effect uncertainty blocked continuation: session=%v err=%v", observed, err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "first")
 			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
@@ -1826,8 +1821,8 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 				CommandId: "second",
 				Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Continue"}},
 			}, "fixture-account", nil)
-			if !errors.Is(err, protocol.ErrPrecondition) {
-				t.Fatalf("blocked session accepted new input: %v", err)
+			if err != nil {
+				t.Fatalf("recovered session refused new input: %v", err)
 			}
 		})
 	}
@@ -2090,7 +2085,6 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 		failWithNilCommandID bool
 		wantActive           samplerpb.CommandOutcome
 		wantQueued           samplerpb.CommandOutcome
-		wantQueueError       bool
 		wantReasonContains   string
 	}{
 		{
@@ -2100,17 +2094,15 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 			wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 		},
 		{
-			name:           "unknown loss",
-			wantActive:     samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
-			wantQueued:     samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
-			wantQueueError: true,
+			name:       "unknown loss",
+			wantActive: samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
+			wantQueued: samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 		},
 		{
 			name:               "ordinary execution error",
 			failure:            errors.New("unexpected EOF while reading provider stream"),
 			wantActive:         samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
-			wantQueued:         samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
-			wantQueueError:     true,
+			wantQueued:         samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 			wantReasonContains: "unexpected EOF while reading provider stream",
 		},
 		{
@@ -2118,8 +2110,7 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 			failure:              errors.New("code host reconciliation failed"),
 			failWithNilCommandID: true,
 			wantActive:           samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN,
-			wantQueued:           samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED,
-			wantQueueError:       true,
+			wantQueued:           samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 			wantReasonContains:   "code host reconciliation failed",
 		},
 	} {
@@ -2155,16 +2146,72 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 					t.Fatalf("GetCommand(%q) failure_reason=%q, want it to contain %q", commandID, response.FailureReason, test.wantReasonContains)
 				}
 			}
-			if test.wantReasonContains != "" {
-				persisted, err := store.GetSession(t.Context(), session.ID, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if persisted.BlockedReason == nil || !strings.Contains(*persisted.BlockedReason, test.wantReasonContains) {
-					t.Fatalf("GetSession blocked_reason=%v, want it to contain %q", persisted.BlockedReason, test.wantReasonContains)
-				}
+			persisted, err := store.GetSession(t.Context(), session.ID, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if persisted.Blocked || persisted.BlockedReason != nil {
+				t.Fatalf("automatic recovery left Session blocked: %+v", persisted)
 			}
 		})
+	}
+}
+
+func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	for _, id := range []string{"unknown-effects-turn", "queued-after-unknown-effects"} {
+		admitInput(t, store, session.ID, id, id)
+	}
+	active, err := store.NextCommand(t.Context(), owner, session.ID)
+	if err != nil || active == nil || active.ID != "unknown-effects-turn" {
+		t.Fatalf("active command=%v err=%v", active, err)
+	}
+	intentID, err := store.RecordNested(t.Context(), owner, IntentExecutor, map[string]any{"method": "process/start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishCommand(t.Context(), owner, session.ID, active.ID, TurnEffectsUnknown); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := store.GetCommand(t.Context(), session.ID, active.ID)
+	if err != nil || settled.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
+		t.Fatalf("unknown execution command outcome=%+v err=%v", settled, err)
+	}
+	persisted, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	if err != nil || persisted.Blocked || persisted.BlockedReason != nil {
+		t.Fatalf("unknown native effects left Session blocked: %+v err=%v", persisted, err)
+	}
+	if _, err := store.CodeSessionEpoch(t.Context(), owner); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("automatic recovery did not fence old owner: %v", err)
+	}
+	newOwner := claim(t, store, session)
+	epoch, err := store.CodeSessionEpoch(t.Context(), newOwner)
+	if err != nil || epoch != 1 {
+		t.Fatalf("fresh JavaScript epoch=%d err=%v", epoch, err)
+	}
+	queued, err := store.GetCommand(t.Context(), session.ID, "queued-after-unknown-effects")
+	if err != nil || queued.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
+		t.Fatalf("queued command was not retained: command=%+v err=%v", queued, err)
+	}
+	command, err := store.NextCommand(t.Context(), newOwner, session.ID)
+	if err != nil || command == nil || command.ID != "queued-after-unknown-effects" {
+		t.Fatalf("queued command after automatic recovery=%v err=%v", command, err)
+	}
+	result, err := intentResultForDB(t, store, intentID)
+	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
+		t.Fatalf("abandoned native intent result=%v err=%v", result, err)
+	}
+	conversation, err := store.Read(t.Context(), newOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contextWire, err := json.Marshal(conversation.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contextText := strings.ToLower(string(contextWire))
+	if conversation.Pending != nil || !strings.Contains(contextText, "automatic recovery") || !strings.Contains(contextText, "not replayed") {
+		t.Fatalf("continuation lacks the automatic recovery notice: pending=%v context=%s", conversation.Pending, contextWire)
 	}
 }
 
@@ -2712,10 +2759,8 @@ func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
 }
 
 func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("legacy unclassified failure")); err != nil {
-		t.Fatal(err)
-	}
+	store, session, _ := claimedSession(t)
+	seedLegacyBlock(t, store, session)
 	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
 	if err != nil || !blocked.Blocked {
 		t.Fatalf("blocked=%+v err=%v", blocked, err)
