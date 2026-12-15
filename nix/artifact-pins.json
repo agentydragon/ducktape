@@ -21,16 +21,16 @@
       "sha256": "afMUDOafgpXInDfmn/dbQfg5spMWPwpH4r4vqeQyOvs="
     },
     "ducktape-util": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-util%2Fsha256-6e467781fb8c/ducktape_util-0.1.0-py3-none-any.whl",
-      "sha256": "bkZ3gfuMf4QAz+d+Xi62HTn6D12e8J5Nwzm7SClb6h4="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-util%2Fsha256-152db24fdc20/ducktape_util-0.1.0-py3-none-any.whl",
+      "sha256": "FS2yT9wgbKhCm4dbOEjA7rJd7zSM2azjuuLi64J1nUo="
     },
     "difftree": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdifftree%2Fsha256-7ed115125c8b/difftree-0.1.0-py3-none-any.whl",
       "sha256": "ftEVElyLrp87utqWjT2WuU6dO4+yQeDC4jjxSMY2uIg="
     },
     "gmail-archiver": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-273ad10c1564/gmail_archiver-0.1.0-py3-none-any.whl",
-      "sha256": "JzrRDBVkCYC/P9dVvuimDNXqWYE15X+IMP/IAQ4Tya8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-a07263ddd5ff/gmail_archiver-0.1.0-py3-none-any.whl",
+      "sha256": "oHJj3dX/c8+Qs8wq4ADH95Ehtx/HDb59dsbIrydEFyM="
     },
     "vm-interact": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
