@@ -47,6 +47,7 @@ diffs, keeping the checker independent of the recorded answers.
   - a pure read moving across a write, and `import.meta`, both found by the translation fuzzer.
 - **So an accepted plan needs Node, not only Lean.** A test that ends with a verdict misses this class. Every fixture should end with Node running the output and comparing it with the bundle.
 - **Acceptance is not one observation.** A diagnostic acceptance, an independently assembled execution, a refusal receipt, and an emitted artifact answer different questions; record each separately instead of letting the strongest-sounding one stand in for the rest.
+- **A small certificate can exceed the kernel's memory budget.** One initializer combining nullish methods, a throwing getter, a noncallable method and a null receiver produced a whole-plan certificate that crossed a 2,450 MiB RSS guard under `lean -j1`. It did so with `rfl` or `cbv` first, on each obligation alone, and at the smallest workable fuel; focused tests of each condition passed. [Investigation, before `lowersplit` was retired](https://github.com/agentydragon/ducktape/tree/c0a0206f1d/debug/optional_callee_proof_memory)
 
 ## The footprint analysis is the weak input
 
