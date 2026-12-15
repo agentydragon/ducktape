@@ -142,26 +142,9 @@ def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Ro
     assert params["use_chat_completions_api"] is True
 
 
-def test_basalt_route_uses_chat_completions_and_forwards_reasoning_effort() -> None:
-    params = model_entry(BASALT_QWEN4)["litellm_params"]
-    assert params["allowed_openai_params"] == ["reasoning_effort"]
-    assert params["use_chat_completions_api"] is True
-    model, provider, *_ = litellm.get_llm_provider(model=params["model"])
-    config = litellm.ProviderConfigManager.get_provider_chat_config(
-        model=model, provider=litellm.LlmProviders(provider)
-    )
-    assert config is not None
-    request = config.transform_request(
-        model,
-        [{"role": "user", "content": "Check readiness."}],
-        {"reasoning_effort": "high"},
-        {"api_base": params["api_base"], "custom_llm_provider": provider},
-        {},
-    )
-    assert request["reasoning_effort"] == "high"
-
-
-@pytest.mark.parametrize(("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh")])
+@pytest.mark.parametrize(
+    ("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh"), (BASALT_QWEN4, "high")]
+)
 def test_chat_adapter_preserves_message_history(route: Route, effort: str) -> None:
     params = model_entry(route)["litellm_params"]
     model, provider, *_ = litellm.get_llm_provider(model=params["model"])

@@ -43,7 +43,8 @@ See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/R
 for the tool and context checks and limits of the speed comparisons.
 
 The pod mounts a retained local volume read-only. To stage a missing pack on
-Wyrm2, download only NVFP4 and its license from the
+Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4
+pack, license and model card from the
 [pinned release](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb).
 The file is 34,384,266,513 bytes. Verify it before publishing the directory.
 
@@ -54,12 +55,16 @@ dest=$root/basalt-qwen4-nvfp4
 test ! -e "$dest"
 stage=$(mktemp -d "$root/.basalt-XXXXXXXX")
 pack=Qwen4-35B-A3B-NVFP4.basalt
-hf download jesdga/Qwen4-35B-A3B-Basalt "$pack" LICENSE README.md \
-  --revision fde27ca96fb02865c677d689a453ae23e826ddfb --local-dir "$stage"
-echo "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0  $stage/$pack" | sha256sum -c -
+nixpkgs_revision=$(jq -er '.nodes.nixpkgs.locked.rev' flake.lock)
+nix shell "github:NixOS/nixpkgs/$nixpkgs_revision#python3Packages.huggingface-hub" \
+  --command hf download jesdga/Qwen4-35B-A3B-Basalt "$pack" LICENSE README.md \
+    --revision fde27ca96fb02865c677d689a453ae23e826ddfb --local-dir "$stage"
+digest=09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0
+test "$(nix hash file --type sha256 --base16 "$stage/$pack")" = "$digest"
 chmod 755 "$stage"
 chmod 644 "$stage/$pack" "$stage/LICENSE" "$stage/README.md"
-mv -nT "$stage" "$dest"
+mv -nT --no-copy "$stage" "$dest"
+test ! -e "$stage"
 ```
 
 ## TabbyAPI
