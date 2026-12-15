@@ -15,7 +15,10 @@ py_library(
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
-    deps = ["//agentplane/llm_ingress:config_pb2"],
+    deps = [
+        "//agentplane/llm_ingress:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
 )
 
 pkg_tar(
@@ -55,6 +58,7 @@ py_test(
         ":models",
         "//:conftest",
         "//agentplane/llm_ingress:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//protovalidate",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

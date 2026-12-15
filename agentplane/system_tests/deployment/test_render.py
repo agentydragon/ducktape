@@ -891,7 +891,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert llm_config["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert {mode["mode"] for mode in llm_config["rpc"]["auth"]} == {"spiffe"}
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
-    assert llm_config["log_levels"] == {}
+    assert "log_levels" not in llm_config
     assert "litellm_key" not in llm_config
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config
