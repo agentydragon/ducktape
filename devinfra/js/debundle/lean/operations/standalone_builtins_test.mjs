@@ -40,7 +40,7 @@ function split(source, units, expected) {
 }
 
 split(
-  `const names = Object.keys({ north: 1, east: 2 });
+  `const names = ["north", "east"];
    const width = Math.max(names[0].length, names[1].length);
    const label = String.fromCharCode(65 + width);
    if (!Array.isArray(names) || width !== 5 || label !== "F") throw "wrong shape";

@@ -110,7 +110,7 @@ startup in a fresh realm with selected writable ECMAScript globals.
 { "version": 1, "profile": "standalone-ecmascript" }
 ```
 
-Every module shares the realm's bindings of `Object`, `Array`, `String`, `Math`,
+Every module shares the realm's bindings of `Array`, `String`, `Math`,
 `Uint8Array`, `Uint16Array`, `Int32Array` and `Uint32Array`. A lexical binding
 shadows the global. Replacing a global changes subsequent reads, while a
 saved reference retains its identity. For example, reading `Math.PI` uses

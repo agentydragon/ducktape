@@ -94,8 +94,9 @@ def recognizesBinding (profile : HostProfile) (name : String) : Bool :=
   | _ => false
 
 /-- These names have installed, writable data properties in the spec heap.
-Other deployments may supply different bindings even before startup. -/
-def ordinaryBuiltins : List String := ["Object", "Array", "String", "Math"]
+Keep Object on the existing ambient path: descriptor operations on the
+heap-backed constructor do not yet support reentrant conversion. -/
+def ordinaryBuiltins : List String := ["Array", "String", "Math"]
 
 def writableGlobal (profile : HostProfile) (name : String) : Bool :=
   profile == .standaloneECMAScript &&

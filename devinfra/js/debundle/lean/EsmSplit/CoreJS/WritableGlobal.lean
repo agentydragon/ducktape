@@ -58,7 +58,7 @@ theorem ordinaryInitial (W : World) (env : Env) (regions n : Nat) (display : Dis
   have field : SpecRealm.globalObjectObj.props.lookup (.str key) =
       some (.data (.obj (SpecRealm.addr (IntrinsicName.ofPath key))) true false true) := by
     simp [HostProfile.ordinaryBuiltins] at enabled
-    rcases enabled with rfl | rfl | rfl | rfl <;> rfl
+    rcases enabled with rfl | rfl | rfl <;> rfl
   exact ⟨by rw [record]; exact field, read key env n record rfl field⟩
 
 /-- The pinned realm table gives each modeled integer-view binding its own
