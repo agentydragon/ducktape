@@ -273,6 +273,12 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if ending == "effects_unknown" {
+				owner, err = store.Claim(t.Context(), session.ConversationID, time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			conversation, err := store.Read(t.Context(), owner)
 			if err != nil {
 				t.Fatal(err)

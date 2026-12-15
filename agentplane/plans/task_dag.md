@@ -3004,9 +3004,9 @@ Examples to settle, not the whole scope:
   With no subsequent work, the terminal turn must cease displaying as active without another input.
 - Whether readers need a pointer to the ending event (`{turn_id, status, cursor}` in place of the
   bare status).
-- A sampler interrupt that cannot confirm its cleanup journals an ordinary INTERRUPTED and blocks the
-  Session. Only the recovery runbook reads `blocked`, so the App shows that Thread as idle until it
-  reads the running status.
+- A sampler interrupt with uncertain cleanup journals INTERRUPTED. Automatic recovery can leave the
+  Session ready while effects remain unknown. Decide how the App should surface that distinction
+  alongside any remaining HarnessHost block.
 
 Coordinate with `SESSION_DATA_OWNERSHIP_DESIGN` and `DISPATCHER_RUNNING_STATUS`.
 
