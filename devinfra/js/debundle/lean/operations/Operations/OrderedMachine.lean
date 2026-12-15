@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
@@ -55,14 +56,6 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
         exact ih _ rfl
       | _ => rfl
 
-open Machine in
-private theorem return_same {env env' : Env} {x : Name} (h : env.vars.lookup x = env'.vars.lookup x)
-    (n : Nat) (v : Val) :
-    (Machine.run true (n + 1) (.ret (.val v), [.declStmt env .const x]) : M w Ret) =
-      Machine.run true (n + 1) (.ret (.val v), [.declStmt env' .const x]) := by
-  simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, resume,
-    initVar_agree h, writeVar_agree h]
-
 open Machine
 
 private theorem value_step (m : M w Val) (k : List Frame) (n : Nat) :
@@ -107,14 +100,14 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
     intro output
     cases output with
     | error => rfl
-    | ok a => exact return_same h (n+1) a
+    | ok a => exact OrderedGlobalRead.finish h .const (n+2) a
 
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported : Stmt → Bool
-  | .decl .const _ (.call (.var _) []) | .decl .const _ (.num _) => true
-  | _ => false
+  | .decl .const _ (.call (.var _) []) | .decl _ _ (.num _) => true
+  | stmt => OrderedGlobalRead.live stmt
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
@@ -128,11 +121,11 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   split at ok
   · exact direct_same (agree.vars _ (by simp [Stmt.free, Expr.free]))
       (agree.vars _ (by simp [Stmt.free, Expr.free])) n
-  · rename_i x a
+  · rename_i kind x a
     unfold Machine.execStmt
     apply M.bind_congr _ (fun _ => rfl)
-    exact return_same (x := x) (agree.vars x (by simp [Stmt.free])) (n+5) (.num a)
-  · contradiction
+    exact OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free])) kind (n+6) (.num a)
+  · exact OrderedGlobalRead.live_same agree ok n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :

@@ -1,6 +1,6 @@
 module
 
-import Operations.OrderedGlobalRead
+import Operations.OrderedMachine
 import EsmSplit.CoreJS.LinkedPivotCheck
 import NativeJs.Input
 
@@ -30,9 +30,9 @@ private def exercise (kind : DeclKind) : IO Unit := do
   let .decl k x (.get (.var receiver) (.str key)) := v.stmt | throw (IO.userError "wrong expression")
   unless k == kind && key == .text "value" && u.env != v.env do
     throw (IO.userError "expected a literal read with a changed scope")
-  let .isTrue ok := (inferInstance : Decidable (OrderedGlobalRead.compatible us vs = true))
+  let .isTrue ok := (inferInstance : Decidable (OrderedMachine.compatible us vs = true))
     | throw (IO.userError "unsupported linked declaration")
-  have _transfer := OrderedGlobalRead.ordered (next.orderedLinks inOrder) left right ok 54
+  have _transfer := OrderedMachine.ordered (next.orderedLinks inOrder) left right ok 56
   let some dest := v.env.vars.lookup x | throw (IO.userError "missing destination")
   let some base := v.env.vars.lookup receiver | throw (IO.userError "missing receiver")
   unless (sameUnits? [u] [v]).isSome do throw (IO.userError "scope mismatch")
