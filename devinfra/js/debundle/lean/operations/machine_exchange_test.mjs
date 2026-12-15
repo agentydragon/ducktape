@@ -224,3 +224,41 @@ test("refuse a callee that would read the crossed marker in its TDZ", async () =
   assert.ok(verdict.refusal.scheduleFailure);
   assert.equal(existsSync(out), false);
 });
+
+test("exchange two independent aliases while an async consumer is suspended", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-pair-"));
+  const entry = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    entry,
+    `
+    export async function start() {
+      const delta = await Promise.resolve(2);
+      return a + b + delta;
+    }
+    export const result = start();
+    export var first = 32;
+    export var second = 8;
+    export const a = first;
+    export const b = second;`
+  );
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2, 3, 5], importOrder: ["entry.mjs"] }])
+  );
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "pair"]);
+  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(pathToFileURL(file));
+    assert.equal(await api.result, 42);
+    assert.deepEqual([api.a, api.b], [32, 8]);
+  }
+});

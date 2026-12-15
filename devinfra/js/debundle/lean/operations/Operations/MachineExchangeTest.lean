@@ -58,6 +58,44 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "pair" then
+    let [start, first, second, a, b] := us | throw (IO.userError "unexpected alias pair")
+    let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5], .exact [entry.name]⟩
+    let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let right ← IO.ofExcept (checked next.layout.installed)
+    let vs := OrderedMachine.active right
+    unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
+        next.layout.strength == .allOutcomes do
+      throw (IO.userError "missing exact linked alias swap")
+    if (SuspendExchange.check graph.installed next.layout.installed 5 248).isOk then
+      throw (IO.userError "expected to need reached-state evidence")
+    let some _ := transferSchedule [.ecmascript] left right 248
+      | throw (IO.userError "mixed machine transfer did not commute two live reads")
+    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
+      | throw (IO.userError "reverse alias pair refused")
+    deliveryAlias left us 42
+    deliveryAlias right vs 42
+
+    -- Sharing the same live object is safe, but constructing a new one
+    -- or running a callback is outside the effect contract.
+    let read (u : LinkedUnit) (name : Name) (e : Expr) : LinkedUnit :=
+      (u.id, .decl .const name e, u.env)
+    let x := read a "a" (.var "start")
+    let y := read b "b" (.var "start")
+    let some _ := MachineExchange.checkSchedule? [x, y] [y, x] 248 left.ready
+      | throw (IO.userError "refused two copies of a hoisted function")
+    for rhs in [Expr.obj [], .call (.var "start") [], .var "a"] do
+      let unsafeRead := read b "b" rhs
+      if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
+        throw (IO.userError "accepted allocation, async dispatch or TDZ dependency")
+    let .ok () initialized := Machine.runUnits true 256 [x] left.ready
+      | throw (IO.userError "could not initialize dependency control")
+    let depends := read b "b" (.var "a")
+    let overwrite := read b "a" (.var "start")
+    for pair in [[a, depends], [depends, a], [a, overwrite]] do
+      if (MachineExchange.checkSchedule? pair pair.reverse 248 initialized).isSome then
+        throw (IO.userError "accepted an initialized read/write or write/write conflict")
+    return
   if mode == "constant" then
     let [start, seed, spare, alias, marker, call] := us
       | throw (IO.userError "unexpected constant-call schedule")

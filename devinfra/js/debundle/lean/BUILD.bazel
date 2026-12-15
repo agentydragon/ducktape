@@ -2606,6 +2606,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.ExactProjectedSwap"],
     required_theorems = [
         "CoreJS.ExactProjectedSwap.check",
+        "CoreJS.ExactProjectedSwap.checkAliasPair",
         "CoreJS.ExactProjectedSwap.checkSchedule",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCalls",
