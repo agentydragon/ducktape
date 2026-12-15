@@ -80,6 +80,7 @@ func TestServerSeesTheCurrentTokenAndSandboxIdentity(t *testing.T) {
 			t.Errorf("authorization = %q, want %q", got, want)
 		}
 		for key, want := range map[string]string{
+			EnvironmentUIDMetadataKey:        "test-sandbox-uid",
 			SandboxMetadataKey:               "test-sandbox",
 			SandboxNamespaceMetadataKey:      "test-namespace",
 			SandboxUIDMetadataKey:            "test-sandbox-uid",

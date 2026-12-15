@@ -41,26 +41,57 @@ type sandboxView struct {
 	incarnation *sandboxapi.Incarnation
 }
 
+// EnvironmentNames resolves an environment UID to the name its record is stored under; in production the
+// Environments record store. A Kubernetes NotFound means no such environment.
+type EnvironmentNames interface {
+	NameByUID(ctx context.Context, namespace, uid string) (string, error)
+}
+
+// environmentRoute names the environment a request is for by its UID.
+type environmentRoute struct {
+	uid string
+	// legacyName is the name a legacy Sandbox destination named; the record must still be stored under it. Empty
+	// routes by UID alone.
+	// CLEANUP(added 2026-12-15): Remove once #24899 lands; it may land only after every caller of the Environments
+	//   proxy runs an image that sends EnvironmentUIDMetadataKey.
+	legacyName string
+}
+
+// legacyRoute is the route a complete Sandbox destination names, checked as before environment UID routing: a
+// Sandbox runs in this namespace as the ServiceAccount of its own name.
+// CLEANUP(added 2026-12-15): Remove with the legacy Sandbox headers once #24899 lands.
+func legacyRoute(destination *identitypb.SandboxDestination, namespace string) (environmentRoute, error) {
+	target, owner := destination.GetTarget(), destination.GetOwner()
+	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || owner.GetNamespace() == "" || owner.GetName() == "" {
+		return environmentRoute{}, status.Error(codes.InvalidArgument, "Sandbox name, UID, and owner are required")
+	}
+	if target.GetNamespace() != owner.GetNamespace() || owner.GetNamespace() != namespace || owner.GetName() != target.GetName() {
+		return environmentRoute{}, status.Error(codes.NotFound, "sandbox incarnation not found")
+	}
+	return environmentRoute{uid: target.GetUid(), legacyName: target.GetName()}, nil
+}
+
 // sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
 // It reads objects, in production the informer cache, with Sandboxes from their rows when those serve reads, and
-// admits nothing while health says the cache may not be acted on. identities resolves the live incarnation of each
-// Sandbox's execution Identity.
+// admits nothing while health says the cache may not be acted on. names resolves the environment UID a request
+// carries; identities resolves the live incarnation of each Sandbox's execution Identity.
 type sandboxResolver struct {
 	namespace string
+	names     EnvironmentNames
 	sandboxes *sandboxreader.Reader
 	objects   client.Reader
 	health    *watchhealth.Health
 }
 
-func newSandboxResolver(namespace string, objects client.Reader, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
-	if health == nil {
-		return nil, fmt.Errorf("Kubernetes cache health is required")
+func newSandboxResolver(namespace string, objects client.Reader, names EnvironmentNames, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
+	if health == nil || names == nil {
+		return nil, fmt.Errorf("Kubernetes cache health and environment names are required")
 	}
 	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &sandboxResolver{namespace: namespace, sandboxes: sandboxes, objects: objects, health: health}, nil
+	return &sandboxResolver{namespace: namespace, names: names, sandboxes: sandboxes, objects: objects, health: health}, nil
 }
 
 func routingView(view sandboxreader.View) sandboxView {
@@ -143,11 +174,25 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
 // right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
-func (r *sandboxResolver) destination(ctx context.Context, destination *identitypb.SandboxDestination, writes, allowSuspending bool) (sandboxView, error) {
+func (r *sandboxResolver) destination(ctx context.Context, route environmentRoute, writes, allowSuspending bool) (sandboxView, error) {
+	if route.uid == "" {
+		return sandboxView{}, status.Error(codes.InvalidArgument, "environment UID is required")
+	}
 	if !r.health.Available() {
 		return sandboxView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
-	incarnation, err := r.sandboxes.Incarnation(ctx, destination)
+	name := route.legacyName
+	if name == "" {
+		resolved, err := r.names.NameByUID(ctx, r.namespace, route.uid)
+		if apierrors.IsNotFound(err) {
+			return sandboxView{}, status.Error(codes.NotFound, "environment not found")
+		}
+		if err != nil {
+			return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
+		}
+		name = resolved
+	}
+	incarnation, err := r.sandboxes.Incarnation(ctx, name, route.uid)
 	if err != nil {
 		return sandboxView{}, err
 	}

@@ -55,6 +55,7 @@ func checkHostMetadata(t *testing.T, ctx context.Context, sandbox *SandboxSnapsh
 		route = *sandbox
 	}
 	for key, value := range map[string]string{
+		environmentruntimeclient.EnvironmentUIDMetadataKey:        route.UID,
 		environmentruntimeclient.SandboxMetadataKey:               route.Name,
 		environmentruntimeclient.SandboxNamespaceMetadataKey:      route.Namespace,
 		environmentruntimeclient.SandboxUIDMetadataKey:            route.UID,
@@ -75,6 +76,7 @@ func checkHostMetadata(t *testing.T, ctx context.Context, sandbox *SandboxSnapsh
 func callerContext(t *testing.T) context.Context {
 	return metadata.AppendToOutgoingContext(t.Context(),
 		"authorization", "untrusted-caller",
+		environmentruntimeclient.EnvironmentUIDMetadataKey, "wrong-environment-uid",
 		environmentruntimeclient.SandboxMetadataKey, "wrong-sandbox",
 		environmentruntimeclient.SandboxUIDMetadataKey, "wrong-uid",
 		environmentruntimeclient.IncarnationUIDMetadataKey, "wrong-incarnation")

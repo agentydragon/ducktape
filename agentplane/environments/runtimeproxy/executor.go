@@ -30,10 +30,14 @@ func (s *executorServer) executionConnection(
 		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination, expected incarnation and Session ID are required")
 	}
+	route, err := legacyRoute(scope.GetDestination(), g.config.Namespace)
+	if err != nil {
+		return nil, nil, nil, executionEnvironmentStatus(err)
+	}
 	resolveCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
 	// Only OpenSession is new admission. Existing-session unary operations remain valid through
 	// quiescing and are fenced when Runtime drains the held session.
-	view, err := g.sandboxes.destination(resolveCtx, scope.GetDestination(), newSession, false)
+	view, err := g.sandboxes.destination(resolveCtx, route, newSession, false)
 	cancel()
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)

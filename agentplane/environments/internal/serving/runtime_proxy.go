@@ -57,7 +57,7 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 		Namespace: namespace, RunnerSecurity: c.RunnerSecurity,
 		RuntimeReaders: c.Readers, SessionServices: c.SessionCallers,
 		ControllerServices: c.ControllerCallers, ExecutorServices: c.ExecutorCallers,
-	}, recordstore.Reader{Store: rows, Objects: inventory}, health, identities)
+	}, recordstore.Reader{Store: rows, Objects: inventory}, rows, health, identities)
 	if err != nil {
 		return nil, err
 	}

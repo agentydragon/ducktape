@@ -179,7 +179,7 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 		RuntimeReaders: []string{peertls.AppURI}, SessionServices: []string{peertls.SessionsURI},
 		ExecutorServices: executorCallers, ControllerServices: []string{peertls.SandboxControllerURI},
 		ControlTiming: ControlTiming{LivenessTimeout: 10 * time.Second},
-	}, objects, health, f.identities(t))
+	}, objects, f.rows, health, f.identities(t))
 	if err != nil {
 		t.Fatal(err)
 	}

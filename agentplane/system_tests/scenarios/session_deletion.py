@@ -231,7 +231,9 @@ async def _read_sealed_history(
 
 
 def _metadata(cluster: Cluster, name: str, uid: str) -> tuple[tuple[str, str], ...]:
+    # CLEANUP(added 2026-12-15): Drop the SANDBOX_* headers once #24899 lands.
     return (
+        (api.ENVIRONMENT_UID_HEADER, uid),
         (api.SANDBOX_HEADER, name),
         (api.SANDBOX_NAMESPACE_HEADER, cluster.namespace),
         (api.SANDBOX_UID_HEADER, uid),

@@ -17,8 +17,11 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || incarnationUID == "" {
 		return nil, status.Error(codes.InvalidArgument, "exact environment and incarnation are required")
 	}
-	destination := &identitypb.SandboxDestination{Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name}}
-	view, err := g.sandboxes.destination(ctx, destination, false, false)
+	route, err := legacyRoute(&identitypb.SandboxDestination{Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name}}, g.config.Namespace)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	view, err := g.sandboxes.destination(ctx, route, false, false)
 	if err != nil {
 		return nil, unavailable(err)
 	}
