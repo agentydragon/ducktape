@@ -14,7 +14,6 @@ GPD is the last host on the `legacy_gui` role, and the flake has no `gpd` output
 
 ## Other TODOs
 
-- [ ] Update to latest Ansible version
 - [ ] Migrate deprecated modules
 
 - [ ] Remove stale `ansible-vault` libsecret entries from hosts (`secret-tool lookup service ansible-vault account ducktape`)
