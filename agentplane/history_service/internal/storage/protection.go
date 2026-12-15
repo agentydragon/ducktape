@@ -45,7 +45,7 @@ func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal
 	query := `SELECT last_cursor, feed_state, protected_through, (SELECT store_id FROM history_store)
 		FROM session_history WHERE id=$1 AND writer_service_uri=$2 AND source_id=$3
 		AND execution_identity_name=$4 AND execution_identity_uid=$5
-		AND sandbox_namespace=$6 AND sandbox_name=$7 AND sandbox_uid=$8`
+		AND sandbox_namespace=$6 AND environment_name=$7 AND environment_uid=$8`
 	read := s.db.QueryRowContext
 	if tx != nil {
 		read = tx.QueryRowContext

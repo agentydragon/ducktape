@@ -315,8 +315,10 @@ is the authorized sampler's service SVID, and the Sandbox comes from the sampler
 Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
-History serves the stored Sandbox reference through `SessionSummary.sandbox`. It supports
-`FindSessions` by Sandbox name or UID even after the Sandbox is deleted. Older ServiceAccount
+History serves the recorded environment as `SessionSummary.environment_{name,uid}`, and the legacy
+`SessionSummary.sandbox` until its callers move. It supports `FindSessions` by environment name or
+UID even after the environment is deleted. Migration 00034 mirrors `session_history.sandbox_{name,uid}`
+to `environment_{name,uid}` in both directions while History images from before it still run. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 
