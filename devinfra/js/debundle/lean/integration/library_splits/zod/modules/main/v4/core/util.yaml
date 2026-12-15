@@ -1,5 +1,33 @@
 source_matches:
   - match: |
+      function rawShape(def) {
+        let desc = Object.getOwnPropertyDescriptor(def, "shape");
+        return desc?.get ? desc.get.raw : desc?.value;
+      }
+    bindings: [rawShape]
+  - match: |
+      function sourceShape(schema) {
+        return EXPR ?? schema._zod.def.shape;
+      }
+    bindings: [sourceShape]
+  - match: |
+      function clone(inst, def, params) {
+        let cl = new inst._zod.constr(def ?? inst._zod.def);
+        return (!def || params?.parent) && (cl._zod.parent = inst), cl;
+      }
+    bindings: [clone]
+  - match: |
+      function maskedKeys(schema, mask) {
+        let raw = EXPR, keys = [];
+        for (let key of Reflect.ownKeys(mask)) {
+          if (!Object.getOwnPropertyDescriptor(raw, key)?.enumerable)
+            throw new Error(`Unrecognized key: "${String(key)}"`);
+          mask[key] && keys.push(key);
+        }
+        return keys;
+      }
+    bindings: [maskedKeys]
+  - match: |
       function joinValues(array, separator = "|") {
         return array.map(EXPR).join(separator);
       }
