@@ -28,7 +28,7 @@ the Session's History source ID, central Sampler writer SPIFFE ID, execution Ide
 executor namespace/name/UID, seal state, event cursors, and every protobuf field (including opaque
 payload and unknown fields). A missing, settled, removed, corrupt, or mismatched History entry stops
 the verified prefix. It rounds down at physical Sampler blocks and stops at gaps, unsupported rows,
-legacy command admissions, pending HTTP-body rows, or inline diagnostic payloads. A Session with a
+pending HTTP-body rows, or inline diagnostic payloads. A Session with a
 live owner, active turn or command, setup, recovery block, queued command, unresolved intent, live
 cell/process, or pending interrupt is marked non-quiescent.
 

@@ -615,8 +615,8 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	if !bytes.Equal(payload, frame.Bytes) {
 		t.Fatalf("read %d body bytes, want %d", len(payload), len(frame.Bytes))
 	}
-	stored, err := journalEntry(ctx, store.DB(), session.ID, first)
-	if err != nil || len(stored.GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
+	stored, err := readJournalRange(ctx, store.DB(), session.ID, first, first)
+	if err != nil || len(stored) != 1 || len(stored[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
 		t.Fatalf("journal duplicated pending bytes at %d, err=%v", first, err)
 	}
 	if err := store.AcknowledgeHTTPBodies(ctx, session.ID, "other-history", first); err != nil {

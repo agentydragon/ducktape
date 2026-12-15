@@ -37,17 +37,6 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 	return entries, nil
 }
 
-func journalEntry(ctx context.Context, q journalQueryer, sessionID string, sequence uint64) (*eventlogpb.EventEntry, error) {
-	entries, err := readJournalRange(ctx, q, sessionID, sequence, sequence)
-	if err != nil {
-		return nil, err
-	}
-	if len(entries) == 0 {
-		return nil, sql.ErrNoRows
-	}
-	return entries[0], nil
-}
-
 type journalFrame struct {
 	sequence uint64
 	wire     []byte
