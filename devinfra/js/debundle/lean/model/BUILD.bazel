@@ -218,14 +218,13 @@ js_test(
         "$(rootpath @test262//:harness/assert.js)",
     ],
     copy_data_to_bin = False,
-    data = [
-        ":test262_conformance",
-        "//devinfra/js/debundle/lean/native_js",
+    data = _TEST262_COMMON_DATA + [
+        "test262_suite.mjs",
         "@test262//:harness/assert.js",
         "@test262//:harness/sta.js",
     ],
     entry_point = "test262_conformance_diagnostics_test.mjs",
-    env = {"TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"},
+    env = _TEST262_COMMON_ENV,
 )
 
 js_test(

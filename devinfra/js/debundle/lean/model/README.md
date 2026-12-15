@@ -291,11 +291,12 @@ cat "$scratch"/reports/*__test262.jsonl > "$scratch/results.jsonl"
 bb run "$model:test262_inventory" -- --results "$scratch/results.jsonl" --prefix test/built-ins/Proxy/
 ```
 
-With `--results`, `observed` contains the reported outcome and raw evidence.
-It is `null` for missing results, including cases after the first failure in
-a suite. The query rejects duplicate rows, unknown suite/ID pairs and
-outcomes inconsistent with their CoreJS replies. The reports are diagnostic.
-The runner always executes the pinned cases.
+With `--results`, `observed` contains the outcome and raw evidence, or
+`null` for missing cases. The query rejects duplicate IDs, unknown suite/ID
+pairs and outcomes inconsistent with their CoreJS replies. Both the runner
+and the query require a complete [standalone reply](../EsmSplit/CoreJS/Run.lean)
+with a single `main` entry and no pending jobs for a pass. Reports are
+diagnostic only. The runner always executes the pinned inputs.
 
 Node runs strict and sloppy controls in separate realms. The shared harness
 supplies `assert`, `assert.sameValue` and `assert.throws`. The Lean parser
@@ -305,10 +306,15 @@ realm. This subset does not test general script-global behavior.
 replay can satisfy a deliberately incorrect assertion using a recorded
 result, and that missing entropy stops execution even inside a catch clause.
 
-Parser rejection, a CoreJS `unknown` result or an unrecorded host call is
-`unsupported`. Failed Node controls and broken tool invocations are
-`harness error`. Other unexpected CoreJS completions after successful Node
-controls are a `genuine mismatch`.
+A CoreJS throw after successful Node controls is a `genuine mismatch`.
+Fuel exhaustion is an `execution budget` failure and `violated` reports a
+`violated premise`. Parser rejection, an unsupported AST (`malformed`),
+`unknown` and unrecorded host calls count as `unsupported`.
+
+The runner records each failed case, runs the remaining independent scripts
+and fails the suite at the end. A failed Node control is a `harness error`
+for that script. A missing file, broken tool or invalid reply is a
+`harness error` that stops collection immediately and leaves a partial report.
 [`test262_conformance_diagnostics_test`](test262_conformance_diagnostics_test.mjs)
 checks these distinctions and the selected assertions against the pinned harness.
 

@@ -51,9 +51,40 @@ assert.equal(observed.outcome, "unsupported");
 assert.deepEqual(observed.result, report.result);
 assert(partial.filter(({ expect }) => expect === "pass").every((row) => row.observed === null));
 const drift = path.join(process.env.TEST_TMPDIR, "drift.jsonl");
-writeFileSync(drift, JSON.stringify({ ...report, suite: "test262_proxy_set_test" }));
-assert.throws(() => inventory(undefined, drift), /unexpected Test262 result/);
-writeFileSync(drift, [report, report].map((row) => JSON.stringify(row)).join("\n"));
-assert.throws(() => inventory(undefined, drift), /duplicate Test262 result/);
-writeFileSync(drift, JSON.stringify({ ...report, outcome: "pass" }));
-assert.throws(() => inventory(undefined, drift), /inconsistent Test262 outcome/);
+function imported(...reports) {
+  writeFileSync(drift, reports.map((row) => JSON.stringify(row)).join("\n"));
+  return inventory(undefined, drift).find(({ id }) => id === control.id).observed;
+}
+assert.throws(() => imported({ ...report, suite: "test262_proxy_set_test" }), /unexpected Test262 result/);
+assert.throws(() => imported(report, report), /duplicate Test262 result/);
+assert.throws(() => imported(null), /invalid Test262 record/);
+
+// Import reclassifies the raw ending, even if the producer claimed a mismatch or a pass.
+const { id, suite } = control;
+const normal = { ...report.result, end: "normal", detail: "", pendingJobs: 0 };
+for (const [end, detail, pendingJobs, outcome] of [
+  ["fuel", "", null, "execution budget"],
+  ["violated", "binding changed", null, "violated premise"],
+  ["throw", "string:unexpected", 0, "genuine mismatch"],
+  ["unknown", "missing input", 0, "unsupported"],
+]) {
+  const result = { ...normal, end, detail, pendingJobs };
+  const row = { id, suite, result, outcome, error: outcome };
+  assert.equal(imported(row).outcome, outcome);
+  assert.throws(() => imported({ id, suite, result, outcome: "pass" }), /inconsistent Test262 outcome/);
+  if (outcome !== "genuine mismatch") {
+    assert.throws(() => imported({ ...row, outcome: "genuine mismatch" }), /inconsistent Test262 outcome/);
+  }
+}
+
+// Import checks evidence independently of the control's expected outcome.
+const pass = { id, suite, outcome: "pass", result: normal };
+assert.equal(imported(pass).outcome, "pass");
+for (const result of [null, { end: "normal", world: "" }, { ...normal, pendingJobs: 1 }, { ...normal, order: [] }]) {
+  assert.throws(() => imported({ ...pass, result }), /inconsistent Test262 outcome/);
+}
+assert.throws(() => imported({ ...pass, result: undefined }), /missing CoreJS reply/);
+assert.throws(() => imported({ ...pass, error: "failed" }), /invalid Test262 diagnostic/);
+const broken = { id, suite, outcome: "harness error", error: "missing input" };
+assert.equal(imported(broken).outcome, "harness error");
+assert.throws(() => imported({ ...broken, error: true }), /invalid Test262 diagnostic/);
