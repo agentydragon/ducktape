@@ -104,6 +104,28 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - ducktape-images-gitlab
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - ducktape-images-gitlab-ci
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - finance-agent-agentplane
     resources:
       - secrets
@@ -1067,6 +1089,99 @@ spec:
                 git_protocol = "https"
                 token        = gitlab_personal_access_token.haku.token
                 user         = gitlab_instance_service_account.haku.username
+              }
+            }
+          })
+        }
+      }
+
+      # Container images built by Ducktape CI. Ducktape's source stays on GitHub; this project holds only
+      # the registry. GitLab refuses to delete, rename or move a project whose registry holds tags.
+      resource "gitlab_project" "ducktape_images" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. The repository stays empty.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. The repository stays empty.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. The repository stays empty.
+        name                            = "ducktape"
+        description                     = "Container images built by Ducktape CI. The source is on GitHub; this repository stays empty."
+        namespace_id                    = gitlab_user.agentydragon.namespace_id
+        visibility_level                = "private"
+        initialize_with_readme          = false
+        repository_access_level         = "private"
+        merge_requests_access_level     = "disabled"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "private"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      locals {
+        registry_host = "registry-gitlab.allegedly.works"
+        # ci: read by github-secrets-sync for GitHub Actions pushes. pull: kubelet pulls and Flux tag scans.
+        ducktape_images_clients = {
+          ci   = { role = "developer", scopes = ["read_registry", "write_registry"] }
+          pull = { role = "reporter", scopes = ["read_registry"] }
+        }
+        ducktape_images_pull_namespaces = "flux-system,monitoring"
+      }
+
+      resource "gitlab_project_access_token" "ducktape_images" {
+        for_each = local.ducktape_images_clients
+
+        project      = gitlab_project.ducktape_images.id
+        name         = "ducktape-images-${each.key}"
+        access_level = each.value.role
+        scopes       = each.value.scopes
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      data "gitlab_user" "ducktape_images" {
+        for_each = gitlab_project_access_token.ducktape_images
+
+        user_id = each.value.user_id
+      }
+
+      resource "kubernetes_secret_v1" "ducktape_images_ci" {
+        metadata {
+          name      = "ducktape-images-gitlab-ci"
+          namespace = "gitlab"
+        }
+
+        data = {
+          username = data.gitlab_user.ducktape_images["ci"].username
+          password = gitlab_project_access_token.ducktape_images["ci"].token
+        }
+      }
+
+      resource "kubernetes_secret_v1" "ducktape_images_pull" {
+        metadata {
+          name      = "ducktape-images-gitlab"
+          namespace = "gitlab"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = local.ducktape_images_pull_namespaces
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = local.ducktape_images_pull_namespaces
+          }
+        }
+
+        type = "kubernetes.io/dockerconfigjson"
+
+        data = {
+          ".dockerconfigjson" = jsonencode({
+            auths = {
+              (local.registry_host) = {
+                username = data.gitlab_user.ducktape_images["pull"].username
+                password = gitlab_project_access_token.ducktape_images["pull"].token
+                auth = base64encode(join(":", [
+                  data.gitlab_user.ducktape_images["pull"].username,
+                  gitlab_project_access_token.ducktape_images["pull"].token,
+                ]))
               }
             }
           })

@@ -44,6 +44,8 @@ def gitops_chart(app: App) -> Chart:
                 "cpap-data-gitlab-haku",
                 "cpap-data-gitlab-reader",
                 "cpap-data-gitlab-writer",
+                "ducktape-images-gitlab",
+                "ducktape-images-gitlab-ci",
                 "finance-agent-agentplane",
                 "finance-agent-flux",
                 "finance-agent-haku",
