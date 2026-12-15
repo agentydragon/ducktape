@@ -59,6 +59,7 @@ def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
 
 inductive Frame where
   | enqueueMicrotask (callback : WVal)
+  | finishMicrotask
   | listenerKind (receiver : WVal) (args : List WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | eventOptions (read : EventTarget.OptionsRead)
@@ -69,7 +70,6 @@ structure State extends ECMAScriptStartup.State where
   expandoValues : List ((String × String) × HostWrite) := []
   channels : MessageChannels.State := {}
   mutationObservers : MutationObserver.State := {}
-  microtasks : Array WVal := #[]
   dom : DOM.State := {}
   functions : Array DynamicFunction.Body := #[]
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
@@ -182,7 +182,8 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
 def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :=
   match frame, reply with
   | .enqueueMicrotask callback, .value (.prim (.str "function")) =>
-    ⟨.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push callback}, none⟩
+    ⟨.enqueueMicrotask callback, {s with calls := s.calls.push "queueMicrotask"}, some .finishMicrotask⟩
+  | .finishMicrotask, .value (.prim .undef) => ⟨.done (.prim .undef), s, none⟩
   | .enqueueMicrotask _, .value (.prim (.str _)) => ⟨.throw (.error .type "queueMicrotask callback is not a function"), s, none⟩
   | .listenerKind self args, .value (.prim (.str name)) =>
     let kind := toString name

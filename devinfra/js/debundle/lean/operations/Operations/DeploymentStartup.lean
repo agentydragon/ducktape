@@ -27,7 +27,7 @@ def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise)
           | some (.handle _ callable) => .str (if callable then "function" else "object")
           | some (.prim v) => Lean.Json.mkObj [("primitive", .str (showVal v.val))]
           | _ => .null)])),
-    ("queuedMicrotasks", Lean.toJson state.microtasks.size),
+    ("queuedMicrotasks", Lean.toJson (s.jobs.countP (· matches .microtask _))),
     ("canvas2d", Lean.toJson state.dom.canvasImage.contexts),
     ("imageSources", Lean.toJson state.dom.canvasImage.images),
     ("imports", Lean.toJson state.imports),

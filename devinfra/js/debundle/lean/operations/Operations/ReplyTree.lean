@@ -122,7 +122,7 @@ abbrev Snapshot := State World.probe × List String
 variable {ι : Type} {family : Family ι} {path : ι}
 
 def snapshot (s : State (family.world path)) : Snapshot :=
-  (⟨s.heap, s.cells, s.region, s.out, s.jobs, ⟨(), s.world.handed⟩, s.display⟩, s.world.state)
+  (⟨s.heap, s.cells, s.region, s.out, s.jobs, s.microtaskErrors, ⟨(), s.world.handed⟩, s.display⟩, s.world.state)
 
 def snapshotEq : SyntaxMatch.MatchEq Snapshot
   | (x, xs), (y, ys) => do

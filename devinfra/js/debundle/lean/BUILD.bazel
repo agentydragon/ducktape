@@ -509,6 +509,16 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "corejs_microtask_test",
+    src = "EsmSplit/CoreJS/MicrotaskTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_runtime_web_startup",
+    ],
+)
+
 lean_library(
     name = "corejs_suspending_fuel",
     srcs = ["EsmSplit/CoreJS/SuspendingFuel.lean"],
@@ -529,6 +539,7 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.runJob_le",
         "CoreJS.Machine.Suspending.stepJob_le",
         "CoreJS.Machine.Suspending.drainJobs_le",
+        "CoreJS.Machine.Suspending.drainJobs_clean",
         "CoreJS.Machine.Suspending.drainJobs_empty",
         "CoreJS.Machine.Suspending.normal_empty",
         "CoreJS.Machine.Suspending.fuel_mono",

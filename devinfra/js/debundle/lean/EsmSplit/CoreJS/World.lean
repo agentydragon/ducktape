@@ -53,6 +53,8 @@ inductive Request where
   | readVar (i : Nat)
   | writeVar (i : Nat) (v : WVal)
   | initVar (i : Nat) (v : WVal)
+  /-- Queue a validated callback on the same FIFO as Promise reactions. -/
+  | enqueueMicrotask (callback : WVal)
   | get (o k : WVal)
   | set (o k v : WVal)
   | delete (o k : WVal)

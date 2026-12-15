@@ -248,18 +248,77 @@ test("Window startup registers and removes a bound listener", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
-test("Window startup queues microtasks without running their callbacks", () => {
-  const source = `
+function nativeCheckpoint(source) {
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    globalThis.window = globalThis;
+    const errors = [];
+    process.on("uncaughtException", e => errors.push(e));
+    ${source}
+    setImmediate(() => console.log(JSON.stringify([order, errors])));
+  `,
+    ],
+    { encoding: "utf8" }
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+const checkpoint = (fail, expected = "abcde") => `
     const marker = 1;
-    const callback = () => { throw 1; };
-    if (queueMicrotask(callback) !== undefined) throw 2;
-    if (window.queueMicrotask(callback, "ignored") !== undefined) throw 3;
+    let order = "";
+    const record = value => { order += value; };
+    Promise.resolve().then(() => {
+      record("a");
+      window.queueMicrotask(() => record("d"));
+    });
+    function callback(arg) {
+      if (this !== undefined || arg !== undefined) throw 4;
+      record("b");
+      Promise.resolve().then(() => {
+        record("e");
+        queueMicrotask(() => { if (order !== "${expected}") throw 5; });
+      });
+      ${fail ? "throw 7;" : ""}
+    }
+    if (queueMicrotask(callback, "ignored") !== undefined) throw 2;
+    Promise.resolve().then(() => record("c"));
+    if (order !== "") throw 3;
     export { marker };
   `;
-  const { status, verdict } = split({ version: 1, profile: "window" }, [], source);
+
+test("Window startup interleaves reactions and callbacks, including nested jobs", () => {
+  const source = checkpoint(false);
+  const native = nativeCheckpoint(source);
+  assert.deepEqual(native, ["abcde", []]);
+  const { status, verdict } = split(first, ["--host-promise", "ecmascript"], source);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  // A separate Promise-first drain would put c before b. Require evidence
+  // that the final nested check actually ran, even on the candidate path.
+  const wrong = checkpoint(false, "acbde");
+  assert.deepEqual(nativeCheckpoint(wrong), ["abcde", [5]]);
+  const refused = split(first, ["--host-promise", "ecmascript"], wrong);
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
+  assert.equal(existsSync(refused.out), false);
+});
+
+test("an uncaught microtask exception cannot certify a normal deployment", () => {
+  const source = checkpoint(true);
+  assert.deepEqual(nativeCheckpoint(source), ["abcde", [7]]);
+  const { status, verdict, out } = split(first, ["--host-promise", "ecmascript"], source);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("Window queueMicrotask throws synchronously for missing and noncallable callbacks", () => {

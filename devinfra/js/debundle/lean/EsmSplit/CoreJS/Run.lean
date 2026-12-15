@@ -95,6 +95,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .readVar i => .readVar i
   | .writeVar i x => .writeVar i (v x)
   | .initVar i x => .initVar i (v x)
+  | .enqueueMicrotask callback => .enqueueMicrotask (v callback)
   | .get o k => .get (v o) (v k)
   | .set o k x => .set (v o) (v k) (v x)
   | .delete o k => .delete (v o) (v k)
