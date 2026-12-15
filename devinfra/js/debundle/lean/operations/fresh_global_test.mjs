@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
+import { createContext, runInNewContext, SourceTextModule } from "node:vm";
 
 const fresh = ["--reference-fresh-global", "__cache"];
 
@@ -32,6 +32,7 @@ function check(body, flags, reason) {
     assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
     const permitted = flags.includes("--reference-string-compilation");
     assert.equal(result.referenceStringCompilation, permitted ? true : undefined);
+    return out;
   }
 }
 
@@ -172,6 +173,36 @@ test("writes cannot hide behind an absent host observation", () => {
 
 const isolated = ["--host-promise", "ecmascript", "--host-promise", "ecmascript-global"];
 const permission = "--reference-string-compilation";
+
+test("explicitly absent realm aliases and private registry on a recovered global", async () => {
+  const flags = [
+    ...isolated,
+    permission,
+    ...["self", "global", "__example-store__"].flatMap((key) => ["--reference-absent-global", key]),
+  ];
+  const root = 'const root = Function("return this")();';
+  const body =
+    root +
+    `
+    if (typeof self !== "undefined" || typeof global !== "undefined") throw 1;
+    if ("__example-store__" in root || root["__example-store__"] !== undefined) throw 2;
+  `;
+  runInNewContext(body);
+  const out = check(body, flags);
+  const context = createContext({});
+  const load = (file) => new SourceTextModule(readFileSync(path.join(out, file), "utf8"), { context });
+  const entry = load("main.mjs");
+  await entry.link((specifier) => {
+    assert.equal(specifier, "./seed.mjs");
+    return load(specifier);
+  });
+  await entry.evaluate();
+  assert.equal(entry.namespace.seed, 4);
+  check(body, flags.slice(0, -2), /host|property/i);
+  check(root + 'root["__example-store__"] = 1;', flags, /host|property/i);
+  check('Object.prototype["__example-store__"] = 1;', flags, /absent global prototype/);
+  check("void self;", flags, /host reference self/);
+});
 
 test("a closed function sees the same live global slots only with explicit compilation permission", () => {
   const flags = [...isolated, ...fresh, ...absent];

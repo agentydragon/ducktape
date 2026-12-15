@@ -1229,7 +1229,10 @@ js_test(
     name = "fresh_global_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "fresh_global_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 lean_library(
@@ -3437,6 +3440,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.FreshGlobal.handle_readback",
         "EsmSplit.Approaches.Operations.FreshGlobal.initial_absence",
         "EsmSplit.Approaches.Operations.FreshGlobal.specialize_slot",
+        "EsmSplit.Approaches.Operations.FreshGlobal.specialized_absence",
     ],
     deps = [":operations_fresh_global"],
 )
