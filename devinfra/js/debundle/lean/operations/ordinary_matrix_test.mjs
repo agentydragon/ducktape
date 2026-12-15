@@ -202,3 +202,40 @@ test(`ordinary ECMAScript split matrix, seed ${seed}`, async (t) => {
   t.diagnostic(JSON.stringify({ seed, ...counts }));
   assert.deepEqual(counts, { certified: 18, certifiedControls: 18, scheduleRefusals: 18, startupThrows: 12 });
 });
+
+for (const kind of ["let", "var"]) {
+  test(`saved writer before ${kind} initialization and after the split`, async () => {
+    const writer = ["function makeWriter() { return next => current = next; }", "const saved = makeWriter();"];
+    const call = [
+      "function attempt() { try { return saved(7); } catch (error) { return error; } }",
+      "const early = attempt();",
+    ];
+    const cell = `${kind} current = 2;`;
+    const entryBody = ["const read = () => current;", "export { current, current as mirror, saved, early, read };"];
+    const source = [...writer, ...call, cell, ...entryBody].join("\n");
+
+    // Both safe splits move the writer with its cell. The reader stays in the entry.
+    async function check(text, units, initialized) {
+      const { entry, operation, out } = stageMove(text, units);
+      const verdict = certify(entry, operation, out, flags);
+      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+      for (const file of [entry, path.join(out, "entry.mjs")]) {
+        const api = await import(pathToFileURL(file));
+        if (!initialized && kind === "let") assert.ok(api.early instanceof ReferenceError);
+        else assert.equal(api.early, 7);
+        const values = () => [api.current, api.mirror, api.read()];
+        assert.deepEqual(values(), initialized ? [7, 7, 7] : [2, 2, 2]);
+        assert.equal(api.saved(11), 11);
+        assert.deepEqual(values(), [11, 11, 11]);
+      }
+    }
+
+    await check(source, [0, 1, 2, 3, 4], false);
+    // Advancing only the initializer past the call suppresses the let TDZ
+    // or prevents the var initializer from overwriting the early write.
+    const { entry, operation, out } = stageMove(source, [0, 1, 4]);
+    const refused = strictRefusal([...flags, entry, operation, out]);
+    assert.ok(refused.refusal?.scheduleFailure, refused.reason);
+    await check([...writer, cell, ...call, ...entryBody].join("\n"), [0, 1, 2], true);
+  });
+}
