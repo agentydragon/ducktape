@@ -53,13 +53,6 @@ class LangfuseSearchSettings(BaseModel):
         min_length=1,
         description="Metadata key stamped for explicitly trusted central sampler Sessions.",
     )
-    # CLEANUP(added 2026-12-12): Remove after every App replica and the supported rollback image no longer need these old keys.
-    sandbox_namespace_metadata_key: str = Field(
-        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
-    )
-    sandbox_service_account_metadata_key: str = Field(
-        min_length=1, description="Temporary setting for older App images during the Identity filter rollout."
-    )
     sandbox_identity_metadata_key: str = Field(
         min_length=1, description="Langfuse trace metadata key holding the Sandbox's bound Identity name."
     )

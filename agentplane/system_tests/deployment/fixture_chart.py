@@ -346,8 +346,6 @@ def app_props(
                 langfuse_search=LangfuseSearchSettings(
                     base_url=AnyHttpUrl("https://langfuse.example.test/"),
                     project_id="fixture-project",
-                    sandbox_namespace_metadata_key="fixture_namespace",
-                    sandbox_service_account_metadata_key="fixture_service_account",
                     sandbox_identity_metadata_key="fixture_identity",
                     sandbox_identity_uid_metadata_key="fixture_identity_uid",
                 ),
