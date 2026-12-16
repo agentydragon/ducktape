@@ -40,6 +40,20 @@ const (
 	StopCompaction StopReason = "compaction"
 )
 
+// EventType is a stream event's `type`.
+type EventType string
+
+const (
+	EventMessageStart      EventType = "message_start"
+	EventContentBlockStart EventType = "content_block_start"
+	EventContentBlockDelta EventType = "content_block_delta"
+	EventContentBlockStop  EventType = "content_block_stop"
+	EventMessageDelta      EventType = "message_delta"
+	EventMessageStop       EventType = "message_stop"
+	EventPing              EventType = "ping"
+	EventError             EventType = "error"
+)
+
 type DeltaType string
 
 const (

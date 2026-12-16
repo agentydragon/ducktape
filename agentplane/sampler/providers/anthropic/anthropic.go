@@ -285,7 +285,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		var observations []*eventpb.Event
 		semanticProgress := false
 		var event struct {
-			Type         string                     `json:"type"`
+			Type         EventType                  `json:"type"`
 			Index        *int                       `json:"index"`
 			Message      map[string]json.RawMessage `json:"message"`
 			ContentBlock map[string]json.RawMessage `json:"content_block"`
@@ -305,18 +305,16 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
 			return fmt.Errorf("invalid Anthropic stream event: %w", err)
 		}
-		if event.Type == "error" {
+		switch event.Type {
+		case EventError:
 			message := "The Anthropic Messages API reported a stream error"
 			if summary := providerio.ErrorSummary(event.Error); summary != "" {
 				message += ": " + summary
 			}
 			return &protocol.KnownFailureError{Message: message, Evidence: map[string]any{"reason": "Anthropic stream error", "events": result.Events}}
-		}
-		if event.Type == "ping" {
+		case EventPing:
 			return nil
-		}
-		switch event.Type {
-		case "message_start":
+		case EventMessageStart:
 			if started || event.Message == nil {
 				return fail("invalid message_start ordering")
 			}
@@ -333,7 +331,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				return fail("message_start must have empty content")
 			}
 			semanticProgress = true
-		case "content_block_start":
+		case EventContentBlockStart:
 			if !started || deltaSeen || event.Index == nil || *event.Index != len(blocks) || event.ContentBlock == nil {
 				return fail("invalid content block ordering")
 			}
@@ -349,7 +347,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				observations = append(observations, observation)
 			}
 			semanticProgress = true
-		case "content_block_delta":
+		case EventContentBlockDelta:
 			if event.Index == nil || *event.Index < 0 || *event.Index >= len(blocks) || blocks[*event.Index].stopped || deltaSeen {
 				return fail("invalid content delta ordering")
 			}
@@ -380,11 +378,13 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 					return fail("signature_delta requires a string signature field")
 				}
 			case DeltaInputJSON:
-				partial, ok := stringField(event.Delta, "partial_json")
+				// Input accumulates in block.input, not block.fields, and is validated at content_block_stop.
+				var ok bool
+				delta, ok = stringField(event.Delta, "partial_json")
 				if !ok {
 					return fail("input_json_delta requires a string partial_json field")
 				}
-				block.input.WriteString(partial)
+				block.input.WriteString(delta)
 			default:
 				return fail("unsupported Anthropic delta " + string(kind))
 			}
@@ -403,7 +403,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				observations = append(observations, observation)
 			}
 			semanticProgress = delta != ""
-		case "content_block_stop":
+		case EventContentBlockStop:
 			if event.Index == nil || *event.Index < 0 || *event.Index >= len(blocks) || blocks[*event.Index].stopped || deltaSeen {
 				return fail("invalid content stop ordering")
 			}
@@ -424,7 +424,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				observations = append(observations, observation)
 			}
 			semanticProgress = true
-		case "message_delta":
+		case EventMessageDelta:
 			if !started || deltaSeen {
 				return fail("invalid message_delta ordering")
 			}
@@ -440,7 +440,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			case StopEndTurn, StopToolUse, StopCompaction:
 				semanticProgress = true
 			}
-		case "message_stop":
+		case EventMessageStop:
 			if !started || !deltaSeen {
 				return fail("message_stop without message delta")
 			}
@@ -508,7 +508,8 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			semanticProgress = true
 			return providerio.ErrComplete
 		default:
-			return fail("unsupported Anthropic stream event " + event.Type)
+			// Anthropic may add stream event types; the deferred record keeps the raw event.
+			return nil
 		}
 
 		return nil
