@@ -2823,7 +2823,7 @@ lean_library(
     name = "corejs_await_fulfillment",
     srcs = ["EsmSplit/CoreJS/AwaitFulfillment.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(

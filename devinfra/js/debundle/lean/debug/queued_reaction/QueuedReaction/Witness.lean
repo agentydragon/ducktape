@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.JobObservation
+public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
 
@@ -21,6 +22,9 @@ def scope : Env := ⟨[("live", live)], .undef, none⟩
 def rest := [Stmt.ret (.var "live")]
 def body := Stmt.expr (.prim (.await .discard) [.var "live"]) :: rest
 def reader := Func.mk (.fixed "") .asyncArrow false [] body
+def frames (env : Env) : List Machine.Frame := [.exprStmt, .stmtsRest env rest]
+def continuation (env : Env) (outer : Addr) (rejected : Bool) : Obj :=
+  { proto := some functionProto, props := [], code := some (.awaitContinuation (frames env) outer rejected) }
 def reaction := Job.reaction .fulfill none (some (.obj handler)) (.bool false)
 
 def start : State World.probe :=
@@ -31,8 +35,8 @@ def start : State World.probe :=
 
 /-- Use the real Await allocator for both handlers and the fulfilled promise. -/
 def waiting : State World.probe :=
-  (match awaitValue (callFn 4) promise scope .discard rest (.bool false) start with
-   | .ok () s => some s
+  (match Machine.asyncActivation (Machine.call true 4) (Machine.run true 4) promise (.stmts scope body, []) start with
+   | .ok _ s => some s
    | _ => none).get (by rfl)
 
 def afterWrite (flag : Bool) := waiting.assign live (.bool flag)
@@ -40,11 +44,11 @@ def afterWrite (flag : Bool) := waiting.assign live (.bool flag)
 /-- Enter the real async function with a freshly declared live cell. -/
 def invoke : M World.probe Val := do
   let env ← declare ⟨[], .undef, none⟩ [("live", ⟨some (.bool false), true⟩)]
-  runLocalCall (callFn 4) (execStmts 4) reader (env.capture reader.closes) .undef []
+  Machine.suspendingLocalCall (Machine.call true 4) (Machine.run true 4) reader (env.capture reader.closes) .undef []
 
 theorem suspends (flag : Bool) :
     invoke { initialState World.probe 1 [] with region := 1 } = .ok (.obj promise) waiting ∧
-    runAsyncBody (callFn 4) (execStmts 4) promise scope body start = .ok none waiting ∧
+    Machine.run true 4 (.stmts scope body, []) start = .ok (.paused (.bool false) (frames scope)) start ∧
     writeVar scope "live" (.bool flag) waiting = .ok () (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 
@@ -52,8 +56,9 @@ theorem suspends (flag : Bool) :
 This neither runs a job nor settles the outer promise. -/
 theorem saved_read (flag : Bool) :
     (afterWrite flag).jobs = #[reaction] ∧
-    (afterWrite flag).objAt handler = some (awaitHandler rest scope .discard promise false) ∧
-    execStmts 4 scope rest (afterWrite flag) = .ok (.ret (.bool flag)) (afterWrite flag) := by
+    (afterWrite flag).objAt handler = some (continuation scope promise false) ∧
+    Machine.run true 8 (.ret (.val (.bool false)), frames scope) (afterWrite flag) =
+      .ok (.flow (.ret (.bool flag))) (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 
 /-- Neither an engine error nor a thrown primitive exposes the capture
@@ -74,13 +79,11 @@ private theorem hidden (flag : Bool) (v : Val) (noRoot : v.nodes = []) :
 retains the binding through its environment. -/
 theorem retained_cell (flag : Bool) :
     retainedView (afterWrite flag) (.cell live) = some (.inr ⟨some (.bool flag), true⟩) := by
-  have root : Retained (afterWrite flag) (.obj handler) :=
-    .root (job := reaction) (by rw [(saved_read flag).1]; simp) (by simp [reaction, Job.nodes, Val.nodes])
-  have edge : Edge (afterWrite flag) (.obj handler) (.cell live) :=
-    .obj (saved_read flag).2.1 (by
-      simp [awaitHandler, Obj.nodes, Code.nodes, Env.nodes, scope])
-  rw [retainedView, ite_eq_left (root.edge edge)]
-  rfl
+  exact snapshot_pendingCell (s := afterWrite flag) (kind := .fulfill) (capability := none)
+    (handler := handler) (arg := .bool false) (frames := frames scope) (promise := promise)
+    (rejected := false) (frame := .stmtsRest scope rest)
+    (by rw [(saved_read flag).1]; simp [reaction]) (saved_read flag).2.1 rfl
+    (by simp [frames]) (by simp [Frame.nodes, Env.nodes, scope]) rfl .undef
 
 theorem stale_capture (v : Val) (noRoot : v.nodes = []) :
     (afterWrite true).out = (afterWrite false).out ∧
@@ -119,14 +122,15 @@ the two old observers. Both have a queue-aware observation. -/
 theorem abrupt (flag : Bool) (out : Array String) (world : Host World.probe)
     (view : HeapNode → Option (Obj ⊕ Binding)) :
     let s := afterWrite flag
-    runUnits 4 (tailUnit user) s = .throw (.str "stop") s ∧
-    runUnits 4 (tailUnit engine) s = .throw failure s ∧
-    ¬ ThrowsAt 4 (tailUnit user) s (.str "stop") out world view ∧
-    ¬ (runUnits 4 (tailUnit engine) s).StopsWith out world view ∧
-    Observes (runUnits 4 (tailUnit user) s) (.user (.str "stop")) (snapshot s (.str "stop")) ∧
-    Observes (runUnits 4 (tailUnit engine) s) .stop (snapshot s failure) := by
-  have thrown : runUnits 4 (tailUnit user) (afterWrite flag) = .throw (.str "stop") (afterWrite flag) := rfl
-  have error : runUnits 4 (tailUnit engine) (afterWrite flag) = .throw failure (afterWrite flag) := by cbv
+    Machine.runUnits true 8 (tailUnit user) s = .throw (.str "stop") s ∧
+    Machine.runUnits true 8 (tailUnit engine) s = .throw failure s ∧
+    ¬ (∃ t, Machine.runUnits true 8 (tailUnit user) s = .throw (.str "stop") t ∧
+      t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t (.str "stop") = view) ∧
+    ¬ (Machine.runUnits true 8 (tailUnit engine) s).StopsWith out world view ∧
+    Observes (Machine.runUnits true 8 (tailUnit user) s) (.user (.str "stop")) (snapshot s (.str "stop")) ∧
+    Observes (Machine.runUnits true 8 (tailUnit engine) s) .stop (snapshot s failure) := by
+  have thrown : Machine.runUnits true 8 (tailUnit user) (afterWrite flag) = .throw (.str "stop") (afterWrite flag) := rfl
+  have error : Machine.runUnits true 8 (tailUnit engine) (afterWrite flag) = .throw failure (afterWrite flag) := by cbv
   dsimp only
   refine ⟨thrown, error, ?_, ?_, ?_, ?_⟩
   · rintro ⟨s, run, _, _, empty, _⟩
@@ -143,8 +147,8 @@ theorem abrupt (flag : Bool) (out : Array String) (world : Host World.probe)
 Normal completion preserves the differing cell and the pending job. -/
 theorem other_exits (flag : Bool) :
     let s := afterWrite flag
-    (runUnits 4 (tailUnit unresolved) s).StopsWith #[] start.world (fun _ => none) ∧
-    runUnits 4 (tailUnit (.expr .undef)) s = .ok () { s with region := 0 } ∧
+    (Machine.runUnits true 8 (tailUnit unresolved) s).StopsWith #[] start.world (fun _ => none) ∧
+    Machine.runUnits true 8 (tailUnit (.expr .undef)) s = .ok () { s with region := 0 } ∧
     s.cellAt live = some ⟨some (.bool flag), true⟩ ∧ s.jobs = #[reaction] := by
   refine ⟨.inl ⟨.model "unresolved dynamic import ../missing.mjs from main", afterWrite flag,
     ?_, rfl, rfl, hidden flag .undef rfl⟩, rfl, rfl, (saved_read flag).1⟩
