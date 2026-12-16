@@ -150,14 +150,11 @@ def Rule.expr (S : Sem W) : Env → Expr → M W Val
         putRef (S.call) env r (.num new)
         pure (.num (if pre then new else old))
     | .call f args => directExprCall (S.call) (S.expr env f) (S.args env args)
-    | .callMethod o k args => do
-      let base ← S.expr env o
-      let key ← S.expr env k
-      let callee ← getProp (S.call) base key
-      S.call callee base (← S.args env args)
+    | .callMethod o k args =>
+      evaluateMethodCall S.call (S.expr env o) (S.expr env k) (S.args env args)
     | .callSuper k args => do
       let callee ← getSuperProp (S.call) env.home env.this (← S.expr env k)
-      S.call callee env.this (← S.args env args)
+      evaluateCall S.call callee env.this (S.args env args)
     | .new f args => do
       let callee ← S.expr env f
       S.construct callee callee (← S.args env args)
