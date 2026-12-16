@@ -176,8 +176,8 @@ theorem Pair.observe (v : Pair state spec second) (program : Program) (d : Displ
   let e := v.e
   have route (p) : hostFallback (e.site.atHost (world spec second p) d (v.delivery p).registered)
       (v.delivery p).handle e.checked.fn := v.route
-  have reply (p) := (v.delivery p).conversationAfter d (n + 1) (e.derived.thrown (v.delivery p) d)
-    rfl (e.derived.early (v.delivery p) d n)
+  have reply (p) := (v.e.derived.atRegistration (v.delivery p) d n).trans
+    (v.e.derived.conversation (v.delivery p) d n)
   obtain ⟨written, live, snapshot⟩ := e.derived.retained (v.delivery false) d
   obtain ⟨retained, kept⟩ := survives (s := e.site.entered (world spec second true) d Stage.calling)
     e.derived.active e.checked.live spec.first

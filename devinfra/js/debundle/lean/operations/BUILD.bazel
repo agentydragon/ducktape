@@ -2108,6 +2108,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
         "EsmSplit.Approaches.Operations.DisplayWriter.invokeInitialized",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
+        "EsmSplit.Approaches.Operations.DisplayWriter.readNameWith",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
     deps = [":operations_display_writer"],
@@ -2181,6 +2182,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.twoTurns",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
         "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
         "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.fromLog",
@@ -2202,6 +2204,7 @@ lean_library(
     deps = [
         ":operations_display_two",
         "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -2211,7 +2214,10 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.raise",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.call",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.conversation",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.atRegistration",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.machineCall",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.resume",
         "EsmSplit.Approaches.Operations.DisplayMove.Derived.ready",
@@ -2236,6 +2242,9 @@ lean_library(
     deps = [
         ":operations_display_derived",
         ":operations_graph_trace",
+        ":operations_machine_sites",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_machine_external_call",
     ],
 )
 
@@ -2317,6 +2326,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.stops",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.uncaught",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
+        "EsmSplit.Approaches.Operations.CallbackStartup.machineStartup",
         "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
     ],
     deps = [":operations_callback_startup"],

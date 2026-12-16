@@ -126,13 +126,13 @@ theorem Delivery.lookupHost {propagate : Bool} (h : Delivery r w inputs propagat
 
 /-- The first delivery and the host's return are inside the very same
 conversation. Propagating the exception skips the late initializer. -/
-theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) (n : Nat)
+theorem Delivery.twoTurns {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display)
+    (run last : Request → M w Told) (next : Told → M w Val)
     (first : State w) (held : first.world.state = h.calling)
-    (reply : (attempt (perform (callFn (n + 5)) (construct (n + 5)) hostCode []
-      (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf) (r.entered w d h.calling) =
-        .ok (.threw (.error .reference (diagnostic late))) first) :
-    converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-      (r.entered w d h.registered) =
+    (reply : (attempt (run (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf)
+        (r.entered w d h.calling) = .ok (.threw (.error .reference (diagnostic late))) first) :
+    conversationStep (fun run => run) attempt run (conversationStep (fun run => run) attempt last next)
+      (.host h.handle (.prim .undef) [.handle 0] false) (r.entered w d h.registered) =
       if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
       else .ok .undef (withHostState first h.returned) := by
   have ask : talk (.host h.handle (.prim .undef) [.handle 0] false) (r.entered w d h.registered) =
@@ -144,18 +144,26 @@ theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs p
         (withHostState first h.returned) := by
     simp only [talk_apply, held, h.onThrow]
     rfl
-  have resume : converse (n + 5) hostCode [] (.threw (.error .reference (diagnostic late))) first =
+  let resume := conversationStep (W := w) (fun run => run) attempt last next
+  change conversationStep (fun run => run) attempt run resume _ _ = _
+  simp only [conversationStep, M.bind_apply, ask]
+  change ((attempt (run (.call (.handle 0) (.prim .undef) inputs)) >>= fun answer =>
+    toldOf answer >>= resume) (r.entered w d h.calling)) = _
+  rw [← bind_assoc, M.bind_apply, reply]
+  cases propagate <;> simp only [resume, M.bind_apply, finish] <;> rfl
+
+theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) (n : Nat)
+    (first : State w) (held : first.world.state = h.calling)
+    (reply : (attempt (perform (callFn (n + 5)) (construct (n + 5)) hostCode []
+      (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf) (r.entered w d h.calling) =
+        .ok (.threw (.error .reference (diagnostic late))) first) :
+    converse (n + 6) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) =
       if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
       else .ok .undef (withHostState first h.returned) := by
-    rw [converse]
-    cases propagate <;> simp only [conversationStep, M.bind_apply, finish] <;> rfl
-  rw [converse]
-  simp only [conversationStep, M.bind_apply, ask]
-  change ((attempt (perform (callFn (n + 5)) (construct (n + 5)) hostCode []
-    (.call (.handle 0) (.prim .undef) inputs)) >>= fun answer =>
-    toldOf answer >>= converse (n + 5) hostCode []) (r.entered w d h.calling)) = _
-  rw [← bind_assoc, M.bind_apply, reply]
-  exact resume
+  exact h.twoTurns d (perform (callFn (n + 5)) (construct (n + 5)) hostCode [])
+    (perform (callFn (n + 4)) (construct (n + 4)) hostCode []) (converse (n + 4) hostCode [])
+    first held reply
 
 end
 
