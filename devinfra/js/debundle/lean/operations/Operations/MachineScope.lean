@@ -8,7 +8,7 @@ public import EsmSplit.CoreJS.MachineCompose
 namespace EsmSplit.Approaches.Operations.MachineScope
 
 open CoreJS CoreJS.Machine
-open OrderedGlobalRead (Returns Immediate resumeRead initializeDecl)
+open OrderedGlobalRead (Returns)
 
 variable {w : World} {e e' : Env} {k l : List Frame} {a b : Expr}
 
@@ -260,28 +260,6 @@ theorem advanceBind {α : Type} {a b : M w α} {f g : α → M w Next} {n : Nat}
   | throw v t => exact congrFun (raised v) t
   | _ => rfl
 
-/-- A value-consuming frame whose effect is independent of the saved
-environment. The effect may run user code; unwinding bypasses it. -/
-theorem effect (ret : Returns w k l) (frame : Frame) (action : Nat → Val → M w Val)
-    (value : ∀ stack n v,
-      (Machine.run true (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
-        (Next.over stack <$> guarded (do give (.val (← action n v))) >>= Machine.run true n))
-    (raised : ∀ stack n v,
-      (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
-        Machine.run true n (.raise v, stack)) :
-    Returns w (frame :: k) (frame :: l) := by
-  constructor
-  · intro n v
-    cases n with
-    | zero => rfl
-    | succ n =>
-      rw [value, value]
-      exact resumeRead (action n v) k l n (ret.value n) (ret.raised n)
-  · intro n v
-    cases n with
-    | zero => rfl
-    | succ n => rw [raised, raised, ret.raised]
-
 /-- The second operand runs with the first value saved in the frame.
 An exception from the first operand skips the second operand altogether. -/
 theorem operands (left : Scoped a) (right : Scoped b)
@@ -318,9 +296,7 @@ theorem Scoped.get (base : Scoped a) (key : Scoped b) : Scoped (.get a b) := by
   | succ n =>
     refine operands base key agree ret (fun env => .getBase env b) Frame.getKey ?_
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
-    intro receiver
-    exact effect ret _ (fun m v => getProp (Machine.call true m) receiver v)
-      (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    exact ret.getKey
 
 /-- Evaluate both operands left to right, then let the machine perform
 the operator, including any user code reached during coercion. -/
@@ -333,7 +309,7 @@ theorem Scoped.binary (op : BinOp) (left : Scoped a) (right : Scoped b) :
     refine operands left right agree ret (fun env => .binaryLeft env op b) (Frame.binaryRight op) ?_
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
     intro x
-    exact effect ret _ (fun m v => applyBinary (Machine.call true m) op x v)
+    exact ret.effect _ (fun m v => applyBinary (Machine.call true m) op x v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
 
 /-- [The in Operator](https://tc39.es/ecma262/#sec-relational-operators-runtime-semantics-evaluation)
@@ -347,7 +323,7 @@ theorem Scoped.hasProp (key : Scoped a) (base : Scoped b) : Scoped (.hasProp a b
     refine operands key base agree ret (fun env => .hasKey env b) Frame.hasBase ?_
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
     intro name
-    exact effect ret _ (fun _ v => CoreJS.hasProp name v)
+    exact ret.effect _ (fun _ v => CoreJS.hasProp name v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
 
 end EsmSplit.Approaches.Operations.MachineScope
