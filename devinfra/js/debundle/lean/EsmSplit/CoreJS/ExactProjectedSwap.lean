@@ -1168,25 +1168,29 @@ private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (
   else none
 
 /-- A numeric supplier may be in another unit. Prove its reads against
-both actual prefixes; only exchange the resulting identical literal arrays.
+both actual prefixes, then exchange the same projected array with a
+number or closed literal array.
 The prefix and the unprojected suffix are never evaluated by this check. -/
-def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array scalar : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [array, scalar]) (pre ++ [scalar, array]))) := do
-  let .decl .const _ (.num _) := scalar.stmt | none
+def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array peer : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [array, peer]) (pre ++ [peer, array]))) := do
+  match peer.stmt with
+  | .decl .const _ (.num _) => pure ()
+  | .decl .const _ (.arr xs) => guard (xs.all Expr.isLiteral)
+  | _ => none
   let .decl .const _ (.arr es) := array.stmt | none
   guard (es.any fun e => e matches .var _)
-  let ⟨left, ⟨before⟩⟩ ← PrefixProjection.scalarArrayAfter? ready pre scalar.id array
-  let ⟨right, ⟨after⟩⟩ ← PrefixProjection.scalarArrayAfter? ready (pre ++ [scalar]) scalar.id array
+  let ⟨left, ⟨before⟩⟩ ← PrefixProjection.scalarArrayAfter? ready pre peer.id array
+  let ⟨right, ⟨after⟩⟩ ← PrefixProjection.scalarArrayAfter? ready (pre ++ [peer]) peer.id array
   let ⟨same⟩ ← sameUnits? [left] [right]
-  let ⟨swapped⟩ ← checkLocalSwap ready pre left scalar
+  let ⟨swapped⟩ ← checkLocalSwap ready pre left peer
   return ⟨by
-    have first : EqualRuns ready (pre ++ [array, scalar]) (pre ++ [left, scalar]) := by
+    have first : EqualRuns ready (pre ++ [array, peer]) (pre ++ [left, peer]) := by
       simpa only [List.append_assoc, List.cons_append, List.nil_append] using
-        equalRuns_appendSuffix (suffix := [scalar]) before
+        equalRuns_appendSuffix (suffix := [peer]) before
     intro w display n
     refine (first w display n).trans ((swapped w display n).trans ?_)
-    rw [show pre ++ [scalar, left] = (pre ++ [scalar]) ++ [left] by simp,
-        show pre ++ [scalar, array] = (pre ++ [scalar]) ++ [array] by simp, after w display n]
+    rw [show pre ++ [peer, left] = (pre ++ [peer]) ++ [left] by simp,
+        show pre ++ [peer, array] = (pre ++ [peer]) ++ [array] by simp, after w display n]
     simp only [runUnits_append, M.bind_apply, runUnits_same n same]⟩
 
 /-- A successful declaration supplies the cell. Keep that fact through
