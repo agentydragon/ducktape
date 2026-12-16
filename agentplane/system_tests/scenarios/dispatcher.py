@@ -432,6 +432,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
         assert waiting.placement.environment_hosted.environment.uid == uid
         assert created.session.placement_generation == waiting.placement_generation == 1
+        assert not waiting.status.HasField("harness_ready")
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
@@ -509,6 +510,8 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         observed = await session_until(stub, session, lambda row: row.status.activity.WhichOneof("kind") == "observed")
         assert observed.status.activity.observed.session_id == session
         assert observed.status.activity.observed.WhichOneof("host") == "environment_hosted"
+        assert observed.status.HasField("harness_ready")
+        assert not observed.status.activity.observed.environment_hosted.HasField("continuation")
         evidence["observed_activity"] = str(observed.status.activity)
         if crash_mid_delivery:
             # Runtime dedupe returns the original admission after the pre-crash reply was lost.
@@ -561,6 +564,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.SUSPENDED
                 ),
             )
+            assert not suspended.status.HasField("harness_ready")
             evidence["suspended_activity"] = str(suspended.status.activity)
             deletion_session = str(uuid4())
             deletion_command = str(uuid4())
