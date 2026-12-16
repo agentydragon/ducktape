@@ -21,10 +21,16 @@ private def literalAlternative (input : List Char) (pattern : String) (ignoreCas
   let text := if body.startsWith "(" && body.endsWith ")" then ((body.drop 1).dropEnd 1).toString else body
   let needle := (if ignoreCase then text.toLower else text).toList
   guard (!needle.isEmpty && needle.all word)
-  let matchesAt := fun i =>
-    needle.isPrefixOf (input.drop i) &&
-      (!boundary || ((i == 0 || !(input[i-1]?).any word) && !(input[i+needle.length]?).any word))
-  return if start then matchesAt 0 else (List.range (input.length + 1)).any matchesAt
+  -- Carry the left boundary along the remaining suffix. Dropping from the
+  -- original list at every position made even a single-letter miss quadratic.
+  let width := needle.length
+  let rec scan (left : Bool) : List Char → Bool
+    | [] => false
+    | c :: rest =>
+      if (!boundary || left) && needle.isPrefixOf (c :: rest) &&
+          (!boundary || !((c :: rest)[width]?).any word) then true
+      else if start then false else scan (!word c) rest
+  return scan true input
 
 /-- Exactly two nonempty printable ASCII literals around one lazy wildcard.
 Escaped syntax characters belong to the literal on their side. -/

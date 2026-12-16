@@ -376,6 +376,10 @@ test("the reference world tests supported RegExp literals", () => {
       if (!/Mac|iPod|iPhone|iPad/.test("iPhone OS")) throw 1;
       if (/^Win/.test("Linux x86_64")) throw 2;
       if (!/^Win/i.test("windows")) throw 3;
+      if (/^win/i.test("darwin")) throw 4;
+      if (/\\bcat\\b/.test("bobcat cat_ cat2")) throw 5;
+      if (!/\\bcat\\b/i.test("bobcat cat_ CAT")) throw 6;
+      if (!/\\bcat\\b/.test("cat!")) throw 7;
       export { marker };`,
   };
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
