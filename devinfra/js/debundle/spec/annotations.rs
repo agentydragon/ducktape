@@ -21,7 +21,7 @@ pub struct AnonymousStatement {
     /// is claimed, the rest are context. Must match exactly once.
     pub match_source: String,
     /// `Exact` (authored `exact: true`) pins the chunk's identifiers, a
-    /// minified-name pin that `selector-debt` lists; `AlphaAll` alpha-renames.
+    /// minified-name pin (selector debt); `AlphaAll` alpha-renames.
     pub identifiers: SourceMatchIdentifierMode,
     /// Author assertion that the selected top-level call (bare or the rightmost
     /// operand of `&&`) cannot synchronously invoke callbacks or read caller

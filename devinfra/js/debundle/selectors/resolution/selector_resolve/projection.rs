@@ -696,11 +696,11 @@ pub(crate) fn anonymous_entity_outcome(
         entity: EntityIndex::AnonymousStatement(statement.index),
         outcome: SelectorOutcome {
             chunk: chunk.to_string(),
-            placement: Some(Placement {
+            placement: Placement {
                 logical_module: module.path.clone(),
                 entity: Some(Entity::AnonymousStatement(statement.index)),
                 selector_kind: SelectorKind::AnonymousStatement,
-            }),
+            },
             target_binding: None,
             selector_preview: Some(source_match::source_match_preview(
                 &statement.selector.selector().match_source,
