@@ -4,7 +4,6 @@ public import Operations.Graph
 public import Operations.Reference
 public import Operations.UnitTrace
 import EsmSplit.CoreJS.SyntaxMatch
-public import EsmSplit.CoreJS.ThrowEquivalent
 public import EsmSplit.Lower
 
 public section
@@ -17,45 +16,6 @@ stay with their caller. -/
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- The evaluator schedule of a checked graph link, with its source identities. -/
-def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
-  unitsOf link.linked
-
-/-- One source trace determines both the candidate ending and every
-subsequent live entry read, including a read that throws. -/
-theorem Checked.startupTraceRead {ps before after allow w display fuel final}
-    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .allOutcomes)
-    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
-    (ending : Except Val Unit) (hit : runProgram w display fuel before = placementEnding ending final) :
-    Nonempty (CheckedLink after w display) ∧
-    runProgram w display fuel after = placementEnding ending final ∧
-      ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
-        StartupRead after display fuel name addr ending (readCell addr final) := by
-  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
-  obtain ⟨linked, result⟩ := certifiedLinked runs admitted source ending hit
-  refine ⟨linked, result, ?_⟩
-  intro cells resolved name addr member
-  apply (checked.startupRead exactRun admitted display fuel name addr ending _).mp
-  refine ⟨⟨cells, resolved, member⟩, final, ?_, rfl⟩
-  cases ending <;> exact hit
-
-/-- A normal baseline run supplies the termination premise for the Operations
-certificate, including at up-to-stop strength. Its certified candidate reaches the
-same full normal state and cannot stop unknown at any evaluator bound. -/
-theorem certified_normal_of_run {worlds : World → Prop} {strength : Strength}
-    {baseline candidate w display fuel final}
-    (accepted : strength.Holds worlds baseline candidate) (hw : worlds w)
-    (normal : runProgram w display fuel baseline = .ok () final) :
-    Ends w display candidate (.ok () final) ∧
-      ∀ n why s, runProgram w display n candidate ≠ .unknown why s := by
-  have hn : Ends w display baseline (.ok () final) :=
-    ⟨fuel, normal, by intro h; cases h⟩
-  have hc := (accepted.preserves.1 w hw display final).mp hn
-  refine ⟨hc, ?_⟩
-  intro n why s stopped
-  have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
-  cases hc.unique hu
 
 /-- Use the same declaration keys as the source lowering, including its
 least-ordinal rule for repeated declarations. Imported aliases have no
@@ -70,28 +30,6 @@ def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (
 def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
-
-/-- An accepted ordered operation connects both template installations to
-the source trace under the final display. Every live entry read uses the
-same cell and the state left by that completion or throw. -/
-theorem GraphState.apply_startupTraceRead {ps entry input state next op existing w fuel final}
-    (initialized : GraphState.init ps entry input = .ok state)
-    (accepted : state.apply op existing = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    (admitted : HostPromise.Worlds ps w)
-    (source : CheckedLink state.installed w next.startupDisplay)
-    (ending : Except Val Unit) (hit : runProgram w next.startupDisplay fuel state.installed = placementEnding ending final) :
-    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
-    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
-    Nonempty (CheckedLink next.layout.installed w next.startupDisplay) ∧
-    runProgram w next.startupDisplay fuel next.layout.installed = placementEnding ending final ∧
-    ∀ cells, LinkedBehavior.exports w state.installed = some cells → ∀ name addr, (name, addr) ∈ cells →
-      StartupRead next.layout.installed next.startupDisplay fuel name addr ending (readCell addr final) := by
-  have log := applyAll_snoc (applyAll_nil (·.apply · existing) state) accepted
-  let checked : Checked ps state.installed next.layout.installed false :=
-    .ordered (apply_orderedLinks accepted ordered)
-  exact ⟨init_installation initialized, applyAll_installation initialized log,
-    checked.startupTraceRead (Checked.ordered_strength _) admitted source ending hit⟩
 
 /-- Both installed programs succeeded on the suspending machine, including
 their job drains, in the same admitted world and at the same bound. -/

@@ -1,12 +1,12 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.ProgramLink
 
 @[expose] public section
 
 namespace EsmSplit.Approaches.Operations
 
-open CoreJS CoreJS.LinkedBehavior
+open CoreJS
 
 inductive GraphTraceStop where
   | unknown (reason : UnknownReason)
@@ -52,7 +52,7 @@ theorem traceWith_count {w step start units s count final}
     simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using ih h
 
 /-- Forgetting source locations recovers execution, including abrupt exits.
-Both evaluators sequence the same unit step as their respective trace. -/
+The runner must sequence the same step as the trace. -/
 theorem traceWith_bind {w : World} (step : LinkedUnit → M w Flow) (run : List LinkedUnit → M w Unit)
     (nil : run [] = pure ())
     (cons : ∀ u us, run (u :: us) = (step u >>= fun _ => run us))
@@ -76,76 +76,6 @@ theorem GraphTrace.throw_iff {w} (trace : GraphTrace w) (value : Val) (final : S
   cases trace with
   | normal n s => change Res.ok () s = _ ↔ _; simp
   | stopped _ _ _ stop => cases stop <;> simp [thenRun, and_comm]
-
-/-- The placement guarantee still quantifies over the depth evaluator.
-The same trace laws recover the complete count or the throwing unit at
-that bound, without a second executable trace or any machine premise. -/
-theorem placement_result {w} (fuel start : Nat) (units : List LinkedUnit) (s : State w) :
-    (traceWith (fun u => runUnit fuel u.env u.id u.stmt) start units s).thenRun (pure ()) =
-      runUnits fuel units s := by
-  rw [traceWith_bind _ (runUnits fuel) rfl (by rintro ⟨id, stmt, env⟩ rest; rfl)]
-  change (runUnits fuel units >>= pure) s = _
-  rw [bind_pure]
-
-/-- The placement engine uses the same trace observations, even though
-its unit step is depth-bounded. -/
-theorem placement_normal {p w display fuel final} (link : CheckedLink p w display) :
-    runProgram w display fuel p = .ok () final ↔
-      traceWith (fun u => runUnit fuel u.env u.id u.stmt) 0 (unitsOf link.linked) link.ready =
-        .normal (unitsOf link.linked).length final := by
-  rw [run_after_link fuel link, ← placement_result fuel 0, GraphTrace.normal_iff]
-  constructor
-  · rintro ⟨n, trace⟩
-    simpa [traceWith_count trace] using trace
-  · exact fun trace => ⟨_, trace⟩
-
-theorem placement_throw {p w display fuel value final} (link : CheckedLink p w display) :
-    runProgram w display fuel p = .throw value final ↔
-      ∃ n unit, traceWith (fun u => runUnit fuel u.env u.id u.stmt) 0 (unitsOf link.linked) link.ready =
-        .stopped n final unit (.threw value) := by
-  rw [run_after_link fuel link, ← placement_result fuel 0, GraphTrace.throw_iff]
-
-/-- Synchronous placement outcomes that expose the final state for reads. -/
-def placementEnding (ending : Except Val Unit) (final : State w) : Res w Unit :=
-  match ending with
-  | .ok () => .ok () final
-  | .error value => .throw value final
-
-/-- Normal return alone is enough to recover a checked link. -/
-theorem normal_link {p w display fuel final}
-    (normal : runProgram w display fuel p = .ok () final) : Nonempty (CheckedLink p w display) := by
-  cases linked : link p (initialState w p.regions display) with
-  | ok modules ready => exact ⟨modules, ready, linked⟩
-  | throw _ _ | unknown _ _ | fuel | violated _ =>
-    simp [runProgram, M.bind_apply, linked] at normal
-
-/-- Same-bound equality transfers the full final state and a successful
-link. A throw cannot move to linking: it would also happen at zero fuel,
-before either schedule can execute. -/
-theorem certifiedLinked {worlds : World → Prop} {before after w display fuel final}
-    (runs : ScheduleEquivalent .allOutcomes worlds before after) (admitted : worlds w)
-    (source : CheckedLink before w display) (ending : Except Val Unit)
-    (hit : runProgram w display fuel before = placementEnding ending final) :
-    Nonempty (CheckedLink after w display) ∧ runProgram w display fuel after = placementEnding ending final := by
-  have candidate := (runs w admitted display fuel).symm.trans hit
-  refine ⟨?_, candidate⟩
-  cases linked : link after (initialState w after.regions display) with
-  | ok modules ready => exact ⟨modules, ready, linked⟩
-  | throw v s =>
-    have zero := runs w admitted display 0
-    rw [run_after_link 0 source] at zero
-    simp only [runProgram, M.bind_apply, linked] at zero
-    cases units : unitsOf source.linked with
-    | nil => rw [units] at zero; cases zero
-    | cons u us =>
-      obtain ⟨id, stmt, env⟩ := u
-      rw [units] at zero
-      have exhausted : runUnits 0 ((id, stmt, env) :: us) source.ready = .fuel := by
-        simp [runUnits, runUnit, inRegion, execStmt, M.bind_apply, modifyState, outOfFuel]
-      rw [exhausted] at zero
-      cases zero
-  | unknown _ _ | fuel | violated _ =>
-    cases ending <;> simp [runProgram, M.bind_apply, linked, placementEnding] at candidate
 
 end EsmSplit.Approaches.Operations
 
