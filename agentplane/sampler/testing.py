@@ -87,9 +87,9 @@ def settings(
         database_url=database_url,
         listen_tls=peertls_config_pb2.ServerTLSListener(
             listen="127.0.0.1:0",
-            cert_file=Path("/fixture/tls.crt"),
-            key_file=Path("/fixture/tls.key"),
-            client_ca_file=Path("/fixture/ca.crt"),
+            cert_file="/fixture/tls.crt",
+            key_file="/fixture/tls.key",
+            client_ca_file="/fixture/ca.crt",
         ),
         connections={
             "provider": config_pb2.Connection(
@@ -226,10 +226,10 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
                     store=Store(engine),
                     target=target,
                     client_tls=peertls_config_pb2.ClientTLS(
-                        ca_file=ca_file,
+                        ca_file=str(ca_file),
                         server_uri=CENTRAL_SAMPLER_URI,
-                        cert_file=client_cert,
-                        key_file=client_key,
+                        cert_file=str(client_cert),
+                        key_file=str(client_key),
                         client_uri=GATEWAY_SESSIONS_URI,
                     ),
                 )

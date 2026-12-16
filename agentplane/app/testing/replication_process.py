@@ -265,10 +265,10 @@ def _unused_environment_service(directory: Path) -> dict[str, object]:
             target="127.0.0.1:1",
             request_timeout_s=10,
             tls=peertls_config_pb2.ClientTLS(
-                ca_file=ca_file,
+                ca_file=str(ca_file),
                 server_uri=SANDBOX_CONTROLLER_URI,
-                cert_file=certificate,
-                key_file=key,
+                cert_file=str(certificate),
+                key_file=str(key),
                 client_uri=APP_URI,
             ),
         )
@@ -620,7 +620,7 @@ async def app_process(
                 "sandbox_namespace": sandboxes.namespace,
                 "history_service_target": history.read_target,
                 "history_service_token_file": None,
-                "history_service_tls": history.reader_tls.model_dump(mode="json"),
+                "history_service_tls": _message_dict(history.reader_tls),
             }
             if gateway is None:
                 policy_ca = make_ca("unused Policy Service test trust")
@@ -645,7 +645,7 @@ async def app_process(
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
                 settings["policy_service_token_file"] = None
-                settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
+                settings["policy_service_tls"] = _message_dict(policy_service.tls)
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
                         target=environments.target, request_timeout_s=20, tls=environments.tls
@@ -654,7 +654,7 @@ async def app_process(
                 settings["session_dispatcher_target"] = gateway.target
                 settings["session_dispatcher_token_file"] = None
                 if gateway.tls is not None:
-                    settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
+                    settings["session_dispatcher_tls"] = _message_dict(gateway.tls)
             if electric_url is not None:
                 settings["electric_url"] = electric_url
             oidc = config_pb2.Oidc(

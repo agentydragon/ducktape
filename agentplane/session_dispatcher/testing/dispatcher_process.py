@@ -21,7 +21,10 @@ from agentplane.environments.testing.environment_service_process import (
     run_environment_service,
 )
 from agentplane.identity.auth import delegation_pb2, listener_pb2
-from agentplane.net.peertls import config as runtime_transport
+from agentplane.net.peertls import (
+    config as runtime_transport,
+    config_pb2 as peertls_config_pb2,  # collides with this module's config_pb2
+)
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -69,13 +72,13 @@ class DispatcherProcess:
     stop: Callable[[], Awaitable[None]]
 
     @property
-    def client_tls(self) -> runtime_transport.ClientTLS:
+    def client_tls(self) -> peertls_config_pb2.ClientTLS:
         cert_file, key_file = self.service_certificates[runtime_transport.APP_URI]
-        return runtime_transport.ClientTLS(
-            ca_file=self.environment_service.ca_file,
+        return peertls_config_pb2.ClientTLS(
+            ca_file=str(self.environment_service.ca_file),
             server_uri=_SESSION_DISPATCHER_URI,
-            cert_file=cert_file,
-            key_file=key_file,
+            cert_file=str(cert_file),
+            key_file=str(key_file),
             client_uri=runtime_transport.APP_URI,
         )
 
