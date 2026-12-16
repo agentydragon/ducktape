@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,6 +49,7 @@ type fixtureHistory struct {
 	mu                  sync.Mutex
 	entries             map[uint64]*eventlogpb.EventEntry
 	cursor              uint64
+	initialACK          *uint64
 	loseAcknowledgement bool
 	httpBodyHandoff     bool
 	onEntry             func() error
@@ -91,6 +93,9 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 	}
 	h.mu.Lock()
 	cursor, handoff := h.cursor, h.httpBodyHandoff
+	if h.initialACK != nil {
+		cursor = *h.initialACK
+	}
 	h.mu.Unlock()
 	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor, HttpBodyHandoff: handoff}); err != nil {
 		return err
@@ -859,7 +864,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 		if err := store.CommitCheckpoint(ctx, session.ID, target, 2); err != nil {
 			t.Fatal(err)
 		}
-		h := &reclaimHistory{storeID: storeID}
+		h := &reclaimHistory{storeID: storeID, lastCursor: 8}
 		if _, err := store.ProtectJournalPrefix(ctx, h, session.ID, target, protectionOptions); err != nil {
 			t.Fatal(err)
 		}
@@ -903,10 +908,19 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	if history.cursor != 6 || len(history.entries) != 4 {
 		t.Error("did not replay retained suffix after restore")
 	}
+	// The status RPC can succeed against one receiver while Push reaches a
+	// receiver restored to an earlier cursor behind the same endpoint.
+	history.cursor = 5
+	staleACK := uint64(1)
+	history.initialACK = &staleACK
 	history.mu.Unlock()
+	mustNotRead := &advancingJournal{Store: store, advance: func() { t.Fatal("stale receiver triggered a journal read") }}
+	if err := historyexport.ExportSession(ctx, mustNotRead, session.ID, target, "", tls, fixturePaging); err == nil || !strings.Contains(err.Error(), "History cursor 1 below reclaimed journal floor 2") {
+		t.Fatalf("receiver ACK below reclaimed floor: %v", err)
+	}
 	stale := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
 	staleTarget, staleToken := startFixtureHistory(t, stale)
-	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleToken, nil, fixturePaging); err == nil {
-		t.Fatal("accepted receiver below reclaimed floor")
+	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleToken, nil, fixturePaging); err == nil || !strings.Contains(err.Error(), "requires its original History destination") {
+		t.Fatalf("changed History destination: %v", err)
 	}
 }
