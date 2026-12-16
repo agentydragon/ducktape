@@ -1499,6 +1499,37 @@ owner that did not move, or repeats an entry is refused
 list differs from the derived one starts with
 `<chunk>::<owner>: authored imports [...]; derived list would be [...]`.
 
+### Disambiguate a selector by its use site
+
+Suppose `main.js` contains
+`const a=x=>x+1,b=x=>x-1;const c={up:a,down:b};export{c};`
+and you want to move the function exposed as `down`.
+
+In `spec/modules/main/counter.yaml`, the match `const decrement = x => EXPR;` with
+`bindings: [decrement]` fits both functions. The CLI rejects the spec and
+reports these `selectorFailure.outcomes[0].outcome.candidates`:
+
+```json
+[
+  { "binding": "a", "body_index": 0 },
+  { "binding": "b", "body_index": 0 }
+]
+```
+
+The zero-based `body_index` points to the same statement for both candidates.
+Look for uses of `a` and `b` in the input. The property `down:b` tells you which
+function to [claim by its use site](../../docs/selectors.md#pinning-by-use-site):
+
+```yaml
+source_matches:
+  - match: "const api = { ANYTHING, down: decrement, ANYTHING };"
+    bindings: [decrement]
+```
+
+Rerun the same command and find `counter` in `moves[]`. Its `members` map is
+`{"1":{"b":"decrement"}}`: the selector claims `b` and leaves `c` in the entry.
+The key `"1"` is the source unit of `b`, the second declarator in statement 0.
+
 ### No back edges
 
 The recovery policy (2026-12-04) calls for no imports from a moved owner
