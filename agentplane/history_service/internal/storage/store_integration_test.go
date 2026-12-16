@@ -756,6 +756,42 @@ var (
 	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
 
+func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	owner := testIdentityWriter.Identity
+	old := testIdentitySandbox
+	next := Environment{Name: old.Name, UID: uuid.NewString()}
+	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
+		t.Fatal(err)
+	}
+	appendEntries(t, store, id, entry(1))
+	incarnation := uuid.NewString()
+	seal := &sessionpb.Sealed{Cursor: 1, IncarnationUid: &incarnation}
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, seal), ErrConflict)
+	attached := &sessionpb.Attached{SessionId: id.String(), LastCursor: 1, Spec: &sessionpb.SessionSpec{
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
+			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: old.Name, Uid: old.UID}},
+		}},
+	}}
+	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: attached, Sealed: seal}); err != nil {
+		t.Fatal(err)
+	}
+	bad := proto.CloneOf(seal)
+	bad.Cursor++
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+		t.Fatal(err)
+	}
+	_, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
+	assertError(t, err, ErrEnvironmentMismatch)
+	checkpoint, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	if err != nil || checkpoint.Cursor != 1 || !proto.Equal(checkpoint.Seal, seal) {
+		t.Fatalf("transferred checkpoint: %+v %v", checkpoint, err)
+	}
+}
+
 func TestNativeStreamCannotWriteAfterHostChange(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()
