@@ -20,7 +20,7 @@ count as a successful split.
       into different files. Check a captured write, a live export, a rejected
       sale and the unchanged opening snapshot through the public entry.
 - [x] [Strict checks on complete minified bundles](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
-      exercise Acorn, SemVer, D3 Shape, D3 Array and Zod. The
+      exercise Acorn, SemVer, D3 Shape, D3 Array, Marked and Zod. The
       [Zod layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
       still leaves most implementations in the entry.
 - [x] [Recover minified SemVer](README.md#recover-minified-semver) from
@@ -41,20 +41,20 @@ the consumer tests distinct from what the startup certificate proves.
 
 ### Next evidence for the browser-free milestone
 
-Use two complete minified inputs to measure different failures:
+[Marked](../integration/library_splits/marked/README.md) now certifies
+startup and renders block and inline Markdown through the public entry.
+The same YAML splits 18.3.0 and 18.4.0. On 18.4.0 a separate source-map
+comparison matched all 152 units to the 11 contributing TypeScript files.
+On a pin change, recheck the two rule selectors that rely on neighboring
+declarations.
 
-- **Marked: can startup finish?** Its parser constructs patterns from
-  strings and other regular expressions. Reduce the first unsupported
-  operation to a small example, fix it and run the full input again.
-  The target is a certified split with the rules, tokenizer and parser in
-  their upstream files and a consumer that renders Markdown through the
-  public entry.
-- **Zod: can we recover a whole module?** Pick a contributing core file
-  and account for every surviving implementation, including local helpers.
-  Check the emitted owners against the upstream file separately from the
-  consumer. Record any definitions left inline and the reason. Prefer
-  preserving initialization order when an early export registration reads
-  later declarations through closures.
+**Zod: recover a whole module.** Start with the remaining constructors and
+helpers in [`errors.js`](../integration/library_splits/zod/MULTIFILE_LAYOUT.md).
+Move their private dependencies to the corresponding core and utility
+modules. Distinguish reads made by a constructor call during initialization
+from reads deferred inside a closure. Check that the original entry exposes
+the same live bindings. Compare emitted owners with upstream separately from
+the consumer and record any definitions left inline.
 
 Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 After these changes, try another minified library with the same CLI.
