@@ -5,7 +5,7 @@ import { SessionStatus_Materialization } from "../../../session_dispatcher/dispa
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
-import { HeadlampIcon } from "../ui/brand_icons";
+import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -390,13 +390,20 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
+                  leftSection={<GrafanaIcon size={15} />}
                 >
-                  Find Sandbox traces in Grafana
+                  Sandbox traces Grafana
                 </Menu.Item>
               )}
               {langfuseSandboxUrl && (
-                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
-                  Find Identity LLM traces in Langfuse
+                <Menu.Item
+                  component="a"
+                  href={langfuseSandboxUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<LangfuseIcon size={15} />}
+                >
+                  Identity LLM traces Langfuse
                 </Menu.Item>
               )}
               {headlamp &&
