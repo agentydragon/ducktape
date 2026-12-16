@@ -30,3 +30,12 @@ for (const options of [
   const expected = dumpParsed(parseModule(source, acorn.parse, eslintScope), options);
   assert.equal(JSON.stringify(dump(source, options)), JSON.stringify(expected));
 }
+
+// A raw surrogate is observable in .source, unlike its replacement character.
+for (const unit of ["\ud800", "\udfff"]) {
+  assert.throws(() => dump("new RegExp(/" + unit + "/ug.source);"), /isolated UTF-16 surrogate/);
+}
+for (const pattern of ["\\ud800", "\ufffd", "🙂"]) {
+  const literal = dump("/" + pattern + "/ug;").body[0].expression;
+  assert.deepEqual(literal.regex, { pattern, flags: "ug" });
+}
