@@ -80,10 +80,10 @@ declarations.
 
 | Ecosystem           | Declaration                                                       | Current pin / role      |
 | ------------------- | ----------------------------------------------------------------- | ----------------------- |
-| Bazel root          | `MODULE.bazel`: `protobuf` module                                 | `36.2`                  |
+| Bazel root          | `MODULE.bazel`: `protobuf` module                                 | `37.0`                  |
 | Bazel nested        | `devinfra/claude/web_env/re/environment_manager/src/MODULE.bazel` | `36.2`                  |
-| pip root            | `pyproject.toml` / `requirements_bazel.txt`                       | `protobuf==7.36.2`      |
-| pip Tana            | `tana/litellm_proxy/requirements.in` / `.txt`                     | `protobuf==7.36.2`      |
+| pip root            | `pyproject.toml` / `requirements_bazel.txt`                       | `protobuf==7.37.0`      |
+| pip Tana            | `tana/litellm_proxy/requirements.in` / `.txt`                     | `protobuf==7.37.0`      |
 | Nix stable          | `nixpkgs` input on `nixos-26.05`                                  | Python runtime `7.34.1` |
 | Nix unstable/master | `nixpkgs-unstable` / `nixpkgs-master` inputs                      | Python runtime `7.36.2` |
 

@@ -73,22 +73,7 @@ single_version_override(
     patches = ["//patches:rules_go_nogo_x_tools_0_53.patch"],
 )
 
-bazel_dep(name = "protobuf", version = "36.2")
-
-# crate_universe rejects protobuf 36.2's non-root `crate.from_specs()` call because
-# it has no lockfile. Dropping the call lets bazel-diff prefetch repo mappings
-# (devinfra/ci/debug/bazel_diff_selection_latency.md).
-# CLEANUP(added 2026-12-04): Remove this override and patch after upgrading to a
-#   stable BCR release with the crate lockfiles (protobuf commit e5deac314).
-#   If it still declares `crates`, rename our universe, preserve the `@crates`
-#   alias, and repin Cargo.Bazel.lock. Verify `bazel mod graph` succeeds.
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = ["//third_party/patches:protobuf_no_crate_universe.patch"],
-    version = "36.2",
-)
-
+bazel_dep(name = "protobuf", version = "37.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
 # `buf/validate/validate.proto` for Agentplane settings schemas. Go bindings come from
@@ -462,9 +447,16 @@ register_toolchains("@rust_toolchains//:all")
 # repository cannot satisfy those labels. crate_universe refuses a non-root
 # `from_cargo` without a `lockfile` (it never repins across module boundaries
 # and skips the digest check there), so the lockfile is what dependents render.
+#
+# isolate = True keeps Ducktape's universe tags out of other modules'
+# instances and vice versa: protobuf 37.0 declares its own default
+# crates universe (now with lockfiles), and a shared instance would fail
+# with 'Defined two crate universes with the same name'. Isolation changes
+# no repo names or lockfile inputs, so Cargo.Bazel.lock stays valid.
 crate = use_extension(
     "@rules_rust//crate_universe:extensions.bzl",
     "crate",
+    isolate = True,
 )
 
 # If your workspace has Cargo.toml at the root:
