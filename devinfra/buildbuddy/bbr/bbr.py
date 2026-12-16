@@ -5,37 +5,23 @@ flags from $BBR_BAZELRC.
 See devinfra/buildbuddy/docs/remote.md for how bb remote works under the hood.
 """
 
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import time
-import urllib.request
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pygit2
 
+from devinfra.buildbuddy.bbr import incidents
+
 # Commits HEAD can be ahead of the likely bb-remote diff base before we refuse
 # to run (see check_base_branch_freshness) — at that distance the runner-side
 # patchset tends to fail to apply outright, after minutes of setup.
 _STALE_BASE_ERROR_THRESHOLD = 30
-
-# BuildBuddy's status page (https://status.buildbuddy.io) is an Upptime site: every incident is an issue
-# in this repository, labelled with the affected component's slug, open until resolved. The uptime
-# monitor only pings app.buildbuddy.io, so these issues are where remote-execution trouble shows up.
-_INCIDENT_ISSUES_URL = (
-    "https://api.github.com/repos/buildbuddy-io/buildbuddy-status/issues"
-    "?state=open&labels=status,build-buddy-cloud&per_page=10"
-)
-_INCIDENT_FETCH_TIMEOUT_SECONDS = 3
-# Unauthenticated GitHub API calls are limited per IP, and agents run bbr in bursts.
-_INCIDENT_CACHE_TTL_SECONDS = 300
 
 # Bazel commands recognized by bb remote (from BuildBuddy cli/parser/bazelrc).
 _BAZEL_COMMANDS = {
@@ -68,55 +54,6 @@ _BAZEL_COMMANDS = {
 def _report(message: str) -> None:
     """Every bbr message to the user goes to stderr under the same prefix."""
     print(f"bbr: {message}", file=sys.stderr)
-
-
-@dataclass(frozen=True)
-class Incident:
-    title: str
-    url: str
-
-
-def _fetch_open_incidents() -> list[Incident]:
-    request = urllib.request.Request(
-        _INCIDENT_ISSUES_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "bbr"}
-    )
-    with urllib.request.urlopen(request, timeout=_INCIDENT_FETCH_TIMEOUT_SECONDS) as response:
-        issues = json.load(response)
-    # Untyped external payload: read only the two fields we show.
-    return [Incident(title=issue["title"], url=issue["html_url"]) for issue in issues]
-
-
-def _incident_cache_path() -> Path:
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bbr" / "buildbuddy_incidents.json"
-
-
-def open_incidents(fetch: Callable[[], list[Incident]] = _fetch_open_incidents) -> list[Incident]:
-    """Open BuildBuddy incidents, from a short-lived local cache when fresh. Raises if the lookup fails."""
-    cache = _incident_cache_path()
-    if cache.exists() and time.time() - cache.stat().st_mtime < _INCIDENT_CACHE_TTL_SECONDS:
-        return [Incident(**entry) for entry in json.loads(cache.read_text())]
-    incidents = fetch()
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps([{"title": incident.title, "url": incident.url} for incident in incidents]))
-    return incidents
-
-
-def incident_notice(fetch: Callable[[], list[Incident]] = _fetch_open_incidents) -> str | None:
-    """A heads-up for stderr when BuildBuddy reports an open incident; advisory, never blocks the run.
-
-    A failed lookup is itself reported, in one line, because the answer is then unknown rather than "no incident".
-    """
-    try:
-        incidents = open_incidents(fetch)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        return f"could not check BuildBuddy's status for open incidents ({error!r}); set BBR_SKIP_INCIDENT_CHECK=1 to stop checking"
-    if not incidents:
-        return None
-    listed = "; ".join(f"{incident.title} ({incident.url})" for incident in incidents)
-    return (
-        f"BuildBuddy reports an open incident: {listed}. Remote-execution errors (pubsub, Redis, "
-        "'max number of clients', timeouts) may be BuildBuddy's, not your change."
-    )
 
 
 def _find_bb() -> str:
@@ -364,7 +301,11 @@ def main() -> None:
         _report(message)
         if not os.environ.get("BBR_ALLOW_STALE_BASE"):
             sys.exit(1)
-    if not dry_run and not os.environ.get("BBR_SKIP_INCIDENT_CHECK") and (message := incident_notice()):
+    if (
+        not dry_run
+        and not os.environ.get("BBR_SKIP_INCIDENT_CHECK")
+        and (message := incidents.incident_notice(incidents.fetch_open_incidents))
+    ):
         _report(message)
     cmd, invocation_id = build_command(args)
     if invocation_id is None and invocation_id_file is not None:

@@ -17,28 +17,20 @@ import pygit2
 import pytest
 import pytest_bazel
 
-from devinfra.buildbuddy.bbr import (
+from devinfra.buildbuddy.bbr import incidents
+from devinfra.buildbuddy.bbr.bbr import (
     _STALE_BASE_ERROR_THRESHOLD,
-    Incident,
     _bazelrc_args,
     _bb_environment,
     _extract_invocation_id_file,
     build_command,
     check_base_branch_freshness,
     check_remote_fetch_url,
-    incident_notice,
     main,
 )
 
 BB = "/usr/bin/bb"
 USER_INVOCATION_ID = "12345678-1234-1234-1234-123456789abc"
-
-
-@pytest.fixture(autouse=True)
-def _no_incident_lookup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep tests off the network and out of the user's cache; the incident tests opt back in."""
-    monkeypatch.setenv("BBR_SKIP_INCIDENT_CHECK", "1")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
 def _make_repo(tmp_path: Path) -> pygit2.Repository:
@@ -118,7 +110,7 @@ def test_local_remote_fails_before_invocation_creation(
     def fail_find_bb() -> str:
         raise AssertionError("must reject the remote before preparing a BuildBuddy invocation")
 
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", fail_find_bb)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", fail_find_bb)
     with pytest.raises(SystemExit, match="1"):
         main()
     assert "bbr: invocation" not in capsys.readouterr().err
@@ -135,7 +127,7 @@ def test_session_bazelrc_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 class TestBuildCommand:
     @pytest.fixture(autouse=True)
     def _environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
         monkeypatch.delenv("BBR_BAZELRC", raising=False)
 
     def test_each_bazel_run_gets_its_own_id(self) -> None:
@@ -226,7 +218,7 @@ def test_mounted_key_only_forwarded_in_child_environment(tmp_path: Path, monkeyp
 
 def test_missing_key_file_is_not_read_for_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _make_repo(tmp_path)
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
     monkeypatch.chdir(Path(repo.workdir))
     monkeypatch.setattr(sys, "argv", ["bbr", "--dry-run", "build", "//foo"])
     monkeypatch.setenv("BBR_BUILDBUDDY_API_KEY_FILE", str(tmp_path / "missing"))
@@ -236,7 +228,7 @@ def test_missing_key_file_is_not_read_for_dry_run(tmp_path: Path, monkeypatch: p
 class TestMain:
     def _setup(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
         repo = _make_repo(tmp_path)
-        monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
         monkeypatch.delenv("BBR_BAZELRC", raising=False)
         monkeypatch.chdir(Path(repo.workdir))
         monkeypatch.setattr(sys, "argv", ["bbr", *argv])
@@ -253,7 +245,7 @@ class TestMain:
             at_run_start["file"] = id_file.read_text()
             return subprocess.CompletedProcess(cmd, 17)
 
-        monkeypatch.setattr("devinfra.buildbuddy.bbr.subprocess.run", fake_run)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr.subprocess.run", fake_run)
         self._setup(tmp_path, monkeypatch, [f"--invocation-id-file={id_file}", "test", "//foo"])
         with pytest.raises(SystemExit) as excinfo:
             main()
@@ -281,7 +273,7 @@ class TestMain:
             received.append(env["BUILDBUDDY_API_KEY"])
             return subprocess.CompletedProcess(cmd, 0)
 
-        monkeypatch.setattr("devinfra.buildbuddy.bbr.subprocess.run", fake_run)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr.subprocess.run", fake_run)
         with pytest.raises(SystemExit) as excinfo:
             main()
         assert excinfo.value.code == 0
@@ -296,7 +288,7 @@ class TestMain:
         def fail_run(cmd: list[str], check: bool) -> subprocess.CompletedProcess[bytes]:
             raise AssertionError("bb remote must not run")
 
-        monkeypatch.setattr("devinfra.buildbuddy.bbr.subprocess.run", fail_run)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr.subprocess.run", fail_run)
         id_file = tmp_path / "inv_id"
         self._setup(tmp_path, monkeypatch, [f"--invocation-id-file={id_file}", "--flag", "//foo"])
         with pytest.raises(SystemExit) as excinfo:
@@ -412,47 +404,7 @@ class TestCheckBaseBranchFreshness:
         assert check_base_branch_freshness(repo) is None
 
 
-INCIDENT = Incident(title="Intermittent failures for remote build execution", url="https://example.test/issues/1")
-
-
-def test_notice_names_each_open_incident() -> None:
-    notice = incident_notice(lambda: [INCIDENT])
-    assert notice is not None
-    assert INCIDENT.title in notice
-    assert INCIDENT.url in notice
-
-
-def test_no_notice_without_incidents() -> None:
-    assert incident_notice(list) is None
-
-
-def test_failed_lookup_is_reported_not_hidden() -> None:
-    def fail() -> list[Incident]:
-        raise OSError("network unreachable")
-
-    notice = incident_notice(fail)
-    assert notice is not None
-    assert "could not check" in notice
-    assert "network unreachable" in notice
-
-
-def test_lookup_is_cached() -> None:
-    calls: list[int] = []
-
-    def fetch() -> list[Incident]:
-        calls.append(1)
-        return [INCIDENT]
-
-    assert incident_notice(fetch) == incident_notice(fetch)
-    assert len(calls) == 1
-
-
-def test_failed_lookup_is_not_cached() -> None:
-    def fail() -> list[Incident]:
-        raise OSError("down")
-
-    incident_notice(fail)
-    assert incident_notice(lambda: [INCIDENT]) is not None
+INCIDENT = incidents.Incident(title="Test-only incident title", url="https://example.test/issues/1")
 
 
 def test_run_warns_but_proceeds_during_an_incident(
@@ -461,8 +413,8 @@ def test_run_warns_but_proceeds_during_an_incident(
     repo = _make_repo(tmp_path)
     monkeypatch.chdir(Path(repo.workdir))
     monkeypatch.delenv("BBR_SKIP_INCIDENT_CHECK")
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._fetch_open_incidents", lambda: [INCIDENT])
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.incidents.fetch_open_incidents", lambda: [INCIDENT])
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
     ran: list[list[str]] = []
 
     def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
@@ -485,11 +437,11 @@ def test_dry_run_does_not_look_up_incidents(
     monkeypatch.chdir(Path(repo.workdir))
     monkeypatch.delenv("BBR_SKIP_INCIDENT_CHECK")
 
-    def fail() -> list[Incident]:
+    def fail() -> list[incidents.Incident]:
         raise AssertionError("looked up incidents during --dry-run")
 
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._fetch_open_incidents", fail)
-    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.incidents.fetch_open_incidents", fail)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
     monkeypatch.setattr(sys, "argv", ["bbr", "--dry-run", "test", "//foo"])
     main()
     assert "incident" not in capsys.readouterr().err
