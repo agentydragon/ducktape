@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Move
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.StatementSummary
 
 @[expose] public section
 
@@ -152,13 +153,6 @@ theorem declareConstTops_ok {W : World} (tops : List (Nat × Stmt))
   intro p hp
   obtain ⟨name, value, shape⟩ := consts p hp
   exact ⟨.const, name, value, shape⟩
-
-/-- Whether the modeled linker leaves this statement for execution without
-installing any function value at link time. -/
-def Stmt.unhoisted : Stmt → Bool
-  | .funDecl _ => false
-  | .opaque _ _ funs _ _ => funs.isEmpty
-  | _ => true
 
 theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
     (unhoisted : ∀ u ∈ units, u.stmt.unhoisted = true) :

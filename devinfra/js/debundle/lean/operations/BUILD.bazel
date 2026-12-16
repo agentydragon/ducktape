@@ -1943,11 +1943,11 @@ lean_library(
     srcs = ["Operations/Move.lean"],
     module_system = True,
     deps = [
-        ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_fragment",
         "//devinfra/js/debundle/lean:corejs_module_location",
-        "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
+        "//devinfra/js/debundle/lean:corejs_statement_summary",
+        "//devinfra/js/debundle/lean:corejs_strength",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean:module_path",
     ],
@@ -1976,6 +1976,17 @@ lean_library(
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_deployment_placement",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+# Planning and comparing guarantee levels need no execution proof.
+assert_no_deps(
+    name = "operations_move_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_strength",
+        "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_placement_intent",
     ],
 )
 
@@ -2008,6 +2019,7 @@ lean_library(
         ":operations_move",
         ":operations_placement_intent",
         ":operations_rename",
+        ":operations_schedule",
         ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
