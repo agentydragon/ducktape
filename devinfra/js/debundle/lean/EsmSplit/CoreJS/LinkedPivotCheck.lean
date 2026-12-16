@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.LinkedPivot
 public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.HostPromise
@@ -18,13 +19,6 @@ for moving one allocating unit earlier. The evaluator supplies the generic
 framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
-
-@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
-  (env.vars.lookup name).all fun a => a.region == region
-
-theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
-    (found : env.vars.lookup name = some c) : c.region = region := by
-  simpa [inRegion, found] using h
 
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque

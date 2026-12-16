@@ -37,7 +37,7 @@ theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
     · split at checked
       · rename_i cell found
         rw [runUnits]
-        simp only [runUnit, inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
+        simp only [runUnit, CoreJS.inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
         exact ih checked
       · contradiction
     · contradiction
