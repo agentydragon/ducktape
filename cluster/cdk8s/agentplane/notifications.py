@@ -21,6 +21,7 @@ from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
@@ -29,7 +30,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "notifications"
 CONFIG_FILE_ENV = "AGENTPLANE_NOTIFICATIONS_CONFIG_FILE"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-notification-service"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-notification-service"
 # The health service whose verdict is "the process answers"; the empty name is readiness. Keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
@@ -61,7 +62,7 @@ class Notifications(Construct):
         dispatcher: ServiceRef,
         callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,

@@ -162,7 +162,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
-    SECRET_NAME as SANDBOX_SECRET_NAME,
+    PULL_SECRETS as SANDBOX_PULL_SECRETS,
     TOOL_CONFIG_GRANT,
     tool_config_grant,
 )
@@ -172,7 +172,7 @@ from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as REGISTRY_SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
@@ -1235,7 +1235,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         "command-sandbox",
         env,
         runner_zone=node_scheduling.HIL_OVH_ZONE,
-        image_pull_secret_name=SANDBOX_SECRET_NAME,
+        image_pull_secret_names=SANDBOX_PULL_SECRETS,
     ).add_platform_resources()
     # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
     role_sets: dict[str, KubernetesRoleSet] = {}
@@ -1312,7 +1312,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             SANDBOX_CONTROLLER_URI: {env.namespace},
         },
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     )
     controller.add_platform_resources()
     policy_controller_rbac.PolicyControllerRbac(

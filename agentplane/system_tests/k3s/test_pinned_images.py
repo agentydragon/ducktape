@@ -27,7 +27,7 @@ def test_imported_image_is_pinned_after_clean_attach(
     runfiles: Runfiles, k3s_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     layout = runfiles.root() / os.environ["K3S_TEST_IMAGE_RLOCATION"]
-    reference = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset"
+    reference = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset"
     fingerprint = "pinned-image-probe-v1:" + uuid.uuid4().hex
     k3s, marker, warm = baseline.open_baseline(k3s_binary, fingerprint, layers_in_memory=True)
     try:

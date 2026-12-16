@@ -35,6 +35,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.mcp_routes import add_public_route
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -44,7 +45,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 NAME = "mcp-edge"
 CONFIG_FILE_ENV = "AGENTPLANE_MCP_EDGE_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_MCP_EDGE_DATABASE_URL"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-mcp-edge:unset"
 _SECRET_DIR = "/etc/agentplane-mcp"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
@@ -70,7 +71,7 @@ class McpEdge(Construct):
         *,
         database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
     ) -> None:

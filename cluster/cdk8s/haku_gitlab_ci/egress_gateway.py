@@ -26,7 +26,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.standing_workload_registration import StandingWorkloadRegistration
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -36,7 +36,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "haku-gitlab-ci-egress"
 _PLACEHOLDER_TAG = "unset"  # always overridden by agentplane-staging's image-pins/kustomization.yaml
-_SIDECAR_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar"
+_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
 _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
 _SVID_DIR = Path("/var/run/agentplane-svid")
 # The workload CA alone, which the egress proxy's server SVID chains to.
@@ -89,7 +89,6 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
         ),
         subject=identity,
     )
-    forgejo_images_creds_external_secret(scope, "haku-gitlab-ci-egress-pull-credentials", namespace=namespace)
     settings = SettingsFile(
         scope,
         "haku-gitlab-ci-egress-settings",
@@ -136,7 +135,7 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
                     service_account_name=account.name,
                     automount_service_account_token=False,
                     enable_service_links=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     security_context=k8s.PodSecurityContext(
                         run_as_non_root=True,
                         run_as_user=1000,

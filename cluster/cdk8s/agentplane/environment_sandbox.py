@@ -165,7 +165,7 @@ class EnvironmentSandboxTemplate(Construct):
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
         executor_resources: k8s.ResourceRequirements | None = None,
         sidecar_resources: k8s.ResourceRequirements | None = None,
-        image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
+        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
@@ -181,7 +181,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.environment_runtime_resources = environment_runtime_resources
         self.executor_resources = executor_resources
         self.sidecar_resources = sidecar_resources
-        self.image_pull_secret_name = image_pull_secret_name
+        self.image_pull_secret_names = image_pull_secret_names
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
@@ -368,7 +368,7 @@ class EnvironmentSandboxTemplate(Construct):
                     self.env,
                     sidecar_settings=self.sidecar_settings,
                     sidecar_resources=self.sidecar_resources,
-                    image_pull_secret_name=self.image_pull_secret_name,
+                    image_pull_secret_names=self.image_pull_secret_names,
                     # As the runner's own sidecar (_add_environment_template).
                     enable_telemetry=True,
                 )
@@ -431,7 +431,7 @@ class EnvironmentSandboxTemplate(Construct):
                     *(key.volume() for key in self.key_files),
                 ],
                 sidecar_resources=self.sidecar_resources,
-                image_pull_secret_name=self.image_pull_secret_name,
+                image_pull_secret_names=self.image_pull_secret_names,
                 enable_telemetry=True,
                 keep_sidecar_until_workload_exit=True,
                 fs_group_change_policy="OnRootMismatch",

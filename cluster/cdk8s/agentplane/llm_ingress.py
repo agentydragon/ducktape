@@ -19,6 +19,7 @@ from cluster.cdk8s.agentplane.codex_models import codex_catalog
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -28,7 +29,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _NAME = "llm-ingress"
-_IMAGE_NAME = "git.allegedly.works/ducktape-ci/agentplane-llm-ingress"
+_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/agentplane-llm-ingress"
 # The Codex catalog is its own ConfigMap, so a catalog edit does not change the settings file.
 CONFIG_FILE_ENV = "AGENTPLANE_LLM_INGRESS_CONFIG_FILE"
 LITELLM_KEY_ENV = "AGENTPLANE_LLM_INGRESS_LITELLM_KEY"
@@ -64,7 +65,7 @@ class LlmIngress(Construct):
         *,
         litellm_url: str = litellm.API_BASE,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:

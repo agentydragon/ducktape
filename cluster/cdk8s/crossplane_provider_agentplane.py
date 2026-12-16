@@ -28,6 +28,7 @@ from cluster.cdk8s.agentplane import environment_service, policy_controller, wor
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
@@ -39,7 +40,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 PROVIDER_NAME = "crossplane-provider-agentplane"
 # The image tag comes from the Component in PINS_DIR.
-_PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset"
+_PACKAGE = f"{image_automation.GITLAB_REGISTRY}/crossplane-provider-agentplane:unset"
 _SERVICE_ACCOUNT = "crossplane-provider-agentplane"
 _SETTINGS_PATH = "/etc/crossplane-provider-agentplane/settings.yaml"
 # The provider's only bootstrap environment variable (`policyservice.ConfigFileEnv`).
@@ -120,7 +121,7 @@ def chart(app: App) -> Chart:
         "provider",
         metadata=ApiObjectMetadata(name=PROVIDER_NAME),
         package=_PACKAGE,
-        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        package_pull_secrets=crossplane.GITLAB_PULL_SECRETS,
         runtime_config=runtime,
     )
     return chart

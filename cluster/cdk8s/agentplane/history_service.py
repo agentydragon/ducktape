@@ -25,6 +25,7 @@ from cluster.cdk8s.agentplane import actions, central_sampler, database, egress,
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -32,7 +33,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "history-service"
 CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-history-service"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
 _HISTORY_READ_METHODS = (
@@ -68,7 +69,7 @@ class HistoryService(Construct):
         callers: dict[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,

@@ -31,7 +31,7 @@ type phase struct {
 }
 
 func (p phase) validateImage() error {
-	repo := "git.allegedly.works/ducktape-ci/agentplane-" + p.Service
+	repo := "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-" + p.Service
 	if !regexp.MustCompile("^" + regexp.QuoteMeta(repo) + "(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$").MatchString(p.Image) {
 		return errors.New("expected deployed image for " + p.Service)
 	}
