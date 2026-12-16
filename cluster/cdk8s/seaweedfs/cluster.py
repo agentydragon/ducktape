@@ -91,7 +91,7 @@ from cluster.cdk8s import node_scheduling, piraeus_storage, stateful_infra
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.seaweedfs import filer_db, namespace, s3_config
-from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME, FILER_LOG_PURGE
+from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME, FILER_LOG_PURGE, MASTER_METRICS_PORT, VOLUME_METRICS_PORT
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/seaweedfs/cluster"
 # The operator's API group, which a ResourceReferenceGrant names on both sides.
@@ -145,7 +145,7 @@ def _volume_topology(
 ) -> SeaweedSpecVolumeTopology:
     return SeaweedSpecVolumeTopology(
         liveness_probe=liveness_probe,
-        replicas=1,
+        replicas=1,  # endpoints.volume_service_fqdn names this one server's Service.
         data_center="hil",
         rack=rack,
         priority_class_name=stateful_infra.NAME,
@@ -172,7 +172,7 @@ def _volume_topology(
         # above its 10% threshold indefinitely. Nothing else needs these to differ -- 8444
         # and 18444 are already identical across both groups, and separate pods can share a
         # port number freely.
-        metrics_port=9325,
+        metrics_port=VOLUME_METRICS_PORT,
         # Upload backpressure (2026-12-16, agentydragon/ducktape#25209).
         # Bulk registry copies put 4.8-15 GiB of uploads in flight on single HDD servers and
         # OOM-killed one at 08:37 that day. Over the prior 7 days the HDD servers' in-flight
@@ -222,6 +222,103 @@ def _volume_topology(
             )
         ),
     )
+
+
+# SSD and HDD tiering. volumeTopology is the
+# sole volume-server source: the operator reconciles ONLY these groups
+# (all-or-nothing -- it does NOT also honor a flat spec.volume, which we
+# deliberately omit). Each group requires dataCenter + rack and is fully
+# self-contained (no inheritance from a base spec.volume; topology-only deployment
+# needs the operator's nil-safe BaseVolumeSpec fallback, added in 1.0.20).
+VOLUME_TOPOLOGY: dict[str, SeaweedSpecVolumeTopology] = {
+    # -disk=hdd matches the flat servers' default disk type ("" == hdd, verified
+    # in seaweedfs 4.29 ToDiskType).
+    #
+    # The rack label is logical, not physical: OVH racks these boxes across THREE
+    # racks (ovh_dedicated_server data source): 102453=H109A09,
+    # 103656+103711=H109B04, and the ssd nodes 104952+104963=H108B01. This hdd
+    # group carries ONE rack label (matching the flat servers, so volume.move
+    # doesn't create transient same-rack placement mismatches). Deliberate: repl
+    # 001 (same-rack, 2 nodes) needs >=2 nodes per rack, and a faithful per-rack
+    # split would strand the singleton H109A09 (102453, the 3.6 TB disk) with no
+    # bulk. Single-node tolerance is the accepted posture -- see
+    # defaultReplication above.
+    #
+    # Slots are independent of bytes: tiny or partial collection volumes still
+    # consume slots. 2000 leaves room for growth; minFreeSpacePercent remains the
+    # physical-space guard.
+    # The readiness label gates this PVC consumer until the HDD pool passes acceptance.
+    "hdd-piraeus-103656": _volume_topology(
+        rack="hil-ovh-h109b04",
+        storage="1700Gi",
+        storage_class=piraeus_storage.HDD_LOCAL,
+        disk="hdd",
+        max_volume_counts=2000,
+        node_selector={
+            **node_scheduling.HIL_OVH_NODE_SELECTOR,
+            _HOSTNAME: "ovh-ns103656",
+            "storage.allegedly.works/piraeus-ready": "true",
+        },
+    ),
+    "hdd-piraeus-103711": _volume_topology(
+        rack="hil-ovh-h109b04",
+        storage="1700Gi",
+        storage_class=piraeus_storage.HDD_LOCAL,
+        disk="hdd",
+        max_volume_counts=2000,
+        node_selector={
+            **node_scheduling.HIL_OVH_NODE_SELECTOR,
+            _HOSTNAME: "ovh-ns103711",
+            "storage.allegedly.works/piraeus-ready": "true",
+        },
+    ),
+    "hdd-piraeus-102453": _volume_topology(
+        rack="hil-ovh-h109b04",
+        # TODO: Remove this override when the operator supports a startup probe or
+        # cold index loading fits the default liveness window. On 2026-12-16 this
+        # HDD loaded only ~450 of ~1,260 volumes before kubelet restarted it.
+        # Keep readiness and the steady-state liveness cadence unchanged.
+        # At cleanup, also clear the live override if it survives Flux reconciliation.
+        # kubernetes-mcp-server applied it during recovery and may still share ownership.
+        liveness_probe=SeaweedSpecVolumeTopologyLivenessProbe(initial_delay_seconds=45 * 60),
+        storage="2756Gi",  # This node has a larger HDD pool.
+        storage_class=piraeus_storage.HDD_LOCAL,
+        disk="hdd",
+        max_volume_counts=2000,
+        node_selector={
+            **node_scheduling.HIL_OVH_NODE_SELECTOR,
+            _HOSTNAME: "ovh-ns102453",
+            "storage.allegedly.works/piraeus-ready": "true",
+        },
+    ),
+    # The OVH NVMe groups serve Forgejo git via the seaweedfs-ovh-ssd
+    # StorageClass (diskType=ssd -> -disk=ssd).
+    # metricsPort also makes the operator create this group's ServiceMonitor.
+    "ssd-piraeus": _volume_topology(
+        rack="hil-ovh-h108b01",
+        storage="250Gi",
+        storage_class=piraeus_storage.SSD_LOCAL,
+        disk="ssd",
+        max_volume_counts=200,
+        node_selector={_HOSTNAME: "ovh-ns1001419"},
+    ),
+    "ssd-piraeus-104952": _volume_topology(
+        rack="hil-ovh-h108b01",
+        storage="250Gi",
+        storage_class=piraeus_storage.SSD_LOCAL,
+        disk="ssd",
+        max_volume_counts=200,
+        node_selector={_HOSTNAME: "ovh-ns104952", "storage.allegedly.works/piraeus-ready": "true"},
+    ),
+    "ssd-piraeus-104963": _volume_topology(
+        rack="hil-ovh-h108b01",
+        storage="250Gi",
+        storage_class=piraeus_storage.SSD_LOCAL,
+        disk="ssd",
+        max_volume_counts=200,
+        node_selector={_HOSTNAME: "ovh-ns104963", "storage.allegedly.works/piraeus-ready": "true"},
+    ),
+}
 
 
 def _filer_db_env(name: str, key: str) -> SeaweedSpecFilerEnv:
@@ -285,7 +382,7 @@ def seaweed(scope: Construct) -> Seaweed:
                 # a node in the other rack is unknown. Not planned; revisit only if a fourth
                 # HDD node lands.
                 default_replication="001",
-                metrics_port=9321,
+                metrics_port=MASTER_METRICS_PORT,
                 # QoS / eviction protection (see cluster/docs/lessons_learned/
                 # 2026_06_19_seaweedfs_descheduler_dns_race_crashloop.md). Without requests
                 # these pods are BestEffort: the descheduler's first eviction target (QoS
@@ -322,101 +419,7 @@ def seaweed(scope: Construct) -> Seaweed:
                     )
                 ),
             ),
-            # SSD and HDD tiering. volumeTopology is the
-            # sole volume-server source: the operator reconciles ONLY these groups
-            # (all-or-nothing -- it does NOT also honor a flat spec.volume, which we
-            # deliberately omit). Each group requires dataCenter + rack and is fully
-            # self-contained (no inheritance from a base spec.volume; topology-only deployment
-            # needs the operator's nil-safe BaseVolumeSpec fallback, added in 1.0.20).
-            volume_topology={
-                # -disk=hdd matches the flat servers' default disk type ("" == hdd, verified
-                # in seaweedfs 4.29 ToDiskType).
-                #
-                # The rack label is logical, not physical: OVH racks these boxes across THREE
-                # racks (ovh_dedicated_server data source): 102453=H109A09,
-                # 103656+103711=H109B04, and the ssd nodes 104952+104963=H108B01. This hdd
-                # group carries ONE rack label (matching the flat servers, so volume.move
-                # doesn't create transient same-rack placement mismatches). Deliberate: repl
-                # 001 (same-rack, 2 nodes) needs >=2 nodes per rack, and a faithful per-rack
-                # split would strand the singleton H109A09 (102453, the 3.6 TB disk) with no
-                # bulk. Single-node tolerance is the accepted posture -- see
-                # defaultReplication above.
-                #
-                # Slots are independent of bytes: tiny or partial collection volumes still
-                # consume slots. 2000 leaves room for growth; minFreeSpacePercent remains the
-                # physical-space guard.
-                # The readiness label gates this PVC consumer until the HDD pool passes acceptance.
-                "hdd-piraeus-103656": _volume_topology(
-                    rack="hil-ovh-h109b04",
-                    storage="1700Gi",
-                    storage_class=piraeus_storage.HDD_LOCAL,
-                    disk="hdd",
-                    max_volume_counts=2000,
-                    node_selector={
-                        **node_scheduling.HIL_OVH_NODE_SELECTOR,
-                        _HOSTNAME: "ovh-ns103656",
-                        "storage.allegedly.works/piraeus-ready": "true",
-                    },
-                ),
-                "hdd-piraeus-103711": _volume_topology(
-                    rack="hil-ovh-h109b04",
-                    storage="1700Gi",
-                    storage_class=piraeus_storage.HDD_LOCAL,
-                    disk="hdd",
-                    max_volume_counts=2000,
-                    node_selector={
-                        **node_scheduling.HIL_OVH_NODE_SELECTOR,
-                        _HOSTNAME: "ovh-ns103711",
-                        "storage.allegedly.works/piraeus-ready": "true",
-                    },
-                ),
-                "hdd-piraeus-102453": _volume_topology(
-                    rack="hil-ovh-h109b04",
-                    # TODO: Remove this override when the operator supports a startup probe or
-                    # cold index loading fits the default liveness window. On 2026-12-16 this
-                    # HDD loaded only ~450 of ~1,260 volumes before kubelet restarted it.
-                    # Keep readiness and the steady-state liveness cadence unchanged.
-                    # At cleanup, also clear the live override if it survives Flux reconciliation.
-                    # kubernetes-mcp-server applied it during recovery and may still share ownership.
-                    liveness_probe=SeaweedSpecVolumeTopologyLivenessProbe(initial_delay_seconds=45 * 60),
-                    storage="2756Gi",  # This node has a larger HDD pool.
-                    storage_class=piraeus_storage.HDD_LOCAL,
-                    disk="hdd",
-                    max_volume_counts=2000,
-                    node_selector={
-                        **node_scheduling.HIL_OVH_NODE_SELECTOR,
-                        _HOSTNAME: "ovh-ns102453",
-                        "storage.allegedly.works/piraeus-ready": "true",
-                    },
-                ),
-                # The OVH NVMe groups serve Forgejo git via the seaweedfs-ovh-ssd
-                # StorageClass (diskType=ssd -> -disk=ssd).
-                # metricsPort also makes the operator create this group's ServiceMonitor.
-                "ssd-piraeus": _volume_topology(
-                    rack="hil-ovh-h108b01",
-                    storage="250Gi",
-                    storage_class=piraeus_storage.SSD_LOCAL,
-                    disk="ssd",
-                    max_volume_counts=200,
-                    node_selector={_HOSTNAME: "ovh-ns1001419"},
-                ),
-                "ssd-piraeus-104952": _volume_topology(
-                    rack="hil-ovh-h108b01",
-                    storage="250Gi",
-                    storage_class=piraeus_storage.SSD_LOCAL,
-                    disk="ssd",
-                    max_volume_counts=200,
-                    node_selector={_HOSTNAME: "ovh-ns104952", "storage.allegedly.works/piraeus-ready": "true"},
-                ),
-                "ssd-piraeus-104963": _volume_topology(
-                    rack="hil-ovh-h108b01",
-                    storage="250Gi",
-                    storage_class=piraeus_storage.SSD_LOCAL,
-                    disk="ssd",
-                    max_volume_counts=200,
-                    node_selector={_HOSTNAME: "ovh-ns104963", "storage.allegedly.works/piraeus-ready": "true"},
-                ),
-            },
+            volume_topology=VOLUME_TOPOLOGY,
             filer=SeaweedSpecFiler(
                 # 2-replica HA. The filer is a stateless metadata gateway to the shared
                 # postgres2 store (seaweedfs-filer-db-ssd), so both replicas serve identical

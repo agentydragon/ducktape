@@ -109,6 +109,7 @@ ASSIGNABLE_EGRESS_RULES = {
         )
     ],
     access.PLAID_DIAGNOSTICS_POLICY: access.plaid_pgweb_egress_rules(credential=PLAID_PGWEB_CREDENTIAL),
+    access.CLUSTER_DIAGNOSTICS_POLICY: access.seaweedfs_status_egress_rules(),
 }
 
 
