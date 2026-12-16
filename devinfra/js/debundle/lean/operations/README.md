@@ -1524,6 +1524,27 @@ For example, owners of units `[0, 2]` and `[1]` can keep a proven exchange
 without splitting the first owner. Explicit `imports:` or `chunk_imports:`
 prevent this retry.
 
+For example, suppose `root` installs a getter that reads `external`, and both
+registrations close over bindings initialized later in the catchall `body`.
+To run the registrations first, enter the cycle through `body`:
+
+```yaml
+unassigned_mode: { main: { kind: catchall_file, target: body } }
+import_order: { main: [helper, root, external, body] }
+chunk_imports:
+  main: [{ module: body }, { module: helper }, { module: root }, { module: external }]
+```
+
+In the [two-getter example](authored_spec_test.mjs), set each module's
+`imports:` list using `{module: name}` entries. Give `body` the order
+`external, root`; give `external` the order `helper, root, body`; and give
+`root` the order `helper, external, body`. Traversal starts at `body`, visits
+`external`, runs `helper`, then follows the side-effect import of `root`.
+The getter captures the live bindings without reading them, so `root` can
+finish before `external` and finally `body`. Dropping the side-effect import
+or reversing the visits from `body` would run `external` first. The checker
+refuses that swap because the second registration may throw.
+
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
