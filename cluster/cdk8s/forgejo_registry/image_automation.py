@@ -77,6 +77,7 @@ IMAGES = (
     "homeassistant-component-installer",
     "homeassistant-onboarding",
     "homeassistant-token-provisioner",
+    "llm-archive",
     "loki-read-proxy",
     "matrix-user-provisioner",
     "mcp-oauth-facade",

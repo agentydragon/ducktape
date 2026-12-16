@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,11 +48,9 @@ def s3(monkeypatch: pytest.MonkeyPatch) -> Iterator[S3Client]:
 @pytest.fixture
 def borg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BorgRepository:
     monkeypatch.setenv("BORG_BASE_DIR", str(tmp_path / "borg-home"))
-    monkeypatch.setenv("BORG_PASSPHRASE", "test-passphrase")
-    binary = find_pinned_borg_binary()
-    location = tmp_path / "repository"
-    subprocess.run([binary, "init", "--encryption", "repokey-blake2", location], check=True, capture_output=True)
-    return BorgRepository(binary=binary, location=location)
+    repository = BorgRepository(binary=find_pinned_borg_binary(), location=tmp_path / "repository")
+    repository.create_if_missing()
+    return repository
 
 
 def settings(borg_location: Path, *, delete_source: bool) -> Settings:
@@ -124,6 +121,14 @@ def test_rejects_folders_that_are_not_days(s3: S3Client, borg: BorgRepository, t
 
     with pytest.raises(ValueError, match="not a YYYY/MM/DD/ day folder"):
         run_once(s3, borg, tmp_path, delete_source=False)
+
+
+def test_does_not_create_a_repository_without_its_parent(tmp_path: Path) -> None:
+    # A volume that failed to mount must not get a fresh, ephemeral repository.
+    repository = BorgRepository(binary=find_pinned_borg_binary(), location=tmp_path / "unmounted" / "repository")
+    with pytest.raises(FileNotFoundError):
+        repository.create_if_missing()
+    assert not (tmp_path / "unmounted").exists()
 
 
 if __name__ == "__main__":

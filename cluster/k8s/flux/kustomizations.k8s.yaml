@@ -2853,36 +2853,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: langfuse
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  deletionPolicy: Orphan
-  dependsOn:
-    - name: cnpg
-      namespace: ducktape-flux
-    - name: valkey
-      namespace: ducktape-flux
-    - name: seaweedfs-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/k8s/langfuse
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: langfuse
-    namespace: ducktape-flux
-  suspend: false
-  timeout: 20m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: vector-talos-logs
   namespace: ducktape-flux
 spec:
@@ -3070,6 +3040,40 @@ spec:
     name: forgejo-images
     namespace: ducktape-flux
   timeout: 10m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: langfuse
+  namespace: ducktape-flux
+spec:
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age-cluster-secrets
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: cnpg
+      namespace: ducktape-flux
+    - name: valkey
+      namespace: ducktape-flux
+    - name: seaweedfs-operator
+      namespace: ducktape-flux
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+    - name: forgejo-images
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/k8s/langfuse
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: langfuse
+    namespace: ducktape-flux
+  suspend: false
+  timeout: 20m
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1

@@ -11,18 +11,32 @@ First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<p
 - **Never:** prune, delete or compact archives. The repository only grows.
 - Days run oldest first; the first failure fails the run, so a stalled archiver shows up as a failed Job.
 
-## Run
+## Deployment
+
+[`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py): CronJob `langfuse-archive` in namespace `langfuse`, **suspended**, deletion off, 90-day window. Repository and `BORG_BASE_DIR` on PVC `langfuse-archive` (`piraeus-hdd-2`). The repository is unencrypted and created by the first run, so there is no key or passphrase to keep.
 
 ```bash
-borg init --encryption repokey-blake2 /path/to/repository   # once; then `borg key export` and keep the key off-cluster
+kubectl -n langfuse create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)
+kubectl -n langfuse logs -f job/langfuse-archive-manual-…
+```
+
+**Gotcha:** `concurrencyPolicy: Forbid` does not cover Jobs created by hand; start one only when none is running (Borg's repository lock would fail the second anyway).
+
+**Gotcha:** the PVC binds only when the first Job's pod is scheduled (`WaitForFirstConsumer`). Until then the `langfuse` Flux Kustomization reports not Ready.
+
+## Run locally
+
+```bash
 LLM_ARCHIVE_S3_ENDPOINT_URL=… LLM_ARCHIVE_BUCKET=langfuse \
 LLM_ARCHIVE_PREFIX=events/otel/langfuse-litellm-project/ LLM_ARCHIVE_LABEL=langfuse-otel \
 LLM_ARCHIVE_REPOSITORY=/path/to/repository LLM_ARCHIVE_LIVE_WINDOW_DAYS=90 LLM_ARCHIVE_DELETE_SOURCE=false \
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… BORG_PASSPHRASE=… \
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
   bazel run //llm_archive:cli_bin
 ```
 
-**Gotcha:** the pinned Borg (`//third_party/borg`) is a PyInstaller one-file build that unpacks itself into `$TMPDIR` on every invocation; give it a writable `/tmp`. Keep `BORG_BASE_DIR` (cache, security state) on persistent storage, or every run rebuilds Borg's chunk cache.
+The repository is created if its path does not exist; its parent must.
+
+**Gotcha:** the pinned Borg (`//third_party/borg`) is a PyInstaller one-file build that unpacks itself into `$TMPDIR` on every invocation; give it a writable `/tmp`. Keep `BORG_BASE_DIR` (cache, security state) on persistent storage: otherwise every run rebuilds Borg's chunk cache, and Borg refuses the unencrypted repository as unknown.
 
 ## Restore
 
