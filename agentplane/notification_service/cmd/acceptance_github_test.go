@@ -202,10 +202,11 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	dispatcher := &mailboxDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
-		c.GitHub.Settings = apiSettings
-		c.GitHub.WebhookSecret = acceptanceWebhookKey
-		c.GitHub.AsyncReceipts = true
-		c.SessionDispatcher.Target = dispatcherAddress
+		apiSettings.AsyncReceipts = proto.Bool(true)
+		c.settings.Github = apiSettings
+		c.githubPrivateKey = fixture.KeyPEM()
+		c.githubWebhookSecret = acceptanceWebhookKey
+		c.settings.SessionDispatcher.Target = proto.String(dispatcherAddress)
 	}
 	service := start(t, tune)
 

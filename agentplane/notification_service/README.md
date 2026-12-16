@@ -71,11 +71,11 @@ database checks alone do not prove ingress or runner notice delivery.
 
 ## Configuration
 
-Set `AGENTPLANE_NOTIFICATIONS_CONFIG_FILE` to a YAML file; a missing file and unknown keys fail startup.
+Set `AGENTPLANE_NOTIFICATIONS_CONFIG_FILE` to a YAML file checked against [`config.proto`](config.proto); a missing
+file fails startup, and unknown keys, including the retired `runner_gateway`, are logged and ignored.
 The file is the sole source for static settings; other environment variables cannot override its values.
-[settings.py](settings.py) defines the typed fields and defaults rendered by the manifests, while [`cmd/config.go`](cmd/config.go) and
-the settings owned by its packages decode and validate them. The database URL, GitHub private key, and webhook
-secret are read explicitly from their Secret-backed environment inputs and are not fields in the static file.
+[`cmd/config.go`](cmd/config.go) adds the checks the schema cannot state. The database URL, GitHub private key, and
+webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
 Configuration changes require a service restart.
 
 `actions` retains its `url`, plus optional `request_timeout_s` (default 5).
@@ -122,13 +122,13 @@ github:
   raw_body_retention_hours: 6
 ```
 
-`fact_retention_hours` defaults to 168 and accepts whole hours from 1 to 87600, or
-explicit YAML `null` for infinite fact retention. It bounds replay, late association matching and
-delivery-ID deduplication, including for active subscriptions.
+`fact_retention_hours` defaults to 168 and accepts whole hours from 1 to 87600;
+`retain_facts_indefinitely: true` replaces it for infinite fact retention. It bounds replay, late association
+matching and delivery-ID deduplication, including for active subscriptions.
 
-`raw_body_retention_hours` defaults to 72 and accepts 0 to 87600 hours, or explicit
-YAML `null` for infinite body retention. It cannot exceed fact retention, and null is valid only
-when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
+`raw_body_retention_hours` defaults to 72 and accepts 0 to 87600 hours;
+`retain_raw_bodies_indefinitely: true` replaces it for infinite body retention. It cannot exceed fact retention, and
+infinite body retention requires infinite fact retention. A file still carrying the retired `null` spelling fails startup. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
@@ -136,7 +136,7 @@ expires up to 1000 bodies without backfilling. Matching skips receipts that pred
 column contains JSON null. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
-has yet to match it. Setting `fact_retention_hours: null` disables that cleanup while the body
+has yet to match it. Setting `retain_facts_indefinitely: true` disables that cleanup while the body
 setting still applies independently. Neither setting deletes
 [Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
@@ -267,7 +267,7 @@ The [provider](internal/sources/github/provider.go) schedules the earliest of su
 selected resource repair, mergeability settling and explicit retries. Each successful read
 starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
 `github.pr_repair_interval_seconds`. The interval defaults to `github.freshness_seconds` and
-must be at least that long. See the [settings](internal/sources/github/settings/settings.go)
+must be at least that long. See the [settings schema](config.proto)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
 A default or `--feedback` PR watch adds one paginated conversation read and one inline comment read

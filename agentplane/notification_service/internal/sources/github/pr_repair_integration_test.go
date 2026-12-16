@@ -107,7 +107,7 @@ func TestPRMaintenanceSeedsOnlyIdleLiveFollowers(t *testing.T) {
 	if err := h.db.QueryRowContext(t.Context(), `SELECT next_attempt FROM subscription WHERE id = $1`, retrying.ID).Scan(&retryAt); err != nil {
 		t.Fatal(err)
 	}
-	interval := h.settings.PRRepairInterval()
+	interval := h.provider.prRepairInterval
 	maintenance := Maintenance{Fanout: h.provider.fanout, Provider: h.provider}
 	start := time.Now()
 	if err := maintenance.Cleanup(t.Context()); err != nil {

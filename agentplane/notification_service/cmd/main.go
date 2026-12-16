@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -56,15 +57,16 @@ const (
 
 // run serves on the configured address, authenticating workload and service SVIDs.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
+	s := c.settings
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Notification Service database: %w", err)
 	}
-	grpcListener, err := netlistener.Open(c.RPC.ListenAddress)
+	grpcListener, err := netlistener.Open(s.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("gRPC listener: %w", err)
 	}
 	defer grpcListener.Close()
-	httpListener, err := net.Listen("tcp", net.JoinHostPort(c.Host, strconv.Itoa(c.HTTPPort)))
+	httpListener, err := net.Listen("tcp", net.JoinHostPort(s.GetHost(), strconv.Itoa(int(s.GetHttpPort()))))
 	if err != nil {
 		return fmt.Errorf("HTTP listener: %w", err)
 	}
@@ -83,17 +85,18 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
 func serve(ctx context.Context, c config, grpcListener, httpListener net.Listener) error {
-	policyConnection, err := c.PolicyService.Dial()
+	s := c.settings
+	policyConnection, err := c.policyService().Dial()
 	if err != nil {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer policyConnection.Close()
 	// Notifications always resolves workload credentials through PolicyService.
-	callers, err := policyworkload.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), []string{c.Namespace})
+	callers, err := policyworkload.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), []string{s.GetNamespace()})
 	if err != nil {
 		return err
 	}
-	db, err := postgres.Open(ctx, c.DatabaseURL, c.DatabaseMaxOpen, c.DatabaseMaxIdle)
+	db, err := postgres.Open(ctx, c.databaseURL, int(s.GetDatabaseMaxOpen()), int(s.GetDatabaseMaxIdle()))
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
@@ -103,49 +106,54 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
 	defer hub.Close()
 	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
-	dispatcherConnection, err := bearer.Dial(c.SessionDispatcher.Target, c.SessionDispatcher.TokenFile, seconds(c.SessionDispatcher.RequestTimeoutSeconds), c.SessionDispatcher.TLS)
+	sessionDispatcher := s.GetSessionDispatcher()
+	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(), sessionDispatcher.GetTokenFile(),
+		seconds(sessionDispatcher.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
 	if err != nil {
 		return err
 	}
 	defer dispatcherConnection.Close()
 	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
-	actionEndpoint, err := c.Actions.grpcEndpoint()
+	actionsSettings := s.GetActions()
+	actionEndpoint, err := actionsEndpoint(actionsSettings.GetUrl())
 	if err != nil {
 		return err
 	}
 	var actionDialOptions []grpc.DialOption
-	if actionEndpoint.tlsServerName != "" && c.Actions.TLS == nil {
+	if actionEndpoint.tlsServerName != "" && actionsSettings.GetTls() == nil {
 		actionDialOptions = append(actionDialOptions,
 			grpc.WithTransportCredentials(credentials.NewClientTLSFromCert(nil, actionEndpoint.tlsServerName)))
 	}
-	actionsConnection, err := bearer.Dial(actionEndpoint.target, c.Actions.TokenFile, seconds(c.Actions.RequestTimeoutSeconds), c.Actions.TLS, actionDialOptions...)
+	actionsConnection, err := bearer.Dial(actionEndpoint.target, actionsSettings.GetTokenFile(), seconds(actionsSettings.GetRequestTimeoutS()),
+		peertls.ClientTLSFromConfig(actionsSettings.GetTls()), actionDialOptions...)
 	if err != nil {
 		return err
 	}
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
-	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
+	subscriptions := subscriptionstore.New(db, runner, c.quotas())
 	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
 	if err != nil {
 		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
 	}
 	defer retryMetrics.Unregister()
-	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
+	githubSettings := s.GetGithub()
+	publisher := publication.Adapter{Mode: githubSettings.GetWakeMode()}
 	var delivery mailbox.Appender = dispatcher
 	var scans []string
-	if c.DispatcherSubscriptions {
+	if s.GetDispatcherSubscriptions() {
 		if err := subscriptions.RetireLegacyWatches(ctx); err != nil {
 			return fmt.Errorf("retire legacy watches: %w", err)
 		}
 	}
-	if c.DiscoverDispatcherWatches || c.DispatcherSubscriptions {
-		delivery = mailbox.Observations{Client: dispatcher, Legacy: !c.DispatcherSubscriptions}
+	if s.GetDiscoverDispatcherWatches() || s.GetDispatcherSubscriptions() {
+		delivery = mailbox.Observations{Client: dispatcher, Legacy: !s.GetDispatcherSubscriptions()}
 		scans = []string{"actions", "github"}
 	}
 	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
@@ -163,25 +171,25 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		// The Action Service source authorizes a subscription the same way it reads one.
 		Actions:                actionsSource,
 		Sessions:               dispatcher,
-		OperatorReaderServices: c.OperatorReaderServices,
-		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
+		OperatorReaderServices: s.GetOperatorReaderServices(),
+		RequestTimeout:         seconds(s.GetRequestTimeoutS()),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: githubSettings}
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
 		if publisher.Mode == "app" {
-			if err := githubFanout.CatchUp(ctx, c.GitHub.AppID); err != nil {
+			if err := githubFanout.CatchUp(ctx, int64(githubSettings.GetAppId())); err != nil {
 				return fmt.Errorf("schedule GitHub catch-up: %w", err)
 			}
 		}
-		githubClient, err := githubclient.New(c.GitHub.Settings)
+		githubClient, err := githubclient.New(githubSettings, c.githubPrivateKey)
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publisher)
-		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
+		sharedState := githubstate.New(db, runner, time.Duration(githubSettings.GetFreshnessSeconds())*time.Second, publisher)
+		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, githubSettings)
 		if err != nil {
 			return err
 		}
@@ -193,7 +201,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		options.GitHub = provider
 		providers["github"] = provider
 		maintenance.Provider = provider
-		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
+		webhookHandler = webhook.New(githubSettings, c.githubWebhookSecret, githubFanout)
 	}
 
 	// A worker that stops ends the process, so a ready replica's workers are running.
@@ -206,16 +214,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	maps.Copy(methods, notificationMethods)
 	serverOptions := append(methods.ServerOptions(options.RequestTimeout), observability.GRPCServerOption())
-	security, err := c.RPC.ServerCredentialsWithServices(peertls.NotificationsURI)
+	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), peertls.NotificationsURI)
 	if err != nil {
 		return err
 	}
-	if security != nil {
-		serverOptions = append(serverOptions, grpc.Creds(security))
+	security, err := peertls.ServerCredentials(tlsConfig)
+	if err != nil {
+		return err
 	}
+	serverOptions = append(serverOptions, grpc.Creds(security))
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
-	if c.DispatcherSubscriptions {
+	if s.GetDispatcherSubscriptions() {
 		notifications.UseDispatcher(dispatcher)
 	}
 	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
@@ -224,7 +234,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
 	// Each worker follows the commits on its own signal.
-	workers := c.SourceWorkers
+	workers := int(s.GetSourceWorkers())
 	signals := make([]<-chan struct{}, workers)
 	for i := range signals {
 		changes, unsubscribe, err := hub.Subscribe(wakeup.WorkChannel)

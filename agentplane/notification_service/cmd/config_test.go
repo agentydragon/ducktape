@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -99,9 +98,20 @@ request_timeout_s: 15
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
+// svidPeers replaces requiredFile's bearer peers with ones authenticating as the Notification Service's SVID.
+func svidPeers(file string) string {
+	svid := func(serverURI string) string {
+		return "  tls:\n    ca_file: /test/ca.pem\n    server_uri: " + serverURI +
+			"\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: " + peertls.NotificationsURI + "\n"
+	}
+	file = strings.Replace(file, "  token_file: /test/tokens/actions\n", svid(peertls.ActionsURI), 1)
+	return strings.Replace(file, "  token_file: /test/tokens/dispatcher\n", svid(peertls.SessionDispatcherURI), 1)
+}
+
 func TestPoolAndWorkerLimits(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
-	if err != nil || c.DatabaseMaxOpen != 16 || c.DatabaseMaxIdle != 8 || c.SourceWorkers != 4 || c.GitHub.WebhookQueueSize != 0 {
+	s := c.settings
+	if err != nil || s.GetDatabaseMaxOpen() != 16 || s.GetDatabaseMaxIdle() != 8 || s.GetSourceWorkers() != 4 || s.GetGithub().GetWebhookQueueSize() != 0 {
 		t.Fatalf("old deployment configuration defaults: %v", err)
 	}
 	for _, invalid := range []string{"source_workers: 0", "database_max_open: 0", "database_max_idle: 17", "database_max_idle: -1"} {
@@ -116,27 +126,27 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL == "" || c.Namespace != "test-agentplane" ||
-		c.SourceWorkers != 6 || c.DatabaseMaxOpen != 20 || c.DatabaseMaxIdle != 0 ||
-		c.GitHub.WebhookQueueSize != 16 || c.GitHub.WebhookQueueWaitMS != 175 || c.GitHub.WebhookTimeoutMS != 9000 ||
-		len(c.OperatorReaderServices) != 1 || c.OperatorReaderServices[0] != peertls.AppURI || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) ||
-		c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 3 ||
-		c.Actions.URL != "http://test-actions.invalid:8080" || c.Actions.TokenFile != "/test/tokens/actions" ||
-		c.SessionDispatcher.Target != "test-dispatcher.invalid:8080" || c.SessionDispatcher.TokenFile != "/test/tokens/dispatcher" ||
-		c.RequestTimeoutSeconds != 15 || c.GitHub.APIVersion != "2022-11-28" {
-		t.Errorf("settings were not read: %+v", c)
+	s, github := c.settings, c.settings.GetGithub()
+	if c.databaseURL == "" || s.GetNamespace() != "test-agentplane" ||
+		s.GetSourceWorkers() != 6 || s.GetDatabaseMaxOpen() != 20 || s.GetDatabaseMaxIdle() != 0 ||
+		github.GetWebhookQueueSize() != 16 || github.GetWebhookQueueWaitMs() != 175 || github.GetWebhookTimeoutMs() != 9000 ||
+		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
+		github.GetFactRetentionHours() != 85 || github.GetRawBodyRetentionHours() != 3 ||
+		s.GetActions().GetUrl() != "http://test-actions.invalid:8080" || s.GetActions().GetTokenFile() != "/test/tokens/actions" ||
+		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" || s.GetSessionDispatcher().GetTokenFile() != "/test/tokens/dispatcher" ||
+		s.GetRequestTimeoutS() != 15 || github.GetApiVersion() != "2022-11-28" {
+		t.Errorf("settings were not read: %v", s)
 	}
-	if c.GitHub.PRRepairInterval() != 1200*time.Second || c.GitHub.PRAPIRequestsPerHour != 2400 || c.GitHub.PRAPIRequestBurst != 24 {
-		t.Errorf("settings for periodic PR repair = %v, %d/hour, burst %d", c.GitHub.PRRepairInterval(),
-			c.GitHub.PRAPIRequestsPerHour, c.GitHub.PRAPIRequestBurst)
+	if github.GetPrRepairIntervalSeconds() != 1200 || github.GetPrApiRequestsPerHour() != 2400 || github.GetPrApiRequestBurst() != 24 {
+		t.Errorf("settings for periodic PR repair = %v", github)
 	}
-	if !c.githubEnabled() || !c.GitHub.AsyncReceipts || c.GitHub.WakeMode != "shadow" || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
-		t.Errorf("the GitHub App was not read from the file and the environment: %+v", c.GitHub)
+	if !c.githubEnabled() || !github.GetAsyncReceipts() || github.GetWakeMode() != "shadow" || github.GetAppId() != 1234 ||
+		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
+		t.Errorf("the GitHub App was not read from the file and the environment: %v", github)
 	}
-	if c.Actions.TLS == nil || c.Actions.TLS.ServerURI != "spiffe://agentplane/actions" ||
-		c.SessionDispatcher.TLS == nil ||
-		c.RPC.TLS == nil || !c.RPC.HasSPIFFE() {
-		t.Errorf("the peer or listener TLS and authentication settings were not read: %+v", c)
+	if s.GetActions().GetTls().GetServerUri() != peertls.ActionsURI || s.GetSessionDispatcher().GetTls() == nil ||
+		s.GetRpc().GetTls() == nil || len(s.GetRpc().GetAuth()) != 1 {
+		t.Errorf("the peer or listener TLS and authentication settings were not read: %v", s)
 	}
 }
 
@@ -145,20 +155,22 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.HTTPPort != 8081 {
-		t.Errorf("listener or admission defaults: %+v", c)
+	s := c.settings
+	if s.GetHost() != "0.0.0.0" || s.GetRpc().GetListenAddress() != "0.0.0.0:8080" || s.GetHttpPort() != 8081 {
+		t.Errorf("listener or admission defaults: %v", s)
 	}
-	if c.Quotas.SessionsPerAccount != 64 || c.Quotas.ActiveSubscriptionsPerSession != 64 {
-		t.Errorf("quota defaults: %+v", c.Quotas)
+	if quotas := c.quotas(); quotas.SessionsPerAccount != 64 || quotas.ActiveSubscriptionsPerSession != 64 {
+		t.Errorf("quota defaults: %+v", quotas)
 	}
-	if c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 168 || c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 72 {
-		t.Errorf("retention defaults: %+v", c.GitHub.Retention)
+	if github := s.GetGithub(); github.GetFactRetentionHours() != 168 || github.GetRawBodyRetentionHours() != 72 ||
+		github.GetRetainFactsIndefinitely() || github.GetRetainRawBodiesIndefinitely() {
+		t.Errorf("retention defaults: %v", github)
 	}
-	if c.SessionDispatcher.RequestTimeoutSeconds != 15 || c.Actions.RequestTimeoutSeconds != 5 {
-		t.Errorf("request timeout defaults: %+v", c)
+	if s.GetSessionDispatcher().GetRequestTimeoutS() != 15 || s.GetActions().GetRequestTimeoutS() != 5 {
+		t.Errorf("request timeout defaults: %v", s)
 	}
 	if c.githubEnabled() {
-		t.Errorf("GitHub is on without a setting: %+v", c.GitHub)
+		t.Errorf("GitHub is on without a setting: %v", s.GetGithub())
 	}
 }
 
@@ -169,9 +181,9 @@ func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "127.0.0.1:9000" ||
-		c.Actions.RequestTimeoutSeconds != 5 || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) {
-		t.Errorf("static settings were affected by environment variables: %+v", c)
+	s := c.settings
+	if s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetActions().GetRequestTimeoutS() != 5 || s.GetGithub().GetFactRetentionHours() != 85 {
+		t.Errorf("static settings were affected by environment variables: %v", s)
 	}
 }
 
@@ -190,7 +202,7 @@ func TestActionsURLDerivesItsGRPCTargetAndTransport(t *testing.T) {
 		{name: "IPv6", url: "http://[::1]:8080", target: "[::1]:8080"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			endpoint, err := (actionPeer{URL: tc.url}).grpcEndpoint()
+			endpoint, err := actionsEndpoint(tc.url)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -202,73 +214,86 @@ func TestActionsURLDerivesItsGRPCTargetAndTransport(t *testing.T) {
 }
 
 func TestOutboundPeersAcceptNotificationsSVIDWithoutBearerFallback(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile)
+	file := svidPeers(requiredFile)
+	c, err := loadTestConfig(t, file)
 	if err != nil {
-		t.Fatal(err)
-	}
-	clientTLS := func(serverURI string) *peertls.ClientTLS {
-		return &peertls.ClientTLS{
-			CAFile: "/test/ca.pem", ServerURI: serverURI,
-			CertFile: "/test/notifications.crt", KeyFile: "/test/notifications.key", ClientURI: peertls.NotificationsURI,
-		}
-	}
-	c.Actions.TokenFile = ""
-	c.SessionDispatcher.TokenFile = ""
-	c.Actions.TLS = clientTLS(peertls.ActionsURI)
-	c.SessionDispatcher.TLS = clientTLS(peertls.SessionDispatcherURI)
-	if err := c.validate(); err != nil {
 		t.Fatalf("tokenless SVID caller settings were rejected: %v", err)
 	}
-
-	t.Run("rejects bearer fallback with an SVID", func(t *testing.T) {
-		withBearer := c
-		withBearer.Actions.TokenFile = "/test/tokens/actions"
-		if err := withBearer.validate(); err == nil {
-			t.Fatal("accepted bearer and client SVID together")
-		}
-	})
-	t.Run("rejects a different client identity", func(t *testing.T) {
-		wrongClient := c
-		wrongTLS := *wrongClient.SessionDispatcher.TLS
-		wrongTLS.ClientURI = peertls.ActionsURI
-		wrongClient.SessionDispatcher.TLS = &wrongTLS
-		if err := wrongClient.validate(); err == nil {
-			t.Fatal("accepted a peer client identity other than Notifications")
-		}
-	})
+	if c.settings.GetActions().TokenFile != nil || c.settings.GetSessionDispatcher().TokenFile != nil {
+		t.Fatalf("SVID peers carry token files: %v", c.settings)
+	}
+	for name, invalid := range map[string]string{
+		"bearer fallback with an SVID": strings.Replace(file, "  url: http://test-actions.invalid:8080\n",
+			"  url: http://test-actions.invalid:8080\n  token_file: /test/tokens/actions\n", 1),
+		"a different client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI,
+			"spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.ActionsURI, 1),
+		"another dispatcher server identity": strings.Replace(file, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: spiffe://agentplane/sandbox-controller", 1),
+		"another Actions server identity":    strings.Replace(file, "server_uri: spiffe://agentplane/actions", "server_uri: spiffe://agentplane/session-dispatcher", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if invalid == file {
+				t.Fatal("the edit did not apply")
+			}
+			if _, err := loadTestConfig(t, invalid); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
 }
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
+	const githubApp = "github:\n  app_id: 1234\n"
 	for name, tc := range map[string]struct {
 		file    string
 		environ []string
 	}{
-		"no namespace":                       {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
-		"no Actions URL":                     {file: strings.Replace(requiredFile, "  url: http://test-actions.invalid:8080\n", "", 1)},
-		"Actions URL path":                   {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080/v1", 1)},
-		"Actions URL query":                  {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080?", 1)},
-		"Actions URL credentials":            {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-user@actions.invalid:8080", 1)},
-		"Actions URL invalid port":           {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:70000", 1)},
-		"no Actions token file":              {file: strings.Replace(requiredFile, "  token_file: /test/tokens/actions\n", "", 1)},
-		"no Dispatcher target":               {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
-		"no Dispatcher token file":           {file: strings.Replace(requiredFile, "  token_file: /test/tokens/dispatcher\n", "", 1)},
-		"HTTP port out of range":             {file: requiredFile + "http_port: 70000\n"},
-		"quota of none":                      {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
-		"Action timeout of none":             {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},
-		"GitHub App without secrets":         {file: requiredFile + "github:\n  app_id: 1234\n"},
-		"database URL is not a file setting": {file: requiredFile + "database_url: postgres://test-user:never-print-this@test-database/notifications\n"},
-		"GitHub private key is not a file setting": {
-			file: requiredFile + "github:\n  app_id: 1234\n  private_key: never-print-me\n",
-		},
-		"GitHub webhook secret is not a file setting": {
-			file: requiredFile + "github:\n  app_id: 1234\n  webhook_secret: never-print-me\n",
-		},
-		"retired Runtime proxy block": {file: requiredFile + "runner_gateway:\n  control_target: environments.{namespace}.svc:8082\n"},
+		"no namespace":               {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
+		"no Actions URL":             {file: strings.Replace(requiredFile, "  url: http://test-actions.invalid:8080\n", "", 1)},
+		"Actions URL path":           {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080/v1", 1)},
+		"Actions URL query":          {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080?", 1)},
+		"Actions URL credentials":    {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-user@actions.invalid:8080", 1)},
+		"Actions URL invalid port":   {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:70000", 1)},
+		"no Actions token file":      {file: strings.Replace(requiredFile, "  token_file: /test/tokens/actions\n", "", 1)},
+		"no Dispatcher target":       {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
+		"no Dispatcher token file":   {file: strings.Replace(requiredFile, "  token_file: /test/tokens/dispatcher\n", "", 1)},
+		"HTTP port out of range":     {file: requiredFile + "http_port: 70000\n"},
+		"quota of none":              {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
+		"Action timeout of none":     {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},
+		"GitHub App without secrets": {file: requiredFile + githubApp},
 		"GitHub secrets without a static App setting": {
 			file: requiredFile, environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"short webhook secret": {
-			file: requiredFile + "github:\n  app_id: 1234\n", environ: []string{settingPrefix + "GITHUB__WEBHOOK_SECRET=never-print-me", privateKeyEnv},
+			file: requiredFile + githubApp, environ: []string{settingPrefix + "GITHUB__WEBHOOK_SECRET=never-print-me", privateKeyEnv},
+		},
+		"GitHub App setting without app_id": {file: requiredFile + "github:\n  wake_mode: shadow\n"},
+		"unknown wake mode":                 {file: requiredFile + githubApp + "  wake_mode: typo\n"},
+		"GitHub API URL credentials": {
+			file: requiredFile + githubApp + "  api_url: https://user:never-print-this@github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub API URL query": {
+			file: requiredFile + githubApp + "  api_url: https://github.test?token=never-print-this\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub API URL fragment": {
+			file: requiredFile + githubApp + "  api_url: https://github.test#\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub API URL scheme": {
+			file: requiredFile + githubApp + "  api_url: ftp://github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub API version that is not a day": {
+			file: requiredFile + githubApp + "  api_version: \"2022-02-30\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"unpadded GitHub API version": {
+			file: requiredFile + githubApp + "  api_version: \"2022-2-3\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub repair before cache expiry": {
+			file: requiredFile + githubApp + "  pr_repair_interval_seconds: 599\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub webhook without time for commit": {
+			file: requiredFile + githubApp + "  webhook_queue_wait_ms: 10000\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+		},
+		"GitHub body limit too small": {
+			file: requiredFile + githubApp + "  max_body_bytes: 1023\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -283,6 +308,41 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 	if _, err := loadTestConfig(t, requiredFile, settingPrefix+"DATABASE_URL="); err == nil {
 		t.Error("accepted without a database URL")
+	}
+}
+
+func TestTheGitHubAppAcceptsItsBoundsWithSecretsFromTheEnvironment(t *testing.T) {
+	for name, settings := range map[string]string{
+		"defaults":                       "",
+		"a path prefix and plain HTTP":   "  api_url: http://github.test/api/v3\n",
+		"the lowest bounds":              "  freshness_seconds: 60\n  max_body_bytes: 1024\n  webhook_concurrency: 1\n",
+		"the highest bounds":             "  freshness_seconds: 3600\n  max_body_bytes: 26214400\n  webhook_concurrency: 64\n",
+		"a repair interval at freshness": "  freshness_seconds: 900\n  pr_repair_interval_seconds: 900\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+"github:\n  app_id: 1234\n"+settings, webhookSecretEnv, privateKeyEnv); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSecretsAreNotDecodedFromTheSettingsFile(t *testing.T) {
+	for name, file := range map[string]string{
+		"database URL": requiredFile + "database_url: postgres://test-user:never-print-this@test-database/notifications\n",
+		"GitHub App Secrets": requiredFile + "github:\n  app_id: 1234\n  private_key: never-print-me\n" +
+			"  webhook_secret: never-print-this-test-webhook-secret\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := configtest.WriteSettings(t, file)
+			_, err := configtest.Load(t, settingPrefix, loadConfig, []string{settingPrefix + "CONFIG_FILE=" + path})
+			if err == nil {
+				t.Fatal("took a Secret from the settings file")
+			}
+			if strings.Contains(err.Error(), "never-print") {
+				t.Errorf("the error carries a secret: %v", err)
+			}
+		})
 	}
 }
 
@@ -308,59 +368,51 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 	})
 }
 
-func TestNullGitHubRetentionDisablesExpiry(t *testing.T) {
+func TestGitHubRetentionWindows(t *testing.T) {
 	for _, tc := range []struct {
-		name, file, env string
-		want            *int
+		name, github          string
+		valid                 bool
+		keepFacts, keepBodies bool
+		factsHours, bodyHours int32
 	}{
-		{"YAML null", requiredFile + "github:\n  fact_retention_hours: null\n", "", nil},
-		{"environment ignored over YAML null", requiredFile + "github:\n  fact_retention_hours: null\n", settingPrefix + "GITHUB__FACT_RETENTION_HOURS=3", nil},
+		{name: "zero body with finite facts", github: "  fact_retention_hours: 1\n  raw_body_retention_hours: 0\n", valid: true, factsHours: 1},
+		{name: "body longer than facts", github: "  fact_retention_hours: 1\n  raw_body_retention_hours: 2\n"},
+		{name: "default body longer than facts", github: "  fact_retention_hours: 71\n"},
+		{name: "indefinite body and facts", github: "  retain_facts_indefinitely: true\n  retain_raw_bodies_indefinitely: true\n", valid: true, keepFacts: true, keepBodies: true},
+		{name: "indefinite body with finite facts", github: "  retain_raw_bodies_indefinitely: true\n"},
+		{name: "finite body with indefinite facts", github: "  retain_facts_indefinitely: true\n", valid: true, keepFacts: true, bodyHours: 72},
+		{name: "indefinite facts and fact hours", github: "  retain_facts_indefinitely: true\n  fact_retention_hours: 7\n"},
+		{name: "indefinite bodies and body hours", github: "  retain_facts_indefinitely: true\n  retain_raw_bodies_indefinitely: true\n  raw_body_retention_hours: 7\n"},
+		{name: "zero facts", github: "  fact_retention_hours: 0\n"},
+		{name: "excessive facts", github: "  fact_retention_hours: 87601\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := []string{}
-			if tc.env != "" {
-				env = append(env, tc.env)
+			c, err := loadTestConfig(t, requiredFile+"github:\n"+tc.github)
+			if (err == nil) != tc.valid {
+				t.Fatalf("loadTestConfig() error = %v, valid = %v", err, tc.valid)
 			}
-			c, err := loadTestConfig(t, tc.file, env...)
 			if err != nil {
-				t.Fatal(err)
+				return
 			}
-			got := c.GitHub.Retention.Hours
-			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
-				t.Fatalf("retention = %v, want %v", got, tc.want)
+			if c.githubEnabled() {
+				t.Fatal("retention enabled GitHub ingestion")
+			}
+			github := c.settings.GetGithub()
+			if github.GetRetainFactsIndefinitely() != tc.keepFacts || github.GetRetainRawBodiesIndefinitely() != tc.keepBodies ||
+				(!tc.keepFacts && github.GetFactRetentionHours() != tc.factsHours) || (!tc.keepBodies && github.GetRawBodyRetentionHours() != tc.bodyHours) {
+				t.Fatalf("retention = %v", github)
 			}
 		})
 	}
 }
 
-func TestGitHubPayloadRetentionIsBoundedByFactRetention(t *testing.T) {
-	for _, tc := range []struct {
-		name, file string
-		valid      bool
-		factsHours *int
-		bodyHours  *int
-	}{
-		{"zero body with finite facts", requiredFile + "github:\n  fact_retention_hours: 1\n  raw_body_retention_hours: 0\n", true, new(1), new(0)},
-		{"body longer than facts", requiredFile + "github:\n  fact_retention_hours: 1\n  raw_body_retention_hours: 2\n", false, nil, nil},
-		{"infinite body and facts", requiredFile + "github:\n  fact_retention_hours: null\n  raw_body_retention_hours: null\n", true, nil, nil},
-		{"infinite body with finite facts", requiredFile + "github:\n  raw_body_retention_hours: null\n", false, nil, nil},
-		{"finite body with infinite facts", requiredFile + "github:\n  fact_retention_hours: null\n", true, nil, new(72)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadTestConfig(t, tc.file)
-			if (err == nil) != tc.valid {
-				t.Fatalf("loadTestConfig() error = %v, valid = %v", err, tc.valid)
-			}
-			if err == nil && c.githubEnabled() {
-				t.Fatal("retention enabled GitHub ingestion")
-			}
-			if err == nil && ((c.GitHub.Retention.Hours == nil) != (tc.factsHours == nil) ||
-				(c.GitHub.Retention.Hours != nil && *c.GitHub.Retention.Hours != *tc.factsHours) ||
-				(c.GitHub.Retention.PayloadHours == nil) != (tc.bodyHours == nil) ||
-				(c.GitHub.Retention.PayloadHours != nil && *c.GitHub.Retention.PayloadHours != *tc.bodyHours)) {
-				t.Fatalf("retention = %+v, want facts %v and body %v", c.GitHub.Retention, tc.factsHours, tc.bodyHours)
-			}
-		})
+// Before retain_facts_indefinitely, an explicit YAML null meant indefinite retention: such a file fails startup
+// rather than expiring data on the default window.
+func TestNullGitHubRetentionIsRefused(t *testing.T) {
+	for _, key := range []string{"fact_retention_hours", "raw_body_retention_hours"} {
+		if _, err := loadTestConfig(t, requiredFile+"github:\n  "+key+": null\n"); err == nil {
+			t.Errorf("accepted %s: null", key)
+		}
 	}
 }
 
@@ -375,20 +427,20 @@ func TestPolicyServiceIsRequiredWithMutualTLSAsNotificationsToThePolicyControlle
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PolicyService.Target != "test-policy.invalid:8443" ||
-		c.PolicyService.TLS.ServerURI != peertls.PolicyControllerURI || c.PolicyService.TLS.ClientURI != peertls.NotificationsURI {
-		t.Errorf("policy_service was not read: %+v", c.PolicyService)
+	if peer := c.policyService(); peer.Target != "test-policy.invalid:8443" ||
+		peer.TLS.ServerURI != peertls.PolicyControllerURI || peer.TLS.ClientURI != peertls.NotificationsURI {
+		t.Errorf("policy_service was not read: %+v", peer)
 	}
 	base, _, _ := strings.Cut(requiredFile, "policy_service:")
 	configtest.CheckPolicyService(t, peertls.NotificationsURI, peertls.ActionsURI, func(t *testing.T, block string) (string, error) {
 		c, err := loadTestConfig(t, base+block)
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }
 
-func TestSettingsIgnoreAdditions(t *testing.T) {
+func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
 	file := strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "  target: test-dispatcher.invalid:8080\n  future_nested: true\n", 1)
-	if _, err := loadTestConfig(t, file+"future_setting: true\n"); err != nil {
+	if _, err := loadTestConfig(t, file+"future_setting: true\nrunner_gateway:\n  control_target: environments.test.svc:8082\n"); err != nil {
 		t.Fatal(err)
 	}
 }

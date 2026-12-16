@@ -19,14 +19,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"google.golang.org/protobuf/proto"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -165,23 +166,23 @@ func restart(t *testing.T, tune func(*config)) running {
 		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
 	})
 
-	c := defaultConfig()
-	c.DatabaseURL = integrationDatabase.URL
-	c.Namespace = testNamespace
-	c.Actions = actionPeer{URL: "http://" + actionAddress, TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: dispatcherAddress, TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
-	c.PolicyService = policyForTest(t).Peer()
+	actions, sessionDispatcher := bearerPeers("http://"+actionAddress, tokenFile("actions"), dispatcherAddress, tokenFile("dispatcher"))
+	c := config{
+		settings: &notificationconfig.Settings{
+			Namespace: proto.String(testNamespace), Actions: actions, SessionDispatcher: sessionDispatcher,
+			PolicyService: policyServiceSettings(policyForTest(t).Peer()),
+		},
+		databaseURL: integrationDatabase.URL,
+	}
 	if tune != nil {
 		tune(&c)
 	}
 	var ca *peertlstesting.CA
 	var workloads *acceptanceWorkloadSet
-	if c.RPC.TLS == nil {
+	if c.settings.GetRpc() == nil {
 		workloads = acceptanceIdentityWorkloads(t)
 		ca = peertlstesting.NewCA(t)
-		serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
-		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: serving.CAFile}}
+		c.settings.Rpc = spiffeListener("0.0.0.0:8080", ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth))
 	}
 	grpcListener := listenertest.Loopback(t)
 	httpListener := listenertest.Loopback(t)
@@ -189,7 +190,7 @@ func restart(t *testing.T, tune func(*config)) running {
 		return serve(ctx, c, grpcListener, httpListener)
 	})
 	address := grpcListener.Addr().String()
-	anonymous := grpcmethods.Anonymous(t, address, c.RPC.Auth[0].CAFile, peertls.NotificationsURI)
+	anonymous := grpcmethods.Anonymous(t, address, c.settings.GetRpc().GetAuth()[0].GetCaFile(), peertls.NotificationsURI)
 	calls := grpcmethods.Connections{"": anonymous}
 	healthConnection := anonymous
 	if ca != nil {
@@ -199,7 +200,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 	return running{
 		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
-		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.Actions.TokenFile, wait: server.Wait, stop: server.Stop,
+		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.settings.GetActions().GetTokenFile(), wait: server.Wait, stop: server.Stop,
 	}
 }
 
@@ -301,8 +302,9 @@ func webhookServer(t *testing.T) running {
 		t.Fatal(err)
 	}
 	return start(t, func(c *config) {
-		c.GitHub.AppID, c.GitHub.WebhookSecret = 42, webhookKey
-		c.GitHub.PrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+		c.settings.Github = &notificationconfig.GitHub{AppId: proto.Int32(42)}
+		c.githubWebhookSecret = webhookKey
+		c.githubPrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 	})
 }
 

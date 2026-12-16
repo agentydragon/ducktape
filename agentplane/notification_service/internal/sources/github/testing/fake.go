@@ -20,7 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -83,7 +84,7 @@ func NewFake(t *testing.T) *FakeGitHub {
 }
 
 // Serve starts the fake API for the lifetime of the test, including any client restarts.
-func (f *FakeGitHub) Serve() settings.Settings {
+func (f *FakeGitHub) Serve() *notificationconfig.GitHub {
 	server := httptest.NewServer(f)
 	f.t.Cleanup(server.Close)
 	return Settings(server.URL + f.Prefix)
@@ -279,13 +280,9 @@ func (f *FakeGitHub) requireAppJWT(path string, r *http.Request) {
 	}
 }
 
-func Settings(apiURL string) settings.Settings {
-	settings := settings.DefaultSettings()
-	settings.APIURL = apiURL
-	settings.AppID = AppID
-	settings.PrivateKey = KeyPEM()
-	settings.WebhookSecret = "test-webhook-secret!"
-	return settings
+// Settings configures the App against apiURL; its private key is KeyPEM.
+func Settings(apiURL string) *notificationconfig.GitHub {
+	return &notificationconfig.GitHub{ApiUrl: proto.String(apiURL), AppId: proto.Int32(AppID)}
 }
 
 func MergeablePullRequestBody(baseRef, baseSHA, headSHA, mergeable, mergeCommitSHA string) string {
