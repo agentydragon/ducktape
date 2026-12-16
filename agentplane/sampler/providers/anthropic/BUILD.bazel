@@ -29,6 +29,7 @@ go_library(
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
+        "@org_golang_x_time//rate",
     ],
 )
 

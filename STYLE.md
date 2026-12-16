@@ -100,6 +100,7 @@ One library per job. An unlisted job reuses what other Go services import before
 | D-Bus      | `coreos/go-systemd/v22/dbus` for systemd; `godbus/dbus/v5` for generic D-Bus.                                                                                  |
 | GitHub     | `google/go-github` (REST) with `bradleyfalzon/ghinstallation` (App JWTs, installation tokens).                                                                 |
 | Schemas    | `invopop/jsonschema` for Go type reflection; `santhosh-tekuri/jsonschema/v6` for validation, with an explicit loader (the default reads local files).          |
+| Rate limit | `x/time/rate`; `rate.Sometimes` for rate-limited logging.                                                                                                      |
 | TTL cache  | `apimachinery/pkg/util/cache.Expiring`; `x/sync/singleflight` shares a lookup between callers.                                                                 |
 | Sets       | `apimachinery/pkg/util/sets`.                                                                                                                                  |
 | Casefold   | `x/text/cases.Fold`.                                                                                                                                           |
