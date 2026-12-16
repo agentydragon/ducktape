@@ -174,6 +174,9 @@ def _satellite_configuration(
     return configuration
 
 
+# TODO: consider `linstor.csi.linbit.com/layerList: storage` for these single-copy, no-remote-access
+#   classes: no DRBD layer, so no per-node DRBD port. Understand first what it gives up (adding a
+#   replica or diskless attach later, DRBD-based migration, effect on existing volumes) before changing.
 def _local_storage_class(name: str, pool: str, reclaim_policy: str) -> dict[str, Any]:
     return {
         "name": name,
@@ -448,7 +451,9 @@ def cluster_chart(app: App) -> Chart:
                         ),
                     }
                 ],
-                "properties": [{"name": "TcpPortAutoRange", "value": "7900-7999"}],
+                # One DRBD port per resource, unique per node. 7900-7999 filled wyrm2 with retained
+                # Agentplane Sandbox volumes on 2026-12-16 and blocked every new volume there.
+                "properties": [{"name": "TcpPortAutoRange", "value": "7000-7999"}],
                 "controller": {"enabled": True, "podTemplate": {"spec": {"nodeSelector": _CONTROLLER_NODE_SELECTOR}}},
                 "csiController": {
                     "enabled": True,
