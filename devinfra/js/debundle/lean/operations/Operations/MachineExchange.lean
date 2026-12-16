@@ -376,105 +376,74 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
 
-private def replay (us : List LinkedUnit) :
-    List Nat → Option (Σ out : List LinkedUnit, PLift (EqualRuns us out))
-  | [] => some ⟨us, ⟨fun _ _ => rfl⟩⟩
-  | index :: rest => do
-    match split : us.drop index with
-    | a :: b :: tail =>
-      let x ← write? a
-      let y ← write? b
-      if different : x.cell ≠ y.cell then
-        let ⟨out, ⟨more⟩⟩ ← replay (us.take index ++ b :: a :: tail) rest
-        return ⟨out, ⟨by
-          intro w n
-          refine Eq.trans ?_ (more w n)
-          have cut := List.take_append_drop index us
-          rw [split] at cut
-          exact (congrArg (Machine.runUnits true (W := w) (n+8)) cut.symm).trans
-            (commute x y different _ _ n)⟩⟩
-      else none
-    | _ => none
-
-/-- Recheck the complete target, including final captures and the scope
-condition needed by the ordered-machine suffix theorem. -/
-private structure FinalMatch (out target : List LinkedUnit) : Type where
-  same : SameUnits out target
-  compatible : OrderedMachine.compatible out target = true
-
-private def finalMatch? (out target : List LinkedUnit) : Option (FinalMatch out target) := do
-  let ⟨same⟩ ← sameUnits? out target
-  if compatible : OrderedMachine.compatible out target then
-    return ⟨same, compatible⟩
+/-- A literal exchange needs no execution of the prefix, even when
+the caller only wants equality at a particular state and bound. -/
+private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
+  let x ← write? a
+  let y ← write? b
+  if different : x.cell ≠ y.cell then
+    return ⟨fun _ n => commute x y different pre tail n⟩
   else none
 
-private theorem reachedSwapAt {us next pre tail : List LinkedUnit} {a b : LinkedUnit}
-    {n : Nat} {initial reached : State w}
-    (ran : Machine.runUnits true (n+8) pre initial = .ok () reached)
-    (pair : Machine.runUnits true (n+8) [a, b] reached =
-      Machine.runUnits true (n+8) [b, a] reached)
-    (left : us = pre ++ ([a, b] ++ tail))
-    (right : next = pre ++ ([b, a] ++ tail)) :
-    Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) next initial := by
-  rw [left, right]
-  change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
-    Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
-  rw [append, append (n+8) pre ([b, a] ++ tail)]
-  simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
-    append (n+8) [b, a] tail, pair]
+/-- Replay the same adjacent exchanges whether we observe the whole
+machine function or its result at one state and bound. After the last
+swap, check the actual target's captures and scope compatibility. -/
+private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
+    (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
+      Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
+    (us vs : List LinkedUnit) : Option (PLift (observe us = observe vs)) := do
+  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
+  go us script
+where
+  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
+    | [] => do
+      let ⟨same⟩ ← sameUnits? current vs
+      if ok : OrderedMachine.compatible current vs then
+        return ⟨project (fun _ n => OrderedMachine.run_same same ok n)⟩
+      else none
+    | index :: rest => do
+      match split : current.drop index with
+      | a :: b :: tail =>
+        let pre := current.take index
+        let ⟨swap⟩ ← step pre a b tail
+        let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
+        return ⟨by
+          have cut := List.take_append_drop index current
+          rw [split] at cut
+          exact (congrArg observe cut.symm).trans (swap.trans more)⟩
+      | _ => none
 
-private def replayAt (rows : Option UnitSummaries) (n : Nat) (initial : State w) (us : List LinkedUnit) :
-    List Nat → Option (Σ out : List LinkedUnit,
-      PLift (Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) out initial))
-  | [] => some ⟨us, ⟨rfl⟩⟩
-  | index :: rest => do
-    match split : us.drop index with
-    | a :: b :: tail => do
-      let pre := us.take index
-      let next := pre ++ b :: a :: tail
-      let step : Option (PLift (Machine.runUnits true (n+8) us initial =
-          Machine.runUnits true (n+8) next initial)) :=
-        (do
-          guard rows.isNone
-          let x ← write? a
-          let y ← write? b
-          if different : x.cell ≠ y.cell then
-            have left : us = pre ++ a :: b :: tail := by
-              have cut := List.take_append_drop index us
-              rw [split] at cut
-              exact cut.symm
-            return ⟨by rw [left]; exact congrFun (commute x y different pre tail n) initial⟩
-          else none) <|>
-        (do
-          match ran : Machine.runUnits true (n+8) pre initial with
-          | .ok () reached =>
-            let ⟨pair⟩ ← independent? rows a b n reached <|> (do
-              guard rows.isNone
-              arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
-                (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
-            have left : us = pre ++ ([a, b] ++ tail) := by
-              have cut := List.take_append_drop index us
-              rw [split] at cut
-              exact cut.symm
-            have right : next = pre ++ ([b, a] ++ tail) := by simp [next, pre]
-            return ⟨reachedSwapAt ran pair left right⟩
-          | _ => none)
-      let ⟨step⟩ ← step
-      let ⟨out, ⟨more⟩⟩ ← replayAt rows n initial next rest
-      return ⟨out, ⟨step.trans more⟩⟩
-    | _ => none
-/-- Replay adjacent exchanges at one concrete start state. Literal writes
-commute for every state. Conditional steps check both effects in the state
-reached by the current prefix, including the live inputs and any required code.
-Each checked step is composed with the rest of the script before the final
-capture and scope checks are applied. -/
+/-- Conditional exchanges use the state reached by the current prefix.
+Supplied rows, even an empty table, require the footprint proof at every
+crossing and disable the literal, array and call shortcuts. -/
+private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+    (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) initial =
+      Machine.runUnits true (n+8) (pre ++ b :: a :: tail) initial)) := do
+  if rows.isNone then
+    if let some ⟨same⟩ := literalStep? pre a b tail then
+      return ⟨congrFun (same w n) initial⟩
+  match ran : Machine.runUnits true (n+8) pre initial with
+  | .ok () reached =>
+    let ⟨pair⟩ ← independent? rows a b n reached <|> (do
+      guard rows.isNone
+      arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
+        (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
+    return ⟨by
+      change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
+        Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
+      rw [append, append (n+8) pre ([b, a] ++ tail)]
+      simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
+        append (n+8) [b, a] tail, pair]⟩
+  | _ => none
+
 private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
-      Machine.runUnits true (n+8) vs initial)) := do
-  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
-  let ⟨out, ⟨steps⟩⟩ ← replayAt rows n initial us script
-  let ⟨same, compatible⟩ ← finalMatch? out vs
-  return ⟨steps.trans (congrFun (OrderedMachine.run_same same compatible n) initial)⟩
+      Machine.runUnits true (n+8) vs initial)) :=
+  replay (fun units => Machine.runUnits true (n+8) units initial)
+    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -496,10 +465,13 @@ def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
-  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
-  let ⟨out, ⟨steps⟩⟩ ← replay us script
-  let ⟨same, compatible⟩ ← finalMatch? out vs
-  return ⟨fun w n => (steps w n).trans (OrderedMachine.run_same same compatible n)⟩
+  let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
+    (Machine.runUnits true (n+8) units : M w Unit)
+  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
+    (fun pre a b tail => do
+      let ⟨step⟩ ← literalStep? pre a b tail
+      return ⟨funext fun w => funext (step w)⟩) us vs
+  return ⟨fun w n => congrFun (congrFun same w) n⟩
 
 /-- Backward-compatible name for the universal literal checker. -/
 def check? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=
