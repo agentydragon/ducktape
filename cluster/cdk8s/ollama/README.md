@@ -56,10 +56,10 @@ every 15 seconds. The live decode gauge can miss short requests. Use the
 five-minute rates for throughput including idle time. Latency and ratio charts
 have gaps when there are no observations.
 
-Basalt v0.7.3 [shares request accounting across replicas](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/serve/service.py#L297-L303).
-The [pool router](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/serve/router.py#L219-L243)
-sums queue depth and live decode speed. Its running request count and live
-prefill speed describe one engine, so the dashboard omits both gauges.
+Basalt v0.8.0 [shares request accounting across replicas](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/serve/service.py#L37-L45).
+The [pool router](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/serve/router_status.py#L46-L60) sums running requests,
+queue depth and live decode speed. Its live prefill speed describes one
+engine, so the dashboard omits that gauge.
 
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
 for tool and context checks.
