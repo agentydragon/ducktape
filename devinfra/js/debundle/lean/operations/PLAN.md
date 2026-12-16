@@ -91,6 +91,68 @@ relation. Equality of two stopped runs does not establish completion.
 Neither a successful replay on one input nor tests of later API calls
 establish equivalence for all clients.
 
+## Current priorities (2026-12-16)
+
+The CLI already checks the files it stages. The largest remaining proof
+gap is the step from initialization to subsequent interaction. Keep these
+three claims distinct:
+
+| Claim                         | Evidence in the ordinary authored CLI                                                                                                                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requested ownership and names | [Selector realization](Operations/SelectorRealization.lean) connects the retained operations to the staged tree. Check the reported exclusions and refusals too.                                         |
+| Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
+| Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
+
+Work in this order. Keep the acceptance gate while extending the proof.
+
+1. **Remove the legacy evaluator and duplicate scheduling.** Use the
+   [machine migration](#one-machine-and-one-schedule) below as the critical path.
+2. **Protect the boundary.** Exercise a job that stops after a normal
+   synchronous prefix, a changed captured cell with an equal initial
+   value and a partially refused rename. Require the correct refusal or
+   exact retained subset on disk. Check model shortcuts against native
+   JavaScript, including which completions a `catch` can observe.
+3. **Close one interaction through the CLI.** Start with an exported
+   reader and writer sharing a private cell. Move and rename them, resume
+   a pending job, then invoke the reader again. Require the same observable
+   result and aliasing through the installed graph. Extend this to a
+   reentrant callback with normal and throwing replies. [D1](#the-first-theorem)
+   remains open until this composes over permitted continuations.
+4. **Generalize only where needed.** Use exact equality where it works.
+   For a private allocation or write that differs, prove that it stays
+   unreachable from every observation root, including pending jobs and
+   closures retained by the client. Reject the variant where it escapes.
+
+In parallel, continue the [minified library evaluations](#next-evidence-for-the-browser-free-milestone).
+Use independent source comparisons to measure placement and tiny standalone
+examples to drive semantic changes. A successful consumer is evidence for
+that use case, not a general interaction proof.
+
+### One machine and one schedule
+
+1. Reuse the accepted links and `MoveProof` in [startup transfer](Operations/StartupTransfer.lean).
+   Keep the machine's scope compatibility check. Keep the independent
+   decode of the staged files: it checks a different input.
+2. Give [scheduling](Operations/Schedule.lean) one exchange script over
+   the active linked units. Consume that script for the proof and the
+   refusal diagnostic. Prove each exchange at its reached prefix on
+   [the machine](../EsmSplit/CoreJS/Machine.lean), including aliasing,
+   suspension and abrupt completion. An offset theorem at `n + 8` does
+   not prove equality for every bound. Handle small bounds explicitly or
+   state a progress and observation theorem with its actual quantifiers.
+3. Move layout guarantees, live export reads and trace observers off
+   [Eval](../EsmSplit/CoreJS/Eval.lean). Use the machine checkpoint before
+   jobs and its transfer through the drain. Cover throws with jobs pending,
+   residual continuations and model stops. Keep normal completion as a
+   separate obligation. Move global reference operations out of Eval so
+   ambient bindings and other runners do not import a second interpreter.
+4. Remove both shared-fragment replays, their soundness bridge and
+   non-suspending mode. Delete the recursive evaluator, its rules and
+   build edges. Check the production import closure and the test runners
+   for remaining uses. Run proof audits and the ordinary minified splits.
+   A missing transfer rule must refuse the move; never promote a stop or
+   a weaker placement to certified startup to recover coverage.
+
 ## Browser-free milestone
 
 Start with an ordinary ESM bundle, move related definitions into modules,
@@ -196,8 +258,8 @@ a constructor as an argument needs its value at initialization.
   share allocation facts. A [lexical element](https://github.com/agentydragon/ducktape/pull/25150)
   can read an initialized cell across an independent numeric initializer
   or [literal array](https://github.com/agentydragon/ducktape/pull/25162).
-  Reading the crossed binding instead blocks the move. Retain the
-  synchronous fallback until every caller has equivalent coverage.
+  Reading the crossed binding instead blocks the move. Track remaining
+  uses of the fallback under [machine migration](#one-machine-and-one-schedule).
 - **Live captures.** Share [call transfer](https://github.com/agentydragon/ducktape/pull/25161)
   with closure initializers. Carry the identity of every free cell through
   linking and scope changes. Redirect an uncalled reader to a different
@@ -240,7 +302,7 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 ## Next milestone
 
 [Strict publication](Operations/Main.lean) still requires `all-outcomes` and
-normal synchronous startup in an admitted world.
+normal startup through the modeled job drain in an admitted world.
 
 **Private initializers (test only).** The [crossing analysis](Operations/RegistrationFrame.lean)
 proves `SameExports` and `Preserves` for every accepted sequence. If a call
@@ -339,15 +401,6 @@ For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
 reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
 with a Boolean leaves the next job runnable. These bounded checks do not
 establish general settlement or host scheduling.
-
-**Retire the synchronous evaluator.** The suspending machine is the
-default runner and supplies the startup certificate. Port the remaining
-schedule rules and observation predicates to this machine, including
-changes of scope across suspension. Replace the shared-fragment argument
-as those proofs land. Remove the non-suspending mode once no proof needs it.
-The [trace observer](Operations/TraceObservation.lean) covers residual
-continuation cells on a machine stop. The synchronous schedule predicates
-still need corresponding transfer proofs before they can use this observer.
 
 ## Test inputs
 

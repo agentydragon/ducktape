@@ -5,6 +5,37 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: which checks should share work?
+
+The [ordinary selector path](Operations/SelectorReadback.lean) first tries
+the derived import lists. For a batch with inferred imports it can retry
+in source order. Both proposals go through the same decision. Explicit
+lists remain authoritative. Preserve that separation between proposing
+a layout and proving the one we accept.
+
+On an ordered graph, [checkExactMove](Operations/Schedule.lean) has
+already checked the links and captures. Instrumenting the CLI at
+`96ef7aa950` with the 44-file YAML selectors counted seven links: the
+original, two candidate proposals and four startup links. Startup linked
+the pair once for execution and again to rediscover its schedule. The
+ordered witness lives in Prop and cannot supply executable heap data.
+Keep both actual probe links with the decision, then specialize them to
+the final world and display. Retaining the last candidate costs memory.
+These are call counts, not timings.
+
+The YAML layout also needed the shared-fragment fallback. A structural
+capture proof alone does not justify execution under changed scopes
+across a suspension. The fallback runs both schedules on the restricted
+machine. Its proof uses the old evaluator; the CLI does not run the old
+interpreter a second time. Port the missing machine rules before deleting
+the bridge. See [one machine and one schedule](PLAN.md#one-machine-and-one-schedule).
+
+In contrast, [physical readback](Operations/Main.lean) has a different
+input. The staged imports, binding spellings and bodies may disagree
+with the plan. Keep the check on those files even when the layout proof
+is reused. Check that a captured reference still resolves to the intended
+cell after a rename, including when the wrong cell has the same value.
+
 ## 2026-12-16: distinguish iterator receivers from results
 
 With `Object.prototype[Symbol.iterator] = [].values`, spreading `1`
