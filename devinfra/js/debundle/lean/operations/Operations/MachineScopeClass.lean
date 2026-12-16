@@ -111,8 +111,7 @@ private theorem visit (ok : Elements ms) (agree : Agree (freeMembers ms) e e')
               exact fun field => tail field r
             | method _ _ f | getter _ _ f | setter _ _ f =>
               have body : Agree f.free e e' := h.mono fun x hx => List.mem_append_right _ hx
-              simp only [makeClassMethod_agree body]
-              refine advanceBind (ret.raised r) rfl fun _ => ?_
+              simp only [defineMethod, makeClassMethod_agree body]
               refine advanceBind (ret.raised r) rfl fun _ => ?_
               exact tail none r
         · intro r v

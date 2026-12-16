@@ -127,6 +127,56 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("literal and class members keep their descriptors, home objects and definition order", () => {
+  const body = `
+    let order = "";
+    function note(step) { order += step; return "m"; }
+    const parent = { m() { return "L"; } };
+    const literal = {
+      __proto__: parent,
+      [note("l")]() { return super.m(); },
+      get x() { return this.m(); },
+      set x(v) { order += v; }
+    };
+    class Base {
+      m() { return "P"; }
+      static m() { return "S"; }
+    }
+    class Child extends Base {
+      field = note("i");
+      [note("p")]() { return super.m(); }
+      get x() { return this.m(); }
+      set x(v) { order += v; }
+      static field = note("f");
+      static { note("b"); }
+      static [note("s")]() { return super.m(); }
+      static set x(v) { order += v; }
+      static get x() { return this.m(); }
+    }
+    function check(target, enumerable) {
+      const m = Object.getOwnPropertyDescriptor(target, "m");
+      const x = Object.getOwnPropertyDescriptor(target, "x");
+      if (m.enumerable !== enumerable || !m.writable || !m.configurable || m.value.name !== "m") throw 1;
+      if (x.enumerable !== enumerable || !x.configurable || "writable" in x || "value" in x) throw 2;
+      if (x.get.name !== "get x" || x.set.name !== "set x") throw 3;
+    }
+    check(literal, true);
+    check(Child.prototype, false);
+    check(Child, false);
+    const keys = Object.keys(literal);
+    if (keys.length !== 2 || keys[0] !== "m" || keys[1] !== "x") throw 4;
+    if (Object.keys(Child.prototype).length !== 0 || Object.keys(Child).length !== 1) throw 5;
+    if (order !== "lpsfb") throw 6;
+    const instance = new Child();
+    literal.x = literal.x;
+    instance.x = instance.x;
+    Child.x = Child.x;
+    if (order !== "lpsfbiLPS") throw 7;
+  `;
+  runInNewContext(body);
+  run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 0 });
+});
+
 test("native descriptor aliases keep symbol keys distinct and read descriptor fields in order", () => {
   const flags = ["--host-promise", "ecmascript"];
   const body = `

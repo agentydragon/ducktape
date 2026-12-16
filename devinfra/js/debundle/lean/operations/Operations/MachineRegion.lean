@@ -313,9 +313,10 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
         first
         | exact tail plain (some (st, key)) n
         | have own : (if st then c else proto).region = r := by cases st <;> assumption
-          refine advanceBind (n := n) h (local_makeClassMethod env (if st then c else proto) key _ f) ?_
-          intro v _
-          refine advanceBind (n := n) h (local_defineOwn own key _) ?_
+          refine advanceBind (n := n) h ?_ ?_
+          · unfold defineMethod
+            refine (local_makeClassMethod env (if st then c else proto) key _ f).bind' ?_
+            exact fun _ => local_defineOwn own key _
           exact fun _ _ => tail plain none n
 
 def simpleStatic : ClassMember → Bool
