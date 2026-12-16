@@ -62,6 +62,16 @@ intrinsic method. -/
 def dispatched (d : StableIntrinsic) : Bool :=
   observedHostProperty d.binding.identity.handle d.property.key || d.constant
 
+/-- A stable binding and property observation suffice for a direct read only
+when the evaluator uses that route and neither value is converted to a realm
+object. Both exact exchange and the linked pivot rule need this evidence. -/
+abbrev DirectRead (d : StableIntrinsic) : Prop :=
+  d.dispatched = true ∧ modeledRealmAddr? (.host d.binding.identity.handle) = none ∧
+    modeledRealmAddr? d.property.value.val = none
+
+def directRead? (d : StableIntrinsic) : Option (PLift d.DirectRead) :=
+  if h : d.DirectRead then some ⟨h⟩ else none
+
 theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (plain : modeledRealmAddr? d.property.value.val = none) :
     (hostMember d.binding.identity.handle d.property.key : M w Val) = pure d.property.value.val := by
@@ -78,9 +88,9 @@ theorem member_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
       Bool.false_eq_true, ↓reduceIte]
 
 theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true)
-    (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none) (env : Env) (n : Nat) :
+    (direct : d.DirectRead) (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env d.readExpr = pure d.property.value.val := by
+    obtain ⟨route, owner, value⟩ := direct
     have binding := hw.1.readObservedRef_eq_pure owner
     change
       (readObservedRef (.binding d.binding.name) >>= fun base => getProp (callFn _) base (.str d.property.key) :
@@ -91,13 +101,12 @@ theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     exact member_ok hw route value
 
 theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true)
-    (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none) (env : Env) (fuel : Nat) :
+    (direct : d.DirectRead) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = outOfFuel ∨
       evalExpr (W := w) fuel env d.readExpr = pure d.property.value.val := by
   match fuel with
   | 0 | 1 | 2 => exact Or.inl rfl
-  | n + 3 => exact Or.inr (evalRead_ok hw route owner value env n)
+  | n + 3 => exact Or.inr (evalRead_ok hw direct env n)
 
 def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readExpr))
   | .get (.prim (.globalRef name) []) (.str key) =>
@@ -120,11 +129,11 @@ theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
 /-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
 effects: the registry is not state (`SymbolId.registered`). -/
 theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true)
-    (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none) (value : modeledRealmAddr? d.property.value.val = none)
+    (direct : d.DirectRead)
     (registry : d.property.value = .identity IntrinsicName.symbolFor) (text : JSString)
     (env : Env) (n : Nat) :
     evalExpr (W := w) (n + 3) env (d.registryExpr text) = pure (.symbol (.registered text)) := by
+  obtain ⟨route, owner, value⟩ := direct
   have binding := hw.1.readObservedRef_eq_pure owner
   change
     (readObservedRef (.binding d.binding.name) >>= fun base =>
@@ -163,30 +172,22 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
           ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
             ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
   do
-  let ⟨owner⟩ ←
-    if h : modeledRealmAddr? (.host d.binding.identity.handle) = none then some (PLift.up h) else none
-  let ⟨route⟩ ←
-    if h : d.dispatched = true then
-      some (PLift.up h)
-    else
-      none
-  let ⟨value⟩ ←
-    if h : modeledRealmAddr? d.property.value.val = none then some (PLift.up h) else none
+  let ⟨direct⟩ ← d.directRead?
   if registry : d.property.value = .identity IntrinsicName.symbolFor then
     if let some ⟨text, eq⟩ := d.registryMatch e then
       return ⟨⟨fun w hw fuel env => by
           rw [eq]
           match fuel with
           | 0 | 1 | 2 => exact Or.inl rfl
-          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw route owner value registry text env n⟩,
+          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw direct registry text env n⟩,
         fun w hw fuel env h => by
           obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-          exact eq ▸ ⟨_, evalRegistry_ok hw route owner value registry text env n⟩⟩⟩
+          exact eq ▸ ⟨_, evalRegistry_ok hw direct registry text env n⟩⟩⟩
   if let some ⟨eq⟩ := d.readMatch e then
-    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw route owner value env fuel).imp_right (fun h => ⟨_, h⟩),
+    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw direct env fuel).imp_right (fun h => ⟨_, h⟩),
       fun w hw fuel env h => by
         obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-        exact eq ▸ ⟨_, evalRead_ok hw route owner value env n⟩⟩⟩
+        exact eq ▸ ⟨_, evalRead_ok hw direct env n⟩⟩⟩
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.property.value with
@@ -204,14 +205,14 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
             | zero => exact Or.inl rfl
             | succ n =>
               rw [evalExpr]
-              rcases evalRead hw route owner value env (n + 1) with out | number
+              rcases evalRead hw direct env (n + 1) with out | number
               · rw [out]; exact Or.inl rfl
               · rw [number, kind]; exact Or.inr ⟨_, rfl⟩,
         by
           intro w hw fuel env h
           rw [he, eq]
           obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 4 := ⟨fuel - 4, by omega⟩
-          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw route owner value env n, kind]
+          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw direct env n, kind]
           exact ⟨_, rfl⟩⟩⟩
   | _ =>
     none

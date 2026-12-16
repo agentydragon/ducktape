@@ -249,9 +249,10 @@ the same protection, except from that region's own local declaration, so no
 crossed unit writes it. A refusal lists the linked unit ids it names.
 
 The result holds in every world that satisfies `promises`
-(`HostPromise.Worlds`); with none, in every world. Only the pivot proof uses
-their stable intrinsics, to show that an initializer reading one completes
-normally wherever it runs. Exact exchanges give equal runs (`.allOutcomes`); the
+(`HostPromise.Worlds`); with none, in every world. Exact exchange can project
+a stable intrinsic read to its value at the same fuel cost. The pivot rule
+can use the same read to prove an initializer completes without effects.
+Exact exchanges give equal runs (`.allOutcomes`); the
 pivot rule gives equal endings and equal effects up to a stop (`.upToStop`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
 private def checkUnder (promises : List HostPromise) {source candidate : Program}

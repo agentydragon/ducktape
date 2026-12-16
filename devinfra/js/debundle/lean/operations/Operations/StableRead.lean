@@ -19,14 +19,12 @@ def padded (v : HostValue) : Expr :=
     | .undef => .undef))
 
 theorem read_eq {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (route : d.dispatched = true)
-    (owner : modeledRealmAddr? (.host d.binding.identity.handle) = none)
-    (value : modeledRealmAddr? d.property.value.val = none) (env : Env) (fuel : Nat) :
+    (direct : d.DirectRead) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = evalExpr fuel env (padded d.property.value) := by
   match fuel with
   | 0 | 1 | 2 => rfl
   | n + 3 =>
-    rw [StableIntrinsic.evalRead_ok hw route owner value]
+    rw [StableIntrinsic.evalRead_ok hw direct]
     cases d.property.value <;> rfl
 
 private def replacement? (ds : List StableIntrinsic) (e : Expr) :
@@ -34,11 +32,9 @@ private def replacement? (ds : List StableIntrinsic) (e : Expr) :
       (evalExpr n env e : M w Val) = evalExpr n env r)) :=
   ds.attach.findSome? fun ⟨d, hd⟩ => do
     let ⟨same⟩ ← d.readMatch e
-    if ok : d.dispatched = true ∧ modeledRealmAddr? (.host d.binding.identity.handle) = none ∧
-        modeledRealmAddr? d.property.value.val = none then
-      return ⟨padded d.property.value, ⟨fun w hw n env => by
-        rw [same, read_eq (hw d hd) ok.1 ok.2.1 ok.2.2]⟩⟩
-    else none
+    let ⟨direct⟩ ← d.directRead?
+    return ⟨padded d.property.value, ⟨fun w hw n env => by
+      rw [same, read_eq (hw d hd) direct]⟩⟩
 
 /-- The intrinsic constructor takes two extra steps to evaluate the global
 and literal argument. Preserve exhaustion at those bounds while projecting
