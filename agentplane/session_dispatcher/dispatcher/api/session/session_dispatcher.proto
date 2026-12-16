@@ -207,10 +207,8 @@ enum DeliveryState {
 message Dispatch {
   string command_id = 1;
   string session_id = 2;
-  // CLEANUP(added 2026-12-15): Remove `sandbox` and `sandbox_uid` once every Dispatch reader reads
-  //   `environment_uid` (the readers-switch PR stacked on this one is deployed).
-  string sandbox = 3;  // the Environment's name
-  string sandbox_uid = 4;
+  reserved 3, 4;
+  reserved "sandbox", "sandbox_uid";
   // The Environment this was queued for, which a recreated Environment of the same name is not.
   string environment_uid = 15;
   agentplane.proto.Operation operation = 5;
@@ -767,11 +765,8 @@ message MailboxMessage {
   string message_id = 1;
   // The verified sender Identity. Environment provenance is separate from the sender.
   agentplane.proto.Identity sender = 2;
-  // CLEANUP(added 2026-12-15): Remove `sender_sandbox` and `sender_sandbox_uid` once every mailbox
-  //   reader reads the `sender_environment_*` fields (the readers-switch PR stacked on this one is deployed).
-  //   Until then the Dispatcher writes both pairs and a service append may name either.
-  string sender_sandbox = 3;
-  string sender_sandbox_uid = 7;
+  reserved 3, 7;
+  reserved "sender_sandbox", "sender_sandbox_uid";
   // The sender's Environment name at append time.
   string sender_environment_name = 8;
   // Optional credential owner UID at append time. Never resolve a missing UID by name.

@@ -24,7 +24,7 @@ var testMailboxLimits = MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMess
 func testMailboxMessage(key, body string) MailboxMessage {
 	return MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderSandbox: "sender-sandbox", IdempotencyKey: key, Body: body,
+		SenderEnvironmentName: "sender-sandbox", IdempotencyKey: key, Body: body,
 	}
 }
 
@@ -42,7 +42,7 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 		t.Fatalf("event: %+v %v", first, err)
 	}
 	original := testMailboxMessage("k1", "hello")
-	original.SenderSandboxUID = "original-uid"
+	original.SenderEnvironmentUID = "original-uid"
 	message, err := store.AppendMailboxMessage(ctx, "session-mailbox", original, testMailboxLimits, service)
 	if err != nil || message.Cursor != 2 {
 		t.Fatalf("message: %+v %v", message, err)
@@ -65,9 +65,9 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	event.SubscriptionIDs = []string{"b", "a"}
 	// A retry from another Sandbox of the same Identity retains the first attribution.
 	retry := original
-	retry.SenderSandboxUID = "replacement-uid"
+	retry.SenderEnvironmentUID = "replacement-uid"
 	if again, err := store.AppendMailboxMessage(ctx, "session-mailbox", retry, testMailboxLimits, service); err != nil ||
-		again.Cursor != 2 || again.Content.(MailboxMessage).SenderSandboxUID != original.SenderSandboxUID || again.Content.(MailboxMessage).ID != message.Content.(MailboxMessage).ID {
+		again.Cursor != 2 || again.Content.(MailboxMessage).SenderEnvironmentUID != original.SenderEnvironmentUID || again.Content.(MailboxMessage).ID != message.Content.(MailboxMessage).ID {
 		t.Fatalf("message retry: %+v %v", again, err)
 	}
 	event.Payload = []byte(`{"x":2}`)

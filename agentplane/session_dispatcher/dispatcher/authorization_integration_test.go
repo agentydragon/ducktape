@@ -453,7 +453,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	}
 	read := &dispatcherpb.GetDispatchRequest{CommandId: commandID}
 	if got, err := client.GetDispatch(authoritySVIDContext(t), read); err != nil ||
-		got.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED || got.GetDispatch().GetSandboxUid() != snapshot.UID {
+		got.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED || got.GetDispatch().GetEnvironmentUid() != snapshot.UID {
 		t.Fatalf("component read after Environment deletion: %v, %v", got, err)
 	}
 	if _, err := peers.otherIdentity.GetDispatch(authoritySVIDContext(t), read); status.Code(err) != codes.NotFound {
@@ -696,7 +696,7 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 		t.Fatalf("retained command read: %v", err)
 	}
 	row := result.Results[0].GetDispatch()
-	if row.GetSessionId() != id || row.GetSandboxUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
+	if row.GetSessionId() != id || row.GetEnvironmentUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatal("did not recover the original and final delivery outcome")
 	}
 }

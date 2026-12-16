@@ -119,7 +119,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		}
 		row := frame.GetDispatch()
 		ids = append(ids, row.GetCommandId())
-		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID || row.GetEnvironmentUid() != sandboxUID {
+		if row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("retained receipt lost its exact Sandbox: %v", row)
 		}
 		want := dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
@@ -152,13 +152,13 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatalf("original Sandbox list: %v, %v", rows, err)
 	}
 	for _, row := range rows {
-		if row.GetSandboxUid() != sandboxUID {
+		if row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("unexpected Sandbox in original list: %v", row)
 		}
 	}
 	fresh := startVersionWatch(t, ctx, queueStore, hub, original, "")
 	for range 3 {
-		if row := fresh.next(t).GetDispatch(); row == nil || row.GetSandboxUid() != sandboxUID {
+		if row := fresh.next(t).GetDispatch(); row == nil || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("fresh Sandbox snapshot omitted retained deletion: %v", row)
 		}
 	}
@@ -343,7 +343,7 @@ func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 	}
 	for replica, watch := range replicas {
 		row := watch.next(t).GetDispatch()
-		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetSandboxUid() != sandboxUID {
+		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("replica %d missed deletion: %v", replica, row)
 		}
 		if watch.next(t).GetCaughtUp() == nil {

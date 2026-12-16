@@ -275,9 +275,8 @@ message ResolvedWorkloadPod {
 }
 
 message PutSandboxLauncherGrantRequest {
-  // CLEANUP(added 2026-12-15): Remove once the Action Service stops sending it (the contract PR
-  //   stacked on this one). The Policy Controller ignores it and reads the name from the Environment.
-  string sandbox_name = 1;
+  reserved 1;
+  reserved "sandbox_name";
   string environment_uid = 2;
   agentplane.policy.resource.v1.Subject subject = 3;
   string identity_uid = 4;

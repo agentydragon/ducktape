@@ -205,7 +205,7 @@ func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherp
 	b.SubmitCalls++
 	b.GotSubmit = proto.CloneOf(request)
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), Sandbox: "sandbox-one",
+		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
 		Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
 		State:     dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
