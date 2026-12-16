@@ -142,8 +142,7 @@ def config(
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # haku-gitlab, haku-mailbox; finance-agent:
-    # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
+    # haku-gitlab, haku-mailbox; finance-agent: finance-agent-agentplane). Preset order here is the launch form's order.
     #
     # Haku follows the selected Wyrm2 backend. TabbyAPI retains its stock EXL3 route and
     # Basalt uses Qwen4 NVFP4 through central Chat Completions.

@@ -38,7 +38,7 @@ def test_no_launch_preset_grants_public_internet() -> None:
 def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
     env = staging.ENV
     assert env.app is not None
-    for policy in ("aiquota-read", "coinbase-identity", "ovh-billing-identity", "plaid-diagnostics-identity"):
+    for policy in ("aiquota-read", "coinbase-identity", "ovh-billing-identity"):
         holders = {preset.name for preset in env.app.config.sandbox_preset_list if policy in preset.policy_sets}
         assert holders == {"finance-agent", "haku"}, policy
 

@@ -18,7 +18,6 @@ from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
 )
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRules,
-    PolicySetSpecForProviderRulesCredentialRef,
     PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s_plus_34 import Group, ISubject, ServiceAccount, k8s
@@ -32,7 +31,7 @@ from cluster.cdk8s.agentplane.kubernetes_grants import (
     RoleRef,
 )
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
-from cluster.cdk8s.plaid_mcp import db, pgweb as plaid_pgweb, spend
+from cluster.cdk8s.plaid_mcp import db, spend
 from cluster.cdk8s.providers.agentplane.kubernetes_role_set import KubernetesRule
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 
@@ -197,39 +196,6 @@ def role_set_rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[Kuberne
             for kind, name, namespaces in role_bindings
         ),
         *(KubernetesRule.cluster_role_binding(cluster_role=name) for name in cluster_roles),
-    ]
-
-
-def plaid_pgweb_egress_rules(*, credential: str) -> list[PolicySetSpecForProviderRules]:
-    """The egress half of the Plaid diagnostics PolicySet."""
-    host = plaid_pgweb.SERVICE.fqdn
-    # pgweb's other API routes and its web UI stay unreachable. Its session routes (`connect`,
-    # `disconnect`, `switchdb`) are POSTs, so POST is admitted on the query route alone.
-    reads = [
-        # keep-sorted start
-        "/api/connection",
-        "/api/info",
-        "/api/objects",
-        "/api/query",
-        "/api/schemas",
-        "/api/tables/**",
-        # keep-sorted end
-    ]
-
-    def egress_rule(
-        method: PolicySetSpecForProviderRulesMethods, paths: Sequence[str]
-    ) -> PolicySetSpecForProviderRules:
-        return Rule.egress(
-            hosts=[host],
-            cluster_internal=True,
-            methods=[method],
-            paths=paths,
-            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
-        )
-
-    return [
-        egress_rule(PolicySetSpecForProviderRulesMethods.GET, reads),
-        egress_rule(PolicySetSpecForProviderRulesMethods.POST, ["/api/query"]),
     ]
 
 

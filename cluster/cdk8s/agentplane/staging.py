@@ -112,11 +112,7 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     EgressCredentials,
     credential_external_secret,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import (
-    PLAID_PGWEB_CREDENTIAL,
-    POSTGRES_CA_COPIES,
-    add_staging_egress_credentials,
-)
+from cluster.cdk8s.agentplane.egress_staging_credentials import POSTGRES_CA_COPIES, add_staging_egress_credentials
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
     AppProps,
@@ -166,7 +162,7 @@ from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
@@ -1246,21 +1242,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
-        reference_policies = (
-            follow_git_credentials(PLAID_PGWEB_CREDENTIAL)
-            if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
-            else None
-        )
         if name in ASSIGNABLE_EGRESS_RULES:
             policy_name = identity_egress_set_name(name)
             PolicySet(
                 chart,
                 f"policy-set-{policy_name}",
                 metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(
-                    for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name]),
-                    reference_policies=reference_policies,
-                ),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
             )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,

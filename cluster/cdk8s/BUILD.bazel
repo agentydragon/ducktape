@@ -2359,7 +2359,6 @@ py_library(
     deps = [
         ":namespace_access",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
-        "//cluster/cdk8s/plaid_mcp:pgweb",
         "//cluster/cdk8s/plaid_mcp:spend",
         "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",

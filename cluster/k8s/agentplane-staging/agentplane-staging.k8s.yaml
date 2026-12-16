@@ -6749,22 +6749,8 @@ data:
           ```
 
           Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
-          `192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
-          read-only pgweb API.
+          `192.0.2.1`).
 
-          The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
-          unprivileged port 8081. Use the Service hostname and default port;
-          if a request times out, verify the _live_ Service port (older deployments expose 8081) before
-          assuming the database is down or debugging Cilium. Send pgweb's placeholder as the HTTP Basic
-          password for username `plaid`. A read-only connectivity probe is:
-
-          ```bash
-          curl -sS -u 'plaid:agentplane-credential-plaid-pgweb' \
-            --data-urlencode 'query=SELECT 1 AS probe' \
-            'http://plaid-pgweb.plaid-mcp.svc.cluster.local/api/query'
-          ```
-
-          The pgweb query API accepts POST to `/api/query`; the underlying Postgres role can only `SELECT`.
           Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
           account numbers, or balances to either repo's git history.
 
@@ -7398,7 +7384,6 @@ data:
           - cluster-diagnostics-identity
           - coinbase-identity
           - ovh-billing-identity
-          - plaid-diagnostics-identity
           - k8s-account-haku
           - send-to-haku
         inbox_tags:
@@ -7427,7 +7412,6 @@ data:
           - cluster-diagnostics-identity
           - coinbase-identity
           - ovh-billing-identity
-          - plaid-diagnostics-identity
           - k8s-account-finance-agent
           - ducktape-pr-failed-jobs
           - send-to-finance-agent
@@ -12863,22 +12847,8 @@ data:
                     ```
 
                     Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
-                    `192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
-                    read-only pgweb API.
+                    `192.0.2.1`).
 
-                    The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
-                    unprivileged port 8081. Use the Service hostname and default port;
-                    if a request times out, verify the _live_ Service port (older deployments expose 8081) before
-                    assuming the database is down or debugging Cilium. Send pgweb's placeholder as the HTTP Basic
-                    password for username `plaid`. A read-only connectivity probe is:
-
-                    ```bash
-                    curl -sS -u 'plaid:agentplane-credential-plaid-pgweb' \
-                      --data-urlencode 'query=SELECT 1 AS probe' \
-                      'http://plaid-pgweb.plaid-mcp.svc.cluster.local/api/query'
-                    ```
-
-                    The pgweb query API accepts POST to `/api/query`; the underlying Postgres role can only `SELECT`.
                     Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
                     account numbers, or balances to either repo's git history.
 
@@ -13053,7 +13023,6 @@ data:
                   - cluster-diagnostics-identity
                   - coinbase-identity
                   - ovh-billing-identity
-                  - plaid-diagnostics-identity
                   - k8s-account-finance-agent
                   - ducktape-pr-failed-jobs
                   - send-to-finance-agent
@@ -13146,7 +13115,6 @@ data:
                   - cluster-diagnostics-identity
                   - coinbase-identity
                   - ovh-billing-identity
-                  - plaid-diagnostics-identity
                   - k8s-account-haku
                   - send-to-haku
                 template: environment-tools
@@ -16674,44 +16642,6 @@ spec:
         type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: plaid-diagnostics-identity
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: plaid-pgweb
-        hosts:
-          - plaid-pgweb.plaid-mcp.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /api/connection
-          - /api/info
-          - /api/objects
-          - /api/query
-          - /api/schemas
-          - /api/tables/**
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: plaid-pgweb
-        hosts:
-          - plaid-pgweb.plaid-mcp.svc.cluster.local
-        methods:
-          - POST
-        paths:
-          - /api/query
-        type: egress
-  referencePolicies:
-    credentials:
-      plaid-pgweb:
-        resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: public-inventory
@@ -19215,7 +19145,6 @@ spec:
       - thrive-read
       - haku-mailbox
       - coinbase-identity
-      - plaid-diagnostics-identity
       - github-downloads
       - github-clone
       - github-agentydragon-agent
@@ -19291,8 +19220,6 @@ spec:
       orchestration-presets:
         resolve: Always
       packages:
-        resolve: Always
-      plaid-diagnostics-identity:
         resolve: Always
       postscanmail-read:
         resolve: Always
@@ -19437,7 +19364,6 @@ spec:
       - thrive-read
       - haku-mailbox
       - coinbase-identity
-      - plaid-diagnostics-identity
       - github-downloads
       - github-clone
       - github-agentydragon-agent
@@ -19504,8 +19430,6 @@ spec:
       kubernetes-inspection-reads:
         resolve: Always
       packages:
-        resolve: Always
-      plaid-diagnostics-identity:
         resolve: Always
       postscanmail-read:
         resolve: Always
@@ -21296,93 +21220,6 @@ spec:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: agentplane-staging-plaid-pgweb-reader
-  namespace: plaid-mcp
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - plaid-pgweb-auth
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agentplane-staging-plaid-pgweb-reader
-  namespace: plaid-mcp
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agentplane-staging-plaid-pgweb-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: external-creds-reader
-    namespace: agentplane-staging-egress-credentials
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agentplane-staging-plaid-pgweb-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agentplane-staging-egress-credentials
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-creds-reader
-      remoteNamespace: plaid-mcp
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: plaid-pgweb-auth
-  namespace: agentplane-staging-egress-credentials
-spec:
-  data:
-    - remoteRef:
-        key: plaid-pgweb-auth
-        property: password
-      secretKey: password
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-plaid-pgweb-secret-store
-  target:
-    creationPolicy: Owner
-    deletionPolicy: Retain
-    name: plaid-pgweb-auth
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: plaid-pgweb
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: The HTTP Basic password of pgweb's `plaid` user (cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres role that can only SELECT from the Plaid mirror -- every linked account's balances, transactions and holdings -- and Agentplane's egress rules present the password only on pgweb's query API.
-    source:
-      secretRef:
-        key: password
-        name: plaid-pgweb-auth
-    targets:
-      - header: Authorization
-        method: basicPassword
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
   name: agentplane-staging-plaid-postgres-read-reader
   namespace: plaid-mcp
 rules:
@@ -22323,14 +22160,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: plaid-pgweb
-            k8s:io.kubernetes.pod.namespace: plaid-mcp
-      toPorts:
-        - ports:
-            - port: "8081"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
