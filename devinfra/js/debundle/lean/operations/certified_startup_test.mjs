@@ -635,6 +635,31 @@ test("lazy dots stop at the first eligible literal assertion and leave it uncons
   assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("capture replacement shares its expansion budget across input and template", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [pattern, text, template] of [
+    [/(x)/g, "x".repeat(4096), "$1"],
+    [/(^|[^z])y/g, "x".repeat(4095) + "y", "<$1>"],
+    [/(x)/g, "a".repeat(4095) + "x", "$&$1".repeat(16)],
+    [/(x)/g, "a".repeat(1023) + "x", "$1".repeat(128)],
+  ]) {
+    const expected = text.replace(pattern, template);
+    const body = `if ("${text}".replace(${pattern}, "${template}") !== "${expected}") throw 1;`;
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+  for (const [n, width] of [
+    [4097, 0],
+    [4096, 65],
+    [1024, 257],
+  ]) {
+    const body = `"${"a".repeat(n)}".replace(/(x)/g, "${"b".repeat(width)}");`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unimplemented host function String.prototype.replace");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("the lazy search budget declines a whole request before scanning", () => {
   const flags = ["--host-promise", "ecmascript"];
   // The fixed prefix costs one comparison and each possible suffix costs two.
