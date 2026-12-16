@@ -6,12 +6,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -78,8 +80,8 @@ func TestSettingsRejectInvalidDurationLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := protosettings.Load(writeSettings(t, "url: http://metrics.test/\n"+tc.limits), &environmentsconfig.ResourceMetrics{})
-			if err == nil || !strings.Contains(err.Error(), tc.rule) {
-				t.Fatalf("error %v, want rule %s", err, tc.rule)
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, tc.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, tc.rule)
 			}
 		})
 	}

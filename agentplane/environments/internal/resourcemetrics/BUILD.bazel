@@ -19,6 +19,7 @@ go_test(
     deps = [
         "//agentplane/environments:config_go_proto",
         "//agentplane/protosettings",
+        "//agentplane/protosettings/settingstest",
         "@org_golang_google_protobuf//proto",
     ],
 )
