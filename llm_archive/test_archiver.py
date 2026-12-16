@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tarfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -129,6 +130,23 @@ def test_does_not_create_a_repository_without_its_parent(tmp_path: Path) -> None
     with pytest.raises(FileNotFoundError):
         repository.create_if_missing()
     assert not (tmp_path / "unmounted").exists()
+
+
+def interrupt_import(borg: BorgRepository, name: str) -> None:
+    with borg.import_tar(name) as stream:
+        # A member header promising more data than follows, so Borg is mid-archive.
+        member = tarfile.TarInfo("partial")
+        member.size = 1 << 20
+        stream.write(member.tobuf(format=tarfile.PAX_FORMAT) + b"x" * 4096)
+        raise KeyboardInterrupt
+
+
+def test_interrupted_import_releases_the_repository_lock(borg: BorgRepository, tmp_path: Path) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        interrupt_import(borg, "interrupted")
+    # Killed without cleanup, Borg leaves this directory for the next run to wait on.
+    assert not (tmp_path / "repository" / "lock.exclusive").exists()
+    assert "interrupted" not in borg.archive_names()
 
 
 if __name__ == "__main__":

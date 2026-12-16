@@ -5,9 +5,9 @@ from __future__ import annotations
 import subprocess
 import tempfile
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from pydantic import BaseModel
 from python.runfiles import Runfiles
@@ -54,11 +54,28 @@ class BorgRepository:
     def _archive(self, name: str) -> str:
         return f"{self._location}::{name}"
 
+    @contextmanager
+    def _process(self, arguments: tuple[str, ...], **popen: Any) -> Generator[subprocess.Popen[bytes]]:
+        """Borg, stopped with SIGTERM if the block raises: Borg then rolls back and releases the
+        repository lock, which SIGKILL would leave behind for the next run to time out on."""
+        with subprocess.Popen([self._binary, *arguments], **popen) as process:
+            try:
+                yield process
+            except BaseException:
+                process.terminate()
+                process.wait()
+                # Unwritten input would otherwise raise BrokenPipeError on close, masking the cause.
+                if process.stdin is not None:
+                    with suppress(BrokenPipeError):
+                        process.stdin.close()
+                raise
+
     def _run(self, *arguments: str) -> bytes:
-        result = subprocess.run([self._binary, *arguments], capture_output=True, check=False)
-        if result.returncode != 0:
-            raise BorgError(arguments, result.returncode, result.stderr)
-        return result.stdout
+        with self._process(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            stdout, stderr = process.communicate()
+        if process.returncode != 0:
+            raise BorgError(arguments, process.returncode, stderr)
+        return stdout
 
     def create_if_missing(self) -> None:
         """Create the repository, unencrypted, unless its directory exists. The parent must exist,
@@ -89,7 +106,7 @@ class BorgRepository:
     def import_tar(self, archive: str) -> Generator[IO[bytes]]:
         """A stream that becomes `archive` once the block exits cleanly.
 
-        An exception in the block kills Borg before its input ends, so a partial tar stream is
+        An exception in the block stops Borg before its input ends, so a partial tar stream is
         never committed as an archive.
         """
         arguments = (
@@ -104,15 +121,11 @@ class BorgRepository:
         # Borg's stderr goes to a file: a pipe could fill while we block writing its stdin.
         with (
             tempfile.TemporaryFile() as stderr,
-            subprocess.Popen([self._binary, *arguments], stdin=subprocess.PIPE, stderr=stderr) as process,
+            self._process(arguments, stdin=subprocess.PIPE, stderr=stderr) as process,
         ):
             if process.stdin is None:
                 raise RuntimeError("Popen(stdin=PIPE) returned no stdin")
-            try:
-                yield process.stdin
-            except BaseException:
-                process.kill()
-                raise
+            yield process.stdin
             process.stdin.close()
             if (returncode := process.wait()) != 0:
                 stderr.seek(0)

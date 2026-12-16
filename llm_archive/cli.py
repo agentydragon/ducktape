@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import signal
 from datetime import UTC, datetime
 
 import boto3
@@ -14,6 +15,9 @@ from llm_archive.settings import Settings
 
 
 def main() -> None:
+    # As a container's PID 1, Python would ignore SIGTERM. Raising KeyboardInterrupt instead
+    # unwinds through `BorgRepository`, which stops Borg cleanly before the pod is killed.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings()
     borg = BorgRepository(binary=find_pinned_borg_binary(), location=settings.repository)
