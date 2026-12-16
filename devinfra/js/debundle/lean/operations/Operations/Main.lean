@@ -160,14 +160,16 @@ private def ReportSink.recordStartup {ps before after display} (sink : ReportSin
     sink.startup.set (some (Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"),
       ("candidateCertifiedNormal", .bool true)]))
 
-private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display) (strength : Strength)
-    (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
+private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
+    (proof : MoveProof ps before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
+    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
   let original ← IO.ofExcept link
+  let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
@@ -184,7 +186,9 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
   let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
     throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
   -- The shared-fragment proof can run both schedules; bound that work too.
-  let transfer := Task.spawn (prio := .dedicated) fun _ => checkStartup completed holds exactProof
+  let installed ← IO.ofExcept candidate
+  let transfer := Task.spawn (prio := .dedicated) fun _ =>
+    checkStartup completed ⟨⟨original, installed⟩, proof⟩ exactProof
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep sink.budgetMs)
   let ⟨matched⟩ ← IO.ofExcept (← IO.waitAny [transfer,
     timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
@@ -200,8 +204,8 @@ private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // Grap
 
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (PLift (GraphReport sink state)) := do
-  let check registration := sink.check state.startupDisplay state.layout.strength state.layout.holds
-    (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
+  let check registration := sink.check state.startupDisplay state.layout.proof
+    (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure registration
   match h : sink.callback with
   | none =>
     let ⟨matched⟩ ← check none

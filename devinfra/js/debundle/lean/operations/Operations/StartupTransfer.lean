@@ -46,21 +46,31 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
       filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
     exact runs⟩
 
+/-- Both probe links and the decision about their order survive layout
+checking. Only standalone transfers start without a layout. -/
+structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
+  pair : CheckedProbePair p q
+  proof : MoveProof ps p q
+
 /-- Try a world-independent rule through the last reordered unit first.
 Conditional reads and calls instead need the state reached in this world. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
-    (r : CheckedLink q w d) (n : Nat) :
+    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
-  let us := active l
-  let vs := active r
-  let count := MachineFamily.exchangeCount us vs
-  if count == 0 then
-    let checked ← (checkMoveSchedule ps p q).toOption
+  let ordered (links : HoistedFunctionLink.OrderedLinks p q) := do
     let .isTrue ok := (inferInstance : Decidable (compatible (active l) (active r) = true)) | none
-    return ⟨beforeDrain checked.orderedLinks l r ok n⟩
+    return PLift.up (beforeDrain links l r ok n)
+  if let some ⟨_, .ordered links⟩ := layout then return ← ordered links
+  let pair ← match layout with
+    | some checked => some checked.pair
+    | none => (checkProbePair p q).toOption
+  let count := MachineFamily.exchangeCount (active pair.before) (active pair.after)
+  if count == 0 then
+    -- A bare pair or the initial reflexive layout has no ordered witness.
+    let checked ← (checkMoveNaming ps pair).toOption
+    ordered checked.orderedLinks
   else
-    let pair ← (checkProbePair p q).toOption
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count then
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
           ((active pair.before).take count) ((active pair.after).take count) then
@@ -70,17 +80,19 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     reachedFrom pair l r n
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) : Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  let ⟨same⟩ ← transferUnits ps l r n
+    (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
+    Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  let ⟨same⟩ ← transferUnits ps l r n layout
   return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
 /-- Both consumers first try the schedule proof. Otherwise require that
 both executions stayed in the shared fragment and identify their synchronous
 endings using the supplied preservation guarantee. -/
 def beforeTransfer (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b))) :
+    (n : Nat) (layout : Option (CheckedSchedule ps p q))
+    (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b))) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  if let some proof := scheduleBefore? ps l r n then return proof
+  if let some proof := scheduleBefore? ps l r n layout then return proof
   let left := Machine.runUnits .shared (n+8) (unitsOf l.linked) l.ready
   if a : left matches .fuel then throw "source leaves the shared machine fragment"
   else
@@ -96,9 +108,10 @@ def beforeTransfer (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedL
 
 /-- An all-outcomes certificate also covers synchronous throws and stops. -/
 def checkBeforeJobs (holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q)
-    (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat) :
+    (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
+    (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  beforeTransfer ps l r n fun left _ hl hr => .ok ⟨by
+  beforeTransfer ps l r n layout fun left _ hl hr => .ok ⟨by
     have transferred : Ends w d q left := by
       obtain ⟨k, hit, nf⟩ := hl
       exact ⟨k, (holds w hw d k).symm.trans hit, nf⟩
@@ -114,9 +127,10 @@ def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
 startup. A schedule proof can also relate two incomplete executions. -/
 def checkMachineTransfer {strength : Strength}
     (holds : strength.Holds (HostPromise.Worlds ps) p q) (hw : HostPromise.Worlds ps w)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat) :
+    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
+    (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
-  let ⟨same⟩ ← (beforeTransfer ps l r n fun
+  let ⟨same⟩ ← (beforeTransfer ps l r n layout fun
     | .ok () s, .ok () _, hl, hr => .ok ⟨((holds.preserves.1 w hw d s).mp hl).unique hr⟩
     | .ok .., _, _, _ => .error "candidate leaves the shared machine fragment"
     | _, _, _, _ => .error "source leaves the shared machine fragment").mapError ("cannot transfer startup: " ++ ·)
@@ -124,14 +138,15 @@ def checkMachineTransfer {strength : Strength}
 
 /-- Transfer the completed reference run to the actual installed candidate.
 The schedule proof alone does not establish equality after suspension. -/
-def checkStartup {strength : Strength}
+def checkStartup
     (completed : StartupCompletes ps p d w referenceFuel)
-    (holds : strength.Holds (HostPromise.Worlds ps) p q)
-    (exactLevel : strength = .allOutcomes) :
+    (layout : CheckedSchedule ps p q)
+    (exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (MatchedStartup ps p q d)) := do
-  let l := (← checkLink p).forWorld w d
-  let r := (← checkLink q).forWorld w d
-  let ⟨same⟩ ← (checkBeforeJobs (exactLevel ▸ holds) completed.1 l r (referenceFuel - 8)).mapError
+  let l := layout.pair.before.forWorld w d
+  let r := layout.pair.after.forWorld w d
+  let ⟨same⟩ ← (checkBeforeJobs (exactLevel ▸ layout.proof.holds) completed.1 l r (referenceFuel - 8)
+    (some layout)).mapError
     ("cannot transfer startup: " ++ ·)
   return ⟨completed.transfer (MachineCheckpoint.transfer same)⟩
 
