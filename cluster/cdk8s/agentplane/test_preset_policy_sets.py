@@ -58,12 +58,12 @@ def test_agentplane_database_reader_requires_an_explicit_grant(staging_manifests
             assert policy not in doc["spec"]["forProvider"].get("policySets", []), doc["metadata"]["name"]
 
 
-def test_plaid_postgres_is_granted_only_to_finance_preset() -> None:
+def test_plaid_postgres_is_granted_only_to_finance_and_haku_presets() -> None:
     config = staging.ENV.app
     assert config is not None
     assert {
         preset.name for preset in config.config.sandbox_preset_list if "plaid-postgres-read" in preset.policy_sets
-    } == {"finance-agent"}
+    } == {"finance-agent", "haku"}
 
 
 def test_public_coder_presets_can_read_gaffer_archives() -> None:

@@ -73,7 +73,7 @@ egress proxy, or in-cluster for Haku); it is not exposed over MCP.
 sandbox -> agentplane-staging egress proxy -> plaid-mcp-db-rw as plaid_ro
 ```
 
-A sandbox granted the `plaid-postgres-read` egress credential (the `finance-agent` preset)
+A sandbox granted the `plaid-postgres-read` egress credential (the `finance-agent` and `haku` presets, and the `claude-ai` and `haku-agent` Identities)
 runs `psql` with the placeholder as password; the proxy presents the real one, so it never
 enters the sandbox. Probe command and connection details:
 [`finance_agent_instructions.md`](../../../cdk8s/agentplane/finance_agent_instructions.md).
