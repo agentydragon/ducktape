@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.LiteralValue
@@ -183,34 +184,11 @@ theorem readArray (env : Env) (x source : Name) (n : Nat) :
     cases t.heap[t.region]? <;> rfl
   | _ => rfl
 
-private theorem readArraySame {env env' : Env} {x source : Name}
-    (dest : env.vars.lookup x = env'.vars.lookup x)
-    (src : env.vars.lookup source = env'.vars.lookup source) (n : Nat) :
-    (Machine.execStmt true (n+2) env (.decl .const x (.arr [.var source])) : M w Flow) =
-      Machine.execStmt true (n+2) env' (.decl .const x (.arr [.var source])) := by
-  match n with
-  | 0 | 1 => rfl
-  | 2 | 3 | 4 | 5 =>
-    unfold Machine.execStmt
-    apply M.bind_congr _ (fun _ => rfl)
-    let k (e : Env) := [Frame.argHead e false [], .arrayDone, .declStmt e .const x]
-    change (Next.over (k env) <$> guarded (do give (.val (← readVar env source))) >>=
-      Machine.run true _) = (Next.over (k env') <$> guarded (do give (.val (← readVar env' source))) >>=
-      Machine.run true _)
-    rw [readVar_agree src]
-    exact OrderedGlobalRead.resumeRead _ _ _ _ (fun _ => rfl) (fun _ => rfl)
-  | n+6 =>
-    rw [readArray, readArray, readVar_agree src]
-    simp only [arrayRun, OrderedGlobalRead.finish dest]
-
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported (stmt : Stmt) : Bool :=
-  OrderedCall.supported stmt || match stmt with
-  | .decl .const _ (.arr [.var _]) => true
-  | .decl kind x e => (array? e).isSome || (e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e))
-  | _ => false
+  OrderedCall.supported stmt || MachineScope.supported stmt
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
@@ -223,22 +201,7 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   unfold supported at ok
   rcases Bool.or_eq_true_iff.mp ok with call | ok
   · exact OrderedCall.same agree call n
-  split at ok
-  · exact readArraySame (agree.vars _ (by simp [Stmt.free]))
-      (agree.vars _ (by simp [Stmt.free, Expr.free, freeExprs])) n
-  · rename_i kind x e _ _
-    rcases Bool.or_eq_true_iff.mp ok with arr | ok
-    · obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp arr
-      rw [arrayDecl hit, arrayDecl hit]
-      cases n - cost with
-      | zero => rfl
-      | succ m =>
-        simp only [arrayRun, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
-    rcases Bool.or_eq_true_iff.mp ok with lit | live
-    · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit
-      rw [literalTwo hit, literalTwo hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
-    · exact OrderedGlobalRead.live_two agree live n
-  · contradiction
+  · exact MachineScope.statement agree ok n
 
 private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :

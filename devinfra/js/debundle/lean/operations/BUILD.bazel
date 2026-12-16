@@ -2477,6 +2477,85 @@ js_test(
 )
 
 lean_library(
+    name = "operations_machine_scope",
+    testonly = False,
+    srcs = ["Operations/MachineScope.lean"],
+    module_system = True,
+    deps = [":operations_ordered_global_read"],
+)
+
+lean_library(
+    name = "operations_machine_scope_check",
+    testonly = False,
+    srcs = ["Operations/MachineScopeCheck.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_arguments",
+        ":operations_machine_scope",
+        ":operations_ordered_object",
+        "//devinfra/js/debundle/lean:corejs_literal_value",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_scope_axioms_test",
+    modules = [
+        "Operations.MachineScope",
+        "Operations.MachineScopeCheck",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
+        "EsmSplit.Approaches.Operations.MachineScope.statement",
+    ],
+    deps = [
+        ":operations_machine_scope",
+        ":operations_machine_scope_check",
+    ],
+)
+
+lean_library(
+    name = "operations_ordered_object",
+    testonly = False,
+    srcs = ["Operations/OrderedObject.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "ordered_object_axioms_test",
+    modules = ["Operations.OrderedObject"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.obj"],
+    deps = [":operations_ordered_object"],
+)
+
+executable_test(
+    name = "ordered_object_test",
+    src = "Operations/OrderedObjectTest.lean",
+    module_system = True,
+    deps = [":operations_ordered_object"],
+)
+
+lean_library(
+    name = "operations_machine_arguments",
+    testonly = False,
+    srcs = ["Operations/MachineArguments.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "machine_arguments_axioms_test",
+    modules = ["Operations.MachineArguments"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Args.eval",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.array",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.sparseArray",
+    ],
+    deps = [":operations_machine_arguments"],
+)
+
+lean_library(
     name = "operations_ordered_call",
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
@@ -2519,6 +2598,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_scope_check",
         ":operations_ordered_call",
         ":operations_ordered_global_read",
         "//devinfra/js/debundle/lean:corejs_literal_value",
