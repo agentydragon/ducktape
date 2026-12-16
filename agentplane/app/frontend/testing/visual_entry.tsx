@@ -2473,6 +2473,7 @@ function sessionInventoryFrames() {
           materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
           requiredEnvironment:
             requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+          detached: thread.metadata.threadId === DELETED_SANDBOX_THREAD,
           activity: defaultSessionActivity(thread.metadata.threadId),
           archived: thread.metadata.archived,
           admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,

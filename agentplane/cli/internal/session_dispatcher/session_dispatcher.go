@@ -395,6 +395,9 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		target.GetName(),
 		"Kubernetes Sandbox UID "+target.GetUid(),
 	)
+	if session.GetStatus().GetDetached() {
+		line += invocation.Fields("detached", "previous Environment")
+	}
 	if generation := session.GetPlacementGeneration(); generation > 0 {
 		line += invocation.Fields("placement generation", fmt.Sprint(generation))
 	}
