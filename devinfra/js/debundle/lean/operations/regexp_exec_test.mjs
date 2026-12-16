@@ -375,11 +375,13 @@ test("unsupported prefix syntax, flags, templates and dirty instances still stop
 });
 
 test("a prefix scan counts its input bound in UTF-16 units even on a miss", () => {
-  const text = "😀".repeat(512) + "x";
-  check(
-    "/(^|[^x])b/g",
-    `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
-    { value: text },
-    { refusal: /unimplemented host function String\.prototype\.replace/ }
-  );
+  const limit = "😀".repeat(2048);
+  for (const text of [limit, limit + "x"]) {
+    check(
+      "/(^|[^x])b/g",
+      `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
+      { value: text },
+      text === limit ? {} : { refusal: /unimplemented host function String\.prototype\.replace/ }
+    );
+  }
 });
