@@ -267,7 +267,7 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
       const api = await import(pathToFileURL(entry));
       assert.equal(await api.result, 42);
       assert.notEqual(api.a, api.b);
-      assert.deepEqual(api.b, rhs === "[,,2]" ? [, , 2] : [2, 3]);
+      assert.deepEqual(api.b, rhs === "[,,2]" ? Array(2).concat(2) : [2, 3]);
     }
   });
 }
