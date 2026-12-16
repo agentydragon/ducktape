@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostProfile
 public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
@@ -34,7 +35,7 @@ namespace StableIntrinsic
 ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
 browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"unreplaced-Math", ⟨"Math", .math⟩, ⟨"PI", .number 0x400921fb54442d18⟩⟩
+  ⟨"unreplaced-Math", ⟨"Math", .math⟩, ⟨"PI", mathPI⟩⟩
 
 /-- The deployment explicitly promises both the Math binding and its writable method
 ([Math.min](https://tc39.es/ecma262/#sec-math.min)). -/
