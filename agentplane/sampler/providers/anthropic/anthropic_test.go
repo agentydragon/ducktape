@@ -533,6 +533,7 @@ type observedProviderEvidence struct {
 	providertest.EvidenceRecorder
 	observations []*eventpb.Event
 	payloads     []protocol.ProviderEvidence
+	progress     []bool
 }
 
 func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
@@ -540,8 +541,72 @@ func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []pr
 	for _, record := range records {
 		r.observations = append(r.observations, record.Observations...)
 		r.payloads = append(r.payloads, record.Payload)
+		r.progress = append(r.progress, record.SemanticProgress)
 	}
 	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+// streamEventProgress returns the semantic progress of each recorded stream event whose raw wire
+// event contains marker.
+func (r *observedProviderEvidence) streamEventProgress(marker string) []bool {
+	var progress []bool
+	for index, payload := range r.payloads {
+		if event, ok := payload.(streamEvent); ok && strings.Contains(event.WireEvent, marker) {
+			progress = append(progress, r.progress[index])
+		}
+	}
+	return progress
+}
+
+func TestAnthropicToolInputDeltasAreObservedSemanticProgress(t *testing.T) {
+	stream := wiretest.SSEEventStream(
+		`{"type":"message_start","message":{"id":"msg_args","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_args","name":"exec","input":{}}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"text(1)\"}"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`,
+		`{"type":"message_stop"}`,
+	)
+	recorder := &observedProviderEvidence{}
+	if _, err := ReadStream(t.Context(), strings.NewReader(stream), recorder, false, protocol.ProviderHooks{}); err != nil {
+		t.Fatal(err)
+	}
+	var partials []string
+	for _, observation := range recorder.observations {
+		if delta := observation.GetToolArgumentsDelta(); delta != nil {
+			if delta.GetItemId() != "call_args" {
+				t.Fatalf("tool arguments delta item=%q, want call_args", delta.GetItemId())
+			}
+			partials = append(partials, delta.GetPartialJson())
+		}
+	}
+	if !slices.Equal(partials, []string{`{"code":`, `"text(1)"}`}) {
+		t.Fatalf("tool arguments deltas=%q, want each streamed input fragment", partials)
+	}
+	if progress := recorder.streamEventProgress("input_json_delta"); !slices.Equal(progress, []bool{true, true}) {
+		t.Fatalf("input_json_delta semantic progress=%v, want both deltas to reset the idle budget", progress)
+	}
+}
+
+func TestAnthropicIgnoresUnknownStreamEvents(t *testing.T) {
+	stream := wiretest.SSEEventStream(
+		`{"type":"message_start","message":{"id":"msg_future","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
+		`{"type":"future_stream_event","detail":"fixture"}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+		`{"type":"message_stop"}`,
+	)
+	recorder := &observedProviderEvidence{}
+	response, err := ReadStream(t.Context(), strings.NewReader(stream), recorder, false, protocol.ProviderHooks{})
+	if err != nil || response == nil || !strings.Contains(string(response.Message), "answer") {
+		t.Fatalf("stream with an unknown event: response=%+v err=%v", response, err)
+	}
+	if progress := recorder.streamEventProgress("future_stream_event"); !slices.Equal(progress, []bool{false}) {
+		t.Fatalf("unknown event evidence progress=%v, want one recorded event without semantic progress", progress)
+	}
 }
 
 func TestAnthropicCanOmitRawHTTPBodyCapture(t *testing.T) {
