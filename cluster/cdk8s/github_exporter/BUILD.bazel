@@ -16,7 +16,6 @@ py_library(
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/forgejo_registry:image_automation",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/monitoring:grafana_instance",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",

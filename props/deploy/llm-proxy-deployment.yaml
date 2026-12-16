@@ -20,7 +20,7 @@ spec:
         app.kubernetes.io/name: props-llm-proxy
     spec:
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       # The proxy never touches the k8s API (unlike the backend's orchestration).
       automountServiceAccountToken: false
       nodeSelector:
@@ -34,7 +34,7 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: llm-proxy
-          image: git.allegedly.works/ducktape-ci/props-llm-proxy:devel-20260828025324-2ef464f # {"$imagepolicy": "flux-system:props-llm-proxy"}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-llm-proxy:devel-20260828025324-2ef464f # {"$imagepolicy": "flux-system:props-llm-proxy"}
           imagePullPolicy: Always
           ports:
             - containerPort: 8000

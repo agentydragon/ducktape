@@ -13,7 +13,6 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.haku import console
 from cluster.cdk8s.haku.console import Console
 from cluster.cdk8s.haku.database import NAMESPACE, Db
@@ -48,7 +47,6 @@ def console_chart(app: App) -> Chart:
     # letting the console hold secrets Haku may not read, e.g. the Claude Code web
     # session bearer.
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO, labels={"name": NAMESPACE})
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     Db(chart, "db")
     Migration(chart, "migration")
     Console(chart, "console")

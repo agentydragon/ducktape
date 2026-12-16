@@ -37,7 +37,7 @@ spec:
             - /config/policy.yaml
             - --grocy-url
             - http://grocy
-          image: git.allegedly.works/ducktape-ci/grocy-user-perms-provisioner:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-user-perms-provisioner:unset
           imagePullPolicy: Always
           name: provisioner
           resources:
@@ -56,7 +56,7 @@ spec:
               name: policy
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: OnFailure
       securityContext:
         runAsGroup: 1000
@@ -94,7 +94,7 @@ spec:
                 - /config/policy.yaml
                 - --grocy-url
                 - http://grocy
-              image: git.allegedly.works/ducktape-ci/grocy-user-perms-provisioner:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-user-perms-provisioner:unset
               imagePullPolicy: Always
               name: reconciler
               resources:
@@ -113,7 +113,7 @@ spec:
                   name: policy
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           restartPolicy: OnFailure
           securityContext:
             runAsGroup: 1000

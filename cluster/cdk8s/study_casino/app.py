@@ -43,7 +43,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
@@ -252,7 +252,7 @@ def _deployment(scope: Construct) -> None:
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     node_selector={"topology.kubernetes.io/region": _REGION},
                     # Stateless: all state is in study-casino-db (CNPG), no local storage. Allow
                     # control-plane nodes as overflow capacity, but prefer workers to keep
@@ -263,7 +263,7 @@ def _deployment(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name="app",
-                            image=f"git.allegedly.works/ducktape-ci/study-casino:{_PLACEHOLDER_TAG}",
+                            image=f"{image_automation.GITLAB_REGISTRY}/study-casino:{_PLACEHOLDER_TAG}",
                             image_pull_policy="Always",
                             ports=[_SERVICE.k8s_container_port()],
                             env=[
@@ -343,7 +343,6 @@ def chart(app: App) -> Chart:
     _database(chart)
     _readonly_credentials(chart)
     _readonly_provisioner(chart)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     _deployment(chart)
     k8s.KubeService(
         chart,

@@ -15,7 +15,7 @@ from constructs import Construct
 
 from cluster.cdk8s import cilium, node_scheduling, piraeus_storage, pod_policy
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3, S3_HTTP_URL
@@ -27,7 +27,7 @@ from util.settings_contract import env_name
 NAME = "langfuse-archive"
 IDENTITY = NAME
 # The tag comes from image-pins/kustomization.yaml.
-_IMAGE = "git.allegedly.works/ducktape-ci/llm-archive:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/llm-archive:unset"
 _DATA = PurePosixPath("/var/lib/llm-archive")
 _UID = 1000
 
@@ -44,7 +44,6 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         secret=credentials.name,
         key_fields=s3.AWS_ENV_KEY_FIELDS,
     )
-    pull_credentials.forgejo_images_creds_external_secret(scope, "forgejo-images-creds", namespace=namespace)
     volume = k8s.KubePersistentVolumeClaim(
         scope,
         "archive-volume",
@@ -101,7 +100,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                             # Room for Borg to roll back its transaction after SIGTERM.
                             termination_grace_period_seconds=120,
                             automount_service_account_token=False,
-                            image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                            image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                             security_context=k8s.PodSecurityContext(
                                 run_as_non_root=True, run_as_user=_UID, run_as_group=_UID, fs_group=_UID
                             ),

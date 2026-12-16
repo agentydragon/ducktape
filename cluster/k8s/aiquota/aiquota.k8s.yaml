@@ -1,25 +1,6 @@
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: forgejo-images-creds
-  namespace: cli-proxy-api
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
   name: aiquota-api-bearer-haku-sandbox
   namespace: cli-proxy-api
 spec:
@@ -161,7 +142,7 @@ spec:
                 secretKeyRef:
                   key: session_secret
                   name: aiquota-oidc
-          image: git.allegedly.works/ducktape-ci/aiquota-api:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/aiquota-api:unset
           imagePullPolicy: Always
           livenessProbe:
             failureThreshold: 3
@@ -208,7 +189,7 @@ spec:
       enableServiceLinks: false
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always

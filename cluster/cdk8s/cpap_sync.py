@@ -36,7 +36,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints
@@ -52,7 +52,7 @@ NAME = "cpap-sync"
 NAMESPACE = "cpap-sync"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cpap-sync"
 # The tags come from image-pins/kustomization.yaml.
-_IMAGE = "git.allegedly.works/ducktape-ci/cpap-sync:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/cpap-sync:unset"
 _GATEWAY_IMAGE = "git.allegedly.works/ducktape-ci/cpap-gateway:unset"
 _SYNC = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME), ("app.kubernetes.io/component", "sync")))
 _GATEWAY = "cpap-gateway"
@@ -136,7 +136,11 @@ def chart(app: App) -> Chart:
         chart,
         "default-service-account",
         metadata=k8s.ObjectMeta(name="default", namespace=NAMESPACE),
-        image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+        # The cpap-gateway VM disk is on Forgejo; the cpap-sync image is on GitLab.
+        image_pull_secrets=[
+            k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME),
+            k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
+        ],
     )
     k8s.KubeCronJob(
         chart,

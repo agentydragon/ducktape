@@ -133,7 +133,7 @@ spec:
               value: 0.0.0.0
             - name: SSH_MCP_PORT
               value: "8080"
-          image: git.allegedly.works/ducktape-ci/ssh-mcp:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/ssh-mcp:unset
           imagePullPolicy: Always
           livenessProbe:
             failureThreshold: 3
@@ -200,7 +200,7 @@ spec:
           ip: 10.42.0.5
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: home-lan
       restartPolicy: Always
@@ -295,22 +295,3 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: ssh-mcp
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson

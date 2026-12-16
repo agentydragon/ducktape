@@ -40,7 +40,7 @@ py_library(
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",

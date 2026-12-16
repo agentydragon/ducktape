@@ -27,12 +27,13 @@ from cdk8s_plus_34 import (
     MemoryResources,
     PodSecurityContextProps,
     RestartPolicy,
+    Secret,
     ServiceAccount,
 )
 from constructs import Construct
 
 from cluster.cdk8s import node_scheduling, pod_policy
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_secret_ref
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.haku import console
 from cluster.cdk8s.haku.database import NAMESPACE
 
@@ -69,7 +70,9 @@ class Migration(Construct):
             service_account=service_account,
             automount_service_account_token=False,
             enable_service_links=False,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000),
         )
         job.add_container(

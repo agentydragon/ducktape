@@ -33,7 +33,7 @@ permissions:
 
 env:
   FREECAD_IMAGE: ghcr.io/${{ github.repository_owner }}/freecad-test
-  RTL_TCP_IMAGE: git.allegedly.works/ducktape-ci/rtl-tcp
+  RTL_TCP_IMAGE: registry-gitlab.allegedly.works/agentydragon/ducktape/rtl-tcp
 
 jobs:
   freecad-image:
@@ -70,21 +70,12 @@ jobs:
           ref: ${{ github.ref_name }}
 
       - uses: ./.github/actions/oci-build-push
-        id: build
         with:
           image: ${{ env.RTL_TCP_IMAGE }}
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: x/rtl_tcp
-
-      - uses: ./.github/actions/push-to-gitlab
-        with:
-          source: ${{ env.RTL_TCP_IMAGE }}@${{ steps.build.outputs.digest }}
-          name: rtl-tcp
-          tags: ${{ steps.build.outputs.tags }}
-          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 
   pin-digests:
     name: Pin Digests

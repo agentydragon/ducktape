@@ -29,7 +29,7 @@ py_library(
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/monitoring:alloy",
         "//cluster/cdk8s/monitoring:grafana_instance",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",

@@ -65,7 +65,7 @@ BEARER_FILES = (
     "chatgpt-read",
     "blueshield-read",
 )
-_GW_IMAGE = f"{forgejo_images.REGISTRY}/{GATEWAY}:unset"
+_GW_IMAGE = f"{forgejo_images.GITLAB_REGISTRY}/{GATEWAY}:unset"
 _TRUST = "/var/run/provider-trust/ca.crt"
 _TOKEN_DIR = "/var/run/provider-credentials"
 _RECORD_CA_SECRET = "platform-sessions-recorder-ca"
@@ -195,6 +195,7 @@ def _deployment(
     volumes: list[k8s.Volume],
     *,
     selector_name: str,
+    pull_secret: str,
     node_selector: Mapping[str, str] | None = None,
     init_containers: list[k8s.Container] | None = None,
     vpa_policy: ContainerPolicy | None = None,
@@ -215,7 +216,7 @@ def _deployment(
                 metadata=k8s.ObjectMeta(labels={"app": selector_name}),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_secret)],
                     node_selector=node_selector,
                     security_context=_security(),
                     containers=[container],
@@ -494,6 +495,7 @@ def _provider_workload(chart: Chart, instance: str, *, provider_type: str, recor
             *recorder_volumes,
         ],
         selector_name=name,
+        pull_secret=pull_credentials.SECRET_NAME,
         node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
         init_containers=recorder_containers() if record_upstream_traffic else [],
         vpa_policy=vpa_policy,
@@ -603,6 +605,7 @@ def add_resources(chart: Chart, *, record_upstream_traffic: bool) -> None:
             ),
         ],
         selector_name=GATEWAY,
+        pull_secret=forgejo_images.GITLAB_PULL_SECRET,
         vpa_policy=ContainerPolicy.cpu_and_memory_requests_only("gateway"),
     )
     _service(

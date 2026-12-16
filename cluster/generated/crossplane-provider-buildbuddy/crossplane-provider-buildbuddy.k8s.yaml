@@ -36,9 +36,9 @@ kind: Provider
 metadata:
   name: provider-buildbuddy
 spec:
-  package: git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy:latest
+  package: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-buildbuddy:latest
   packagePullSecrets:
-    - name: forgejo-images-creds
+    - name: ducktape-images-gitlab
   revisionActivationPolicy: Automatic
   runtimeConfigRef:
     name: buildbuddy

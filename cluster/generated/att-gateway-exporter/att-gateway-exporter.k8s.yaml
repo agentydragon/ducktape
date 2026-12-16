@@ -30,7 +30,7 @@ spec:
                   name: att-gateway-exporter-access-code
             - name: ATT_GATEWAY_LISTEN_PORT
               value: "9173"
-          image: git.allegedly.works/ducktape-ci/att-gateway-exporter:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/att-gateway-exporter:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             periodSeconds: 30
@@ -58,7 +58,7 @@ spec:
               drop:
                 - ALL
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         kubernetes.io/hostname: optiplex
       securityContext:
@@ -105,7 +105,7 @@ spec:
                   value: "1514"
                 - name: ATT_GATEWAY_SYSLOG__LEVEL
                   value: Notice
-              image: git.allegedly.works/ducktape-ci/att-gateway-exporter:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/att-gateway-exporter:unset
               imagePullPolicy: IfNotPresent
               name: reconcile
               resources:
@@ -121,7 +121,7 @@ spec:
                   drop:
                     - ALL
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           nodeSelector:
             kubernetes.io/hostname: optiplex
           restartPolicy: Never

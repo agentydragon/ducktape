@@ -71,7 +71,7 @@ card's WiFi).
   `cpap-card` Service, and a laptop run must already be on the card's WiFi. The manifest
   replaces the PVC-era stat check (git discards mtimes); recording the _stored_ byte count
   makes mid-write downloads self-heal on the next run.
-- Image: `git.allegedly.works/ducktape-ci/cpap-sync` (`//cpap:image`,
+- Image: `registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-sync` (`//cpap:image`,
   `debian:trixie-slim` + `git` from the apt manifest), built by `push-images.yml`,
   tagged `devel-*` for Flux image automation.
 - [Cluster resources](../cluster/cdk8s/cpap_sync.py) — CronJob and KubeVirt gateway

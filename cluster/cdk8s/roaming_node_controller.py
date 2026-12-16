@@ -13,7 +13,7 @@ from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import namespaces, node_scheduling, pod_policy
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -22,7 +22,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 NAME = "roaming-node-controller"
 OUTPUT_DIR = f"{GENERATED_ROOT}/roaming-node-controller"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/roaming-node-controller-image-pins"
-_IMAGE = "git.allegedly.works/ducktape-ci/roaming-node-controller:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/roaming-node-controller:unset"
 _LABELS = {"app.kubernetes.io/name": NAME}
 # Where every kubelet renews the Lease the controller watches.
 _NODE_LEASE_NAMESPACE = "kube-node-lease"
@@ -102,7 +102,7 @@ def _deployment(chart: Chart) -> None:
                 spec=k8s.PodSpec(
                     service_account_name=NAME,
                     automount_service_account_token=True,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     security_context=k8s.PodSecurityContext(
                         run_as_non_root=True,
                         run_as_user=1000,
@@ -134,7 +134,6 @@ def _deployment(chart: Chart) -> None:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAME, vpa=Vpa.RECOMMEND)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAME)
     _rbac(chart)
     _deployment(chart)
     NetworkPolicy(

@@ -13,7 +13,7 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.namespaces import initial_request_annotations
 from cluster.cdk8s.plaid_mcp.db import NAMESPACE, POSTGRES
@@ -68,7 +68,7 @@ def _rbac(chart: Chart) -> None:
         chart,
         "service-account",
         metadata=k8s.ObjectMeta(name=_NAME, namespace=NAMESPACE),
-        image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
     )
     k8s.KubeRole(
         chart,
@@ -115,7 +115,7 @@ def _deployment(chart: Chart) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=_WEB.pods.selector),
                 spec=k8s.PodSpec(
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     service_account_name=_NAME,
                     # K8sSecretStore.from_incluster (finance/plaid/db/secret_store.py) writes the
                     # access-token Secrets with this token.
@@ -123,7 +123,7 @@ def _deployment(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name="plaid-web",
-                            image="git.allegedly.works/ducktape-ci/plaid-mcp-server:unset",
+                            image=f"{image_automation.GITLAB_REGISTRY}/plaid-mcp-server:unset",
                             image_pull_policy="Always",
                             security_context=k8s.SecurityContext(
                                 run_as_user=1000, run_as_group=1000, run_as_non_root=True
@@ -180,7 +180,7 @@ def _sync_cronjob(chart: Chart) -> None:
                             containers=[
                                 k8s.Container(
                                     name="sync",
-                                    image="git.allegedly.works/ducktape-ci/plaid-mcp-sync:unset",
+                                    image=f"{image_automation.GITLAB_REGISTRY}/plaid-mcp-sync:unset",
                                     image_pull_policy="Always",
                                     security_context=k8s.SecurityContext(
                                         run_as_user=1000, run_as_group=1000, run_as_non_root=True
@@ -200,7 +200,6 @@ def _sync_cronjob(chart: Chart) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     ConfigMap(chart, "config", metadata=ApiObjectMetadata(name=_CONFIG_MAP, namespace=NAMESPACE), data=_CONFIG)
     _rbac(chart)
     copy_secret(chart, "plaid-link-oidc", source_namespace="authentik", target=_OIDC_CREDENTIALS)

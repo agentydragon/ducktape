@@ -41,25 +41,6 @@ spec:
       storage: 1Gi
   storageClassName: piraeus-ssd-local
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: home-assistant
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -276,7 +257,7 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - /homeassistant/provisioner/components/install_bin
@@ -285,7 +266,7 @@ spec:
               value: /etc/provisioner/settings.yaml
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
-          image: git.allegedly.works/ducktape-ci/homeassistant-component-installer:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-component-installer:unset
           imagePullPolicy: Always
           name: provision-components
           resources:
@@ -385,7 +366,7 @@ spec:
                   key: longitude
                   name: home-assistant-location
                   optional: true
-          image: git.allegedly.works/ducktape-ci/homeassistant-onboarding:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-onboarding:unset
           imagePullPolicy: Always
           name: onboarding
           resources:
@@ -399,7 +380,7 @@ spec:
               name: settings
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: OnFailure
       securityContext:
         seccompProfile:
@@ -507,7 +488,7 @@ spec:
                     secretKeyRef:
                       key: password
                       name: home-assistant-break-glass
-              image: git.allegedly.works/ducktape-ci/homeassistant-token-provisioner:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-token-provisioner:unset
               imagePullPolicy: Always
               name: provision-tokens
               resources:
@@ -526,7 +507,7 @@ spec:
                   name: settings
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true

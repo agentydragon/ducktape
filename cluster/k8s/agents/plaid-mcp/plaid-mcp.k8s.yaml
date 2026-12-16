@@ -6,25 +6,6 @@ metadata:
   name: plaid-mcp
 spec: {}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: plaid-mcp
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -44,7 +25,7 @@ metadata:
   name: plaid-mcp
   namespace: plaid-mcp
 imagePullSecrets:
-  - name: forgejo-images-creds
+  - name: ducktape-images-gitlab
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -235,7 +216,7 @@ spec:
                 secretKeyRef:
                   key: session_secret
                   name: plaid-link-oidc-config
-          image: git.allegedly.works/ducktape-ci/plaid-mcp-server:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -270,7 +251,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 1000
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -337,7 +318,7 @@ spec:
                     secretKeyRef:
                       key: client_secret
                       name: plaid-client-credentials
-              image: git.allegedly.works/ducktape-ci/plaid-mcp-sync:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync:unset
               imagePullPolicy: Always
               name: sync
               resources:
@@ -1350,7 +1331,7 @@ spec:
                   key: api_secret
                   name: coinbase-api-credentials
                   optional: true
-          image: git.allegedly.works/ducktape-ci/plaid-spend:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -1389,7 +1370,7 @@ spec:
               name: config
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         seccompProfile:
           type: RuntimeDefault

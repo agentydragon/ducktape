@@ -25,7 +25,7 @@ from cluster.cdk8s.authentik import app as authentik  # `app` is the cdk8s App p
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
@@ -40,7 +40,7 @@ from util.settings_contract import env_name, validate_settings_fragment
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/grocy/mcp-image-pins"
 _NAME = "grocy-mcp-server"
 _LABELS = (("app.kubernetes.io/name", "grocy-mcp"), ("app.kubernetes.io/component", "server"))
-_IMAGE = "git.allegedly.works/ducktape-ci/grocy-mcp:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/grocy-mcp:unset"
 _OAUTH_STORES = {"sf": GROCY_SF, "vallejo": GROCY_VALLEJO}
 _CONFIG_MAP = "grocy-mcp-config"
 _CONFIG_DIR = "/etc/grocy-mcp"
@@ -137,7 +137,7 @@ def _server(scope: Construct, household: str) -> None:
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     # Both this workload and its shared CNPG OAuth-state database are pinned to
                     # hil-ovh, avoiding cross-site database traffic.
                     node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
@@ -211,7 +211,6 @@ def _server(scope: Construct, household: str) -> None:
 def household_chart(app: App, *, household: str) -> Chart:
     namespace = _service(household).pods.namespace
     chart = Chart(app, f"grocy-mcp-{household}", disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=namespace)
     add_consumer_credentials(chart, _OAUTH_STORES[household])
     _server(chart, household)
     # NOT behind the Authentik outpost — OIDCProxy runs inside the pod and drives the full MCP

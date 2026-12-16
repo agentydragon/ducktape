@@ -9,25 +9,6 @@ metadata:
   name: claude-session-sync
 spec: {}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: claude-session-sync
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -239,7 +220,7 @@ spec:
                 secretKeyRef:
                   key: SESSION_SYNC_OIDC_ALLOWED_SUBJECT
                   name: claude-session-sync-oidc
-          image: git.allegedly.works/ducktape-ci/claude-session-sync:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/claude-session-sync:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -270,7 +251,7 @@ spec:
                 - ALL
             readOnlyRootFilesystem: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:
@@ -345,7 +326,7 @@ spec:
               value: /data/credentials.json
             - name: SESSION_SYNC_PORT
               value: "8080"
-          image: git.allegedly.works/ducktape-ci/claude-session-sync:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/claude-session-sync:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -379,7 +360,7 @@ spec:
             - mountPath: /data
               name: data
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:

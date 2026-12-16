@@ -6,25 +6,6 @@ metadata:
   name: roaming-node-controller
 spec: {}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: roaming-node-controller
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -113,7 +94,7 @@ spec:
     spec:
       automountServiceAccountToken: true
       containers:
-        - image: git.allegedly.works/ducktape-ci/roaming-node-controller:unset
+        - image: registry-gitlab.allegedly.works/agentydragon/ducktape/roaming-node-controller:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -140,7 +121,7 @@ spec:
                 - ALL
             readOnlyRootFilesystem: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:

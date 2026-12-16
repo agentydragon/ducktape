@@ -20,7 +20,7 @@ py_library(
         "//cluster/cdk8s/cnpg:backup",
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/cnpg:role_credentials",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/cnpg:cluster",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/gateway_api:http_route",

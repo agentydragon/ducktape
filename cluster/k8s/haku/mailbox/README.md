@@ -17,7 +17,7 @@ Ownership changes follow the [stateful Flux migration guidance](../../../AGENTS.
 | Path               | Role                                                                                                                                                                    |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mailbox.k8s.yaml` | Generated (`cluster/cdk8s/haku/mailbox.py`): CNPG Postgres store, Stalwart Deployment (plan + init reconciliation and production server), SMTP ingress, Services, route |
-| `image/`           | Bazel repack of upstream Stalwart with `stalwart-cli` layered in (`git.allegedly.works/ducktape-ci/stalwart`)                                                           |
+| `image/`           | Bazel repack of upstream Stalwart with `stalwart-cli` layered in (`registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart`)                                     |
 
 ## Configuration model
 
@@ -61,7 +61,7 @@ deliberately tiny (its documented declarative-deployments workflow):
   apply is retried from the same idempotent plan.
 - The pod image is the in-repo repack in `image/`; `image/BUILD.bazel` says why it
   exists and where its pins live. The push-images workflow publishes it as
-  `git.allegedly.works/ducktape-ci/stalwart`; Flux image automation tracks the tag.
+  `registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart`; Flux image automation tracks the tag.
 
 **Deviation** from stock Stalwart: no setup wizard and no WebUI-managed state;
 the plan is the source of truth. `STALWART_RECOVERY_ADMIN` is set only on the

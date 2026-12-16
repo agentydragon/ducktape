@@ -20,7 +20,7 @@ from cluster.cdk8s import cilium, disruption_budget, namespaces, node_scheduling
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa, VpaProfile
@@ -43,7 +43,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/claude-session-sync"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/claude-session-sync-image-pins"
 DATABASE = cluster.PostgresRef.generated(name="claude-session-sync-db", namespace=NAMESPACE)
 # The tag comes from the Component in PINS_DIR.
-_IMAGE = "git.allegedly.works/ducktape-ci/claude-session-sync:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/claude-session-sync:unset"
 # tf/gitops/sso-providers/provider_claude_session_sync.tf spells the same origin as its redirect URI.
 HOSTNAME = "claude-session-sync.allegedly.works"
 # Reflected from the authentik namespace; its keys are the OIDC environment variables of `WebSettings`.
@@ -156,7 +156,7 @@ def _deployment(
                 metadata=k8s.ObjectMeta(labels=labels),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     security_context=k8s.PodSecurityContext(
                         run_as_non_root=True, run_as_user=_UID, run_as_group=_UID, fs_group=_UID
                     ),
@@ -316,7 +316,6 @@ def chart(app: App) -> Chart:
         vpa=VpaProfile.requests_only(Vpa.RECOMMEND),
         labels={"name": NAMESPACE},
     )
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     _database(chart)
     _data_claim(chart)
     _web_deployment(chart)
