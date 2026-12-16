@@ -293,6 +293,9 @@ private theorem route_le (source : Option (View p tree)) {n m : Nat} (le : n ≤
       split <;> first | exact body_le le calls _ _ | exact h.stmts _ _
     · unfold ordinaryCallBody
       split <;> repeat' first | exact body_le le calls _ _ | mono_part h | mono_step
+    all_goals
+      dsimp only
+      repeat' first | mono_part h | mono_step
   have stock := (mono (W := W) _ _ (Nat.succ_le_succ le)).call callee this args
   cases callee <;> try exact stock
   cases source <;> cases this <;> try exact regular
