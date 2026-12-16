@@ -55,7 +55,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.databaseURL == "" || c.settings.GetRpc().GetListenAddress() != "0.0.0.0:8080" || c.settings.GetOperatorOidc() != nil ||
-		seconds(c.settings.GetDirectWaitSeconds()) != 30*time.Second || c.argumentPatternBudget() != time.Second {
+		c.directWait() != 30*time.Second || c.argumentPatternBudget() != time.Second {
 		t.Errorf("settings: %v", c.settings)
 	}
 }

@@ -10,6 +10,7 @@ import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig";
@@ -17,6 +18,16 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/
 // SPIFFE caller lists, URL shapes, `executor.config.server_id`, unique `presentation_binding_id`s and the peers each
 // profiled Action needs live in the service's Go validation.
 message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.direct_wait.one_form"
+    message: "set direct_wait or direct_wait_seconds, not both"
+    expression: "!(has(this.direct_wait) && has(this.direct_wait_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.argument_pattern_budget.one_form"
+    message: "set argument_pattern_budget or argument_pattern_budget_seconds, not both"
+    expression: "!(has(this.argument_pattern_budget) && has(this.argument_pattern_budget_seconds))"
+  };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the Action Service's"
@@ -100,23 +111,30 @@ message Settings {
   // Namespaces whose workload SVIDs may be resolved through PolicyService; empty accepts only service SVIDs and
   // delegated service calls. It grants no Action approval.
   repeated string caller_service_account_namespaces = 8 [(buf.validate.field).repeated.unique = true];
-  // Bounds orchestration_v1 Session operations.
+  // Deprecated: use direct_wait. CLEANUP(added 2026-12-16): remove after producers write direct_wait (contract PRs).
   double direct_wait_seconds = 9 [
+    deprecated = true,
     default = 30,
     (buf.validate.field).double = {
       gte: 0
       finite: true
     }
   ];
-  // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
-  // schema is not counted.
+  // Bounds orchestration_v1 Session operations; 30s when neither form is set.
+  google.protobuf.Duration direct_wait = 31 [(buf.validate.field).duration.gte = {}];
+  // Deprecated: use argument_pattern_budget. CLEANUP(added 2026-12-16): remove after producers write
+  // argument_pattern_budget (contract PRs).
   double argument_pattern_budget_seconds = 10 [
+    deprecated = true,
     default = 1,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
+  // schema is not counted. 1s when neither form is set.
+  google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
   // Absent, no operator is admitted.
   agentplane.identity.operator.OperatorOidc operator_oidc = 11;
   // The reviewed ActionGroups, by stable group key.
@@ -166,6 +184,16 @@ message ServicePeer {
     message: "a service peer needs exactly one caller credential: the Action Service's SVID or a bearer token file"
     expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/actions' && this.token_file == '' : this.token_file != ''"
   };
+  option (buf.validate.message).cel = {
+    id: "service_peer.request_timeout.required"
+    message: "request_timeout or request_timeout_s is required"
+    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+  };
+  option (buf.validate.message).cel = {
+    id: "service_peer.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
 
   // gRPC host:port.
   string target = 1 [
@@ -174,13 +202,16 @@ message ServicePeer {
   ];
   // Projected token path; empty when the peer uses the service SVID.
   string token_file = 2;
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
+  // PRs).
   double request_timeout_s = 3 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
   // Verifies the peer's SVID, optionally presenting the Action Service's.
   agentplane.net.peertls.ClientTLS tls = 4;
 }
@@ -264,8 +295,18 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.pod_fields"
-    message: "templates, max_timeout_seconds and max_output_bytes are for a pod executor, which needs a template"
-    expression: "this.kind == 'pod' ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
+    message: "templates, max_timeout, max_timeout_seconds and max_output_bytes are for a pod executor, which needs a template"
+    expression: "this.kind == 'pod' ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.max_timeout.one_form"
+    message: "set max_timeout or max_timeout_seconds, not both"
+    expression: "!(has(this.max_timeout) && has(this.max_timeout_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.max_timeout.whole_seconds"
+    message: "max_timeout must be whole seconds: callers' timeouts are"
+    expression: "!has(this.max_timeout) || duration(string(this.max_timeout.getSeconds()) + 's') == this.max_timeout"
   };
   option (buf.validate.message).cel = {
     id: "executor.namespace"
@@ -322,14 +363,20 @@ message Executor {
   // pod: the boxes a caller may create: each names a PodTemplate in the namespace and says what a box made from it
   // holds. Only these: a caller free to name any would start whatever Pod the namespace holds a template for.
   map<string, string> templates = 7;
-  // pod.
+  // Deprecated: use max_timeout. CLEANUP(added 2026-12-16): remove after producers write max_timeout (contract PRs).
   int32 max_timeout_seconds = 8 [
+    deprecated = true,
     default = 1800,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 3600
     }
   ];
+  // pod: the longest timeout a caller may ask for; 30m when neither form is set.
+  google.protobuf.Duration max_timeout = 11 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
   // pod.
   int32 max_output_bytes = 9 [
     default = 200000,

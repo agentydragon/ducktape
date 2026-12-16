@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
@@ -60,6 +61,14 @@ func (c config) validate() error {
 	}
 	// A CEL rule can't state this: protovalidate-py misreads ListValue items, so cdk8s could not evaluate it.
 	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), s.GetWorkloadNamespaces())
+}
+
+func bindingSweepInterval(s *policycontrollerconfig.Settings) time.Duration {
+	return protosettings.Duration(s.GetBindingSweepInterval(), time.Duration(s.GetBindingSweepIntervalSeconds())*time.Second)
+}
+
+func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer) time.Duration {
+	return protosettings.Duration(p.GetRequestTimeout(), time.Duration(p.GetRequestTimeoutS()*float64(time.Second)))
 }
 
 func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {

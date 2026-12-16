@@ -294,12 +294,12 @@ func serviceExecutors(
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(p.GetTarget(), p.GetTokenFile(), seconds(p.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(p.GetTls()), workloadgrpc.ClientInterceptors{})
+	return workloadgrpc.DialDelegated(p.GetTarget(), p.GetTokenFile(), requestTimeout(p), peertls.ClientTLSFromConfig(p.GetTls()), workloadgrpc.ClientInterceptors{})
 }
 
 // dial connects to p as this service's workload.
 func dial(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
-	return bearer.Dial(p.GetTarget(), p.GetTokenFile(), seconds(p.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(p.GetTls()))
+	return bearer.Dial(p.GetTarget(), p.GetTokenFile(), requestTimeout(p), peertls.ClientTLSFromConfig(p.GetTls()))
 }
 
 // mcpExecutors builds the Executor of each MCP group, which withdraws the group's Actions until its server lists them:
@@ -558,7 +558,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	maps.Copy(byGroup, native)
 	if c.settings.GetSessionDispatcher() != nil {
 		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
-			orchestrationEnvironment, orchestrationDispatcher, seconds(c.settings.GetDirectWaitSeconds()), c.argumentPatternBudget(), callerPeers)
+			orchestrationEnvironment, orchestrationDispatcher, c.directWait(), c.argumentPatternBudget(), callerPeers)
 		if err != nil {
 			return err
 		}

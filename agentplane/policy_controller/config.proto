@@ -6,11 +6,22 @@ package agentplane.policy_controller;
 
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig";
 
 message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.binding_sweep_interval.required"
+    message: "binding_sweep_interval or binding_sweep_interval_seconds is required"
+    expression: "has(this.binding_sweep_interval) || has(this.binding_sweep_interval_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.binding_sweep_interval.one_form"
+    message: "set binding_sweep_interval or binding_sweep_interval_seconds, not both"
+    expression: "!(has(this.binding_sweep_interval) && has(this.binding_sweep_interval_seconds))"
+  };
   option (buf.validate.message).cel = {
     id: "settings.service_client_trust"
     message: "PolicyService service allowlists require grpc_tls.client_ca_file"
@@ -122,14 +133,20 @@ message Settings {
       lte: 100
     }
   ];
-  // How often to sweep policies for expiry and, in Kubernetes mode, check their owners.
+  // Deprecated: use binding_sweep_interval. CLEANUP(added 2026-12-16): remove after producers write
+  // binding_sweep_interval (contract PRs).
   int32 binding_sweep_interval_seconds = 18 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 3600
     }
   ];
+  // How often to sweep policies for expiry and, in Kubernetes mode, check their owners.
+  google.protobuf.Duration binding_sweep_interval = 19 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
 
   // Retired; a file still carrying them gets the unknown-key warning.
   reserved identity_store, workload_reader_services;
@@ -159,19 +176,32 @@ message EnvironmentServicePeer {
     message: "environment_service.tls.client_uri must be spiffe://agentplane/policy-controller"
     expression: "this.tls.client_uri == 'spiffe://agentplane/policy-controller'"
   };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.required"
+    message: "request_timeout or request_timeout_s is required"
+    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
 
   // Environments gRPC host:port for EnvironmentService.
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
+  // PRs).
   double request_timeout_s = 2 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
   // Verify the Environments SVID and present the Policy Controller SVID.
   agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
 }
