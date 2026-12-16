@@ -19,6 +19,7 @@ from cdk8s_plus_34 import (
     Pods as PodSelector,
     PodSecurityContextProps,
     Probe,
+    Secret,
     Service,
     k8s,
 )
@@ -36,7 +37,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -50,8 +51,8 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/ai-session-archive-image-pins"
 HOSTNAME = "ai-session-archive.allegedly.works"
 DATABASE = cluster.PostgresRef.generated(name="session-archive-db-hdd", namespace=NAMESPACE)
-_WEB_IMAGE = "git.allegedly.works/ducktape-ci/ai-session-archive-web:unset"
-_IMPORTER_IMAGE = "git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset"
+_WEB_IMAGE = f"{image_automation.GITLAB_REGISTRY}/ai-session-archive-web:unset"
+_IMPORTER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/ai-session-archive-importer:unset"
 _OIDC = SecretRef(namespace=NAMESPACE, name="ai-session-archive-oidc")
 _CREDENTIALS_PATH = PurePosixPath("/run/session-backup/session-backup.yaml")
 CREDENTIALS_SOURCE = "session-backup.sops.yaml"
@@ -139,7 +140,7 @@ def _web(chart: Chart) -> None:
         strategy=DeploymentStrategy.rolling_update(),
         select=False,
         enable_service_links=True,
-        docker_registry_auth=pull_credentials.forgejo_images_creds_secret_ref(chart, "forgejo-images-creds-ref"),
+        docker_registry_auth=Secret.from_secret_name(chart, "gitlab-pull-secret", image_automation.GITLAB_PULL_SECRET),
         security_context=PodSecurityContextProps(ensure_non_root=True, user=_UID, group=_UID, fs_group=_UID),
     )
     # Deployment selectors are immutable, so keep the existing labels.
@@ -217,7 +218,7 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                         spec=k8s.PodSpec(
                             automount_service_account_token=False,
                             restart_policy="Never",
-                            image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                            image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                             security_context=k8s.PodSecurityContext(
                                 run_as_non_root=True,
                                 run_as_user=_UID,
@@ -306,7 +307,6 @@ def _network_policies(chart: Chart) -> None:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     _database(chart)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     _web(chart)
     for host, display_name, schedule in _SOURCE_HOSTS:
         _importer_job(chart, host, display_name, schedule)

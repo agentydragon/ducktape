@@ -37,25 +37,6 @@ spec:
     size: 100Gi
     storageClass: piraeus-hdd-local
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: session-backup
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -121,7 +102,7 @@ spec:
                 secretKeyRef:
                   key: AI_SESSION_ARCHIVE_OIDC_ALLOWED_SUBJECT
                   name: ai-session-archive-oidc
-          image: git.allegedly.works/ducktape-ci/ai-session-archive-web:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-web:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3
@@ -161,7 +142,7 @@ spec:
       enableServiceLinks: true
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - args:
             - --migrate-database
@@ -171,7 +152,7 @@ spec:
                 secretKeyRef:
                   key: uri
                   name: session-archive-db-hdd-app
-          image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
           imagePullPolicy: IfNotPresent
           name: migrate-database
           resources:
@@ -297,7 +278,7 @@ spec:
                   value: rest:http://session-backup.session-backup.svc:8000/wyrm2
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
               resources:
@@ -318,7 +299,7 @@ spec:
                   name: restic-credentials
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           initContainers:
             - args:
                 - --migrate-database
@@ -328,7 +309,7 @@ spec:
                     secretKeyRef:
                       key: uri
                       name: session-archive-db-hdd-app
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: migrate-database
               resources:
@@ -409,7 +390,7 @@ spec:
                   value: rest:http://session-backup.session-backup.svc:8000/rugged
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
               resources:
@@ -430,7 +411,7 @@ spec:
                   name: restic-credentials
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           initContainers:
             - args:
                 - --migrate-database
@@ -440,7 +421,7 @@ spec:
                     secretKeyRef:
                       key: uri
                       name: session-archive-db-hdd-app
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: migrate-database
               resources:
@@ -521,7 +502,7 @@ spec:
                   value: rest:http://session-backup.session-backup.svc:8000/iguana
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
               resources:
@@ -542,7 +523,7 @@ spec:
                   name: restic-credentials
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           initContainers:
             - args:
                 - --migrate-database
@@ -552,7 +533,7 @@ spec:
                     secretKeyRef:
                       key: uri
                       name: session-archive-db-hdd-app
-              image: git.allegedly.works/ducktape-ci/ai-session-archive-importer:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: migrate-database
               resources:
