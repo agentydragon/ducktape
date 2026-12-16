@@ -1,9 +1,3 @@
-imports:
-  - { module: runtime }
-  - { module: index }
-  - { module: body }
-  - { module: v4/core/util }
-  - { module: v4/core/errors }
 source_matches:
   - match: |
       register(root, {ANYTHING, z: () => external});
