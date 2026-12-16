@@ -39,10 +39,31 @@ def ecmascriptGlobal : HostPremises :=
 def mapIteratorFunctions : List String :=
   [Collection.mapPrototypeValuesHandle, Collection.mapIteratorPrototypeNextHandle, Iterator.prototypeIteratorHandle]
 
+/-- A member read is separate evidence from the identity of its owner. -/
+def member (owner key handle : String) : HostRef × HostValue :=
+  (.property owner key, .identity handle)
+
+/-- The ECMAScript premise's observations of inherited Function.prototype methods. -/
+def inheritedFunctionReads : List (HostRef × HostValue) :=
+  [member IntrinsicName.object "toString" IntrinsicName.functionPrototypeToString,
+   member IntrinsicName.stringFromCharCode "apply" Function.prototypeApplyHandle,
+   member Object.assignHandle "apply" Function.prototypeApplyHandle,
+   member Object.setPrototypeOfHandle "bind" Function.prototypeBindHandle,
+   member IntrinsicName.arrayPrototypeSlice "call" Function.prototypeCallHandle,
+   member Object.prototypeHasOwnPropertyHandle "call" Function.prototypeCallHandle]
+
+/-- Separate observations installed only by their respective worlds. -/
+def arrayValuesCall := member "Array.prototype.values" "call" Function.prototypeCallHandle
+def objectToStringCall := member Object.prototypeToStringHandle "call" Function.prototypeCallHandle
+
+/-- Select a guard on an existing observation. This lookup cannot supply a
+missing reply or establish that the receiver lacks an own property. -/
+def inheritedFunctionMethod? (owner key : String) : Option Val := do
+  let reads := arrayValuesCall :: objectToStringCall :: inheritedFunctionReads
+  let .identity handle ← reads.lookup (.property owner key) | none
+  return if handle == IntrinsicName.functionPrototypeToString then .obj functionToString else .host handle
+
 def ecmascript : HostPremises := Id.run do
-  -- A member read is separate evidence from the identity of its owner.
-  let member : String → String → String → HostRef × HostValue :=
-    fun owner key handle => (.property owner key, .identity handle)
   let members := fun owner (rows : List (String × String)) =>
     rows.map fun (key, handle) => member owner key handle
   let fromCharCode := IntrinsicName.stringFromCharCode
@@ -89,15 +110,10 @@ def ecmascript : HostPremises := Id.run do
         ("isConcatSpreadable", "Symbol.isConcatSpreadable")] ++
       [member "Date" "now" IntrinsicName.dateNow] ++
       mathMethods ++
-       [member IntrinsicName.object "toString" IntrinsicName.functionPrototypeToString,
-        (.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
-        member "String" "fromCharCode" fromCharCode,
-        member fromCharCode "apply" Function.prototypeApplyHandle,
-        member Object.assignHandle "apply" Function.prototypeApplyHandle,
-        member Object.setPrototypeOfHandle "bind" Function.prototypeBindHandle,
-        (.property Object.setPrototypeOfHandle "length", .number 0x4000000000000000),
-        member IntrinsicName.arrayPrototypeSlice "call" Function.prototypeCallHandle,
-        member Object.prototypeHasOwnPropertyHandle "call" Function.prototypeCallHandle] }
+      [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
+       member "String" "fromCharCode" fromCharCode,
+       (.property Object.setPrototypeOfHandle "length", .number 0x4000000000000000)] ++
+      inheritedFunctionReads }
 
 end CoreJS.HostPremises
 

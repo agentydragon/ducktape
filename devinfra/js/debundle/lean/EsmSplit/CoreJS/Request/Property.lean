@@ -695,19 +695,19 @@ private theorem reachFrame_symbolMember {r R cells A} (key : String) :
     · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_inheritedFunctionMethodIntact {r R cells A} (away : Away r R A)
-    (root : A (.obj functionProto)) (key name : String) :
-    ReachFrame G r R cells A (fun _ => True) (inheritedFunctionMethodIntact key name : M W Bool) := by
+    (root : A (.obj functionProto)) (key : String) (expected : Val) :
+    ReachFrame G r R cells A (fun _ => True) (inheritedFunctionMethodIntact key expected : M W Bool) := by
   unfold inheritedFunctionMethodIntact
   exact (reachFrame_getNonProxyObj away root).bind fun _ _ => reachFrame_pure r R cells A _ trivial
 
 private theorem reachFrame_readInheritedHostMethod {r R cells A} (away : Away r R A)
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (owner key : String) :
-    ReachFrame G r R cells A (SafeVal A) (readInheritedHostMethod owner key : M W Val) := by
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (owner key : String) (expected : Val) :
+    ReachFrame G r R cells A (SafeVal A) (readInheritedHostMethod owner key expected : M W Val) := by
   unfold readInheritedHostMethod
   apply (reachFrame_readObservedRef intrinsic (.property owner key)).bind
   intro value safe
   split
-  · apply (reachFrame_inheritedFunctionMethodIntact away (intrinsic _) key s!"Function.prototype.{key}").bind
+  · apply (reachFrame_inheritedFunctionMethodIntact away (intrinsic _) key expected).bind
     intro intact _
     split
     · exact reachFrame_pure r R cells A value safe
@@ -723,21 +723,6 @@ private theorem reachFrame_readIntrinsicPrototype {r R cells A} (constructor own
   split
   · exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
   · exact reachFrame_unknown r R cells A _ _
-
-private theorem reachFrame_readObjectToString {r R cells A} (away : Away r R A)
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) :
-    ReachFrame G r R cells A (SafeVal A) (readObjectToString : M W Val) := by
-  unfold readObjectToString
-  apply (reachFrame_readObservedRef intrinsic _).bind
-  intro value safe
-  split
-  · apply (reachFrame_getNonProxyObj away (intrinsic _)).bind
-    intro _ _
-    dsimp only
-    split
-    · exact reachFrame_pure r R cells A value safe
-    · exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_pure r R cells A value safe
 
 private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : A (.obj objectProto)) (arrayRoot : A (.obj arrayProto))
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (name key : String) :
@@ -762,14 +747,12 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
                 · exact reachFrame_readIntrinsicPrototype "DOMException" DOMException.identity
                     DOMException.prototypeHandle domExceptionHostProto (intrinsic _)
                 · split
-                  · exact reachFrame_readObjectToString away intrinsic
+                  · exact reachFrame_readInheritedHostMethod away intrinsic name key _
                   · split
-                    · exact reachFrame_readInheritedHostMethod away intrinsic name key
+                    · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
                     · split
                       · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-                      · split
-                        · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
-                        · exact reachFrame_readObservedRef intrinsic (.property name key)
+                      · exact reachFrame_readObservedRef intrinsic (.property name key)
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with

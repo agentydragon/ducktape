@@ -39,6 +39,40 @@ const unsupported = run("--ast-ecmascript", parse("try { Math.random(); } catch 
 assert.equal(unsupported.end, "unknown");
 assert.match(unsupported.detail, /Math\.random/);
 
+// Both properties name the same callable. A saved read stays valid, but a
+// fresh one cannot rely on the initial Function.prototype.call descriptor.
+const valuesCall = `
+  "use strict";
+  const f = Array.prototype.values;
+  const alias = Array.prototype[Symbol.iterator];
+  const saved = f.call;
+  if (alias.call !== saved || saved !== Function.prototype.call) throw "initial";
+`;
+const restored =
+  valuesCall +
+  `
+  Function.prototype.call = 1;
+  Function.prototype.call = saved;
+  if (alias.call !== saved) throw "restored";
+`;
+vm.runInNewContext(restored);
+assertCoreJSResult("restored inherited call", run("--ast-ecmascript", parse(restored)));
+
+for (const body of [
+  'Function.prototype.call = 1; if (f.call === 1) throw "live";',
+  'delete Function.prototype.call; if (alias.call === undefined) throw "live";',
+  'Object.defineProperty(Function.prototype, "call", { get() { throw "live"; } }); alias.call;',
+]) {
+  const script = valuesCall + body;
+  assert.throws(
+    () => vm.runInNewContext(script),
+    (e) => e === "live"
+  );
+  const result = run("--ast-ecmascript", parse(script));
+  assert.equal(result.end, "unknown", JSON.stringify(result));
+  assert.match(result.detail, /cannot verify Array\.prototype\.values\.call/);
+}
+
 function checkStrict(label, source) {
   const script = `"use strict";\n${source}`;
   vm.runInNewContext(script, {}, { filename: label });

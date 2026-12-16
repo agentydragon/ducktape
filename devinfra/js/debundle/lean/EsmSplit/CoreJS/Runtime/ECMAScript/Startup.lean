@@ -168,7 +168,7 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
     -- World.observeRef gives direct answers priority. Defer replaced slots to
     -- hostGetValue so the old native identity cannot mask a handed object.
     if s.memberWrites[(owner, key)]?.isSome then none
-    else if owner == "Array.prototype.values" && key == "call" then some (.identity IntrinsicName.functionCall, s)
+    else if HostRef.property owner key == HostPremises.arrayValuesCall.1 then some (HostPremises.arrayValuesCall.2, s)
     else
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key

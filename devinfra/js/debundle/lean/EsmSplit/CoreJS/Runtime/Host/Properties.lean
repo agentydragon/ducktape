@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
@@ -137,29 +138,22 @@ def intrinsicConstant? (owner key : String) : Option HostValue :=
 
 /-- Check that a method observation still agrees with the modeled
 Function.prototype after any heap writes. -/
-def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
+def inheritedFunctionMethodIntact (key : String) (expected : Val) : M W Bool := do
   return match (← getNonProxyObj functionProto).props.lookup (.str key) with
-  | some (.data (.host current) ..) => current == name
+  | some (.data current ..) => current == expected
   | _ => false
 
-def readInheritedHostMethod (owner key : String) : M W Val := do
-  let name := s!"Function.prototype.{key}"
+/-- Conservative [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) guard.
+An observation of the initial method is usable only while the prototype still
+has that data property. A different reply is the host's own observation.
+Value identity alone does not establish absence of an own property. -/
+def readInheritedHostMethod (owner key : String) (expected : Val) : M W Val := do
   let observed ← readObservedRef (.property owner key)
-  if observed == .host name then
-    if ← inheritedFunctionMethodIntact key name then pure observed
-    else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
-  else pure observed
-
-/-- Resolve the observed inherited method only while the heap still has it. -/
-def readObjectToString : M W Val := do
-  let observed ← readObservedRef (.property IntrinsicName.object "toString")
-  if observed == .obj functionToString then
-    let current := (← getNonProxyObj functionProto).props.lookup (.str "toString")
-    let intact := current.any fun
-      | .data value .. => value == observed
-      | _ => false
-    if intact then pure observed
-    else unknown "cannot verify Object.toString after Function.prototype.toString changed"
+  if observed == expected then
+    if ← inheritedFunctionMethodIntact key expected then pure observed
+    else
+      let display := if owner == IntrinsicName.object then "Object" else owner
+      unknown s!"cannot verify {display}.{key} after Function.prototype.{key} changed"
   else pure observed
 
 /-- Resolve a constructor's observed prototype to its heap object, which
@@ -190,13 +184,8 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
         else if name == DOMException.identity && k == "prototype" then
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
-        else if name == IntrinsicName.object && k == "toString" then
-          readObjectToString
-        else if (k == "call" && (name == Object.prototypeHasOwnPropertyHandle ||
-            name == IntrinsicName.arrayPrototypeSlice || name == Object.prototypeToStringHandle)) ||
-            (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
-            (k == "bind" && name == Object.setPrototypeOfHandle) then
-          readInheritedHostMethod name k
+        else if let some expected := HostPremises.inheritedFunctionMethod? name k then
+          readInheritedHostMethod name k expected
         -- [Map.prototype](https://tc39.es/ecma262/#sec-map.prototype) and
         -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) are fixed
         -- data properties. No getter can run here. Reuse the live prototype
