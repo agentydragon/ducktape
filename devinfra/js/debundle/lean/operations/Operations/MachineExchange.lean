@@ -34,22 +34,23 @@ structure Write (u : LinkedUnit) where
     CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
 
+private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+    ∀ obj, v ≠ .obj obj := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst v <;> simp
+
 private def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with
       | some v, some a =>
-        have primitive : ∀ obj, v ≠ .obj obj := by
-          cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-            subst v <;> simp
-        return ⟨a, v, primitive, by
+        return ⟨a, v, literalPrimitive lit, by
           intro w n s
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          rw [SharedPrefix.finish env kind x v (n+3)]
           cases kind with
           | var => contradiction
           | let_ | «const» =>
-            change inRegion id ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>=
-              Machine.run true (n+5) >>= Ret.flow?) s = _
             simp only [initVar, dest]
             rfl⟩
       | _, _ => none
@@ -72,55 +73,19 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
       subst found
       simp [readVar, sourceLookup, M.bind_apply, getState, cell]
       rfl
-  have mappedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      ((fun a => ((Control.ret (Ret.val a), []) : Next)) <$> readVar env source) t =
-        .ok (.ret (.val v), []) t := by
-    simp only [Functor.map, readLive t live]
-    rfl
-  have guardedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      guarded (do give (.val (← readVar env source))) t = .ok (.ret (.val v), []) t := by
-    simp [guarded, attempt, give, M.bind_apply, mappedRead t live]
-    rfl
-  have nextRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (((Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source)))) : M w Next) t) =
-        .ok (.ret (.val v), [.declStmt env kind x]) t := by
-    change (guarded (do give (.val (← readVar env source))) >>= fun next =>
-      pure (Next.over [.declStmt env kind x] next)) t = _
-    rw [M.bind_apply, guardedRead t live]
-    rfl
-  have runVar (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) t =
-        (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) : M w Ret) t := by
-    have lookup :
-        (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) =
-          (Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source))) >>= Machine.run true (n+6)) := rfl
-    rw [lookup]
-    simp only [M.bind_apply, nextRead t live]
-  have execAt (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.execStmt true (n+8) env (.decl kind x (.var source)) : M w Flow) t =
-        (((Next.over [] <$> guarded (do
-          if kind == .var then writeVar env x v else initVar env x v
-          give (.flow .normal))) >>=
-          Machine.run true (n+5) >>= Ret.flow?) t) := by
-    unfold Machine.execStmt
-    change ((Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) >>= Ret.flow?) t = _
-    simp only [M.bind_apply]
-    rw [runVar t live]
-    rfl
   unfold CoreJS.inRegion
   simp only [M.bind_apply, modifyState]
   have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
     simpa [State.cellAt] using initialized
-  rw [execAt _ live]
+  rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
   cases kind with
   | var => exact (lexical rfl).elim
   | let_ | «const» =>
     simp only [initVar, destLookup]
     rfl
 
-/-- Both aliases and constant calls depend on one live binding. A call also
-depends on the closure in the reached heap. An independent literal write
-changes neither fact. -/
+/-- Aliases, constant calls and literal assignments to a hoisted var depend on
+one live binding. A call also depends on the closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
@@ -174,6 +139,27 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
         | none => none
       | _ => none
     else none
+  | (id, .decl .var x e, env) => do
+    match lit : e.literalValue?, dest : env.vars.lookup x with
+    | some v, some a =>
+      -- writeVar inspects the destination binding, so include it in the reads.
+      match live : s.cellAt a with
+      | some ⟨some old, true⟩ =>
+        return ⟨a, a, v, fun obj h => (literalPrimitive lit obj h).elim, by
+          intro t same _
+          let localState := { t with region := id + 1 }
+          have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
+          have write : writeVar env x v localState = .ok () (localState.assign a v) := by
+            simp only [writeVar, dest, M.bind_apply, getState, active]
+            rfl
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          rw [SharedPrefix.finish env .var x v (n+3)]
+          change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
+          simp only [CoreJS.inRegion, M.bind_apply, modifyState]
+          rw [write]
+          rfl⟩
+      | _ => none
+    | _, _ => none
   | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect

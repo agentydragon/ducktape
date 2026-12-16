@@ -23,17 +23,21 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
     M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   rfl
 
-private theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
-    (Machine.run true (n+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) =
-      (initVar env x v >>= fun _ => pure .normal) := by
+/-- Once the initializer returns, the declaration frame performs the binding
+operation and propagates its outcome, including a failed assignment. -/
+theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
+    (Machine.run true (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
+      ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) := by
   let complete (m : M w Unit) :=
     (Next.over [] <$> guarded (do m; give (.flow .normal))) >>=
       Machine.run true (n+2) >>= Ret.flow?
-  change complete (initVar env x v) = _
-  generalize initVar env x v = m
-  funext s
-  simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s <;> rfl
+  have done (m : M w Unit) : complete m = (m >>= fun _ => pure .normal) := by
+    funext s
+    simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases m s <;> rfl
+  cases kind with
+  | var => exact done (writeVar env x v)
+  | let_ | «const» => exact done (initVar env x v)
 
 private theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
     (k : List Frame) :
@@ -63,7 +67,7 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
   change ((Next.over stack <$> guarded (do give (.val (← Machine.call true (n+10) (.obj a) .undef [])))) >>=
     Machine.run true (n+10) >>= Ret.flow?) s = _
   simp only [M.bind_apply, value_ok called]
-  have done := congrFun (finish (w := w) env x (.num value) (n+7)) s
+  have done := congrFun (finish (w := w) env .const x (.num value) (n+7)) s
   simp only [M.bind_apply] at done
   exact done
 
@@ -85,19 +89,26 @@ theorem direct {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
     pure_bind, ordinary]
   rfl
 
-/-- An initialized variable read has no effects. -/
+/-- Reading a live alias leaves the state intact for the declaration frame. -/
+theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}
+    (read : readVar env f s = .ok v s) (kind : DeclKind) (x : Name) (n : Nat) :
+    Machine.execStmt true (n+8) env (.decl kind x (.var f)) s =
+      ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) s := by
+  let stack := [Frame.declStmt env kind x]
+  change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
+    Machine.run true (n+6) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, value_ok read]
+  have done := congrFun (finish (w := w) env kind x v (n+3)) s
+  simp only [M.bind_apply] at done
+  exact done
+
 private theorem alias {s : State w} {env : Env} {f : Name} {a : Addr}
     (read : readVar env f s = .ok (.obj a) s) (x : Name) (n : Nat) :
     Machine.execStmt true (n+8) env (.decl .const x (.var f)) s =
       CoreJS.execStmt 6 env (.decl .const x (.var f)) s := by
-  let stack := [Frame.declStmt env .const x]
-  change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+6) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok read]
-  have done := congrFun (finish (w := w) env x (.obj a) (n+3)) s
-  simp only [M.bind_apply] at done
-  rw [done]
+  rw [aliasInitializer read .const x n]
   simp only [CoreJS.execStmt, evalExpr, M.bind_apply, read]
+  rfl
 
 open CoreJS.LinkedBehavior
 
@@ -110,9 +121,9 @@ private def Step (ready : State World.probe) (n : Nat) (pre : List LinkedUnit)
 private def step? (ready : State World.probe) (n : Nat) (pre : List LinkedUnit)
     (env : Env) : (stmt : Stmt) → Option (PLift (Step ready n pre env stmt))
   | .decl .const x (.num v) =>
-    some ⟨fun _ _ _ _ _ => congrFun (finish env x (.num v) (n+3)) _⟩
+    some ⟨fun _ _ _ _ _ => congrFun (finish env .const x (.num v) (n+3)) _⟩
   | .decl .const x (.str v) =>
-    some ⟨fun _ _ _ _ _ => congrFun (finish env x (.str v) (n+3)) _⟩
+    some ⟨fun _ _ _ _ _ => congrFun (finish env .const x (.str v) (n+3)) _⟩
   | .decl .const x (.var f) => do
     match linked : env.vars.lookup f with
     | some src =>
