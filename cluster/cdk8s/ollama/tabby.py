@@ -13,14 +13,14 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.container_resources import quantities
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import NAMESPACE
 from cluster.cdk8s.ollama.tabby_endpoint import MODEL_NAME, NAME, PORT, SWITCHING_SERVICE
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from model_catalog.catalog import TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED
 
-_SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
+_SOURCE_IMAGE = f"{image_automation.GITLAB_REGISTRY}/tabbyapi:unset"
 # CUDA 12 image for 9c60108, the fork's upstream parent. Includes ExLlamaV3 1.7.4.
 _CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3"
 # Keep the download tools pinned independently. Changing the serving runtime should
@@ -147,7 +147,7 @@ def _deploy(scope: Construct, config: ConfigMap, *, enabled: bool) -> None:
                 metadata=k8s.ObjectMeta(labels={**_PODS.selector, **_SWITCHING_LABEL}),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     runtime_class_name="nvidia",
                     node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),

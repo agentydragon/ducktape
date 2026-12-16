@@ -88,11 +88,9 @@ IMAGES = (
     "props-registry-proxy",
     "public-coder-agent",
     "roaming-node-controller",
-    "rtl-tcp",
     "ssh-mcp",
     "stalwart",
     "study-casino",
-    "tabbyapi",
     "tana-firebase-resigner",
     "tana-litellm-proxy",
     "tana-mcp",
@@ -108,7 +106,13 @@ MAIN_IMAGES = ("attendant",)
 GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
 # Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
 GITLAB_PULL_SECRET = "ducktape-images-gitlab"
-GITLAB_IMAGES = ("ai-session-archive-importer", "ai-session-archive-web", "github-graphql-rate-exporter")
+GITLAB_IMAGES = (
+    "ai-session-archive-importer",
+    "ai-session-archive-web",
+    "github-graphql-rate-exporter",
+    "rtl-tcp",
+    "tabbyapi",
+)
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}

@@ -89,7 +89,7 @@ py_library(
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
