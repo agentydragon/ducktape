@@ -70,6 +70,8 @@ import {
   WatchMailboxResponseSchema,
   WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
+  // Collides with the Notification Service's legacy subscription watch response.
+  WatchSubscriptionsResponseSchema as WatchDispatcherSubscriptionsResponseSchema,
   type HistoricalThread,
   type SessionActivity,
   type Session,
@@ -428,6 +430,37 @@ function notificationFrames(session: string, delta: boolean): unknown[] {
       fromJson(WatchSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
     ),
   ];
+}
+
+// The Dispatcher's watches for the idle thread, one per state, as `WatchSubscriptions` frames; other Sessions see
+// subscription management disabled, as in the legacy phase.
+function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
+  if (session !== IDLE_THREAD) return undefined;
+  const watch = (version: number, state: string, fields: object) => ({
+    upsert: {
+      subscriptionId: `00000000-0000-4000-8000-00000000000${version}`,
+      sessionId: session,
+      source: {
+        github: { repository: `test-owner/dispatcher-${state}`, subject: { pullRequest: { number: version } } },
+      },
+      version: String(version),
+      expiresAt: ago(-2 * HOUR),
+      ...fields,
+    },
+  });
+  return [
+    watch(1, "accepted", { accepted: true, decisionCursor: "3" }),
+    watch(2, "pending", {}),
+    watch(3, "rejected", { accepted: false, decisionCursor: "4" }),
+    watch(4, "expired", { accepted: true, decisionCursor: "5", expiresAt: ago(HOUR) }),
+    watch(5, "cancelled", { accepted: true, decisionCursor: "6", cancelled: true }),
+    { caughtUp: {} },
+  ].map((frame) =>
+    toJson(
+      WatchDispatcherSubscriptionsResponseSchema,
+      fromJson(WatchDispatcherSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
+    )
+  );
 }
 
 function addDispatcherActivityHost(): void {
@@ -2640,6 +2673,19 @@ routes.unshift(
         signal,
         unavailable
       );
+    },
+  ],
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/subscriptions:watch$/,
+    (match, query, signal) => {
+      const frames = dispatcherSubscriptionFrames(decodeURIComponent(match[1]!));
+      if (frames === undefined)
+        return new Response('{"error":{"code":14,"message":"Dispatcher subscription management is disabled"}}\n', {
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+      // Every fixture row has a version, so a resumed watch has caught up.
+      return ndjsonWatch(query.get("after_version") === "0" ? frames : [{ caughtUp: {} }], signal);
     },
   ],
   [

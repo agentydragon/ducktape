@@ -24,14 +24,19 @@ service SessionDispatcher {
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
-  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {}
+  // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions"};
+  }
   rpc GetSubscription(SubscriptionRef) returns (MailboxSubscription) {}
   rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
   rpc CancelSubscription(SubscriptionRef) returns (MailboxSubscription) {}
   // Start at zero for current state. Apply upserts by ID through caught_up,
   // then follow changes. Intermediate states can coalesce. Resume after the
   // last version received on lease expiry (EOF) or transport failure.
-  rpc WatchSubscriptions(ListSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {}
+  rpc WatchSubscriptions(ListSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
+  }
 
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:submitInput" body: "*"};

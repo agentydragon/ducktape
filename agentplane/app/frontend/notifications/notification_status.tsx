@@ -1,7 +1,7 @@
 /** Read-only, Session-addressed inbox diagnostics. Payloads and acknowledgement remain private. */
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
 import { fromJson, toJson } from "@bufbuild/protobuf";
-import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { TimestampSchema, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo, useState, type JSX } from "react";
 import {
   SourceFailureKind,
@@ -18,6 +18,7 @@ import {
   MailboxNoticeWait,
   type MailboxEntry,
   type MailboxStatus,
+  type MailboxSubscription,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "../transport/stream_reader";
@@ -27,6 +28,7 @@ import {
   type CollectionWatchHandlers,
   type DeltaCollectionFrame,
 } from "../transport/watch_collection";
+import { dispatcherSubscriptionState, followDispatcherSubscriptions } from "./dispatcher_subscriptions";
 import { followNotificationWatch } from "./inbox_watch";
 import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
 
@@ -107,6 +109,10 @@ function subscriptionLabel(sub: Subscription): string {
   if (sub.github?.access.some((access) => !access.currentlyValid)) return "GitHub access not validated";
   return "no current source error";
 }
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+function matchesFilter(filter: SubscriptionFilter, state: "active" | "expired" | "cancelled" | "rejected"): boolean {
+  return filter === "all" || (filter === "not-cancelled" ? state !== "cancelled" : filter === state);
+}
 /** Most characters of an entry's stored content shown; the rest is cut. */
 const CONTENT_PREVIEW = 300;
 /** Most entries after the acknowledged cursor shown. */
@@ -166,6 +172,16 @@ function InboxDetails({
   }));
   // Entries start after the cursor the Session had acknowledged when its status first arrived.
   const [entriesAfter, setEntriesAfter] = useState<bigint | null>(null);
+  const [dispatcherSubscriptions, setDispatcherSubscriptions] = useState<ReadonlyMap<string, MailboxSubscription>>(
+    new Map()
+  );
+  // Without Dispatcher subscriptions (legacy phase) its retrying watch does not count as a disconnection.
+  const [dispatcherNone, setDispatcherNone] = useState(false);
+  const [dispatcherConnection, setDispatcherConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: Date.now(),
+  }));
+  const [now, setNow] = useState(Date.now);
   const subscriptionsFollow = useMemo(
     () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
       followNotificationWatch(sessionId, {
@@ -223,7 +239,43 @@ function InboxDetails({
       setEntriesConnection
     );
   }, [sessionId, entriesAfter]);
-  const connections = [statusConnection, subscriptionsConnection, ...(status ? [entriesConnection] : [])];
+  useEffect(() => {
+    setDispatcherSubscriptions(new Map());
+    setDispatcherNone(false);
+    setDispatcherConnection({ phase: "connecting", since: Date.now() });
+    return followDispatcherSubscriptions(
+      sessionId,
+      (subscription) => {
+        setDispatcherNone(false);
+        setDispatcherSubscriptions((held) => new Map(held).set(subscription.subscriptionId, subscription));
+      },
+      () => {
+        setDispatcherNone(true);
+        setDispatcherSubscriptions(new Map());
+      },
+      setDispatcherConnection
+    );
+  }, [sessionId]);
+  // Re-render when the next Dispatcher watch expires; the Dispatcher sends no update then.
+  useEffect(() => {
+    const next = Math.min(
+      ...[...dispatcherSubscriptions.values()]
+        .flatMap((subscription) =>
+          !subscription.cancelled && subscription.expiresAt ? [timestampMs(subscription.expiresAt)] : []
+        )
+        .filter((expiry) => expiry > now)
+    );
+    if (!Number.isFinite(next)) return undefined;
+    // Longer delays overflow `setTimeout` and fire at once; a 30-day watch takes two timers.
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - now, MAX_TIMEOUT_MS));
+    return () => window.clearTimeout(timer);
+  }, [dispatcherSubscriptions, now]);
+  const connections = [
+    statusConnection,
+    subscriptionsConnection,
+    ...(status ? [entriesConnection] : []),
+    ...(dispatcherNone ? [] : [dispatcherConnection]),
+  ];
   const live = connections.filter((connection) => connection.phase === "live").length === connections.length;
   const reconnecting = connections.some((connection) => connection.phase === "reconnecting");
   if (status === null) return <Text size="sm">No inbox for Session {sessionId}.</Text>;
@@ -239,10 +291,14 @@ function InboxDetails({
     .sort((a, b) => (a.cursor < b.cursor ? -1 : a.cursor > b.cursor ? 1 : 0));
   const ordered = afterAcknowledgement.slice(0, ENTRIES_SHOWN);
   const more = afterAcknowledgement.length > ENTRIES_SHOWN;
-  const shown = [...subscriptions.values()].filter((sub) => {
-    const state = sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active";
-    return filter === "all" || (filter === "not-cancelled" ? state !== "cancelled" : filter === state);
-  });
+  const shown = [...subscriptions.values()].filter((sub) =>
+    matchesFilter(filter, sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active")
+  );
+  const shownDispatcher = [...dispatcherSubscriptions.values()]
+    .map((sub) => ({ sub, state: dispatcherSubscriptionState(sub, now) }))
+    .filter(({ state }) =>
+      matchesFilter(filter, state === "cancelled" || state === "expired" || state === "rejected" ? state : "active")
+    );
   const notice = status.latestNotice;
   const unannounced = status.unannouncedCount;
   const unacknowledged = status.unacknowledgedCount;
@@ -332,7 +388,7 @@ function InboxDetails({
           </Text>
         )}
         <Divider label="Subscriptions" />
-        {shown.length === 0 && <Text size="sm">No subscriptions to show</Text>}
+        {shown.length === 0 && shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
         {shown.map((sub) => (
           <Stack gap={2} key={sub.id}>
             <Text size="sm">
@@ -386,6 +442,17 @@ function InboxDetails({
                 {sub.errorObservedAt ? ` · last observed ${time(sub.errorObservedAt)}` : ""}
               </Text>
             )}
+          </Stack>
+        ))}
+        {/* TODO: join the Notification Service's by-subscription diagnostics (source access, retries, errors). */}
+        {shownDispatcher.map(({ sub, state }) => (
+          <Stack gap={2} key={`dispatcher/${sub.subscriptionId}`}>
+            <Text size="sm">
+              {sourceLabel(sub.source)} · {state}
+            </Text>
+            <Text size="xs" c="dimmed">
+              Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
+            </Text>
           </Stack>
         ))}
         <Accordion variant="contained" chevronPosition="right">
