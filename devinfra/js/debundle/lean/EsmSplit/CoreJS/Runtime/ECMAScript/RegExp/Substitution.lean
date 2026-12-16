@@ -43,9 +43,29 @@ def expand (parts : List Part) (matched : List UInt16) (slot : Option (List UInt
     | .matched => matched
     | .first => slot.getD []
 
+/-- Shared ceiling for unit and fixed-literal replacements, in UTF-16 units. -/
+def outputLimit : Nat := 131072
+
+/-- With no captures and a one-unit match, each parsed part emits at most
+one unit. Debit only actual hits and copied misses. Build pieces on return
+so a refusal cannot allocate even a partial result. -/
+def scan (units : List UInt16) (parts : List Part) : Nat → List UInt16 → Option (List UInt16)
+  | _, [] => some []
+  | remaining, c :: tail =>
+    if units.contains c then
+      if parts.length ≤ remaining then
+        (scan units parts (remaining - parts.length) tail).map (expand parts [c] none ++ ·)
+      else none
+    else if 0 < remaining then
+      (scan units parts (remaining - 1) tail).map (c :: ·)
+    else none
+
 def replace (units : List UInt16) (text replacement : JSString) : Option JSString := do
-  let parts ← parse false replacement.units
-  return JSString.ofUnits (text.units.flatMap fun c => if units.contains c then expand parts [c] none else [c])
+  let input := text.units
+  let template := replacement.units
+  guard (input.length ≤ 4096 ∧ template.length ≤ 4096 ∧ input.length * units.length ≤ 524288)
+  let parts ← parse false template
+  return JSString.ofUnits (← scan units parts outputLimit input)
 
 end CoreJS.RegExpSubstitution
 
