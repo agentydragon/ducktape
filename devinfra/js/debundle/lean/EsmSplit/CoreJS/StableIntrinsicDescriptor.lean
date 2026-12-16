@@ -9,6 +9,25 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 
 namespace CoreJS
 
+/-- A stable host reference outside the modeled realm tables returns its
+observed value without calling the evaluator or changing state. -/
+theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.StableRead ref value)
+    (plain : modeledRealmAddr? value.val = none) : (readObservedRef ref : M w Val) = pure value.val := by
+  have raw : (readHostRef ref : M w Val) = pure value.val := by
+    funext s
+    exact readHostRef_direct s (h s.world.state)
+  have noFunction : (value.val == .host IntrinsicName.functionPrototypeToString) = false := by
+    cases h : (value.val == .host IntrinsicName.functionPrototypeToString)
+    · rfl
+    · simp [modeledRealmAddr?, h] at plain
+  have noInteger : integerViewRealmAddr? value.val = none := by
+    cases h : integerViewRealmAddr? value.val with
+    | none => rfl
+    | some _ => simp [modeledRealmAddr?, h, noFunction, Option.orElse] at plain
+  have noError : errorRealmAddr? value.val = none := by
+    simpa [modeledRealmAddr?, noFunction, noInteger, Option.orElse] using plain
+  simp only [readObservedRef, raw, pure_bind, noFunction, Bool.false_eq_true, if_false, noInteger, noError, Option.elim, ite_self]
+
 /-- The global binding spelling and the identity its lookup must return. See
 [ResolveBinding](https://tc39.es/ecma262/#sec-resolvebinding). -/
 structure IntrinsicBinding where
