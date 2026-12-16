@@ -99,6 +99,14 @@ theorem M.bind_apply {α β : Type} (m : M W α) (f : α → M W β) (s : State 
       | .violated promise => .violated promise :=
   rfl
 
+/-- What a sequence ended well with, step by step. -/
+theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W} {b : β}
+    (h : (m >>= f) s = .ok b s') : ∃ a t, m s = .ok a t ∧ f a t = .ok b s' := by
+  rw [M.bind_apply] at h
+  cases run : m s with
+  | ok a t => rw [run] at h; exact ⟨a, t, rfl, h⟩
+  | _ => rw [run] at h; cases h
+
 instance : LawfulMonad (M W) := LawfulMonad.mk' (M W)
   (id_map := by
     intro α m
@@ -220,6 +228,26 @@ def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
   | none => .unknown (.model "model: no such region") s
+
+theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
+    a.region = s.region := by
+  unfold alloc at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
+    t.objAt a = some o := by
+  unfold alloc at h
+  split at h
+  · rename_i objs hobjs
+    cases h
+    have inside : s.region < s.heap.size := by
+      rcases Nat.lt_or_ge s.region s.heap.size with lt | ge
+      · exact lt
+      · rw [Array.getElem?_eq_none ge] at hobjs; cases hobjs
+    simp [State.objAt, inside]
+  · cases h
 
 namespace Error
 
