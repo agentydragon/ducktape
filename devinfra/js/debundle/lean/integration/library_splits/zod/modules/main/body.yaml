@@ -1,7 +1,9 @@
 imports:
-  - { module: v4/classic/external }
-  - { module: index }
+  - { module: v4/core/regexes }
+  - { module: v4/core/parse }
+  - { module: v4/core/errors }
   - { module: runtime }
   - { module: v4/core/util }
-  - { module: v4/core/errors }
-  - { module: v4/core/regexes }
+  - { module: v4/core/core }
+  - { module: v4/classic/external }
+  - { module: index }

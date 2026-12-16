@@ -1,0 +1,16 @@
+imports:
+  - { module: v4/classic/external }
+  - { module: runtime }
+  - { module: v4/core/util }
+  - { module: body }
+  - { module: v4/core/core }
+  - { module: v4/core/errors }
+  - { module: v4/core/parse }
+  - { module: v4/core/regexes }
+source_matches:
+  - match: |
+      register(core, { $ZodAny: () => EXPR, $ZodArray: () => EXPR, $ZodAsyncError: () => EXPR, ANYTHING });
+    bindings: [core]
+  - match: |
+      register(core, EXPR);
+    claim_statement: true

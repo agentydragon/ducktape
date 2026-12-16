@@ -1,3 +1,6 @@
+imports:
+  - { module: v4/core/core }
+  - { module: v4/core/util }
 source_matches:
   - match: |
       function _getMessage() {
@@ -47,3 +50,17 @@ source_matches:
         STMT_LIST;
       }
     bindings: [prettifyError]
+  - match: |
+      var initializer = (inst, def) => {
+        inst.name = "$ZodError", _issuesDesc.value = def, Object.defineProperty(inst, "issues", _issuesDesc), _issuesDesc.value = void 0, Object.defineProperty(inst, "message", _messageDesc);
+        let proto = Object.getPrototypeOf(inst);
+        _installedToString.has(proto) || (_installedToString.add(proto), EXPR);
+        STMT_LIST;
+      };
+    bindings: [initializer, _issuesDesc, _messageDesc, _installedToString]
+  - match: |
+      var $ZodError = EXPR("$ZodError", initializer);
+    bindings: [$ZodError]
+  - match: |
+      var $ZodRealError = EXPR("$ZodError", initializer, void 0, { Parent: Error });
+    bindings: [$ZodRealError]

@@ -7,13 +7,28 @@ inputs:
 unassigned_mode:
   main: { kind: catchall_file, target: body }
 import_order:
-  main: [runtime, index, v4/classic/external, v4/core/util, v4/core/errors, v4/core/regexes, body]
+  main:
+    [
+      runtime,
+      index,
+      v4/classic/external,
+      v4/core/index,
+      v4/core/util,
+      v4/core/core,
+      v4/core/errors,
+      v4/core/parse,
+      v4/core/regexes,
+      body,
+    ]
 chunk_imports:
   main:
     - { module: body }
     - { module: runtime }
     - { module: index }
     - { module: v4/classic/external }
+    - { module: v4/core/index }
     - { module: v4/core/util }
+    - { module: v4/core/core }
     - { module: v4/core/errors }
+    - { module: v4/core/parse }
     - { module: v4/core/regexes }
