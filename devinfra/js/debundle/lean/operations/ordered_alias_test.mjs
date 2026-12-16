@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-test("a suspended function reads the alias imported from the split provider", async () => {
+async function checkAlias(start) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordered-alias-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
@@ -14,19 +14,15 @@ test("a suspended function reads the alias imported from the split provider", as
     entry,
     `
     const seed = 40;
-    export const twin = 10;
+    export let twin = 40;
     const alias = seed;
+    export function change() { twin = 10; }
     export var live;
-    async function start() {
-      const delta = await Promise.resolve(2);
-      live = alias + delta;
-      return live;
-    }
-    export const result = start();`
+    ${start}`
   );
   writeFileSync(
     operations,
-    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2], importOrder: [] }])
+    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2, 3], importOrder: [] }])
   );
   execFileSync(process.env.ORDERED_ALIAS, [entry]);
   const verdict = JSON.parse(
@@ -42,4 +38,16 @@ test("a suspended function reads the alias imported from the split provider", as
     assert.equal(api.live, 42);
     assert.equal(api.twin, 10);
   }
-});
+}
+
+const body = `
+  const delta = await Promise.resolve(2);
+  change();
+  live = alias + delta;
+  return live;`;
+
+test("a suspended function reads the alias imported from the split provider", () =>
+  checkAlias(`async function start() { ${body} } export const result = start();`));
+
+test("an inline async callee captures the alias, not its initially equal twin", () =>
+  checkAlias(`export const result = (async () => { ${body} })();`));

@@ -51,7 +51,7 @@ public def main (args : List String) : IO Unit := do
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
-  let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2], .exact []⟩
+  let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3], .exact []⟩
   let ⟨next, accepted⟩ ← show IO {next // graph.apply op [] = .ok next} from do
     match h : graph.apply op [] with
     | .error why => throw (IO.userError why.reason)
@@ -67,6 +67,10 @@ public def main (args : List String) : IO Unit := do
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")
   unless a.env != b.env do throw (IO.userError "the alias did not change scope")
+  let result := fun (u : LinkedUnit) => u.stmt matches .decl .const "result" (.call ..)
+  let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
+  let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
+  unless call.env != moved.env do throw (IO.userError "the call did not change scope")
   let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
   if h : OrderedMachine.level left right = .allOutcomes then
@@ -82,8 +86,8 @@ public def main (args : List String) : IO Unit := do
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
   checkDelivery right 42
-  -- Redirect just the imported binding captured by start. The top-level
-  -- statements still have the same order and the promise still settles.
+  -- Redirect only the capture. Both bindings start at 40, but the
+  -- continuation changes twin to 10 before reading the imported alias.
   let wrong := { output with modules := output.modules.map fun m =>
     if m.name != entry.name then m else
       { m with imports := m.imports.map fun i =>
