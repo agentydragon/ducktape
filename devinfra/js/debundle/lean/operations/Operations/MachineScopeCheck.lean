@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineArguments
 public import Operations.MachineScope
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.LiteralValue
@@ -45,6 +46,12 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.binary op left right⟩
+  | .arr es => do
+    let ⟨args⟩ ← Args.check es
+    return ⟨Scoped.array args⟩
+  | .prim (.sparseArray holes) es => do
+    let ⟨args⟩ ← Args.check es
+    return ⟨Scoped.sparseArray holes args⟩
   | .obj ps => do
     let ⟨fields⟩ ← checkProps ps
     return ⟨Scoped.obj fields⟩
@@ -63,7 +70,25 @@ def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
     let ⟨rest⟩ ← checkProps ps
     return ⟨.cons k v rest⟩
   | _ => none
+
+def Args.check : (es : List Expr) → Option (PLift (Args es))
+  | [] => some ⟨.nil⟩
+  | a :: tail => do
+    if plain : a.argument.1 = false then
+      let ⟨head⟩ ← check a
+      let ⟨rest⟩ ← Args.check tail
+      return ⟨.cons plain head rest⟩
+    else none
 end
+
+-- An effectful lookup is scope-safe if the receiver and key agree.
+-- Neither a spread iterator nor a saved await frame follows from this.
+example (table key x : Name) :
+    (Args.check [.var x, .get (.var table) (.var key), .num 4, .var x]).isSome = true := rfl
+
+example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false := rfl
+
+example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
 def supported : Stmt → Bool
   | .decl _ _ a => (check a).isSome

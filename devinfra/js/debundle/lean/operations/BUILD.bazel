@@ -2473,6 +2473,7 @@ lean_library(
     srcs = ["Operations/MachineScopeCheck.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_literal_value",

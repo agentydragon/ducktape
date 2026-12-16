@@ -122,17 +122,6 @@ theorem Scoped.sparseArray (holes : List Nat) (args : Args es) :
           | [] | [_] | _ :: _ :: _ => rfl)
         (fun _ _ _ => rfl)) n
 
-/-- The caller supplies the operand checker, including any recursive cases. -/
-def Args.check (operand : (a : Expr) → Option (PLift (Scoped a))) :
-    (es : List Expr) → Option (PLift (Args es))
-  | [] => some ⟨.nil⟩
-  | a :: tail => do
-    if plain : a.argument.1 = false then
-      let ⟨head⟩ ← operand a
-      let ⟨rest⟩ ← Args.check operand tail
-      return ⟨.cons plain head rest⟩
-    else none
-
 end EsmSplit.Approaches.Operations.MachineScope
 
 end
