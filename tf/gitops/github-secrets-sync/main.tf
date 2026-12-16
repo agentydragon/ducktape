@@ -161,6 +161,18 @@ resource "github_actions_secret" "forgejo_images_password_gaffer_private" {
   plaintext_value = data.kubernetes_secret.forgejo_images_creds.data["password"]
 }
 
+resource "github_actions_secret" "gitlab_images_username_gaffer_private" {
+  repository      = "gaffer-private"
+  secret_name     = "GITLAB_IMAGES_USERNAME"
+  plaintext_value = data.kubernetes_secret.gitlab_images_ci.data["username"]
+}
+
+resource "github_actions_secret" "gitlab_images_password_gaffer_private" {
+  repository      = "gaffer-private"
+  secret_name     = "GITLAB_IMAGES_PASSWORD"
+  plaintext_value = data.kubernetes_secret.gitlab_images_ci.data["password"]
+}
+
 resource "github_actions_secret" "attic_token" {
   repository      = "ducktape"
   secret_name     = "ATTIC_TOKEN"
