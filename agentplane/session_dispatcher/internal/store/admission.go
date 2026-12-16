@@ -126,6 +126,14 @@ func (s *Store) setAdmission(ctx context.Context, sessionID string, caller Calle
 			return nil
 		}
 		if current.ClosedAt == nil && (change == closeSession || change == archiveSession) {
+			// Closing would release the Identity while a restore may already be running.
+			var transferring bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM session_handoff WHERE session_id=$1 AND completed_at IS NULL)", sessionID).Scan(&transferring); err != nil {
+				return err
+			}
+			if transferring {
+				return ErrHandoff
+			}
 			if err := cancelWatches(ctx, tx, sessionID, caller); err != nil {
 				return err
 			}
