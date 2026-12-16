@@ -96,7 +96,7 @@ bbr test --test_output=all \
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                    | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                              | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files     | Render block and inline Markdown               |
-| [yaml 2.9.1](yaml/)         |     103,834 | Partial: 11 of 73 contributing files and a separate bundle namespace      | Parse and stringify a configuration            |
+| [yaml 2.9.1](yaml/)         |     103,834 | Partial: 24 of 73 contributing files and a separate bundle namespace      | Parse and stringify a configuration            |
 | [Zod 4.6.7](zod/)           |     462,048 | Partial: ten core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
