@@ -330,6 +330,14 @@ spec:
       kind: ImageRepository
       name: github-graphql-rate-exporter
       namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: rtl-tcp
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: tabbyapi
+      namespace: flux-system
   secretRef:
     name: gitlab-registry-webhook
   type: generic

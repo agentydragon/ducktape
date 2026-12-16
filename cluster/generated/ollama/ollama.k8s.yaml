@@ -1171,14 +1171,14 @@ spec:
             - mountPath: /dev/shm
               name: shm
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - cp
             - -a
             - /app/.
             - /work/
-          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi:unset
           name: install-tabbyapi
           resources:
             limits:

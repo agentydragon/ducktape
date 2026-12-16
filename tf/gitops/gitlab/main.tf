@@ -629,7 +629,7 @@ locals {
     ci   = { role = "developer", scopes = ["read_registry", "write_registry"] }
     pull = { role = "reporter", scopes = ["read_registry"] }
   }
-  ducktape_images_pull_namespaces = "flux-system,monitoring,session-backup"
+  ducktape_images_pull_namespaces = "flux-system,monitoring,ollama,session-backup"
 }
 
 resource "gitlab_project_access_token" "ducktape_images" {
