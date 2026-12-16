@@ -105,7 +105,7 @@ count as a successful split.
       into different files. Check a captured write, a live export, a rejected
       sale and the unchanged opening snapshot through the public entry.
 - [x] [Strict checks on complete minified bundles](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
-      exercise Acorn, SemVer, D3 Shape, D3 Array, Marked and Zod. The
+      exercise Acorn, SemVer, D3 Shape, D3 Array, Marked, yaml and Zod. The
       [Zod layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
       still leaves most implementations unassigned.
 - [x] [Recover minified SemVer](README.md#recover-minified-semver) from
@@ -162,12 +162,11 @@ a constructor as an argument needs its value at initialization.
    `v4/core/registries` next [changes the order of earlier registrations](https://app.buildbuddy.io/invocation/dd8431e8-d6bb-452a-826d-b7a7452a863e).
    Trace the cycle through the locales and recover the intervening
    namespace and implementations. Check ownership against upstream.
-2. The [minified YAML parser trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)
-   reached a string argument to the Set constructor. The reduced
-   `new Set("ab")` stops with `expected a modeled Array`, while
-   `new Set(["a", "b"])` passes. Model the [iterable path](https://tc39.es/ecma262/#sec-set-iterable)
-   with guards for the adder and iterator methods. Recheck the complete
-   entry and its parse/stringify round trip before counting a split.
+2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
+   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/305857cb-0e87-48f9-85c3-89914cad0c13)
+   with the ECMAScript promise alone. The split recovers six of 73
+   contributing files and separates the bundler namespace. Recover the
+   `NodeBase` hierarchy from the 209 units left in the public entry.
 
 ### Reducing the cost of the next split
 
