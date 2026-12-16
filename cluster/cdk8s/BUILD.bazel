@@ -435,6 +435,7 @@ py_library(
     srcs = ["config_format.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
+        "//third_party/protovalidate:validate_pb2",
         "@pypi//cdk8s",
         "@pypi//protobuf",
         "@pypi//protovalidate",
