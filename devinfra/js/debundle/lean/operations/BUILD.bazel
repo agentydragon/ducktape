@@ -3166,6 +3166,13 @@ lean_proof_test(
     deps = [":operations_machine_local_call"],
 )
 
+executable_test(
+    name = "operations_machine_local_call_test",
+    src = "Operations/MachineLocalCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
 lean_proof_test(
     name = "operations_machine_writer_axioms_test",
     modules = ["Operations.MachineWriter"],
