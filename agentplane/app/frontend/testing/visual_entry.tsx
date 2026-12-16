@@ -241,7 +241,7 @@ import { streamRegistry } from "../transport/stream_status";
 import rollout from "./realistic_rollout.json";
 import reportedRollout from "./reported_rollout.json";
 
-const COMMAND_TARGET = { sandbox: "ready-sandbox", sandboxUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
+const COMMAND_TARGET = { environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
 
 // Each test owns its local-command fixtures.
 localStorage.clear();

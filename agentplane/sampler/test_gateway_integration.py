@@ -434,7 +434,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         outage_prompt = "Complete this input while History is unavailable."
         dispatch = await dispatcher.submit_input(session_id, outage_command_id, outage_prompt)
         assert dispatch.command_id == outage_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         outage_request = await endpoint.next()
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
@@ -486,7 +486,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         next_prompt = "Complete a fresh input after History recovery."
         dispatch = await dispatcher.submit_input(session_id, next_command_id, next_prompt)
         assert dispatch.command_id == next_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         async with await endpoint.next() as exchange:
             parsed = ResponsesRequest.model_validate(exchange.request.body)
             assert parsed.client_metadata.session_id == session_id

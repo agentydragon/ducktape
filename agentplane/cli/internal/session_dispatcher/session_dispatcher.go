@@ -425,8 +425,7 @@ func dispatchLine(dispatch *dispatcherpb.Dispatch) (string, error) {
 		invocation.EnumSuffix(dispatchstate.NormalizeDeliveryState(dispatch.GetState()).String(), "DELIVERY_STATE_"),
 		invocation.EnumSuffix(dispatch.GetOperation().String(), "OPERATION_"),
 		dispatch.GetSessionId(),
-		dispatch.GetSandbox(),
-		"Kubernetes Sandbox UID "+dispatch.GetSandboxUid(),
+		"Environment UID "+dispatch.GetEnvironmentUid(),
 	)
 	if dispatch.Reason != nil {
 		line += invocation.Fields("reason", fmt.Sprintf("%q", dispatch.GetReason()))

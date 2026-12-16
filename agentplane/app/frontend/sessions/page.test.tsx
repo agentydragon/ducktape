@@ -88,7 +88,7 @@ import {
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
 import { reconnected, serveEventStreams, ServedWatch, stubWatchFetch } from "../testing/watch";
 
-const COMMAND_TARGET = { sandbox: THREAD.summary.environmentName!, sandboxUid: "20000000-0000-4000-8000-000000000001" };
+const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 type ThreadView = ThreadClientModule.ThreadView;
 
@@ -1264,7 +1264,7 @@ it.each([
         kind: {
           case: "centralSamplerV1",
           value: {
-            executorEnvironment: { name: COMMAND_TARGET.sandbox, uid: COMMAND_TARGET.sandboxUid },
+            executorEnvironment: { name: THREAD.summary.environmentName!, uid: COMMAND_TARGET.environmentUid },
           },
         },
       },
@@ -1668,8 +1668,7 @@ it("releases verified originals from the live thread owner without recovering dr
       operation: "OPERATION_SUBMIT_INPUT",
       state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
       receiptVersion: "31",
-      sandbox: "sandbox",
-      sandboxUid: "sandbox-uid",
+      environmentUid: "sandbox-uid",
       command: toJson(CommandSchema, command),
     },
   ];

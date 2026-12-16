@@ -10,7 +10,7 @@ import { watchDispatches } from "./dispatch_watch";
 import { LocalCommands } from "./local_commands";
 
 const SESSION = "session-1";
-const COMMAND_TARGET = { sandbox: "box", sandboxUid: "20000000-0000-4000-8000-000000000001" };
+const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 let fetchMock: ReturnType<typeof stubWatchFetch>;
 let stop: () => void = () => undefined;

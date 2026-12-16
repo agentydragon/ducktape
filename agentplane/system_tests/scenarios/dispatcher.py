@@ -500,7 +500,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             path.write_text(json.dumps(evidence, indent=2) + "\n")
             raise
         assert admitted.command_id == command
-        assert admitted.sandbox_uid == uid
+        assert admitted.environment_uid == uid
         assert admitted.admission.event.command_admitted.command.command_id == command
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
@@ -634,7 +634,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                         break
             retained = await stub.GetDispatch(pb.GetDispatchRequest(command_id=deletion_command), timeout=15)
             assert retained.dispatch.state == pb.DELIVERY_STATE_FAILED
-            assert retained.dispatch.sandbox_uid == uid
+            assert retained.dispatch.environment_uid == uid
             listed = await stub.ListDispatches(
                 pb.ListDispatchesRequest(filter=pb.DispatchFilter(session_id=deletion_session)), timeout=15
             )

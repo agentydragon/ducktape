@@ -24,9 +24,8 @@ export function StoredCommandDetails({ receipt }: { receipt: Dispatch }): JSX.El
       if (
         !command ||
         command.commandId !== receipt.commandId ||
-        !receipt.sandboxUid ||
-        row?.sandbox !== receipt.sandbox ||
-        row.sandboxUid !== receipt.sandboxUid ||
+        !receipt.environmentUid ||
+        row?.environmentUid !== receipt.environmentUid ||
         row.operation !== receipt.operation
       )
         throw new Error("The stored command is unavailable for this receipt.");
