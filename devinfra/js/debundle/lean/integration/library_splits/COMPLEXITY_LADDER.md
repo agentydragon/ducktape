@@ -94,7 +94,7 @@ bbr test --test_output=all \
 | [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                                 | Parse versions and evaluate ranges             |
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: 27 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: 31 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3 replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;

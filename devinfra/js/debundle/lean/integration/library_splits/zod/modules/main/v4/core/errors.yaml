@@ -22,3 +22,28 @@ source_matches:
         return segments.join("");
       }
     bindings: [toDotPath]
+  - match: |
+      function flattenError(error, mapper = (issue) => issue.message) {
+        STMT_LIST;
+        return { formErrors, fieldErrors };
+      }
+    bindings: [flattenError]
+  - match: |
+      function formatError(error, mapper = (issue) => issue.message) {
+        let fieldErrors = { _errors: [] }, DECLARATORS;
+        STMT_LIST;
+      }
+    bindings: [formatError]
+  - match: |
+      function treeifyError(error, mapper = (issue) => issue.message) {
+        let result = { errors: [] }, DECLARATORS;
+        STMT_LIST;
+      }
+    bindings: [treeifyError]
+  - match: |
+      function prettifyError(error) {
+        STMT_LIST;
+        for (let issue of EXPR) (SEQ_EXPRS, issue.path?.length && EXPR);
+        STMT_LIST;
+      }
+    bindings: [prettifyError]
