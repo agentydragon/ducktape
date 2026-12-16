@@ -130,12 +130,12 @@ that use case, not a general interaction proof.
 
 ### One machine and one schedule
 
-1. Reuse the accepted links and `MoveProof` in [startup transfer](Operations/StartupTransfer.lean).
-   Keep the machine's scope compatibility check. Keep the independent
-   decode of the staged files: it checks a different input.
-2. Give [scheduling](Operations/Schedule.lean) one exchange script over
-   the active linked units. Consume that script for the proof and the
-   refusal diagnostic. Prove each exchange at its reached prefix on
+1. **Done:** [startup transfer](https://github.com/agentydragon/ducktape/pull/25225)
+   consumes the accepted links and order proof. The machine still checks
+   scope compatibility. The staged decode checks a different input.
+2. **In progress:** [scheduling](https://github.com/agentydragon/ducktape/pull/25230)
+   shares one exchange script across layout, diagnostics and startup.
+   Prove each exchange at its reached prefix on
    [the machine](../EsmSplit/CoreJS/Machine.lean), including aliasing,
    suspension and abrupt completion. An offset theorem at `n + 8` does
    not prove equality for every bound. Handle small bounds explicitly or
@@ -144,14 +144,23 @@ that use case, not a general interaction proof.
    [Eval](../EsmSplit/CoreJS/Eval.lean). Use the machine checkpoint before
    jobs and its transfer through the drain. Cover throws with jobs pending,
    residual continuations and model stops. Keep normal completion as a
-   separate obligation. Move global reference operations out of Eval so
-   ambient bindings and other runners do not import a second interpreter.
+   separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
+   now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
+   uses the same machine step as the reference trace.
 4. Remove both shared-fragment replays, their soundness bridge and
    non-suspending mode. Delete the recursive evaluator, its rules and
    build edges. Check the production import closure and the test runners
    for remaining uses. Run proof audits and the ordinary minified splits.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
+
+**Next checkpoint.** On the [six-package baseline](ENGINEERING_LOG.md#2026-12-16-scope-transfer-across-the-library-splits)
+every final layout was ordered and still used the shared fragment.
+Start with SemVer. Compose property reads, argument evaluation and
+calls under scopes that agree on free bindings. Check that the whole
+minified split passes without the fallback. Apply the same rule to
+assignment receivers, keys and values in Acorn. Measure remaining
+unsupported units after each change.
 
 ## Browser-free milestone
 
@@ -225,15 +234,15 @@ a constructor as an argument needs its value at initialization.
    Trace the cycle through the locales and recover the intervening
    namespace and implementations. Check ownership against upstream.
 2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
-   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/1d62d90e-d743-4e98-be9d-d4d1c2bf33a3)
-   with the ECMAScript promise alone. The split recovers 44 of 73
-   contributing files. Moving `Pair` and the collection classes alone
+   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/e553127b-2443-4479-8ae2-38efcf0be05a)
+   with the ECMAScript promise alone. The split recovers all 71 implementation
+   files among 73 contributors. Moving `Pair` and the collection classes alone
    [put a visitor before namespace registration](https://app.buildbuddy.io/invocation/e95aeb3f-26d5-43b4-9283-9797471a474b).
    Including the intervening stringification and merge helpers
    [preserved the order](https://app.buildbuddy.io/invocation/0370c35d-8e29-4b98-8d84-b04ffd7c4758)
    with just `import_order`. All [21 contributing schema files](https://app.buildbuddy.io/invocation/62d7a73c-cedd-4a11-9834-c7f68d4e1ca9)
-   now have owners. Recover the document, parser and composer from the
-   94 units left in the public entry.
+   now have owners. [Document, parser and composer](https://github.com/agentydragon/ducktape/pull/25233)
+   also have owners. Only the default export alias still executes in the entry.
 
 ### Reducing the cost of the next split
 

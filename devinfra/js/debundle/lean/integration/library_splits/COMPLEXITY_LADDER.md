@@ -96,7 +96,7 @@ bbr test --test_output=all \
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                    | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                              | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files     | Render block and inline Markdown               |
-| [yaml 2.9.1](yaml/)         |     103,834 | Partial: 44 of 73 contributing files and a separate bundle namespace      | Parse and stringify a configuration            |
+| [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules  | Parse and stringify a configuration            |
 | [Zod 4.6.7](zod/)           |     462,048 | Partial: ten core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
@@ -141,6 +141,9 @@ recovered the older versions with certified startup:
   1.3.7. The [current selector](d3_shape/modules/main/offset/diverging.yaml)
   leaves that test open and anchors on the loops and negative branch.
   It covers [both versions](https://app.buildbuddy.io/invocation/f2086af4-a3d5-4368-beae-14dd22f71513).
+- [yaml 2.9.0](https://app.buildbuddy.io/invocation/31256ae9-1c2c-4b3b-9076-468176f54787):
+  the line-folding helper changed its name and regex setup. Matching
+  the call from `plainValue` lets the same selectors cover both releases.
 
 These are paired observations with esbuild 0.28.2. Each split was compared
 with its own original. We did not test a different minifier or predict
