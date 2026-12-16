@@ -639,7 +639,7 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.equal(existsSync(stale.out), false);
 });
 
-test("reject a sole .yml selector even without import_order and load the ordered .yaml split", async () => {
+test("reject misnamed YAML selectors even without import_order and load the ordered .yaml split", async () => {
   const root = path.join(tmp, "unordered-extension");
   const entry = path.join(root, "entry.mjs");
   const spec = path.join(root, "config.yaml");
@@ -651,9 +651,9 @@ module_roots: {input: main}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 `;
-  for (const name of ["part.yml", "part.yaml"]) {
+  for (const [index, name] of ["part.yml", "part.YML", "part.Yaml", "part.yaml"].entries()) {
     writeFileSync(spec, settings + (name === "part.yaml" ? "import_order: {main: [part]}\n" : ""));
-    const dir = path.join(root, name);
+    const dir = path.join(root, String(index));
     const out = path.join(dir, "out");
     mkdirSync(path.join(dir, "input"), { recursive: true });
     writeFileSync(
@@ -667,10 +667,10 @@ unassigned_mode: {main: {kind: inline_in_entry}}
     );
     assert.ifError(result.error);
     const verdict = JSON.parse(result.stdout);
-    if (name === "part.yml") {
+    if (name !== "part.yaml") {
       assert.equal(result.status, 1, result.stdout);
       assert.equal(verdict.status, "rejected");
-      assert.match(verdict.reason, /unsupported selector module part\.yml.*\.yaml/);
+      assert.ok(verdict.reason.includes(`unsupported selector module ${name}; use .yaml`), verdict.reason);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
       continue;
