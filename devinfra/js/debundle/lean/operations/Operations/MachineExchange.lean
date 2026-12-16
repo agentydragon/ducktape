@@ -255,6 +255,49 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
+/-- Closed arrays allocate and initialize a binding in their own unit region. -/
+private def arrayLocal? (w : World) (n : Nat) : (u : LinkedUnit) →
+    Option (PLift (Local (u.id+1) (fun _ => False)
+      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
+  | (id, .decl .const x e, env) => do
+    match hit : OrderedMachine.array? e with
+    | some (cost, obj) =>
+      if ok : LinkedBehavior.inRegion (id+1) env x ∧ cost ≤ n+2 then
+        return ⟨by
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+          rw [OrderedMachine.arrayDecl hit env .const x (n+6),
+            show n+6-cost = n+2-cost+4 by omega, OrderedMachine.arrayRun, bind_assoc]
+          apply (local_alloc _).bind'
+          intro a
+          rw [SharedPrefix.finish env .const x (.obj a) (n+2-cost)]
+          exact (local_initVar (fun _ h => inRegion_owns ok.1 h) _).bind' fun _ => local_pure _⟩
+      else none
+    | none => none
+  | _ => none
+
+/-- Check one successful pair at the reached state. Region commutation
+supplies the opposite order, including the same heap and pending jobs. -/
+private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let ⟨left⟩ ← arrayLocal? w n a
+  let ⟨right⟩ ← arrayLocal? w n b
+  if diff : a.id ≠ b.id then
+    match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
+    | .ok x t =>
+      match second : CoreJS.inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) t with
+      | .ok y u =>
+        return ⟨by
+          obtain ⟨v, first', second'⟩ :=
+            local_inRegion_commute diff left right nofun nofun s t u x y first second
+          obtain ⟨_, _, _⟩ := a
+          obtain ⟨_, _, _⟩ := b
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
+          simp only [Machine.runUnits, M.bind_apply, first, second, first', second']⟩
+      | _ => none
+    | _ => none
+  else none
+
 /-- At the reached state even the region reset must be a no-op. -/
 private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
@@ -381,7 +424,7 @@ private def replayAt (rows : Option UnitSummaries) (n : Nat) (initial : State w)
           | .ok () reached =>
             let ⟨pair⟩ ← independent? rows a b n reached <|> (do
               guard rows.isNone
-              skipAcrossCall? n reached a b <|>
+              arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
                 (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
             have left : us = pre ++ ([a, b] ++ tail) := by
               have cut := List.take_append_drop index us

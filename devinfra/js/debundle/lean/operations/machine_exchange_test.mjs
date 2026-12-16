@@ -245,3 +245,29 @@ for (const writes of [false, true]) {
     }
   });
 }
+
+for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
+  test(`exchange arrays after suspension: ${rhs}`, async () => {
+    const source = `
+      export async function start() {
+        const d = await Promise.resolve(2);
+        return a[0] + d;
+      }
+      export const result = start();
+      export const a = [40];
+      export const b = ${rhs};`;
+    const run = stageExchange(source, { units: [1, 3], importOrder: ["entry.mjs"] });
+    const reads = rhs === "[a]";
+    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, reads ? "array-read" : "arrays"]);
+    if (reads) {
+      assert.ok(run.refuse().refusal.scheduleFailure);
+      return;
+    }
+    for (const entry of [run.entry, run.certifiedEntry()]) {
+      const api = await import(pathToFileURL(entry));
+      assert.equal(await api.result, 42);
+      assert.notEqual(api.a, api.b);
+      assert.deepEqual(api.b, rhs === "[,,2]" ? Array(2).concat(2) : [2, 3]);
+    }
+  });
+}

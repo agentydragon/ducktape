@@ -80,12 +80,106 @@ theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
       (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
   literalTwo hit env kind x (n+6)
 
+def elements? : List Expr → Option (List Val)
+  | [] => some []
+  | e :: es => do return (← e.literalValue?) :: (← elements? es)
+
+/-- Literal arguments use four transitions each and one for the empty tail.
+Truncated subtraction also captures exhaustion on the way to the frame. -/
+private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es = some vs)
+    (env : Env) (k : List Frame) (n : Nat) :
+    (Machine.run true n (.args env es, k) : M w Ret) =
+      Machine.run true (n - (4 * vs.length + 1)) (.ret (.vals vs), k) := by
+  induction es generalizing vs k n with
+  | nil =>
+    simp only [elements?, Option.some.injEq] at hit
+    subst vs
+    cases n <;> rfl
+  | cons e es ih =>
+    cases lit : e.literalValue? with
+    | none => simp [elements?, lit] at hit
+    | some v =>
+      cases rest : elements? es with
+      | none => simp [elements?, lit, rest] at hit
+      | some tail =>
+        simp [elements?, lit, rest] at hit
+        subst vs
+        match n with
+        | 0 | 1 | 2 =>
+          rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
+          cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
+        | n + 3 =>
+          have head : (Machine.run true (n+3) (.args env (e :: es), k) : M w Ret) =
+              Machine.run true n (.args env es, .argTail [v] :: k) := by
+            cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst lit <;> rfl
+          rw [head, ih rest, List.length_cons,
+            show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
+          cases n - (4 * tail.length + 1) with
+          | zero => rfl
+          | succ =>
+            match tail with
+            | [] | [_] | _ :: _ :: _ => rfl
+
+def array? : Expr → Option (Nat × Obj)
+  | .arr es => do
+    let vs ← elements? es
+    return (4 * vs.length + 1, arrayObject vs)
+  | .prim (.sparseArray holes) es => do
+    let vs ← elements? es
+    return (4 * vs.length + 1, sparseArrayObject holes vs)
+  | _ => none
+
+def arrayRun (env : Env) (kind : DeclKind) (x : Name) (o : Obj) : Nat → M w Ret
+  | 0 => outOfFuel
+  | n+1 => do
+    let a ← alloc o
+    Machine.run true n (.ret (.val (.obj a)), [.declStmt env kind x])
+
+theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost, o))
+    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
+    (Machine.execStmt true (n+2) env (.decl kind x e) : M w Flow) =
+      (arrayRun env kind x o (n - cost) >>= Ret.flow?) := by
+  unfold array? at hit
+  split at hit
+  all_goals try contradiction
+  all_goals
+    rename_i es
+    cases vals : elements? es with
+    | none => simp [vals] at hit
+    | some vs =>
+      simp [vals] at hit
+      rcases hit with ⟨rfl, rfl⟩
+      unfold Machine.execStmt
+      apply M.bind_congr _ (fun _ => rfl)
+      first
+      | change Machine.run true n (.args env es, [.arrayDone, .declStmt env kind x]) = _
+      | change Machine.run true n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
+      rw [arguments vals]
+      cases n - (4 * vs.length + 1) with
+      | zero => rfl
+      | succ m =>
+        funext s
+        have step (obj : Obj) :
+            ((Machine.Next.over [.declStmt env kind x] <$> Machine.guarded
+              (do Machine.give (.val (.obj (← alloc obj)))) >>= Machine.run true m) : M w Ret) s =
+              arrayRun env kind x obj (m+1) s := by
+          simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
+          cases s.heap[s.region]? <;> rfl
+        have sparse (obj : Obj) :
+            ((Machine.Next.over [.declStmt env kind x] <$> Machine.guarded
+              (do Machine.give (.val (← Val.obj <$> alloc obj))) >>= Machine.run true m) : M w Ret) s =
+              arrayRun env kind x obj (m+1) s := by
+          simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
+          cases s.heap[s.region]? <;> rfl
+        match vs with
+        | [] | [_] | _ :: _ :: _ => first | exact step _ | exact sparse _
+
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported (stmt : Stmt) : Bool :=
   OrderedCall.supported stmt || match stmt with
-  | .decl kind x e => e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e)
+  | .decl kind x e => (array? e).isSome || (e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e))
   | _ => false
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
@@ -101,6 +195,13 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   · exact OrderedCall.same agree call n
   split at ok
   · rename_i kind x e _
+    rcases Bool.or_eq_true_iff.mp ok with arr | ok
+    · obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp arr
+      rw [arrayDecl hit, arrayDecl hit]
+      cases n - cost with
+      | zero => rfl
+      | succ m =>
+        simp only [arrayRun, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
     rcases Bool.or_eq_true_iff.mp ok with lit | live
     · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit
       rw [literalTwo hit, literalTwo hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
