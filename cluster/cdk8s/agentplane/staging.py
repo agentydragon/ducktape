@@ -1040,7 +1040,7 @@ def environment() -> Environment:
                 action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
                 hidden_actions=frozenset({"submit_input"}),
                 presets=app_settings.orchestration_presets(
-                    sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
+                    sandbox_presets=config.sandbox_preset_list, thread_presets=config.thread_presets
                 ),
                 direct_tools=frozenset({"list_launch_presets"}),
             ),

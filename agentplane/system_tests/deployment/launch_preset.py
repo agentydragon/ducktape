@@ -28,6 +28,7 @@ def thread_preset(*, model: str) -> config_pb2.ThreadPreset:
 
 def sandbox_preset(*, template: str, policy_sets: list[str]) -> config_pb2.SandboxPreset:
     return config_pb2.SandboxPreset(
+        name=SANDBOX_PRESET,
         title="Test scripted sandbox preset",
         template=template,
         policy_sets=policy_sets,

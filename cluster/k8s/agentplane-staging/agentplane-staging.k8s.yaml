@@ -7214,178 +7214,6 @@ data:
 
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
-    sandbox_presets:
-      finance-agent:
-        title: Finance agent
-        template: environment-tools
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - aiquota-read
-          - finance-agent-agentplane
-          - plaid-postgres-read
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-branch-and-pr-creation
-          - coinbase-identity
-          - ovh-billing-identity
-          - plaid-diagnostics-identity
-          - k8s-account-finance-agent
-          - ducktape-pr-failed-jobs
-          - send-to-finance-agent
-        inbox_tags:
-          - finance-agent
-        thread_preset: finance-agent-codex
-        bootstrap: ""
-      firecracker:
-        title: Firecracker
-        template: environment-firecracker
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-        thread_preset: firecracker-codex
-        bootstrap: ""
-      haku:
-        title: Haku
-        template: environment-tools
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - finance-agent-haku
-          - haku-gitlab
-          - packages
-          - google-readonly
-          - activitywatch-read
-          - aiquota-read
-          - quest-scheduler-read
-          - thrive-read
-          - haku-mailbox
-          - postscanmail-read
-          - github-clone
-          - github-agentydragon-agent
-          - github-actions-logs
-          - github-reads
-          - github-identity-reads
-          - sandbox-self
-          - home-assistant-reads
-          - gmail-reads
-          - google-calendar-reads
-          - tana-reads
-          - grocy-sf-reads
-          - ssh-reads
-          - kubernetes-inspection-reads
-          - ducktape-pr-failed-jobs
-          - coinbase-identity
-          - ovh-billing-identity
-          - plaid-diagnostics-identity
-          - k8s-account-haku
-          - send-to-haku
-        inbox_tags:
-          - haku
-        thread_preset: haku-codex
-        bootstrap: ""
-      public-coder:
-        title: Public coder
-        template: environment-tools
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
-        thread_preset: public-coder-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
-      public-coder-ducktape:
-        title: Public coder / ducktape
-        template: environment-tools
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
-        thread_preset: public-coder-ducktape-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
-      public-coder-ducktape-ssd:
-        title: Public coder / ducktape / SSD
-        template: environment-tools-ssd
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-          - packages
-          - github-agentydragon-agent
-          - github-clone
-          - github-actions-logs
-          - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
-          - common-github-read
-          - github-identity-reads
-          - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - k8s-account-public-coder
-          - ducktape-pr-failed-jobs
-          - send-to-public-coder
-        inbox_tags:
-          - public-coder
-        thread_preset: public-coder-ducktape-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
     new_sandbox_defaults:
       wake_on_send: true
       idle_suspend_after_seconds: 900
@@ -7495,6 +7323,178 @@ data:
       session_idle_seconds: 86400
       session_activity_step_seconds: 300
       token_renew_before_seconds: 30
+    sandbox_preset_list:
+      - name: public-coder
+        title: Public coder
+        template: environment-tools
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-archive
+          - sandbox-self
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      - name: haku
+        title: Haku
+        template: environment-tools
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - finance-agent-haku
+          - haku-gitlab
+          - packages
+          - google-readonly
+          - activitywatch-read
+          - aiquota-read
+          - quest-scheduler-read
+          - thrive-read
+          - haku-mailbox
+          - postscanmail-read
+          - github-clone
+          - github-agentydragon-agent
+          - github-actions-logs
+          - github-reads
+          - github-identity-reads
+          - sandbox-self
+          - home-assistant-reads
+          - gmail-reads
+          - google-calendar-reads
+          - tana-reads
+          - grocy-sf-reads
+          - ssh-reads
+          - kubernetes-inspection-reads
+          - ducktape-pr-failed-jobs
+          - coinbase-identity
+          - ovh-billing-identity
+          - plaid-diagnostics-identity
+          - k8s-account-haku
+          - send-to-haku
+        inbox_tags:
+          - haku
+        thread_preset: haku-codex
+        bootstrap: ""
+      - name: finance-agent
+        title: Finance agent
+        template: environment-tools
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - aiquota-read
+          - finance-agent-agentplane
+          - plaid-postgres-read
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-branch-and-pr-creation
+          - coinbase-identity
+          - ovh-billing-identity
+          - plaid-diagnostics-identity
+          - k8s-account-finance-agent
+          - ducktape-pr-failed-jobs
+          - send-to-finance-agent
+        inbox_tags:
+          - finance-agent
+        thread_preset: finance-agent-codex
+        bootstrap: ""
+      - name: public-coder-ducktape
+        title: Public coder / ducktape
+        template: environment-tools
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-archive
+          - sandbox-self
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-ducktape-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      - name: public-coder-ducktape-ssd
+        title: Public coder / ducktape / SSD
+        template: environment-tools-ssd
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - gaffer-private-archive
+          - sandbox-self
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-ducktape-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      - name: firecracker
+        title: Firecracker
+        template: environment-firecracker
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+        thread_preset: firecracker-codex
+        bootstrap: ""
 immutable: false
 ---
 apiVersion: v1

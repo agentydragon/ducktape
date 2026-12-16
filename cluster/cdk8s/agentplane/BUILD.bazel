@@ -808,6 +808,7 @@ py_library(
         "//cluster/cdk8s/agentplane:model_selections",
         "//model_catalog:catalog",
         "//util:urls",
+        "@pypi//more_itertools",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],
@@ -822,6 +823,7 @@ py_test(
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":actions_staging_policies",
+        ":app_settings",
         ":conftest",
         ":egress",
         ":gaffer_archive",
@@ -1951,6 +1953,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":app_settings",
         ":codex_config",
         ":egress",
         ":environment_firecracker",
