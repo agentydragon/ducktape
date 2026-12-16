@@ -94,11 +94,11 @@ type durations struct {
 func (c config) durations() durations {
 	s := c.settings
 	return durations{
-		identityClaimSyncInterval: protosettings.Duration(s.GetIdentityClaimSyncInterval(), time.Duration(s.GetIdentityClaimSyncIntervalSeconds())*time.Second),
-		identityClaimTimeout:      protosettings.Duration(s.GetIdentityClaimTimeout(), time.Duration(s.GetIdentityClaimTimeoutSeconds())*time.Second),
-		dispatcherWatchLease:      protosettings.Duration(s.GetDispatcherWatchLease(), time.Duration(s.GetDispatcherWatchLeaseSeconds())*time.Second),
-		mailboxNoticeQuiet:        protosettings.Duration(s.GetMailboxNoticeQuiet(), time.Duration(s.GetMailboxNoticeQuietSeconds()*float64(time.Second))),
-		mailboxNoticeMaxWait:      protosettings.Duration(s.GetMailboxNoticeMaxWait(), time.Duration(s.GetMailboxNoticeMaxWaitSeconds()*float64(time.Second))),
-		runnerRequestTimeout:      protosettings.Duration(s.GetRunnerRequestTimeout(), time.Duration(s.GetRunnerRequestTimeoutSeconds())*time.Second),
+		identityClaimSyncInterval: protosettings.Duration(s.GetIdentityClaimSyncInterval(), s.GetIdentityClaimSyncIntervalSeconds(), time.Second),
+		identityClaimTimeout:      protosettings.Duration(s.GetIdentityClaimTimeout(), s.GetIdentityClaimTimeoutSeconds(), time.Second),
+		dispatcherWatchLease:      protosettings.Duration(s.GetDispatcherWatchLease(), s.GetDispatcherWatchLeaseSeconds(), time.Second),
+		mailboxNoticeQuiet:        protosettings.Duration(s.GetMailboxNoticeQuiet(), s.GetMailboxNoticeQuietSeconds(), time.Second),
+		mailboxNoticeMaxWait:      protosettings.Duration(s.GetMailboxNoticeMaxWait(), s.GetMailboxNoticeMaxWaitSeconds(), time.Second),
+		runnerRequestTimeout:      protosettings.Duration(s.GetRunnerRequestTimeout(), s.GetRunnerRequestTimeoutSeconds(), time.Second),
 	}
 }
