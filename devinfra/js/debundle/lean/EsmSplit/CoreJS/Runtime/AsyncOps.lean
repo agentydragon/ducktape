@@ -24,26 +24,17 @@ def splitAwait : List Stmt → Option (List Stmt × AwaitTarget × Name × List 
   | .expr (.prim (.await target) [.var x]) :: rest => some ([], target, x, rest)
   | stmt :: rest => (splitAwait rest).map fun (before, target, x, after) => (stmt :: before, target, x, after)
 
-/-- `promise` is an intrinsic Promise whose `constructor` lookup reaches the intrinsic `Promise` (§ 27.2.4.7.1
-PromiseResolve's `SameValue(xConstructor, C)` check). -/
-def standardPromise (o proto : Obj) : Bool :=
-  o.promise.isSome && o.proto == some promiseProto && (o.props.lookup (.str "constructor")).isNone &&
-    match proto.props.lookup (.str "constructor") with
-    | some (.data (.host name) ..) => name == Promise.identity
-    | _ => false
-
-/-- PromiseResolve(%Promise%, value) (ECMA-262 § 27.2.4.7.1) for an `await`. A primitive gets a new fulfilled
-promise. An intrinsic promise whose `constructor` is %Promise%, read as a data property of
-%Promise.prototype%, is itself. An ordinary object
-resolves a fresh wrapper synchronously. Nonstandard Promise constructors can run
-user code and throw into the paused activation, which is not yet modeled. -/
+/-- PromiseResolve(%Promise%, value) for Await. As for Promise.resolve, only
+a branded promise observes Get(value, "constructor"). An intrinsic match
+reuses the promise without reading `then`; the getter may reenter or throw. -/
 def awaitedPromise (call : Call W) (value : Val) : M W Addr := do
   match value with
   | .obj a =>
     let obj ← getNonProxyObj a
     if obj.promise.isSome then
-      if standardPromise obj (← getNonProxyObj promiseProto) then pure a
-      else unknown "await requires an intrinsic Promise constructor"
+      match ← getFrom call a (.obj a) (.str "constructor") with
+      | .host Promise.identity => pure a
+      | _ => unknown "await requires an intrinsic Promise constructor"
     else
       let wrapper ← AsyncPrefix.allocate promiseProto
       let _ ← AsyncPrefix.resolveObject call wrapper a

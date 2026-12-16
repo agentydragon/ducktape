@@ -662,14 +662,18 @@ def asyncActivation (call : Call W) (run : Config → M W Ret) (promise : Addr) 
   match ← attempt (run c) with
   | .ok (.flow f) => AsyncPrefix.complete call promise (.ok (← f.functionResult))
   | .ok (.paused v k) =>
-    let awaited ← awaitedPromise call v
     let handler (rejected : Bool) : Obj :=
       { proto := some functionProto, props := [], code := some (.awaitContinuation k promise rejected) }
-    let onFulfilled ← alloc (handler false)
-    let onRejected ← alloc (handler true)
-    performPromiseThen awaited
-      { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
-    pure (.obj promise)
+    -- A throwing constructor getter resumes the catch frames immediately,
+    -- before Await can install reactions or suspend the activation.
+    match ← attempt (awaitedPromise call v) with
+    | .error reason => call (.obj (← alloc (handler true))) .undef [reason]
+    | .ok awaited =>
+      let onFulfilled ← alloc (handler false)
+      let onRejected ← alloc (handler true)
+      performPromiseThen awaited
+        { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
+      pure (.obj promise)
   | .ok _ => mismatch
   | .error reason => AsyncPrefix.complete call promise (.error reason)
 
