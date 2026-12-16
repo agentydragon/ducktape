@@ -3253,6 +3253,7 @@ lean_proof_test(
     modules = ["Operations.SelectorResolution"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.anonymousStatement",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.authorized",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.remaining_iff",
