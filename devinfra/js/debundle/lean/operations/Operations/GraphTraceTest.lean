@@ -95,10 +95,9 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     (w : World) (d : Display) (n : Nat) : IO (GraphTrace w) := do
   if exactRun : checked.proof.strength = .allOutcomes then
     have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-    have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) p q := exactRun ▸ checked.proof.holds
     let source := pair.before.forWorld w d
     let target := pair.after.forWorld w d
-    let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs runs admitted source target n (some ⟨pair, checked.proof⟩))
+    let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admitted source target n (some ⟨pair, checked.proof⟩))
     let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
     match hit : trace with
     | .normal _ final =>

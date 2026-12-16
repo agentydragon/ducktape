@@ -385,7 +385,7 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
   let root := System.FilePath.mk tmp
   let outputDir := root / "retained-batch-readback"
   let workDir := root / "retained-batch-readback-work"
-  let links := GraphState.applyKeepGoing_orderedLinks run ordered
+  let _links := GraphState.applyKeepGoing_orderedLinks run ordered
   have graphFrame : moved.promises = graph.promises ∧ moved.installed = graph.installed := by
     obtain ⟨prior, checked, prefixRun, batchAccepted, suffix, _, _, _⟩ :=
       GraphState.applyKeepGoing_batchAt initialized run kept
@@ -401,7 +401,6 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       renameFrame.1.trans frame.1,
       renameFrame.2.1.trans frame.2⟩
   have promisesPreserved := graphFrame.1
-  have baselinePreserved := graphFrame.2
   have initialPromises : graph.promises = ps := GraphState.init_promises initialized
   have movedAdmitted : HostPromise.Worlds moved.promises (replyWorld false) := by
     rw [promisesPreserved, initialPromises]
@@ -447,14 +446,7 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       throw (IO.userError "the printed readback accepted a mismatched callback spelling")
     if (moved.checkInstallation wrongDecoded).isOk then
       throw (IO.userError "template reinstallation accepted a mismatched callback spelling")
-    have holds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
-        moved.installed moved.layout.installed := by
-      have original : ScheduleEquivalent .allOutcomes (HostPromise.Worlds moved.promises)
-          graph.installed moved.layout.installed :=
-        fun host _ names n => links.equalRuns host names n
-      exact Eq.mp (congrArg (fun source => ScheduleEquivalent .allOutcomes
-        (HostPromise.Worlds moved.promises) source moved.layout.installed) baselinePreserved.symm) original
-    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup display holds movedAdmitted)
+    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.installed moved.layout.installed display movedAdmitted)
     let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
     return .ok ⟨actual, readback⟩
   match result with

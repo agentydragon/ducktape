@@ -528,9 +528,7 @@ def test : IO Unit := do
       simp [HostPromise.Worlds]
     let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
       | throw (IO.userError "the accepted exchange lost exact all-outcomes proof")
-    have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds moved.promises)
-        moved.installed moved.layout.installed := strength ▸ moved.layout.holds
-    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.startupDisplay sourceHolds admitted)
+    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.installed moved.layout.installed moved.startupDisplay admitted)
     let _readback := moved.readback (placementOnly := false)
       staged.decoded staged.installed (fun _ => startup)
     pure ()

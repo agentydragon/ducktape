@@ -125,9 +125,7 @@ private def stage (text : String) (world : World)
       have allowed : HostPromise.Worlds state.promises world := by
         rw [empty]
         simp [HostPromise.Worlds]
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-          state.installed state.layout.installed := strength ▸ state.layout.holds
-      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
       have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       inspect state files
       pure (.ok ())

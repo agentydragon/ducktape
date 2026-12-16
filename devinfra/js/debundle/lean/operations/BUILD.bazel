@@ -3425,7 +3425,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_family",
-        "//devinfra/js/debundle/lean:corejs_machine_shared",
     ],
 )
 
@@ -3433,8 +3432,7 @@ lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
     modules = ["Operations.StartupTransfer"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.sharedEnd",
-        "EsmSplit.Approaches.Operations.beforeTransfer",
+        "EsmSplit.Approaches.Operations.scheduleBefore?",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
         "EsmSplit.Approaches.Operations.checkStartup",

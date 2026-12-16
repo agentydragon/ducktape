@@ -159,9 +159,7 @@ private def emit (input : GraphInput) (state : GraphState)
       have allowed : HostPromise.Worlds state.promises (host false) := by
         rw [empty]
         simp [HostPromise.Worlds]
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-          state.installed state.layout.installed := strength ▸ state.layout.holds
-      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
       have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       checkCut state layout files false
       checkCut state layout files true

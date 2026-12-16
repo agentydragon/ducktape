@@ -1,7 +1,6 @@
 module
 
 public import Operations.MachineFamily
-public import EsmSplit.CoreJS.MachineShared
 
 @[expose] public section
 
@@ -9,21 +8,7 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
-variable {w : World} {p q : Program} {d : Display} {fuel : Nat} {ps : List HostPromise}
-
-theorem sharedEnd (l : CheckedLink p w d) {r : Res w Unit}
-    (hit : Machine.runUnits .shared fuel (unitsOf l.linked) l.ready = r) (nf : r ≠ .fuel) :
-    Ends w d p r ∧ beforeJobs w d fuel p = r := by
-  have both (mode : Bool) : Machine.runUnits mode fuel (unitsOf l.linked) l.ready = r := by
-    rcases Machine.sharedUnits mode fuel (unitsOf l.linked) l.ready with h | h
-    · exact False.elim (nf (hit.symm.trans h))
-    · exact h.symm.trans hit
-  refine ⟨?_, by simp only [beforeJobs, M.bind_apply, l.equation, both true]⟩
-  have same : Machine.runProgram false w d fuel p = r := by
-    simp only [Machine.runProgram, M.bind_apply, l.equation, both false]
-  rcases Machine.runProgram_sound w d fuel p with h | ⟨k, hk⟩
-  · exact False.elim (nf (same.symm.trans h))
-  · exact ⟨k, (hk k (Nat.le_refl _)).trans same, nf⟩
+variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 
 /-- A reached-state script can mix literal, alias and constant-call exchanges.
 Check the links in the probe world, then establish each conditional pair at
@@ -88,37 +73,14 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d) (r : Checked
   let ⟨same⟩ ← transferUnits ps l r n layout contract
   return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
-/-- Both consumers first try the schedule proof. Otherwise require that
-both executions stayed in the shared fragment and identify their synchronous
-endings using the supplied preservation guarantee. -/
-def beforeTransfer (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (layout : Option (CheckedSchedule ps p q))
-    (agree : ∀ a b, Ends w d p a → Ends w d q b → Except String (PLift (a = b))) :
+/-- Check the schedule before draining jobs, including the reached
+state of conditional reads. A missing rule refuses the transfer. -/
+def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  if let some proof := scheduleBefore? ps l r n layout (.admitted hw) then return proof
-  let left := Machine.runUnits .shared (n+8) (unitsOf l.linked) l.ready
-  if a : left matches .fuel then throw "source leaves the shared machine fragment"
-  else
-    let right := Machine.runUnits .shared (n+8) (unitsOf r.linked) r.ready
-    if b : right matches .fuel then throw "candidate leaves the shared machine fragment"
-    else
-      have nl : left ≠ .fuel := fun e => a (by rw [e])
-      have nr : right ≠ .fuel := fun e => b (by rw [e])
-      have hl := sharedEnd (fuel := n+8) l rfl nl
-      have hr := sharedEnd (fuel := n+8) r rfl nr
-      let ⟨same⟩ ← agree left right hl.1 hr.1
-      return ⟨hl.2.trans (same.trans hr.2.symm)⟩
-
-/-- An all-outcomes certificate also covers synchronous throws and stops. -/
-def checkBeforeJobs (holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p q)
-    (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (layout : Option (CheckedSchedule ps p q) := none) :
-    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  beforeTransfer hw l r n layout fun left _ hl hr => .ok ⟨by
-    have transferred : Ends w d q left := by
-      obtain ⟨k, hit, nf⟩ := hl
-      exact ⟨k, (holds w hw d k).symm.trans hit, nf⟩
-    exact transferred.unique hr⟩
+  let some same := scheduleBefore? ps l r n layout (.admitted hw)
+    | throw "unsupported machine schedule"
+  return same
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
@@ -126,41 +88,33 @@ def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
   let ⟨same⟩ ← scheduleBefore? ps l r n none .empty
   return ⟨MachineCheckpoint.transfer same⟩
 
-/-- Weaker preservation only needs the normal synchronous branch for
-startup. A schedule proof can also relate two incomplete executions. -/
-def checkMachineTransfer {strength : Strength}
-    (holds : strength.Holds (HostPromise.Worlds ps) p q) (hw : HostPromise.Worlds ps w)
+/-- Extend the pre-drain equality through exactly the same queued jobs. -/
+def checkMachineTransfer (hw : HostPromise.Worlds ps w)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
-  let ⟨same⟩ ← (beforeTransfer hw l r n layout fun
-    | .ok () s, .ok () _, hl, hr => .ok ⟨((holds.preserves.1 w hw d s).mp hl).unique hr⟩
-    | .ok .., _, _, _ => .error "candidate leaves the shared machine fragment"
-    | _, _, _, _ => .error "source leaves the shared machine fragment").mapError ("cannot transfer startup: " ++ ·)
+  let ⟨same⟩ ← (checkBeforeJobs hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
   return ⟨MachineCheckpoint.transfer same⟩
 
-/-- Transfer the completed reference run to the actual installed candidate.
-The schedule proof alone does not establish equality after suspension. -/
+/-- A strict publication also requires an exact placement and a
+completed reference run in the admitted world. -/
 def checkStartup
     (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q)
-    (exactLevel : layout.proof.strength = .allOutcomes) :
+    (_exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (MatchedStartup ps p q d)) := do
   let l := layout.pair.before.forWorld w d
   let r := layout.pair.after.forWorld w d
-  let ⟨same⟩ ← (checkBeforeJobs (exactLevel ▸ layout.proof.holds) completed.1 l r (referenceFuel - 8)
-    (some layout)).mapError
-    ("cannot transfer startup: " ++ ·)
-  return ⟨completed.transfer (MachineCheckpoint.transfer same)⟩
+  let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
+  return ⟨completed.transfer same⟩
 
 /-- Check a supplied admitted world, including the jobs it schedules. -/
-def checkWorldStartup {strength : Strength} (d : Display)
-    (holds : strength.Holds (HostPromise.Worlds ps) p q)
+def checkWorldStartup (p q : Program) (d : Display)
     (hw : HostPromise.Worlds ps w) :
     Except String (PLift (MatchedStartup ps p q d)) := do
   let l := (← checkLink p).forWorld w d
   let r := (← checkLink q).forWorld w d
-  let ⟨same⟩ ← checkMachineTransfer holds hw l r (referenceFuel - 8)
+  let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8)
   match hit : Machine.runProgram true w d referenceFuel p with
   | .ok () final =>
     have completed : StartupCompletes ps p d w referenceFuel := ⟨hw, final, hit⟩

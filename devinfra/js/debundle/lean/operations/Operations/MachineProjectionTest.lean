@@ -15,8 +15,7 @@ private def promised : IO Unit := do
   let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }
   let left := (← IO.ofExcept (checkLink p)).forWorld w []
   let right := (← IO.ofExcept (checkLink q)).forWorld w []
-  let _ ← IO.ofExcept (beforeTransfer admitted left right 40 none fun _ _ _ _ =>
-    .error "startup failed to use its host evidence")
+  let _ ← IO.ofExcept (checkBeforeJobs admitted left right 40)
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked

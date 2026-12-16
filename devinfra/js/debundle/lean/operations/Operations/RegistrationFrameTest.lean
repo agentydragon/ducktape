@@ -224,9 +224,7 @@ private def stagedCrossing : IO Unit := do
       corrupt input state printed "entry.mjs" fun text =>
         text.replace "export {live," "export {seen as live,"
       have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-          state.installed state.layout.installed := strength ▸ state.layout.holds
-      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
         checkWrite state checkedFiles strength empty fail
