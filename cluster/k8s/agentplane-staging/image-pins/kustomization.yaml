@@ -16,7 +16,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
     newTag: devel-20261216102126-3163330 # {"$imagepolicy": "flux-system:agentplane-app:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions
-    newTag: devel-20261216102056-3163330 # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
+    newTag: devel-20261216102647-3da98eb # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
   - name: git.allegedly.works/ducktape-ci/environment-tools
     newTag: devel-20261216030734-4ec8f71 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
