@@ -930,11 +930,11 @@ bytes are absent from the persisted intent. The retained contract is equivalent 
 Dispatch boundaries expose the request ID and route. The profile and context references
 stay private to Sampler, which reconstructs the request internally for retries.
 The sampler retains HTTP status and request ID, ordered native events, errors, final content and
-usage. Credentials and authentication headers are excluded. Parsing buffers are capped at 64 MiB
-per response. When [HTTP capture](README.md#provider-http-diagnostics) is enabled, the sampler
-also records received bytes before parsing, including incomplete SSE tails. A provider attempt
-uses the same capture setting throughout the call. Errors retain status metadata without a second
-copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
+usage. Credentials and authentication headers are excluded. A response stream past 64 MiB fails
+permanently, without resampling. When [HTTP capture](README.md#provider-http-diagnostics) is
+enabled, the sampler also records received bytes before parsing, including incomplete SSE tails.
+A provider attempt uses the same capture setting throughout the call. Errors retain status metadata
+without a second copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
 Their payload is the original HTTP response read, including any incomplete UTF-8 sequence.
 Sampler hashes and exports those bytes directly. Older `application/json` boundaries still
 contain the original base64 wrapper. Detached rows use `payload_format` to distinguish standard

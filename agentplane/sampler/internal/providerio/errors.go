@@ -127,7 +127,8 @@ func ProviderContextError(ctx context.Context, err error) error {
 }
 
 // ProviderTransportError wraps only upstream read/transport errors. Evidence persistence
-// failures, typed phase timeouts, and caller cancellation retain their distinct meanings.
+// failures, typed phase timeouts, known failures such as the stream limit, and caller
+// cancellation retain their distinct meanings.
 func ProviderTransportError(ctx context.Context, err error) error {
 	err = ProviderContextError(ctx, err)
 	if err == nil {
@@ -135,7 +136,8 @@ func ProviderTransportError(ctx context.Context, err error) error {
 	}
 	var evidenceErr *protocol.ProviderEvidencePersistenceError
 	var phaseErr *protocol.ProviderPhaseTimeoutError
-	if errors.As(err, &evidenceErr) || errors.As(err, &phaseErr) || ctx.Err() != nil {
+	var knownErr *protocol.KnownFailureError
+	if errors.As(err, &evidenceErr) || errors.As(err, &phaseErr) || errors.As(err, &knownErr) || ctx.Err() != nil {
 		return err
 	}
 	return &protocol.ProviderTransientError{Cause: err}
