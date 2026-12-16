@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -418,4 +419,74 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 		})
 	}
 	refused(t, func(s map[string]any) { s["http_read_header_timeout_s"] = 61 }, "http_read_header_timeout_s")
+}
+
+func TestSandboxPresetsKeepTheListOrderOrTheMapsNameOrder(t *testing.T) {
+	preset := func(name string) map[string]any {
+		return map[string]any{"name": name, "title": name, "template": "linux", "thread_preset": "default-thread"}
+	}
+	names := func(c Config) []string {
+		var got []string
+		for _, preset := range c.Settings.GetSandboxPresetList() {
+			got = append(got, preset.GetName())
+		}
+		return got
+	}
+	settings := requiredSettings()
+	delete(settings, "sandbox_presets")
+	settings["sandbox_preset_list"] = []any{preset("zeta"), preset("alpha")}
+	writeSettings(t, settings)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(c); !slices.Equal(got, []string{"zeta", "alpha"}) {
+		t.Fatalf("list order = %v", got)
+	}
+
+	settings = requiredSettings()
+	section(settings, "sandbox_presets")["alpha"] = section(settings, "sandbox_presets")["work-space"]
+	writeSettings(t, settings)
+	if c, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(c); !slices.Equal(got, []string{"alpha", "work-space"}) || c.Settings.GetSandboxPresets() != nil {
+		t.Fatalf("map presets = %v, map left = %v", got, c.Settings.GetSandboxPresets())
+	}
+
+	for name, test := range map[string]struct {
+		change func(map[string]any)
+		want   string
+	}{
+		"both shapes": {func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("alpha")} }, "settings.sandbox_preset_shape"},
+		"duplicate name": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				s["sandbox_preset_list"] = []any{preset("alpha"), preset("alpha")}
+			},
+			"settings.sandbox_preset_names",
+		},
+		"unnamed list entry": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				s["sandbox_preset_list"] = []any{preset("")}
+			},
+			"settings.sandbox_preset_names",
+		},
+		"named map value": {
+			func(s map[string]any) { section(section(s, "sandbox_presets"), "work-space")["name"] = "other" },
+			"settings.sandbox_preset_names",
+		},
+		"unknown ThreadPreset in the list": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				missing := preset("alpha")
+				missing["thread_preset"] = "missing"
+				s["sandbox_preset_list"] = []any{missing}
+			},
+			"settings.sandbox_preset_thread",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
+	}
 }
