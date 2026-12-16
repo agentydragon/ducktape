@@ -59,18 +59,22 @@ public def main (args : List String) : IO Unit := do
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
   if mode == "array-element" || mode == "array-dependency" then
-    let [start, seed, scalar, array] := us | throw (IO.userError "unexpected lexical array schedule")
-    let swapped := [start, seed, array, scalar]
+    let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
+    let swapped := [start, seed, array, peer]
     let accepts := fun before after => (MachineExchange.checkSchedule? before after 248 left.ready).isSome
     if mode == "array-dependency" then
       if accepts us swapped then throw (IO.userError "array crossed its element initializer")
       return
     unless accepts us swapped && accepts swapped us do
       throw (IO.userError "missing lexical array exchange")
-    if accepts [start, scalar, array, seed] [start, array, scalar, seed] then
+    if accepts [start, peer, array, seed] [start, array, peer, seed] then
       throw (IO.userError "accepted an array element in the temporal dead zone")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "lexical array exchange bypassed supplied rows")
+    -- Run just the declarations at the layout evaluator's array fuel boundary.
+    for order in [[seed, peer, array], [seed, array, peer]] do
+      let .fuel := runUnits 3 order left.ready | throw (IO.userError "array completed below its fuel bound")
+      let .ok () _ := runUnits 4 order left.ready | throw (IO.userError "array exhausted at its fuel bound")
     deliveryAlias left us 42
     deliveryAlias left swapped 42
     return

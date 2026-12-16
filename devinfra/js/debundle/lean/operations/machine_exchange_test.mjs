@@ -272,8 +272,13 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
   });
 }
 
-for (const element of ["seed", "a"]) {
-  test(`exchange [${element}] with a scalar after suspension`, async () => {
+for (const [peer, element] of [
+  ["1", "seed"],
+  ["1", "a"],
+  ["[1]", "seed"],
+  ["[1]", "a"],
+]) {
+  test(`exchange [${element}] with ${peer} after suspension`, async () => {
     const source = `
       export async function start() {
         const d = await Promise.resolve(2);
@@ -281,7 +286,7 @@ for (const element of ["seed", "a"]) {
       }
       export const result = start();
       export const seed = 40;
-      export const a = 1;
+      export const a = ${peer};
       export const b = [${element}];`;
     const run = stageExchange(source, { units: [1, 2, 4], importOrder: ["entry.mjs"] });
     const dependent = element === "a";
