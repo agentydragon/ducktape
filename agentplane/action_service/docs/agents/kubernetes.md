@@ -76,10 +76,15 @@ spec:
 
 `spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
 sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)). Your preset's
-kubectl access comes from a preset account in a namespace the controller does not watch as a subject
-namespace, and its verbs come from that account's role set, which only GitOps can widen. Ask for a
-missing Kubernetes verb through a `kubernetes_admin` Action instead of a new binding.
+`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)).
+
+Your kubectl access is an egress grant. Each account in the Kubernetes accounts namespace has a
+`k8s-account-<name>` use set whose one rule names that account's credential. To act as another
+account, request an expiring binding of its use set to your Identity. `agentplane egress rules` then
+lists that credential with its own placeholder; pass it as `--token` on the commands that need the
+account, and keep your preset account for the rest. Choose the account whose roles cover the missing
+verb most narrowly. Only GitOps changes an account's roles. If no account fits, use a
+`kubernetes_admin` Action for a one-off operation, or tell the operator which recurring verb is missing.
 
 Use a binding name distinct from your standing binding: replacing that binding would replace its
 existing grants. State the requested set and duration in the Action title; durations are usually
