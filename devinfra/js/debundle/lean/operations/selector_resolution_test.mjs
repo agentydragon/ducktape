@@ -178,6 +178,12 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+test("import_order rejects two spellings of the same selected owner", async () => {
+  const source = "const a = 5; export const result = a + 9;";
+  const result = await runSpec("case-collision", source, [["Left", structural]], [], { order: ["LEFT", "left"] });
+  rejected(result, /import_order: duplicate module in resolved placement/);
+});
+
 for (const kind of ["per_atomic_group", "coarse_atomic_groups"]) {
   test(`${kind} requires all executable units to be claimed before exclusions`, async () => {
     const source = "const a=5; const b=14; export {b as result};";
