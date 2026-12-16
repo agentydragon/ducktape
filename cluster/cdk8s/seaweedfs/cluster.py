@@ -173,24 +173,20 @@ def _volume_topology(
         # and 18444 are already identical across both groups, and separate pods can share a
         # port number freely.
         metrics_port=9325,
-        # Upload backpressure and lower baseline memory (2026-12-16, agentydragon/ducktape#25209).
+        # Upload backpressure (2026-12-16, agentydragon/ducktape#25209).
         # Bulk registry copies put 4.8-15 GiB of uploads in flight on single HDD servers and
         # OOM-killed one at 08:37 that day. Over the prior 7 days the HDD servers' in-flight
         # p98 was <=36Mi and their working set p99 ~980Mi against GOMEMLIMIT 1400MiB, so
         # 256MB keeps 98%+ of samples unaffected and fits under the ~420Mi headroom. Over-limit
         # writes get a 503 after <=5s, which the filer retries on another volume.
-        # -index=leveldb keeps needle maps on disk instead of in the Go heap (HDD p50 baseline
-        # 230-360Mi); the first start after this change rebuilds the .ldb indexes.
+        # Keep the default in-memory needle maps. On 2026-12-16, reopening 1,510 existing
+        # LevelDB indexes on HDD 102453 took 6m38s to first heartbeat and 7m09s to Ready.
+        # The shared HDD was 99.9% busy during the measured six minutes. The other servers
+        # gained 116 volume IDs during the restart (agentydragon/ducktape#25207).
         # Compaction and replication/balance I/O caps: HDD p50 writes 6-8 MiB/s, p99 ~270 MiB/s
         # (read and write together, i.e. compaction/copy); 50 MB/s leaves most of the disk
         # to client traffic and still compacts a 16 GB volume in ~6 min.
-        extra_args=[
-            f"-disk={disk}",
-            "-concurrentUploadLimitMB=256",
-            "-index=leveldb",
-            "-compactionMBps=50",
-            "-maintenanceMBps=50",
-        ],
+        extra_args=[f"-disk={disk}", "-concurrentUploadLimitMB=256", "-compactionMBps=50", "-maintenanceMBps=50"],
         # Go read-only before the disk fills rather than trusting the slot cap -- the real
         # safety bound once maxVolumeCounts overcommits. On the ssd group NVMe#2 is one
         # shared XFS pool (this ssd server + forgejo-db + filer-db), so this also keeps a
