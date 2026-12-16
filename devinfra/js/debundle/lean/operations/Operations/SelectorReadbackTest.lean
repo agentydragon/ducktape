@@ -60,8 +60,11 @@ private def structuralWitness : IO Unit := do
   }
   let (input, chunk, hits) ← IO.ofExcept (resolve "const a = 5; const b = 9;" #[pattern])
   let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
-  -- Preserve the target and ordinal; change both dependent records together.
   let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
+  let .error why := SelectorResolution.certify input #[pattern] wrong hits
+    | throw (IO.userError "accepted a substituted structural binding")
+  unless why.contains "differs from structural decisions" do throw (IO.userError why)
+  -- Preserve the target and ordinal; change both dependent records together.
   let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
   unless swapped.all (SelectorResolution.placed wrong) do throw (IO.userError "expected matching placement")
   if swapped.all (SelectorResolution.witnessed input entry) then

@@ -45,6 +45,11 @@ def row (chunk : ChunkPlacement) (i : Nat) : Option (Nat × Option String) :=
 def names (chunk : ChunkPlacement) (i : Nat) :=
   chunk.placement.members[i]?.getD []
 
+private def pinOwner (chunk : ChunkPlacement) (index : Std.HashMap String (List Nat)) (pin : Pin) : Bool :=
+  match index.getD pin.binding [] with
+  | [i] => row chunk i == some (i, some pin.owner)
+  | _ => false
+
 def atRow (chunk : ChunkPlacement) (index : Std.HashMap String (List Nat)) (pin : Pin) : Bool :=
   match index.getD pin.binding [] with
   | [i] => row chunk i == some (i, some pin.owner) && (names chunk i).contains (pin.binding, pin.readable)
@@ -66,8 +71,11 @@ def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :
           | .detailed n alias => (n, alias.getD n)
         ⟨owner, i, pattern.matchSource, some pair⟩
 
+private def hitOwner (chunk : ChunkPlacement) (hit : Matched) : Bool :=
+  row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner)
+
 def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
-  row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner) &&
+  hitOwner chunk hit &&
     match hit.target.names with
     | none => true
     | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
@@ -108,6 +116,93 @@ def unclaimed (input : GraphInput) (file : String) (index : Std.HashMap String (
 def routed (chunk : ChunkPlacement) (catchall : Option String) (i : Nat) : Bool :=
   row chunk i == some (i, catchall) && (names chunk i).isEmpty
 
+structure MemberClaim where
+  ordinal : Nat
+  binding : String
+  readable : String
+  deriving DecidableEq, Ord, Hashable
+
+/-- A destructuring unit can declare several bindings. Each readable name
+needs its own pin or named match at that ordinal. Anonymous matches add none. -/
+def requestedMembers (index : Std.HashMap String (List Nat)) (direct : List Pin) (hits : List Matched) :
+    List MemberClaim :=
+  (direct.flatMap fun pin => (index.getD pin.binding []).map (⟨·, pin.binding, pin.readable⟩)) ++
+    hits.filterMap fun hit => match hit.binding, hit.target.names with
+      | some binding, some (_, readable) => some ⟨hit.ordinal, binding, readable⟩
+      | _, _ => none
+
+def placedMembers (chunk : ChunkPlacement) : List MemberClaim :=
+  chunk.placement.members.toList.zipIdx.flatMap fun (members, i) =>
+    members.map fun (binding, readable) => ⟨i, binding, readable⟩
+
+private theorem mem_placedMembers {chunk : ChunkPlacement} {i : Nat} {binding readable : String} :
+    (⟨i, binding, readable⟩ : MemberClaim) ∈ placedMembers chunk ↔ (binding, readable) ∈ names chunk i := by
+  simp [placedMembers, List.mem_zipIdx_iff_getElem?, names]
+  constructor
+  · rintro ⟨pairs, _, row, _, _, mem, rfl, rfl, rfl⟩
+    simpa [row] using mem
+  · cases row : chunk.placement.members[i]? with
+    | none => simp
+    | some pairs => exact fun mem => ⟨pairs, i, row, binding, readable, mem, rfl, rfl, rfl⟩
+
+/-- Exact membership supplies both inclusion checks. Only the owner and the
+source witness need to be checked separately for each selector. -/
+private theorem inclusions {chunk : ChunkPlacement} {index : Std.HashMap String (List Nat)}
+    {direct : List Pin} {hits : List Matched} {input : GraphInput}
+    (owners : direct.all (pinOwner chunk index) = true)
+    (rows : hits.all (hitOwner chunk) = true)
+    (observed : hits.all (witnessed input chunk.file) = true)
+    (members : (placedMembers chunk).Perm (requestedMembers index direct hits)) :
+    direct.all (atRow chunk index) = true ∧ hits.all (placed chunk) = true := by
+  have present {i binding readable} (h : ⟨i, binding, readable⟩ ∈ requestedMembers index direct hits) :
+      (names chunk i).contains (binding, readable) = true := by
+    simpa using mem_placedMembers.mp (members.mem_iff.mpr h)
+  constructor
+  · refine List.all_eq_true.mpr fun pin hp => ?_
+    have owner := List.all_eq_true.mp owners pin hp
+    unfold pinOwner at owner
+    split at owner
+    · rename_i i hi
+      simp only [atRow, hi, owner, Bool.true_and]
+      exact present (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨pin, hp, by simp [hi]⟩)))
+    · contradiction
+  · refine List.all_eq_true.mpr fun hit hh => ?_
+    simp only [placed, List.all_eq_true.mp rows hit hh, Bool.true_and]
+    cases named : hit.target.names with
+    | none => rfl
+    | some pair =>
+      cases bound : hit.binding with
+      | none =>
+        have valid := List.all_eq_true.mp observed hit hh
+        cases node : sourceNode input chunk.file hit.ordinal <;>
+          simp [witnessed, node, witnesses, bound, named] at valid
+      | some binding =>
+        exact present (List.mem_append.mpr (.inr (List.mem_filterMap.mpr ⟨hit, hh, by simp [named, bound]⟩)))
+
+private def stalePin (chunk : ChunkPlacement) (pin : Pin) (i : Nat) :=
+  s!"{chunk.chunk}::{pin.owner}: binding {pin.binding} has stale resolved ownership or alias at source ordinal {i}"
+
+/-- Compare sorted copies once, including multiplicities. The permutation
+is a proof, so no pairwise search runs on the successful path. -/
+private def checkMembers (chunk : ChunkPlacement) (index : Std.HashMap String (List Nat))
+    (direct : List Pin) (hits : List Matched) :
+    Except String (PLift ((placedMembers chunk).Perm (requestedMembers index direct hits))) := do
+  let actual := placedMembers chunk
+  let expected := requestedMembers index direct hits
+  let le := fun (a b : MemberClaim) => compare a b != .gt
+  if same : actual.mergeSort le = expected.mergeSort le then
+    return ⟨by
+      refine (List.mergeSort_perm actual le).symm.trans ?_
+      rw [same]
+      exact List.mergeSort_perm expected le⟩
+  -- Diagnose missing aliases only on failure. Avoid a scan of the same row per pin.
+  let present := Std.HashSet.ofList actual
+  if let some missing := expected.find? (fun m => !present.contains m) then
+    if let some pin := direct.find? (fun p => p.binding == missing.binding && p.readable == missing.readable) then
+      throw (stalePin chunk pin missing.ordinal)
+    throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
+  throw s!"{chunk.chunk}: resolved members differ from authored bindings and aliases"
+
 structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
@@ -122,6 +217,7 @@ structure Checked (input : GraphInput) where
   remaining : List Nat
   computed : remaining = unclaimed input chunk.file index (pins modules) receipt.hits
   assigned : remaining.all (routed chunk receipt.mode.catchall) = true
+  members : (placedMembers chunk).Perm (requestedMembers index (pins modules) receipt.hits)
 
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
@@ -133,9 +229,9 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
   let hits := receipt.hits
   let index := declarations input chunk.file
   let direct := pins modules
-  if h : direct.all (atRow chunk index) = true then
+  if h : direct.all (pinOwner chunk index) = true then
     if complete : hits.map (·.target) = targets modules then
-      if placedAll : hits.all (placed chunk) = true then
+      if placedAll : hits.all (hitOwner chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
           let remaining := unclaimed input chunk.file index direct hits
           if let i :: _ := remaining then
@@ -146,8 +242,10 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
             | .coarseAtomicGroups _ => throw (unsupported "coarse_atomic_groups")
             | _ => pure ()
           if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
-            return ⟨chunk, modules, receipt, origin, complete, placedAll, observed, index, rfl, h,
-              remaining, rfl, assigned⟩
+            let ⟨members⟩ ← checkMembers chunk index direct hits
+            have valid := inclusions h placedAll observed members
+            return ⟨chunk, modules, receipt, origin, complete, valid.2, observed, index, rfl, valid.1,
+              remaining, rfl, assigned, members⟩
           let some i := remaining.find? (fun i => !routed chunk receipt.mode.catchall i)
             | throw s!"{chunk.chunk}: invalid unclaimed unit"
           let target := receipt.mode.catchall.getD "the entry"
@@ -155,11 +253,11 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
         throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
     throw s!"{chunk.chunk}: structural decisions differ from authored targets"
-  let some pin := direct.find? (fun pin => !atRow chunk index pin) | throw "invalid direct selector"
+  let some pin := direct.find? (fun pin => !pinOwner chunk index pin) | throw "invalid direct selector"
   let where_ := s!"{chunk.chunk}::{pin.owner}: binding {pin.binding}"
   match index.getD pin.binding [] with
   | [] => throw s!"{where_} has no declaration"
-  | [i] => throw s!"{where_} has stale resolved ownership or alias at source ordinal {i}"
+  | [i] => throw (stalePin chunk pin i)
   | _ => throw s!"{where_} has multiple source declarations; a name pin needs one ordinal"
 
 variable {input : GraphInput}
@@ -210,7 +308,7 @@ theorem Checked.anonymousStatement (source : Checked input) {target : MatchTarge
   cases binding : hit.binding with
   | some _ => simp [witnesses, same, unnamed, binding] at valid
   | none =>
-    exact ⟨hit, mem, same, binding, by simpa [placed, same, unnamed] using owned,
+    exact ⟨hit, mem, same, binding, by simpa [placed, hitOwner, same, unnamed] using owned,
       node, found, by simpa [witnesses, same, unnamed, binding] using valid⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
@@ -224,6 +322,32 @@ theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ p
   · rename_i i h
     exact ⟨i, h, by simpa using ok⟩
   · contradiction
+
+/-- Conversely, every member on a resolved row comes from an authored pin
+or a named structural decision for that exact source binding. -/
+theorem Checked.authorized (source : Checked input) {i : Nat} {binding readable : String}
+    (mem : (binding, readable) ∈ names source.chunk i) :
+    (∃ pin ∈ pins source.modules, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
+      pin.binding = binding ∧ pin.readable = readable) ∨
+    (∃ hit ∈ source.receipt.hits, hit.target ∈ targets source.modules ∧
+      hit.ordinal = i ∧ hit.binding = some binding ∧
+      ∃ localName, hit.target.names = some (localName, readable)) := by
+  have requested := source.members.mem_iff.mp (mem_placedMembers.mpr mem)
+  rw [source.indexed] at requested
+  rcases List.mem_append.mp requested with direct | structural
+  · obtain ⟨pin, present, here⟩ := List.mem_flatMap.mp direct
+    obtain ⟨j, unique, _⟩ := source.binding pin present
+    simp [unique] at here
+    exact .inl ⟨pin, present, here.1 ▸ unique, here.2.1.symm, here.2.2.symm⟩
+  · obtain ⟨hit, present, here⟩ := List.mem_filterMap.mp structural
+    have authored : hit.target ∈ targets source.modules := by
+      rw [← source.complete]
+      exact List.mem_map.mpr ⟨hit, present, rfl⟩
+    split at here
+    · rename_i name localName alias bound named
+      simp at here
+      exact .inr ⟨hit, present, authored, here.1, here.2.1 ▸ bound, localName, here.2.2 ▸ named⟩
+    · contradiction
 
 /-- A refused or excluded owner has no selected move. A retained one must
 carry the exact declaration into its own target, including its alias. -/
