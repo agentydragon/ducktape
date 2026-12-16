@@ -741,7 +741,18 @@ private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r 
     split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
     split <;> first | exact framed | exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_checkIteratorMethod {r R cells A} (away : Away r R A)
+    {proto : Addr} (root : A (.obj proto)) (key : PropertyKey) (expected : Addr) :
+    ReachFrame G r R cells A (fun _ => True) (checkIteratorMethod proto key expected : M W Unit) := by
+  unfold checkIteratorMethod
+  apply (reachFrame_getNonProxyObj away root).bind
+  intro obj _
+  split
+  · split <;> first | exact reachFrame_pure r R cells A _ trivial | exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
 private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
@@ -750,8 +761,16 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
   unfold constructPrimitiveSet
   refine ReachFrame.bind (P := fun _ => True) ?_ fun entries _ => ?_
   · apply reachFrame_guardCollectionInput away setRoot trivial
-    exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
-      reachFrame_pure r R cells A _ trivial
+    refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A _ trivial
+    unfold primitiveSetInput
+    split
+    · unfold readStringIterator
+      refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A _ trivial
+      apply (reachFrame_checkIteratorMethod away (intrinsic _) _ _).bind
+      intro _ _
+      apply (reachFrame_checkIteratorMethod away (intrinsic _) _ _).bind
+      exact fun _ _ => reachFrame_pure r R cells A _ trivial
+    · exact reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe
   · refine (allocate _ ?_).bind ?_
     · intro node mem
       simp [collectionObject, Obj.nodes, List.mem_flatMap, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at mem
@@ -953,6 +972,7 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
 
 /-- A modeled host construct preserves reachability through its prototype and stored contents. -/
 theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (errors : NativeErrorsFramed W G r R cells A)
     (collectionRoot : ∀ k, A (.obj (collectionProto k))) (iteratorRoot : A (.obj arrayIteratorProto))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -981,7 +1001,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
       cases k <;> simp [Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at h <;> subst node <;> exact collectionRoot _
     · exact hother
   · split
-    · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _
+    · exact reachFrame_constructPrimitiveSet away intrinsic (collectionRoot .set) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · split
@@ -1048,7 +1068,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
   cases callee
   case host name =>
     exact
-      reachFrame_constructHost away errors collectionRoot iteratorRoot arrayRoot regexpRoot allocate
+      reachFrame_constructHost away intrinsic errors collectionRoot iteratorRoot arrayRoot regexpRoot allocate
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>
