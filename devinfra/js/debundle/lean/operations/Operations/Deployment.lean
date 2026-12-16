@@ -393,11 +393,13 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   -- A typeof-only observation need not supply a direct read. But it cannot
   -- contradict a value already available in the initial Window world.
   let initial := initialState deployment.world 1 []
+  -- An ambient binding probe has no budget to run JavaScript.
+  let noCalls : Call deployment.world := fun _ _ _ => outOfFuel
   for name in config.undefinedGlobals do
     if let some tag := window.premises.typeofBindings.lookup name then
       unless tag == .undefined do
         throw s!"startup.undefinedGlobals: {name} conflicts with the declared global type"
-    match (Startup.Bindings.ambient []).read (callFn 0) ⟨[], .undef, none⟩ name initial with
+    match (Startup.Bindings.ambient []).read noCalls ⟨[], .undef, none⟩ name initial with
     | .ok .undef _ | .unknown (.unansweredHostRef _) _ => pure ()
     | .ok _ _ => throw s!"startup.undefinedGlobals: {name} has a non-undefined startup binding"
     | _ => throw s!"startup.undefinedGlobals: could not check {name}"
