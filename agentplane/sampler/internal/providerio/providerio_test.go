@@ -31,21 +31,31 @@ func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.Evidenc
 	return nil
 }
 
-func TestHTTPFailureClassifiesKnownErrorsWithoutCopyingProviderText(t *testing.T) {
-	for _, test := range []struct{ body, code string }{
-		{`{"error":{"code":"context_length_exceeded","message":"private diagnostic","type":"invalid_request_error"}}`, "context_length_exceeded"},
-		{`{"error":{"type":"authentication_error","message":"private diagnostic"}}`, "authentication_error"},
-		{`{"error":{"code":"private diagnostic","type":"private diagnostic"}}`, ""},
-		{`private diagnostic`, ""},
+func TestHTTPFailureKinds(t *testing.T) {
+	for _, test := range []struct {
+		status int
+		body   string
+		kind   protocol.ProviderFailureKind
+	}{
+		{400, `{"error":{"code":"context_length_exceeded","message":"fixture","type":"invalid_request_error"}}`, protocol.ProviderFailureRejected},
+		{401, `{"error":{"type":"authentication_error","message":"fixture"}}`, protocol.ProviderFailureRejected},
+		{400, `not json`, protocol.ProviderFailureRejected},
+		{408, `not json`, protocol.ProviderFailureRequestTimeout},
+		{429, `{"error":{"type":"rate_limit_error","message":"fixture"}}`, protocol.ProviderFailureRateLimited},
+		{429, `{"error":{"code":"insufficient_quota","message":"fixture","type":"insufficient_quota"}}`, protocol.ProviderFailureQuotaExhausted},
+		{402, `{"error":{"type":"billing_error","message":"fixture"}}`, protocol.ProviderFailureQuotaExhausted},
+		{529, `{"error":{"type":"overloaded_error","message":"fixture"}}`, protocol.ProviderFailureOverloaded},
+		{500, `{"error":{"type":"api_error","message":"fixture"}}`, protocol.ProviderFailureServerError},
 	} {
-		response := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(test.body))}
-		err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
-		var known *protocol.KnownFailureError
-		if !errors.As(err, &known) || strings.Contains(fmt.Sprint(known.Evidence), "private diagnostic") {
-			t.Fatalf("unexpected failure metadata %v", err)
+		response := &http.Response{
+			StatusCode: test.status,
+			Header:     http.Header{"X-Request-Id": {"req_fixture"}, "Retry-After": {"4"}},
+			Body:       io.NopCloser(strings.NewReader(test.body)),
 		}
-		if got, _ := known.Evidence["error_code"].(string); got != test.code {
-			t.Fatalf("error code %q, want %q", got, test.code)
+		err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != test.kind || failure.RetryAfter != 4*time.Second {
+			t.Fatalf("HTTP %d %s: failure=%#v, want kind %s with Retry-After 4s", test.status, test.body, err, test.kind)
 		}
 	}
 }
@@ -466,9 +476,9 @@ func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
 func TestProviderTransportClassificationAndRetryAfter(t *testing.T) {
 	want := errors.New("fixture connection reset")
 	classified := ProviderTransportError(context.Background(), want)
-	var transient *protocol.ProviderTransientError
-	if !errors.As(classified, &transient) || !errors.Is(classified, want) {
-		t.Fatalf("transport error=%v, want typed transient wrapping the cause", classified)
+	var failure *protocol.ProviderFailure
+	if !errors.As(classified, &failure) || failure.Kind != protocol.ProviderFailureTransport || !errors.Is(classified, want) {
+		t.Fatalf("transport error=%v, want a transport failure wrapping the cause", classified)
 	}
 	if got := ParseProviderRetryAfter("17"); got != 17*time.Second {
 		t.Fatalf("delta Retry-After=%s, want 17s", got)
@@ -498,9 +508,9 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 	if got := ProviderTransportError(ctx, cause); !errors.Is(got, context.Canceled) {
 		t.Fatalf("caller cancellation changed classification: %v", got)
 	} else {
-		var transient *protocol.ProviderTransientError
-		if errors.As(got, &transient) {
-			t.Fatalf("caller cancellation became provider-transient: %v", got)
+		var failure *protocol.ProviderFailure
+		if errors.As(got, &failure) {
+			t.Fatalf("caller cancellation became a provider failure: %v", got)
 		}
 	}
 }

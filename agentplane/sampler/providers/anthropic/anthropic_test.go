@@ -514,18 +514,18 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 			}))
 			defer server.Close()
 			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
-			var transient *protocol.ProviderTransientError
-			if !errors.As(err, &transient) || transient.RetryAfter != 9*time.Second {
-				t.Fatalf("HTTP %d error=%v, want transient with Retry-After 9s", status, err)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.RetryAfter != 9*time.Second {
+				t.Fatalf("HTTP %d error=%v, want provider failure with Retry-After 9s", status, err)
 			}
 		})
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
 	_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) {
-		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
 	}
 }
 
@@ -590,18 +590,12 @@ func TestAnthropicHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
 			recorder := &providertest.EvidenceRecorder{}
 			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
 				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
-			var known *protocol.KnownFailureError
-			if !errors.As(err, &known) {
-				t.Fatalf("HTTP 400 error=%v, want known provider failure", err)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
 			}
-			encoded := string(wiretest.MustMarshalJSON(t, known.Evidence))
-			for _, expected := range []string{`"category":"provider_http_error"`, `"http_status":400`, `"provider_request_id":"req_anthropic_fixture"`} {
-				if !strings.Contains(encoded, expected) {
-					t.Fatalf("provider error evidence %s missing %s", encoded, expected)
-				}
-			}
-			if strings.Contains(encoded, body) || strings.Contains(encoded, `"body"`) {
-				t.Fatalf("provider error evidence duplicated raw response body: %s", encoded)
+			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_anthropic_fixture") || strings.Contains(reason, body) {
+				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
 			}
 			wantWire := body
 			if omitCapture {
