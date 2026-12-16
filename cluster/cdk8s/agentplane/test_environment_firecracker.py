@@ -17,6 +17,7 @@ from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, runner_gateway, staging
+from cluster.cdk8s.agentplane.app_settings import sandbox_preset_named
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.egress import DEFAULT_POLICIES
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
@@ -153,7 +154,7 @@ def test_firecracker_launch_presets_use_the_guest_workspace() -> None:
     assert env.app is not None
     assert env.runtime_catalog is not None
     assert env.actions.orchestration_v1 is not None
-    preset = env.app.config.sandbox_presets["firecracker"]
+    preset = sandbox_preset_named(env.app.config, "firecracker")
     assert preset.template == environment_firecracker.NAME
     assert preset.policy_sets == [*DEFAULT_POLICIES, shared_diagnostics(env.namespace).credential_name]
     thread = env.app.config.thread_presets[preset.thread_preset]

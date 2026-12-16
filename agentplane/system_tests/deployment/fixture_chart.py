@@ -236,11 +236,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _THREAD_PRESETS = {launch_preset.THREAD_PRESET: launch_preset.thread_preset(model=GPT6_LUNA_RESPONSES.id)}
-_SANDBOX_PRESETS = {
-    launch_preset.SANDBOX_PRESET: launch_preset.sandbox_preset(
-        template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY]
-    )
-}
+_SANDBOX_PRESETS = [launch_preset.sandbox_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
 
 
 def add_secret(
@@ -303,7 +299,7 @@ def app_props(
         models=catalog.config(),
         connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
         thread_presets=_THREAD_PRESETS,
-        sandbox_presets=_SANDBOX_PRESETS,
+        sandbox_preset_list=_SANDBOX_PRESETS,
         new_sandbox_defaults=app_config.NewSandboxDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI).config(),

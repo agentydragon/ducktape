@@ -54,8 +54,8 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests:
     config = mounted_settings.app(staging_manifests)
     environments = mounted_settings.environments(staging_manifests)
     namespace = environments["environment_service"]["policy_namespace"]
-    for preset, spec in config["sandbox_presets"].items():
-        assert {(namespace, name) for name in spec["policy_sets"]} <= policy_sets, preset
+    for spec in config["sandbox_preset_list"]:
+        assert {(namespace, name) for name in spec["policy_sets"]} <= policy_sets, spec["name"]
 
 
 def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[str, Any]]) -> None:
@@ -218,9 +218,9 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
             assert (account["namespace"], account["name"]) in accounts, name
             assert (name, rules) == (rule["credentialRef"]["name"], [rule])
             account_sets.add(name)
-    presets = mounted_settings.app(docs)["sandbox_presets"]
+    presets = mounted_settings.app(docs)["sandbox_preset_list"]
     # Every preset grants the shared diagnostics account's use set.
-    assert all(account_sets & set(spec["policy_sets"]) for spec in presets.values()), presets
+    assert all(account_sets & set(spec["policy_sets"]) for spec in presets), presets
 
 
 @pytest.fixture(scope="module")

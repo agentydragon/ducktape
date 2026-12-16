@@ -31,6 +31,7 @@ from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
     langfuse_search,
     sandbox_preset,
+    sandbox_preset_named,
     settings,
     thread_preset,
 )
@@ -142,7 +143,7 @@ def config(
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
     # haku-gitlab, haku-mailbox; finance-agent:
-    # finance-agent-agentplane, plaid-pgweb). The launch form lists presets by name.
+    # finance-agent-agentplane, plaid-pgweb). Preset order here is the launch form's order.
     #
     # Haku follows the selected Wyrm2 backend. TabbyAPI retains its stock EXL3 route and
     # Basalt uses Qwen4 NVFP4 through central Chat Completions.
@@ -182,8 +183,9 @@ def config(
             setup_script=_HAKU_THREAD_SETUP,
         )
     )
-    cfg.sandbox_presets["haku"].CopyFrom(
+    cfg.sandbox_preset_list.append(
         sandbox_preset(
+            name="haku",
             title="Haku",
             template=sandbox_template,
             # These policies are what a *launch* is granted, independent of which
@@ -213,8 +215,9 @@ def config(
             setup_script=_FINANCE_AGENT_THREAD_SETUP,
         )
     )
-    cfg.sandbox_presets["finance-agent"].CopyFrom(
+    cfg.sandbox_preset_list.append(
         sandbox_preset(
+            name="finance-agent",
             title="Finance agent",
             template=sandbox_template,
             policy_sets=[
@@ -239,37 +242,42 @@ def config(
         )
     )
     for preset in ("public-coder", "finance-agent"):
-        cfg.sandbox_presets[preset].policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
-    public_coder = cfg.sandbox_presets["public-coder"]
+        sandbox_preset_named(cfg, preset).policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
+    public_coder = sandbox_preset_named(cfg, "public-coder")
     thread = cfg.thread_presets["public-coder-ducktape-codex"]
     thread.CopyFrom(cfg.thread_presets[public_coder.thread_preset])
     thread.title = "Public coder / ducktape / Codex"
     thread.setup_script = _DUCKTAPE_THREAD_SETUP
     thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
-    sandbox = cfg.sandbox_presets["public-coder-ducktape"]
+    sandbox = cfg.sandbox_preset_list.add()
     sandbox.CopyFrom(public_coder)
+    sandbox.name = "public-coder-ducktape"
     sandbox.title = "Public coder / ducktape"
     sandbox.thread_preset = "public-coder-ducktape-codex"
-    ssd_sandbox = cfg.sandbox_presets["public-coder-ducktape-ssd"]
+    ssd_sandbox = cfg.sandbox_preset_list.add()
     ssd_sandbox.CopyFrom(sandbox)
+    ssd_sandbox.name = "public-coder-ducktape-ssd"
     ssd_sandbox.title = "Public coder / ducktape / SSD"
     ssd_sandbox.template = ssd_sandbox_template
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
-            cfg.sandbox_presets[name].inbox_tags[:] = [group]
-            cfg.sandbox_presets[name].policy_sets.append(send_to(group))
+            inbox_preset = sandbox_preset_named(cfg, name)
+            inbox_preset.inbox_tags[:] = [group]
+            inbox_preset.policy_sets.append(send_to(group))
     cfg.thread_presets["firecracker-codex"].CopyFrom(
         thread_preset(
             title="Firecracker / Codex", harness=Harness.CODEX, model=GPT6_LUNA_RESPONSES.id, reasoning_effort="medium"
         )
     )
-    cfg.sandbox_presets["firecracker"].CopyFrom(
-        sandbox_preset(title="Firecracker", template=firecracker_template, thread_preset="firecracker-codex")
+    cfg.sandbox_preset_list.append(
+        sandbox_preset(
+            name="firecracker", title="Firecracker", template=firecracker_template, thread_preset="firecracker-codex"
+        )
     )
     # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
     # baseline sets and the shared diagnostics account (operator, 2026-11-12).
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
-    for launch in cfg.sandbox_presets.values():
+    for launch in cfg.sandbox_preset_list:
         launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
     # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_sandbox_defaults.CopyFrom(

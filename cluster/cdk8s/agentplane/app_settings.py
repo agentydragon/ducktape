@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.action_service.orchestration_v1.binding import (
@@ -173,11 +174,26 @@ def thread_preset(
 
 
 def sandbox_preset(
-    *, title: str, template: str, thread_preset: str, policy_sets: list[str] | None = None, bootstrap: str = ""
+    *,
+    name: str,
+    title: str,
+    template: str,
+    thread_preset: str,
+    policy_sets: list[str] | None = None,
+    bootstrap: str = "",
 ) -> config_pb2.SandboxPreset:
     return config_pb2.SandboxPreset(
-        title=title, template=template, policy_sets=policy_sets, thread_preset=thread_preset, bootstrap=bootstrap
+        name=name,
+        title=title,
+        template=template,
+        policy_sets=policy_sets,
+        thread_preset=thread_preset,
+        bootstrap=bootstrap,
     )
+
+
+def sandbox_preset_named(settings: config_pb2.Settings, name: str) -> config_pb2.SandboxPreset:
+    return one(preset for preset in settings.sandbox_preset_list if preset.name == name)
 
 
 def oidc(*, issuer: str, public_base_url: str, static_ed25519_keys: list[str] | None = None) -> config_pb2.Oidc:
@@ -232,8 +248,9 @@ def settings(
                 instructions=_PUBLIC_CODER_INSTRUCTIONS,
             )
         },
-        sandbox_presets={
-            "public-coder": sandbox_preset(
+        sandbox_preset_list=[
+            sandbox_preset(
+                name="public-coder",
                 title="Public coder",
                 template=sandbox_template,
                 policy_sets=[
@@ -254,7 +271,7 @@ def settings(
                     "fi\n"
                 ),
             )
-        },
+        ],
         new_sandbox_defaults=config_pb2.NewSandboxDefaults(wake_on_send=False),
         # Asked for each sandbox's recent decisions; the page shows the rules alone when it does not answer.
         egress_admin_url=str(AnyHttpUrl(egress.admin(namespace).url)),
@@ -287,11 +304,11 @@ def settings(
 
 
 def orchestration_presets(
-    *, sandbox_presets: Mapping[str, config_pb2.SandboxPreset], thread_presets: Mapping[str, config_pb2.ThreadPreset]
+    *, sandbox_presets: Iterable[config_pb2.SandboxPreset], thread_presets: Mapping[str, config_pb2.ThreadPreset]
 ) -> dict[str, LaunchPreset]:
-    """The app's presets as Orchestration launch presets, in name order like the app's launch form."""
+    """The app's presets as Orchestration launch presets, in the app's launch-form order."""
     presets = {}
-    for name, sandbox in sorted(sandbox_presets.items()):
+    for sandbox in sandbox_presets:
         thread = thread_presets[sandbox.thread_preset]
         spec = PresetSessionSpec(
             harness=Harness(thread.harness),
@@ -300,7 +317,7 @@ def orchestration_presets(
             reasoning_effort=thread.reasoning_effort,
             instructions=thread.instructions,
         )
-        presets[name] = LaunchPreset(
+        presets[sandbox.name] = LaunchPreset(
             title=sandbox.title,
             launch=PresetLaunch(
                 template=sandbox.template,
