@@ -5,6 +5,29 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: private names across modules
+
+The [Zod selectors](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+keep the public `parse.validateAsync` spelling and name the private
+schema helper `validateStandardAsync`. Both files originally used
+`validateAsync`. Separate [Module Environment Records](https://tc39.es/ecma262/#sec-module-environment-records)
+allow this. Importing both into one scope requires distinct local names.
+
+In a [small reproduction](https://app.buildbuddy.io/invocation/93db6c4a-dcb6-4449-a4b1-fbec38f5e3d2),
+two private functions in separate outputs still failed the duplicate
+name check. Distinct aliases or disabling renames preserved the result.
+The printer and reader share one table per input chunk.
+[`Renames.Separated.restore_display`](Operations/Rename.lean) uses
+injectivity to recover the original binding from a printed identifier.
+Dropping the duplicate check would lose that inverse.
+
+For private names, index the inverse by the final owner and check all
+uses there, including nested scopes. Keep the existing capture and
+opaque-code checks. For cross-module references, check both ends of
+each generated import, preserve public keys and account for observable
+function names. Test a nested parameter that would capture a renamed
+reference even though the module's own declarations are distinct.
+
 ## 2026-12-15: follow the imports from the entry
 
 - **Read the whole refusal.** Matching `var local;` on the minified

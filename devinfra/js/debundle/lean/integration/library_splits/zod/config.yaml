@@ -21,5 +21,7 @@ import_order:
       v4/core/checks,
       v4/core/doc,
       v4/core/versions,
+      v4/core/schemas,
+      v4/core/memoizer,
       body,
     ]

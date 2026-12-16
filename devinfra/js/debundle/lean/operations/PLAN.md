@@ -147,20 +147,21 @@ comparison matched all 152 units to the 11 contributing TypeScript files.
 On a pin change, recheck the two rule selectors that rely on neighboring
 declarations.
 
-**Zod: eight core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-adds `checks`, `doc` and `versions` to the [first five files](https://github.com/agentydragon/ducktape/pull/25186).
-The [strict split and consumer](https://app.buildbuddy.io/invocation/db26e6ba-cc71-41e7-b82f-f0f5f5770359)
+**Zod: ten core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+adds `schemas` and `memoizer` to the [first eight files](https://github.com/agentydragon/ducktape/pull/25192).
+The [strict split and consumer](https://app.buildbuddy.io/invocation/413fd1bd-c030-4681-ba4b-2e6da003a48f)
 pass with only `import_order`. On the earlier layout, omitting all
 explicit lists put the body before the registrations. Recheck the
-[entry traversal](https://app.buildbuddy.io/invocation/d88a9bae-7253-49b0-ba05-8a6f0ecf12d6)
+[entry traversal](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
 when ownership changes. A getter can defer a read; a factory that takes
 a constructor as an argument needs its value at initialization.
 
 **Next evidence.** Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 
-1. Zod's catchall still holds 811 of 1,070 executable units. Recover
-   `v4/core/schemas` and its private helpers. Check the whole minified
-   entry, then compare the selected units with the upstream file.
+1. Zod's catchall still holds 661 of 1,070 executable units. Moving
+   `v4/core/registries` next [changes the order of earlier registrations](https://app.buildbuddy.io/invocation/dd8431e8-d6bb-452a-826d-b7a7452a863e).
+   Trace the cycle through the locales and recover the intervening
+   namespace and implementations. Check ownership against upstream.
 2. The [minified YAML parser trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)
    reached a string argument to the Set constructor. The reduced
    `new Set("ab")` stops with `expected a modeled Array`, while
@@ -170,6 +171,11 @@ a constructor as an argument needs its value at initialization.
 
 ### Reducing the cost of the next split
 
+- **Readable names.** Use distinct aliases within each input chunk.
+  To reuse a private name across output modules, first prove that all
+  its occurrences stay in one owner and that [readback by owner](ENGINEERING_LOG.md#2026-12-16-private-names-across-modules)
+  restores the binding without capture. Shared names also need a mapping
+  between provider exports and importer locals.
 - **Built-ins.** Share syntax validation and substitution between supported
   matchers. Keep construction, matching and observable method dispatch
   separate: a valid pattern may be printable even when execution must stop.
