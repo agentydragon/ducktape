@@ -240,7 +240,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: tana-firebase-resigner-config
-          image: git.allegedly.works/ducktape-ci/tana-firebase-resigner:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-firebase-resigner:unset
           name: firebase-resigner
           resources:
             limits:
@@ -250,6 +250,7 @@ spec:
               memory: 64Mi
       imagePullSecrets:
         - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:
@@ -352,7 +353,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: facade-config
-          image: git.allegedly.works/ducktape-ci/mcp-oauth-facade:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -391,7 +392,7 @@ spec:
               name: public-web-pki
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         seccompProfile:
           type: RuntimeDefault

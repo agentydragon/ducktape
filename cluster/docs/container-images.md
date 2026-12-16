@@ -34,9 +34,9 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
 
 **Track the pinned tag in Flux** when the cluster deploys the image.
 
-1. For a `ducktape-ci` Forgejo image, add its policy name to `IMAGES`. The roster generates its
-   `ImageRepository`, newest-tag `ImagePolicy`, and package webhook Receiver entry. Use the existing
-   package-name override when the policy and registry names differ. For GHCR, define the repository and policy
+1. For a GitLab image, add its policy name to `GITLAB_IMAGES`; for a `ducktape-ci` Forgejo image, to `IMAGES`.
+   The roster generates its `ImageRepository`, newest-tag `ImagePolicy`, and webhook Receiver entry. Use the
+   existing repository-name override when the policy and registry names differ. For GHCR, define the repository and policy
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
    [Forgejo roster](../cdk8s/forgejo_registry/image_automation.py) ·
    [GHCR chart example](../cdk8s/tofu_controller_release.py) · [GitHub Receiver](../cdk8s/flux_webhook.py)
@@ -66,6 +66,14 @@ a workload namespace, use the pull-credentials helper to create the Docker confi
 reference it in `imagePullSecrets`. Kubelet retries the pull while the credential arrives.
 [Registry chart](../cdk8s/forgejo_registry/chart.py) ·
 [Pull-credentials helper](../cdk8s/forgejo_registry/pull_credentials.py)
+
+## GitLab-hosted images
+
+Images live at `registry-gitlab.allegedly.works/agentydragon/ducktape/<name>`. Workloads build the reference from
+`GITLAB_REGISTRY` and pull with `GITLAB_PULL_SECRET` (`ducktape-images-gitlab`). `tf/gitops/gitlab` writes that
+Secret and the reflector copies it into each namespace in `ducktape_images_pull_namespaces`; add the workload's
+namespace there. A pod that also pulls a Forgejo image lists both Secrets.
+[Roster](../cdk8s/forgejo_registry/image_automation.py) · [GitLab module](../../tf/gitops/gitlab/main.tf)
 
 The archived Codex pod documents an earlier Forgejo consumer and its retired publication and image scan.
 [Codex pod deployment](../../x/codex_pod_image/deploy/README.md)

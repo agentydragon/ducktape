@@ -19,6 +19,7 @@ spec:
     spec:
       imagePullSecrets:
         - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       # No Kubernetes API access; don't mount a SA token.
       automountServiceAccountToken: false
       volumes:
@@ -54,7 +55,7 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         - name: facade
-          image: git.allegedly.works/ducktape-ci/mcp-oauth-facade:devel-20260924235435-6cd31d1 # {"$imagepolicy": "flux-system:mcp-oauth-facade"}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade:devel-20260924235435-6cd31d1 # {"$imagepolicy": "flux-system:mcp-oauth-facade"}
           imagePullPolicy: Always
           volumeMounts:
             - name: public-web-pki

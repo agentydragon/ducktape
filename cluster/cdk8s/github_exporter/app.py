@@ -27,7 +27,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import grafana_instance
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -221,8 +221,6 @@ def _service_monitor(chart: Chart, app: str, endpoint: ServiceMonitorSpecEndpoin
 
 def chart(app: App) -> Chart:
     chart = Chart(app, "github-exporter", disable_resource_name_hashes=True)
-    # No workload here pulls from Forgejo any more, but `att-gateway-exporter` in this namespace does.
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     # The exporters receive namespace-local copies of the centralized PATs through
     # their source-approved credential edges.
     k8s.KubeServiceAccount(

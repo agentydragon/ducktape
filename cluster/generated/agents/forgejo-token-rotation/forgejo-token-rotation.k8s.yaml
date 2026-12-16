@@ -98,7 +98,7 @@ spec:
                   value: /var/run/public-web-pki/ca-certificates.crt
                 - name: GIT_SSL_CAINFO
                   value: /var/run/public-web-pki/ca-certificates.crt
-              image: git.allegedly.works/ducktape-ci/forgejo-token-rotation:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/forgejo-token-rotation:unset
               name: rotate
               resources:
                 limits:
@@ -125,7 +125,7 @@ spec:
                   name: claude-forgejo
                   readOnly: true
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true

@@ -1067,7 +1067,39 @@ spec:
           ci   = { role = "developer", scopes = ["read_registry", "write_registry"] }
           pull = { role = "reporter", scopes = ["read_registry"] }
         }
-        ducktape_images_pull_namespaces = "flux-system,monitoring,ollama,session-backup"
+        # Namespaces pulling from this project: workloads, flux-system tag scans and crossplane-system
+        # Provider packages. Parked manifests (props, cluster/parked) are not listed.
+        ducktape_images_pull_namespaces = join(",", [
+          "activitywatch",
+          "agents-infra",
+          "airlock",
+          "claude-session-sync",
+          "cli-proxy-api",
+          "cpap-sync",
+          "crossplane-system",
+          "flux-system",
+          "google-mcp",
+          "grocy-sf",
+          "grocy-vallejo",
+          "ha-mcp",
+          "haku-console",
+          "haku-mailbox",
+          "home-assistant",
+          "langfuse",
+          "litellm",
+          "loki-read-proxy",
+          "matrix",
+          "monitoring",
+          "nix-cache",
+          "ollama",
+          "plaid-mcp",
+          "platform-sessions",
+          "roaming-node-controller",
+          "session-backup",
+          "ssh-mcp",
+          "study-casino",
+          "tana-mcp",
+        ])
       }
 
       resource "gitlab_project_access_token" "ducktape_images" {

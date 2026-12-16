@@ -518,25 +518,6 @@ spec:
     name: langfuse-archive-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: langfuse
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -606,7 +587,7 @@ spec:
                     secretKeyRef:
                       key: AWS_SECRET_ACCESS_KEY
                       name: langfuse-archive-s3-credentials
-              image: git.allegedly.works/ducktape-ci/llm-archive:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/llm-archive:unset
               imagePullPolicy: IfNotPresent
               name: archive
               resources:
@@ -628,7 +609,7 @@ spec:
                 - mountPath: /tmp
                   name: tmp
           imagePullSecrets:
-            - name: forgejo-images-creds
+            - name: ducktape-images-gitlab
           nodeSelector:
             topology.kubernetes.io/zone: hil-ovh
           restartPolicy: Never

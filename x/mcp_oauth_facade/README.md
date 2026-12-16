@@ -47,7 +47,7 @@ tools:
   allow: [search_nodes, read_node]
 ```
 
-The image binary is at `//x/mcp_oauth_facade:image` (`git.allegedly.works/ducktape-ci/mcp-oauth-facade`).
+The image binary is at `//x/mcp_oauth_facade:image` (`registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade`).
 
 ## Health, readiness, and metrics
 

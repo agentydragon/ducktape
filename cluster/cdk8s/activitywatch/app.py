@@ -17,7 +17,7 @@ from cluster.cdk8s import cilium, namespaces, piraeus_storage
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
@@ -29,7 +29,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/activitywatch"
 _NAME = "activitywatch"
 _NAMESPACE = "activitywatch"
-_IMAGE = "git.allegedly.works/ducktape-ci/aw-server:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/aw-server:unset"
 _DATA_CLAIM = "data"
 _SERVER_PORT = 5600
 READ_HOSTNAME = "activitywatch-read.allegedly.works"
@@ -141,7 +141,7 @@ def _deployment(scope: Construct) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=_PODS.selector),
                 spec=k8s.PodSpec(
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     # No Kubernetes API access; don't mount a SA token.
                     automount_service_account_token=False,
                     security_context=k8s.PodSecurityContext(
@@ -230,7 +230,6 @@ def _network_policy(scope: Construct) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     _namespace(chart)
     _deployment(chart)
     _data_claim(chart)

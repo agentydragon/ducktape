@@ -20,7 +20,7 @@ from cdk8s_plus_34 import k8s
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -32,7 +32,7 @@ _NAME = "grocy-user-perms-provisioner"
 # Shared by the Job's and the CronJob's pods: the NetworkPolicy admits them to grocy:80.
 _LABELS = {"app.kubernetes.io/name": _NAME}
 # Script baked in via Bazel (//cluster/provisioners/grocy_user_perms:image).
-_IMAGE = "git.allegedly.works/ducktape-ci/grocy-user-perms-provisioner:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/grocy-user-perms-provisioner:unset"
 _POLICY_CONFIG_MAP = "grocy-user-perms-policy"
 _POLICY_DIR = "/config"
 _POLICY_FILE = "policy.yaml"
@@ -93,7 +93,7 @@ def _pod_spec(container_name: str) -> k8s.PodSpec:
     return k8s.PodSpec(
         restart_policy="OnFailure",
         automount_service_account_token=False,
-        image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
         security_context=k8s.PodSecurityContext(
             run_as_non_root=True,
             run_as_user=1000,

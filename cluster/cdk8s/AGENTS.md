@@ -383,7 +383,7 @@ Setters marker:
 
 ```yaml
 images:
-  - name: git.allegedly.works/ducktape-ci/<image>
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/<image>
     newTag: <tag> # {"$imagepolicy": "flux-system:<name>:tag"}
 ```
 

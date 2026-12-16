@@ -52,21 +52,39 @@ IMAGES = (
     "agentplane-sandbox",
     "agentplane-sandbox-build",
     "agentplane-sessions",
+    "basalt",
+    "cpap-gateway",
+    "crossplane-provider-agentplane",
+    "environment-tools",
+    "public-coder-agent",
+    "tana-mcp",
+    "website",
+    # keep-sorted end
+)
+
+MAIN_IMAGES = ("attendant",)
+
+# Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
+# their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
+GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
+# Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
+GITLAB_PULL_SECRET = "ducktape-images-gitlab"
+GITLAB_IMAGES = (
+    # keep-sorted start
+    "ai-session-archive-importer",
+    "ai-session-archive-web",
     "aiquota-api",
     "airlock",
     "att-gateway-exporter",
     "attic-jwt-rotation",
     "authentik-jwt-rotation",
     "aw-server",
-    "basalt",
     "claude-session-sync",
     "cli-proxy-api",
-    "cpap-gateway",
     "cpap-sync",
-    "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",
-    "environment-tools",
     "forgejo-token-rotation",
+    "github-graphql-rate-exporter",
     "google-mcp",
     "grocy-mcp-oidc-server",
     "grocy-user-perms-provisioner",
@@ -86,32 +104,16 @@ IMAGES = (
     "props-backend",
     "props-llm-proxy",
     "props-registry-proxy",
-    "public-coder-agent",
     "roaming-node-controller",
+    "rtl-tcp",
     "ssh-mcp",
     "stalwart",
     "study-casino",
+    "tabbyapi",
     "tana-firebase-resigner",
     "tana-litellm-proxy",
-    "tana-mcp",
     "vm-image-restart",
-    "website",
     # keep-sorted end
-)
-
-MAIN_IMAGES = ("attendant",)
-
-# Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
-# their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
-GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
-# Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
-GITLAB_PULL_SECRET = "ducktape-images-gitlab"
-GITLAB_IMAGES = (
-    "ai-session-archive-importer",
-    "ai-session-archive-web",
-    "github-graphql-rate-exporter",
-    "rtl-tcp",
-    "tabbyapi",
 )
 
 # Repository path for the entries whose image is not named after their policy.
@@ -119,7 +121,7 @@ _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop
 
 
 def package_name(image: str) -> str:
-    """The Forgejo package name used by both the registry scan and the push webhook."""
+    """The registry repository name, used by the registry scans and the Forgejo push webhook."""
     return _REPOSITORIES.get(image, image)
 
 
@@ -145,7 +147,7 @@ def chart(app: App) -> Chart:
     for name in MAIN_IMAGES:
         track_ci_image(chart, name, prefix="main")
     for name in GITLAB_IMAGES:
-        _track(chart, name, image=f"{GITLAB_REGISTRY}/{name}", secret=GITLAB_PULL_SECRET, prefix="devel")
+        _track(chart, name, image=f"{GITLAB_REGISTRY}/{package_name(name)}", secret=GITLAB_PULL_SECRET, prefix="devel")
     return chart
 
 

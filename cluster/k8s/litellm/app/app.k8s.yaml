@@ -888,25 +888,6 @@ data:
       disable_spend_logs: true
 immutable: false
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: litellm
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -1027,7 +1008,7 @@ spec:
                   key: EXPORTERS
                   name: litellm-langfuse-otel-config
                   optional: true
-          image: git.allegedly.works/ducktape-ci/tana-litellm-proxy:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-litellm-proxy:unset
           imagePullPolicy: Always
           livenessProbe:
             failureThreshold: 3
@@ -1083,7 +1064,7 @@ spec:
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always

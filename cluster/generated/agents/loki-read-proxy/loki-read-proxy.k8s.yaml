@@ -1,22 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: loki-read-proxy
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -55,7 +36,7 @@ spec:
               value: http://loki-read.loki.svc.cluster.local:3100
             - name: KUBERNETES_CA_FILE
               value: /var/run/kube-root-ca/ca.crt
-          image: git.allegedly.works/ducktape-ci/loki-read-proxy:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/loki-read-proxy:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -91,7 +72,7 @@ spec:
               name: kube-root-ca
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 1000
         runAsGroup: 1000

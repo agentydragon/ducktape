@@ -29,10 +29,7 @@ from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -50,7 +47,7 @@ from cluster.cdk8s.ssh_mcp.config import (
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 from cluster.scripts.nebula_mesh import Mesh
 
-IMAGE_NAME = "git.allegedly.works/ducktape-ci/ssh-mcp"
+IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/ssh-mcp"
 PLACEHOLDER_TAG = "unset"
 _CPU_REQUEST_MILLIS = 50
 _MEMORY_LIMIT_MIB = 512
@@ -113,7 +110,6 @@ class SshMcp(Construct):
         deployment = self._add_deployment(config_map, config=config, mesh=mesh)
         self._add_service(deployment)
         self._add_network_policy(config, mesh)
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAMESPACE)
 
     def _add_credentials(self) -> None:
         # agentplane-staging copies it with ESO through a store that can read this one Secret
@@ -139,7 +135,9 @@ class SshMcp(Construct):
             pod_metadata=ApiObjectMetadata(labels=SERVICE.pods.selector),
             replicas=1,
             select=False,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             host_aliases=[
                 HostAlias(ip=mesh.hosts[destination.name].nebula_ip, hostnames=[destination.host])
                 for destination in config.destinations

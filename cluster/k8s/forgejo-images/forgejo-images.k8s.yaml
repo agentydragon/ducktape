@@ -163,49 +163,9 @@ spec:
       name: agentplane-sessions
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'aiquota-api'
-      kind: ImageRepository
-      name: aiquota-api
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'airlock'
-      kind: ImageRepository
-      name: airlock
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'att-gateway-exporter'
-      kind: ImageRepository
-      name: att-gateway-exporter
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'attic-jwt-rotation'
-      kind: ImageRepository
-      name: attic-jwt-rotation
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'authentik-jwt-rotation'
-      kind: ImageRepository
-      name: authentik-jwt-rotation
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'aw-server'
-      kind: ImageRepository
-      name: aw-server
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'basalt'
       kind: ImageRepository
       name: basalt
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'claude-session-sync'
-      kind: ImageRepository
-      name: claude-session-sync
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'cli-proxy-api'
-      kind: ImageRepository
-      name: cli-proxy-api
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'cpap-gateway'
@@ -213,19 +173,9 @@ spec:
       name: cpap-gateway
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'cpap-sync'
-      kind: ImageRepository
-      name: cpap-sync
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'crossplane-provider-agentplane'
       kind: ImageRepository
       name: crossplane-provider-agentplane
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'crossplane-provider-buildbuddy'
-      kind: ImageRepository
-      name: crossplane-provider-buildbuddy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'environment-tools'
@@ -233,149 +183,14 @@ spec:
       name: environment-tools
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'forgejo-token-rotation'
-      kind: ImageRepository
-      name: forgejo-token-rotation
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'google-mcp'
-      kind: ImageRepository
-      name: google-mcp
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'grocy-mcp'
-      kind: ImageRepository
-      name: grocy-mcp-oidc-server
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'grocy-user-perms-provisioner'
-      kind: ImageRepository
-      name: grocy-user-perms-provisioner
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'haku-console'
-      kind: ImageRepository
-      name: haku-console
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'haku-console-static'
-      kind: ImageRepository
-      name: haku-console-static
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'homeassistant-component-installer'
-      kind: ImageRepository
-      name: homeassistant-component-installer
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'homeassistant-onboarding'
-      kind: ImageRepository
-      name: homeassistant-onboarding
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'homeassistant-token-provisioner'
-      kind: ImageRepository
-      name: homeassistant-token-provisioner
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'llm-archive'
-      kind: ImageRepository
-      name: llm-archive
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'loki-read-proxy'
-      kind: ImageRepository
-      name: loki-read-proxy
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'matrix-user-provisioner'
-      kind: ImageRepository
-      name: matrix-user-provisioner
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'mcp-oauth-facade'
-      kind: ImageRepository
-      name: mcp-oauth-facade
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'plaid-mcp-server'
-      kind: ImageRepository
-      name: plaid-mcp-server
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'plaid-mcp-sync'
-      kind: ImageRepository
-      name: plaid-mcp-sync
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'plaid-spend'
-      kind: ImageRepository
-      name: plaid-spend
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'platform-sessions-gateway'
-      kind: ImageRepository
-      name: platform-sessions-gateway
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'props-backend'
-      kind: ImageRepository
-      name: props-backend
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'props-llm-proxy'
-      kind: ImageRepository
-      name: props-llm-proxy
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'props-registry-proxy'
-      kind: ImageRepository
-      name: props-registry-proxy
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'public-coder-agent'
       kind: ImageRepository
       name: public-coder-agent
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'roaming-node-controller'
-      kind: ImageRepository
-      name: roaming-node-controller
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'ssh-mcp'
-      kind: ImageRepository
-      name: ssh-mcp
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'stalwart'
-      kind: ImageRepository
-      name: stalwart
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'study-casino'
-      kind: ImageRepository
-      name: study-casino
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'tana-firebase-resigner'
-      kind: ImageRepository
-      name: tana-firebase-resigner
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'tana-litellm-proxy'
-      kind: ImageRepository
-      name: tana-litellm-proxy
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'tana-desktop'
       kind: ImageRepository
       name: tana-mcp
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'vm-image-restart'
-      kind: ImageRepository
-      name: vm-image-restart
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'website'

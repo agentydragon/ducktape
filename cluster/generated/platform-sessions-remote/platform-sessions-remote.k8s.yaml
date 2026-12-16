@@ -3374,7 +3374,7 @@ spec:
           envFrom:
             - secretRef:
                 name: platform-sessions-oidc
-          image: git.allegedly.works/ducktape-ci/platform-sessions-gateway:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-gateway:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -3414,7 +3414,7 @@ spec:
               name: trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
