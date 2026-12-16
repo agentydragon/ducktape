@@ -43,9 +43,16 @@ split(
   [["north", "east"], 5, "F"]
 );
 
-// Each pair runs in fresh realms. The throwing polarity caught false normal
-// certificates when primitive reads synthesized a host method or skipped straight
-// to Object.prototype. The other polarity requires an executable split.
+// Run both branches in fresh realms: a wrong read must neither admit a
+// throwing module nor prevent the matching normal split from executing.
+function checkObservation(builtin, setup, observation) {
+  const source = `const saved = ${builtin};
+    ${setup}
+    const observed = ${observation};`;
+  split(`${source} if (observed) throw "marked"; export { saved };`, [0], null, "marked");
+  split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [0], [true]);
+}
+
 for (const [setup, observation] of [
   ["", '"abc".toLocaleUpperCase === saved.prototype.toLocaleUpperCase'],
   [
@@ -60,11 +67,7 @@ for (const [setup, observation] of [
   ['saved.prototype.part = saved.prototype.substring; saved.prototype.substring = () => "";', '"abc".part(1) === "bc"'],
   ["saved.prototype[0] = 7; saved.prototype[5] = 8;", '"a"[0] === "a" && "a"[5] === 8 && "a".length === 1'],
 ]) {
-  const source = `const saved = String;
-    ${setup}
-    const observed = ${observation};`;
-  split(`${source} if (observed) throw "marked"; export { saved };`, [0], null, "marked");
-  split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [0], [true]);
+  checkObservation("String", setup, observation);
 }
 
 // The ambient profile still represents String as a host handle. Until that
@@ -90,6 +93,16 @@ split(
    export const result = [pi, shadow];`,
   [0],
   [Math.PI, 42]
+);
+
+// Math.max is resolved before its argument replaces the global binding.
+checkObservation(
+  "Math",
+  `const during = Math.max(1, (Math = { max: () => 99 }, 4));
+   const fresh = Math.max(1, 4);
+   const original = saved.max(1, 4);
+   Math = saved;`,
+  "during === 4 && fresh === 99 && original === 4"
 );
 
 // Reading the replacement before the assignment would change both the
