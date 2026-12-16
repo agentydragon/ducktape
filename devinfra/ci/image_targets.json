@@ -252,7 +252,7 @@
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
       "test": "//agentplane/session_dispatcher/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-runner-disk": {
       "target": "//agentplane/env/images:disk_image",
