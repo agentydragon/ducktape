@@ -386,7 +386,9 @@ the existing same-ID journal reconciliation; other unproven terminal RPC errors 
 An actual returned Runtime admission remains admission evidence. An admitted input can have an
 unknown later execution/effect outcome on deletion; its terminal snapshot retains the admission
 entry and cursor. `UNKNOWN` does not negate that proven journal acceptance. An unmarked command, including a claimed row still before the forwarding marker, can fail
-as known-unsent; a requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
+as known-unsent. For open, materialized native Sessions, unmarked input instead stays queued
+in position. Their owners can submit or cancel input while detached. Deletion does not wait
+for a turn or prove it has stopped. A requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
 
 The [managed deletion fence](../../environments/runtimeproxy/SPEC.md#managed-environment-deletion)
 cuts off admission at the Runtime. Dispatcher cleanup commits the Session status and delivery
