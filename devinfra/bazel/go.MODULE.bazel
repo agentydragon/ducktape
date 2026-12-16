@@ -111,13 +111,14 @@ use_repo(
 )
 
 # The Identity provider's Crossplane/Kubernetes graph is isolated the same way; the PolicyService
-# client and its mutual-TLS credentials come from the first-party graph, so it shares gRPC and
-# protobuf with it.
+# client, its mutual-TLS credentials and the settings loader (`agentplane/protosettings`) come from
+# the first-party graph, so it shares gRPC, protobuf and YAML with it.
 agentplane_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
 agentplane_provider_deps.from_file(go_mod = "//cluster/providers/agentplane:go.mod")
 
 override_repo(
     agentplane_provider_deps,
+    "in_yaml_go_yaml_v3",
     "org_golang_google_grpc",
     "org_golang_x_net",
     "org_golang_x_sys",

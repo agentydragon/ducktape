@@ -74,7 +74,6 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/providers/agentplane:__pkg__",
     ],
     deps = [
         "//agentplane/net/peertls:config_pb2",
@@ -98,7 +97,10 @@ py_test(
 proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
-    visibility = ["//agentplane:__subpackages__"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
@@ -110,6 +112,7 @@ go_proto_library(
     proto = ":config_proto",
     visibility = [
         "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",

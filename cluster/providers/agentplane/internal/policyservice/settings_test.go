@@ -40,6 +40,12 @@ func TestLoadRejectsAnotherServicesIdentity(t *testing.T) {
 	}
 }
 
+func TestLoadRequiresThePolicyController(t *testing.T) {
+	if err := load(t, strings.Replace(validConfig, "agentplane/policy-controller", "agentplane/sandbox-controller", 1)); err == nil {
+		t.Fatal("accepted a PolicyService peer that is not the Policy Controller")
+	}
+}
+
 const environmentService = `environment_service:
   target: environments.fake-namespace.svc:8082
   tls:
@@ -56,6 +62,9 @@ func TestLoadChecksTheEnvironmentServicePeer(t *testing.T) {
 	}
 	if err := load(t, validConfig+strings.Replace(environmentService, "sandbox-controller", "policy-controller", 1)); err == nil {
 		t.Fatal("accepted an EnvironmentService peer that is not the Sandbox Controller")
+	}
+	if err := load(t, validConfig+strings.Replace(environmentService, "crossplane-provider-agentplane", "actions", 1)); err == nil {
+		t.Fatal("accepted an EnvironmentService caller that is not the provider")
 	}
 }
 

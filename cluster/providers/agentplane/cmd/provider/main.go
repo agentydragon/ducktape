@@ -33,7 +33,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	connection, err := settings.PolicyService.Dial()
+	policyService := settings.GetPolicyService()
+	connection, err := policyservice.Dial(policyService.GetTarget(), policyService.GetTls())
 	if err != nil {
 		return err
 	}
@@ -60,13 +61,13 @@ func run() error {
 	if err := policy.Setup(mgr, service); err != nil {
 		return err
 	}
-	if settings.StandingWorkloadRegistrations {
+	if settings.GetStandingWorkloadRegistrations() {
 		if err := policy.SetupStandingWorkloads(mgr, service); err != nil {
 			return err
 		}
 	}
-	if settings.EnvironmentService != nil {
-		environments, err := settings.EnvironmentService.Dial()
+	if environmentService := settings.GetEnvironmentService(); environmentService != nil {
+		environments, err := policyservice.Dial(environmentService.GetTarget(), environmentService.GetTls())
 		if err != nil {
 			return err
 		}

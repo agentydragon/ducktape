@@ -20,6 +20,7 @@
 # gazelle:resolve py agentplane.notification_service.config_pb2 //agentplane/notification_service:config_pb2
 # gazelle:resolve py agentplane.policy_controller.config_pb2 //agentplane/policy_controller:config_pb2
 # gazelle:resolve py agentplane.sandboxes.runtimeconfig.catalog_pb2 //agentplane/sandboxes/runtimeconfig:catalog_pb2
+# gazelle:resolve py cluster.providers.agentplane.internal.policyservice.config_pb2 //cluster/providers/agentplane/internal/policyservice:config_pb2
 # Most .gitignore patterns are handled by .bazelignore (root-level directories)
 # or don't need exclusion (cache dirs with no .py files like __pycache__)
 # gazelle:exclude ansible
