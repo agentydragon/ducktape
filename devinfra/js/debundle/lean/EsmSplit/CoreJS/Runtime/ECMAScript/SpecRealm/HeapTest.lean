@@ -28,6 +28,12 @@ private def checkAddresses : IO Unit := do
 
 def main : IO Unit := do
   checkAddresses
+  let read := fun (writable configurable : Bool) =>
+    let prop := SpecRealm.Property.data (.str "x") (.number 0) writable true configurable
+    SpecRealm.fixedNumber? [⟨"obj", none, true, .ordinary, [prop]⟩] "obj" "x"
+  require (read false false == some 0) "enumerability does not affect a fixed data property"
+  require (read true false == none) "a writable property can be assigned"
+  require (read false true == none) "a configurable property can be redefined"
   let arrayIterator := builtins[arrayIteratorProto.index]!
   let arrayIteratorNextAddr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
   let arrayIteratorNext := builtins[arrayIteratorNextAddr.index]!

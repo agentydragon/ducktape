@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import EsmSplit.CoreJS.Runtime.Object.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
@@ -10,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Table
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
@@ -121,20 +121,20 @@ def symbolMember (k : String) : M W Val :=
     if k == "prototype" then pure (.host Symbol.prototypeHandle)
     else unknown "a property of host value %Symbol%"
 
-/-- Non-writable, non-configurable intrinsic data properties defined by
-ECMAScript. Their values are fixed once the intrinsic identity is known. -/
-def intrinsicConstant? (owner key : String) : Option HostValue :=
-  match owner, key with
-  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
-  | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
-  | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
-  | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
-  | "Number", "MAX_VALUE" => some (.number 0x7fefffffffffffff)
-  | "Number", "MIN_VALUE" => some (.number 0x0000000000000001)
-  | "Number", "NaN" => some (.number Num.nan.toBits)
-  | "Number", "NEGATIVE_INFINITY" => some (.number 0xfff0000000000000)
-  | "Number", "POSITIVE_INFINITY" => some (.number 0x7ff0000000000000)
-  | _, _ => none
+/-- The supported fixed constants. The host handle for %Number% uses the
+constructor name; %Math% already uses the spec id. -/
+def intrinsicConstant? (owner key : String) : Option HostValue := do
+  let id ← match owner, key with
+    | IntrinsicName.math, "PI" => some owner
+    | "Number", "EPSILON" | "Number", "MAX_SAFE_INTEGER" | "Number", "MIN_SAFE_INTEGER"
+    | "Number", "MAX_VALUE" | "Number", "MIN_VALUE" | "Number", "NaN"
+    | "Number", "NEGATIVE_INFINITY" | "Number", "POSITIVE_INFINITY" => some (IntrinsicName.ofPath owner)
+    | _, _ => none
+  return .number (← SpecRealm.fixedNumber? SpecRealm.objects id key)
+
+/-- [Math.PI](https://tc39.es/ecma262/#sec-math.pi) on the intrinsic receiver. -/
+def mathPI : HostValue :=
+  (intrinsicConstant? IntrinsicName.math "PI").get (by decide +kernel)
 
 /-- Check that a method observation still agrees with the modeled
 Function.prototype after any heap writes. -/
