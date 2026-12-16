@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -203,18 +202,18 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	dispatch := func(data string, batch *providerio.Batch) error {
 		event, err := decodeProviderEvent(data)
 		if err != nil {
-			return err
+			return malformedStream("event is not a valid Responses event", err)
 		}
 		var observations []*eventpb.Event
 		var payload streamEvent
 		if evidence != nil {
 			observations, err = projector.observations(event)
 			if err != nil {
-				return err
+				return malformedStream("event has an invalid shape", err)
 			}
 			payload, err = eventPayload(event)
 			if err != nil {
-				return err
+				return malformedStream("event is not a JSON object", err)
 			}
 		}
 		result.Events = append(result.Events, event)
@@ -236,21 +235,18 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			}
 			if event.Type == EventOutputItemDone {
 				if event.Item == nil {
-					eventErr = errors.New("provider output item event has no item object")
+					eventErr = malformedStream("output item event has no item object", nil)
 					break
 				}
 				result.Output = append(result.Output, *event.Item)
 			}
 		case EventCompleted:
 			if event.Response == nil {
-				eventErr = &protocol.KnownFailureError{
-					Message:  "The Responses API completion event had no response object.",
-					Evidence: map[string]any{"reason": "completion event has no response object", "events": result.Events},
-				}
+				eventErr = malformedStream("completion event has no response object", nil)
 				break
 			}
 			if status, present := event.Response.StatusValue(); present && status != "completed" {
-				eventErr = responseFailureError(event, map[string]any{"reason": "unexpected terminal status", "response": event.Response, "events": result.Events})
+				eventErr = responseFailureError(event)
 				break
 			}
 			// Like Codex, consume output_item.done items. Antigravity through LiteLLM can
@@ -259,7 +255,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			semanticProgress = true
 			eventErr = providerio.ErrComplete
 		case EventFailed, EventIncomplete, EventError:
-			eventErr = responseFailureError(event, map[string]any{"terminal": event, "events": result.Events})
+			eventErr = responseFailureError(event)
 		}
 		if evidence != nil {
 			var terminal json.RawMessage
@@ -272,7 +268,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, dispatch)
 	if err == io.EOF {
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("provider stream ended without response.completed")}
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Responses stream ended without response.completed"}
 	}
 	if err != nil {
 		return nil, err
@@ -281,16 +277,10 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 }
 
 // failureCode is an error code from a Responses failure event. The set is open: OpenAI adds
-// codes, and an unlisted code is a permanent failure that keeps its message.
+// codes; providerio.CodeKind maps the ones that name a failure kind.
 type failureCode string
 
-const (
-	failureRequestTimeout   failureCode = "request_timeout"
-	failureServerError      failureCode = "server_error"
-	failureServerOverloaded failureCode = "server_is_overloaded"
-	failureModelAtCapacity  failureCode = "model_at_capacity"
-	failureInvalidRequest   failureCode = "invalid_request_error"
-)
+const failureInvalidRequest failureCode = "invalid_request_error"
 
 // Some capacity failures arrive with a message and no code.
 const (
@@ -307,8 +297,8 @@ type failureDiagnostic struct {
 // request, including its instructions. The journal retains the full event for inspection.
 type failure struct {
 	eventType EventType
-	// detail is the first diagnostic with a code or message. Its code decides retry and it is
-	// shown to the user, so both always describe the same error object.
+	// detail is the first diagnostic with a code or message. Its code decides the failure kind and
+	// it is shown to the user, so both always describe the same error object.
 	detail           failureDiagnostic
 	incompleteReason string
 }
@@ -339,13 +329,23 @@ func parseFailure(event Event) failure {
 	return parsed
 }
 
-func (f failure) transient() bool {
-	switch f.detail.Code {
-	case failureRequestTimeout, failureServerError, failureServerOverloaded, failureModelAtCapacity:
-		return true
+func (f failure) kind() protocol.ProviderFailureKind {
+	switch {
+	case f.requestBlocked():
+		return protocol.ProviderFailureBlocked
+	case f.detail.Message == messageServersOverloaded || f.detail.Message == messageModelAtCapacity:
+		return protocol.ProviderFailureOverloaded
 	}
-	return f.detail.Message == messageServersOverloaded || f.detail.Message == messageModelAtCapacity ||
-		f.requestBlocked()
+	if kind := providerio.CodeKind(string(f.detail.Code)); kind != "" {
+		return kind
+	}
+	switch f.incompleteReason {
+	case "max_output_tokens":
+		return protocol.ProviderFailureOutputLimit
+	case "content_filter":
+		return protocol.ProviderFailureContentFilter
+	}
+	return protocol.ProviderFailureRejected
 }
 
 // The ChatGPT subscription route can fail a stream with a bare "Request blocked." before any
@@ -353,8 +353,8 @@ func (f failure) transient() bool {
 // Sessions within about 45 minutes on gpt-6.3-astra: 9fd3b9e0-c338-4b76-8f0f-64e440a45106,
 // 1f62672c-88a6-4af5-8dc0-3f78a4f416e2 (intent b575f7a6-5bcc-4e8c-a56b-8143cc6b435a, response
 // resp_pbjPcNco…) and ff2ea48a-5ae4-4c94-85e6-e4f544d15366. The rebuilt b575f7a6 request,
-// resent through LiteLLM with the same key and headers, completed 3 of 3 times. Other
-// invalid_request_error failures stay permanent.
+// resent through LiteLLM with the same key and headers, completed 3 of 3 times, so it is the
+// retried blocked kind. Other invalid_request_error failures are rejected.
 func (f failure) requestBlocked() bool {
 	return f.detail.Code == failureInvalidRequest && f.detail.Message == "Request blocked."
 }
@@ -376,12 +376,13 @@ func (f failure) message() string {
 	return "The Responses API reported a failed response."
 }
 
-func responseFailureError(event Event, evidence map[string]any) error {
+func responseFailureError(event Event) error {
 	parsed := parseFailure(event)
-	if parsed.transient() {
-		return &protocol.ProviderTransientError{Cause: errors.New(parsed.message())}
-	}
-	return &protocol.KnownFailureError{Message: parsed.message(), Evidence: evidence}
+	return &protocol.ProviderFailure{Kind: parsed.kind(), Message: parsed.message()}
+}
+
+func malformedStream(reason string, cause error) error {
+	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Responses stream: " + reason, Cause: cause}
 }
 
 func providerItemIdentity(item Item) string {

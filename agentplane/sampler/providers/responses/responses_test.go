@@ -103,91 +103,116 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	}
 }
 
-func TestProviderFailureDiagnosticsKeepEvents(t *testing.T) {
-	stream := strings.Join([]string{
-		`data: {"type":"response.failed","response":{"status":"failed","provider_error":{"code":"fixture"}}}`,
-		"",
-		"",
-	}, "\n")
-	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
-		t.Fatalf("failed provider response=%+v err=%v; want a known failure", response, err)
-	}
-	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"provider_error":{"code":"fixture"}`) {
-		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
-	}
-	if got := err.Error(); got != "The Responses API reported an error (fixture)." {
-		t.Fatalf("error = %q", got)
-	}
-}
-
 func TestResponsesStreamFailureMessages(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		terminal string
 		want     string
+		kind     protocol.ProviderFailureKind
 	}{
 		{
 			name:     "context window",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_too_large","message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}}`,
 			want:     "Your input exceeds the context window of this model. Please adjust your input and try again. (context_too_large)",
+			kind:     protocol.ProviderFailureRejected,
+		},
+		{
+			name:     "context length exceeded",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded","message":"Input too long."}}}`,
+			want:     "Input too long. (context_length_exceeded)",
+			kind:     protocol.ProviderFailureContextOverflow,
+		},
+		{
+			name:     "provider error code only",
+			terminal: `{"type":"response.failed","response":{"status":"failed","provider_error":{"code":"fixture"}}}`,
+			want:     "The Responses API reported an error (fixture).",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "top-level error",
 			terminal: `{"type":"error","code":"invalid_request","message":"Invalid input."}`,
 			want:     "Invalid input. (invalid_request)",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "retry code comes from the shown diagnostic",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"message":"Input too long."},"provider_error":{"code":"server_error"}}}`,
 			want:     "Input too long.",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "other invalid request stays permanent",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Invalid input."}}}`,
 			want:     "Invalid input. (invalid_request_error)",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "incomplete",
 			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
 			want:     "The Responses API returned an incomplete response (max_output_tokens).",
+			kind:     protocol.ProviderFailureOutputLimit,
+		},
+		{
+			name:     "content filter",
+			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}`,
+			want:     "The Responses API returned an incomplete response (content_filter).",
+			kind:     protocol.ProviderFailureContentFilter,
 		},
 		{
 			name:     "missing diagnostic",
 			terminal: `{"type":"response.failed","response":{"status":"failed"}}`,
 			want:     "The Responses API reported a failed response.",
+			kind:     protocol.ProviderFailureRejected,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stream := "data: " + `{"type":"response.created","response":{"instructions":"fixture prompt"}}` + "\n\ndata: " + test.terminal + "\n\n"
 			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-			var known *protocol.KnownFailureError
-			if !errors.As(err, &known) || err.Error() != test.want {
-				t.Fatalf("error = %v, want known failure %q", err, test.want)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != test.kind || err.Error() != test.want {
+				t.Fatalf("error = %#v, want %s failure %q", err, test.kind, test.want)
 			}
 		})
 	}
 }
 
-func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
-	for _, terminal := range []string{
-		`{"type":"error","code":"request_timeout","message":"stream disconnected before completion"}`,
-		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
-		`{"type":"error","code":"server_error","message":"Internal error."}`,
-		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
-		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
-		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
-		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
-		`{"type":"error","code":"fixture_unlisted","message":"Our servers are currently overloaded. Please try again later."}`,
+func TestResponsesRetriedFailureKinds(t *testing.T) {
+	for _, test := range []struct {
+		terminal string
+		kind     protocol.ProviderFailureKind
+	}{
+		{`{"type":"error","code":"request_timeout","message":"stream disconnected before completion"}`, protocol.ProviderFailureRequestTimeout},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`, protocol.ProviderFailureServerError},
+		{`{"type":"error","code":"server_error","message":"Internal error."}`, protocol.ProviderFailureServerError},
+		{`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","code":"fixture_unlisted","message":"Our servers are currently overloaded. Please try again later."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"rate_limit_exceeded","message":"fixture"}}}`, protocol.ProviderFailureRateLimited},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"slow_down","message":"fixture"}}}`, protocol.ProviderFailureOverloaded},
 		// Observed terminal of staging response resp_pbjPcNco… on 2026-12-16; see requestBlocked.
-		`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`,
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`, protocol.ProviderFailureBlocked},
 	} {
-		stream := "data: " + terminal + "\n\n"
+		stream := "data: " + test.terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-		var transient *protocol.ProviderTransientError
-		if !errors.As(err, &transient) {
-			t.Fatalf("terminal %s: error = %v, want transient retry", terminal, err)
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != test.kind {
+			t.Fatalf("terminal %s: error = %#v, want %s", test.terminal, err, test.kind)
+		}
+	}
+}
+
+func TestResponsesMalformedStreams(t *testing.T) {
+	for _, data := range []string{
+		`not json`,
+		`{"type":"response.output_item.done"}`,
+		`{"type":"response.completed"}`,
+	} {
+		_, err := readStream(t.Context(), strings.NewReader("data: "+data+"\n\n"), nil, protocol.ProviderHooks{})
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+			t.Fatalf("event %s: error = %#v, want malformed output", data, err)
 		}
 	}
 }
@@ -314,11 +339,11 @@ func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
 	}
 }
 
-func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
+func TestResponsesTruncatedStream(t *testing.T) {
 	response, err := readStream(t.Context(), strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), nil, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureTruncated {
+		t.Fatalf("truncated Responses stream=%+v err=%v, want a truncated failure", response, err)
 	}
 }
 
