@@ -58,7 +58,7 @@ def test : IO Unit := do
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
   let units := linkedUnitsOf link
-  let traced := traceUnits 1000 0 units link.ready
+  let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
   | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")

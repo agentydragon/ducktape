@@ -38,7 +38,8 @@ public def main : IO Unit := do
       exact same (congrArg Array.size jobs)
     pure ()
   let link ← IO.ofExcept (checkLink (Program.single [pause]))
-  let trace := machineTrace 128 0 (unitsOf link.linked) link.ready
+  let ⟨trace, _, _⟩ ← IO.ofExcept
+    (replayUnits 128 (fun u _ => .ok (some u.id)) 0 (unitsOf link.linked) link.ready #[])
   let .ok () paused := trace.checkpoint .beforeDrain 128
     | throw (IO.userError "expected a normal checkpoint")
   unless paused.jobs.size == 1 do throw (IO.userError "await ran before the drain")
