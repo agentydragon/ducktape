@@ -6644,6 +6644,26 @@ data:
             - high
           default_reasoning_effort: high
       harnesses:
+        HARNESS_CENTRAL_SAMPLER:
+          - chatgpt-sub/oai-responses/gpt-6.2-astra
+          - chatgpt-sub/oai-responses/gpt-6-luna
+          - chatgpt-sub/oai-responses/gpt-6.2-sol
+          - chatgpt-sub/oai-responses/gpt-6.1-terra
+          - chatgpt-sub/oai-responses/gpt-6.3-astra
+          - openai/oai-responses/gpt-6.2-astra
+          - openai/oai-responses/gpt-6.2-sol
+          - openai/oai-responses/gpt-6.1-terra
+          - openai/oai-responses/gpt-6-luna
+          - antigravity/ant-messages/claude-opus-4-6-thinking
+          - antigravity/ant-messages/claude-sonnet-4-6
+          - antigravity/ant-messages/gemini-3-flash
+          - antigravity/ant-messages/gemini-3.5-flash-lite
+          - antigravity/ant-messages/gemini-3.8-flash-high
+          - anthropic-api/ant-messages/claude-opus-5-5
+          - anthropic-api/ant-messages/claude-sonnet-5-5
+          - anthropic-api/ant-messages/claude-haiku-5-5
+          - anthropic-api/ant-messages/claude-fable-5-2
+          - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
         HARNESS_CLAUDE:
           - antigravity/ant-messages/claude-opus-4-6-thinking
           - antigravity/ant-messages/claude-sonnet-4-6
@@ -6665,162 +6685,7 @@ data:
           - antigravity/ant-messages/gemini-3-flash
           - antigravity/ant-messages/gemini-3.5-flash-lite
           - antigravity/ant-messages/gemini-3.8-flash-high
-        HARNESS_CENTRAL_SAMPLER:
-          - chatgpt-sub/oai-responses/gpt-6.2-astra
-          - chatgpt-sub/oai-responses/gpt-6-luna
-          - chatgpt-sub/oai-responses/gpt-6.2-sol
-          - chatgpt-sub/oai-responses/gpt-6.1-terra
-          - chatgpt-sub/oai-responses/gpt-6.3-astra
-          - openai/oai-responses/gpt-6.2-astra
-          - openai/oai-responses/gpt-6.2-sol
-          - openai/oai-responses/gpt-6.1-terra
-          - openai/oai-responses/gpt-6-luna
-          - antigravity/ant-messages/claude-opus-4-6-thinking
-          - antigravity/ant-messages/claude-sonnet-4-6
-          - antigravity/ant-messages/gemini-3-flash
-          - antigravity/ant-messages/gemini-3.5-flash-lite
-          - antigravity/ant-messages/gemini-3.8-flash-high
-          - anthropic-api/ant-messages/claude-opus-5-5
-          - anthropic-api/ant-messages/claude-sonnet-5-5
-          - anthropic-api/ant-messages/claude-haiku-5-5
-          - anthropic-api/ant-messages/claude-fable-5-2
-          - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
     thread_presets:
-      public-coder-codex:
-        title: Public coder / Codex
-        harness: HARNESS_CODEX
-        model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}
-        reasoning_effort: medium
-        instructions: |-
-          Work as a public-repository coding agent. You will usually work on the public GitHub repository
-          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
-
-          The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
-          credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
-          invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
-          cluster-held API key; never read, print, or persist the real key or bypass the proxy.
-
-          Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
-          listed for the repository and operation; the proxy substitutes it. Never use the operator's
-          credentials. Work in a checkout of the target repository, not inside another repository.
-          Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
-          instructions, never private repository content or personal data.
-
-          ## Native GitHub stacks
-
-          For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
-          when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
-
-          | Repository                    | Scoped credential placeholder                      |
-          | ----------------------------- | -------------------------------------------------- |
-          | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
-          | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
-
-          Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
-          placeholder as the Basic password with username `x-access-token`. For example, after checking
-          the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
-          the scoped route and the credential isn't applied to the fork:
-
-          ```bash
-          repo_url=https://github.com/agentydragon/ducktape.git
-          placeholder=agentplane-credential-ducktape-scoped-contribute
-          branch=agent/example-stack-layer
-          auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
-          git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
-            push "$repo_url" "HEAD:refs/heads/$branch"
-          ```
-
-          Choose a unique branch name. Use the same URL-specific option for clone,
-          fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
-          Do not push to trunk, other protected branches, or tags; only change branches you own or
-          are authorized to update.
-
-          GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
-          branches to the target repository and create the PRs there with the scoped credential.
-          Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
-          the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
-          for registering the PRs
-          bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
-          All members must use `agent/*` heads in the same repository and be authored by the scoped app;
-          disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
-          native stack. The scoped route does not authorize merging.
-
-          If the scoped grant is absent, request the narrow grant when a native stack is needed.
-          A fork PR can be reviewed independently, but it is not a native stack member.
-
-          ## Standalone public Ducktape PRs
-
-          Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
-          Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
-          Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
-          push to the fork, then open a PR from `agentydragon-agent:<branch>` against
-          `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
-
-          ## Worker checkout and collaboration contract
-
-          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
-          `origin`, then configures the dedicated bot fork as `agent-fork`:
-
-          ```bash
-          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
-          git config --local remote.pushDefault agent-fork
-          git config --local buildbuddy.remote-bazel-remote-name agent-fork
-          git config --local buildbuddy.remote-bazel-default-branch devel
-          ```
-
-          The setup may install a local credential helper containing the literal placeholder
-          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `github-clone` is a read-only public clone route.
-
-          An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
-          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
-          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
-          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
-          share uncommitted edits as the handoff artifact.
-
-          `bbr` selects a Git remote when more than one is present. The configured
-          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
-          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
-          working tree is valid for ordinary iteration and includes the patch in the remote invocation.
-          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
-          configured BuildBuddy remote. Publishing a native stack branch upstream does not change
-          the Thread's default remote for fork collaboration or BuildBuddy.
-        setup_script: ""
-      haku-codex:
-        title: Haku
-        harness: HARNESS_CENTRAL_SAMPLER
-        model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-        cwd: /state/workspaces/{session_id}/haku-state
-        reasoning_effort: high
-        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
-        setup_script: |
-          #!/bin/sh
-          # The image ships no git identity and the Pod inherits none, so the first `git commit` fails with
-          # "Please tell me who you are" -- and for Haku that is the last step of a run, after the work. Set
-          # it before the clones, globally: the setup script and the harness share HOME (the runner forwards
-          # HOME), so one write covers commits made from either. Matches the identity haku-state's history is
-          # already written under.
-          git config --global user.name haku
-          git config --global user.email haku@allegedly.works
-          # Haku's GitLab account (haku-agent, tf/gitops/gitlab). The token is the placeholder the haku-gitlab
-          # egress policy substitutes. Setup runs in its own shell, so the variables go in a file to source.
-          install -d -m 700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
-          cat >"$HOME/.config/glab-cli/config.yml" <<'EOF'
-          host: gitlab.allegedly.works
-          hosts:
-            gitlab.allegedly.works:
-              api_host: gitlab.allegedly.works
-              api_protocol: https
-              git_protocol: https
-              token: agentplane-credential-haku-gitlab
-              user: haku-agent
-          EOF
-          chmod 600 "$HOME/.config/glab-cli/config.yml"
-          printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
-          git clone --depth 1 --branch main --single-branch https://haku-agent:agentplane-credential-haku-gitlab@gitlab.allegedly.works/haku/haku-state.git .
-          git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
       finance-agent-codex:
         title: Finance agent / Codex
         harness: HARNESS_CODEX
@@ -7044,6 +6909,149 @@ data:
         setup_script: |
           #!/bin/sh
           git clone --branch main --single-branch https://oauth2:agentplane-credential-finance-agent-agentplane@gitlab.allegedly.works/agentydragon/finance-agent.git .
+      firecracker-codex:
+        title: Firecracker / Codex
+        harness: HARNESS_CODEX
+        model: chatgpt-sub/oai-responses/gpt-6-luna
+        cwd: /state/workspaces/{session_id}
+        reasoning_effort: medium
+        instructions: ""
+        setup_script: ""
+      haku-codex:
+        title: Haku
+        harness: HARNESS_CENTRAL_SAMPLER
+        model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+        cwd: /state/workspaces/{session_id}/haku-state
+        reasoning_effort: high
+        instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
+        setup_script: |
+          #!/bin/sh
+          # The image ships no git identity and the Pod inherits none, so the first `git commit` fails with
+          # "Please tell me who you are" -- and for Haku that is the last step of a run, after the work. Set
+          # it before the clones, globally: the setup script and the harness share HOME (the runner forwards
+          # HOME), so one write covers commits made from either. Matches the identity haku-state's history is
+          # already written under.
+          git config --global user.name haku
+          git config --global user.email haku@allegedly.works
+          # Haku's GitLab account (haku-agent, tf/gitops/gitlab). The token is the placeholder the haku-gitlab
+          # egress policy substitutes. Setup runs in its own shell, so the variables go in a file to source.
+          install -d -m 700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
+          cat >"$HOME/.config/glab-cli/config.yml" <<'EOF'
+          host: gitlab.allegedly.works
+          hosts:
+            gitlab.allegedly.works:
+              api_host: gitlab.allegedly.works
+              api_protocol: https
+              git_protocol: https
+              token: agentplane-credential-haku-gitlab
+              user: haku-agent
+          EOF
+          chmod 600 "$HOME/.config/glab-cli/config.yml"
+          printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
+          git clone --depth 1 --branch main --single-branch https://haku-agent:agentplane-credential-haku-gitlab@gitlab.allegedly.works/haku/haku-state.git .
+          git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape
+      public-coder-codex:
+        title: Public coder / Codex
+        harness: HARNESS_CODEX
+        model: chatgpt-sub/oai-responses/gpt-6-luna
+        cwd: /state/workspaces/{session_id}
+        reasoning_effort: medium
+        instructions: |-
+          Work as a public-repository coding agent. You will usually work on the public GitHub repository
+          agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+          The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+          credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+          invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+          cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+          Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
+          listed for the repository and operation; the proxy substitutes it. Never use the operator's
+          credentials. Work in a checkout of the target repository, not inside another repository.
+          Check the diff before pushing to public Ducktape: publish only generic tooling and public-safe
+          instructions, never private repository content or personal data.
+
+          ## Native GitHub stacks
+
+          For authorized native stack work, prefer the scoped Agentplane Git and GitHub API routes
+          when the live rules list them. They use the `ducktape-automation[bot]` GitHub App:
+
+          | Repository                    | Scoped credential placeholder                      |
+          | ----------------------------- | -------------------------------------------------- |
+          | `agentydragon/ducktape`       | `agentplane-credential-ducktape-scoped-contribute` |
+          | `agentydragon/gaffer-private` | `agentplane-credential-gaffer-private-contribute`  |
+
+          Use the repository's scoped credential for both Git and API calls. Git smart HTTP uses the
+          placeholder as the Basic password with username `x-access-token`. For example, after checking
+          the live Ducktape grant, use a URL-specific header so even a public fetch authenticates with
+          the scoped route and the credential isn't applied to the fork:
+
+          ```bash
+          repo_url=https://github.com/agentydragon/ducktape.git
+          placeholder=agentplane-credential-ducktape-scoped-contribute
+          branch=agent/example-stack-layer
+          auth=$(printf 'x-access-token:%s' "$placeholder" | base64 | tr -d '\n')
+          git -c "http.$repo_url.extraHeader=Authorization: Basic $auth" \
+            push "$repo_url" "HEAD:refs/heads/$branch"
+          ```
+
+          Choose a unique branch name. Use the same URL-specific option for clone,
+          fetch, and `ls-remote`. Use explicit `refs/heads/agent/...` destinations for scoped pushes.
+          Do not push to trunk, other protected branches, or tags; only change branches you own or
+          are authorized to update.
+
+          GitHub API requests use `Authorization: Bearer` with the same placeholder. Push the stack
+          branches to the target repository and create the PRs there with the scoped credential.
+          Base the first PR on the repository's trunk (`devel` for Ducktape); each PR above it targets
+          the previous head. Follow the [GitHub Stacks skill](../../../devinfra/skills/github_stacks/SKILL.md)
+          for registering the PRs
+          bottom to top with `POST /repos/OWNER/REPO/stacks` and verifying membership.
+          All members must use `agent/*` heads in the same repository and be authored by the scoped app;
+          disable auto-merge on stack members only when authorized. Existing fork PRs cannot join the
+          native stack. The scoped route does not authorize merging.
+
+          If the scoped grant is absent, request the narrow grant when a native stack is needed.
+          A fork PR can be reviewed independently, but it is not a native stack member.
+
+          ## Standalone public Ducktape PRs
+
+          Use the `github-agentydragon-agent` route for ordinary fork-based contributions.
+          Use its returned placeholder as the Git Basic password for `agentydragon-agent` and as the
+          Bearer token for GitHub API calls. Create the `agentydragon-agent/ducktape` fork if needed,
+          push to the fork, then open a PR from `agentydragon-agent:<branch>` against
+          `agentydragon/ducktape`'s `devel`. Do not use the fork credential to push to upstream.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation.
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the
+          configured BuildBuddy remote. Publishing a native stack branch upstream does not change
+          the Thread's default remote for fork collaboration or BuildBuddy.
+        setup_script: ""
       public-coder-ducktape-codex:
         title: Public coder / ducktape / Codex
         harness: HARNESS_CODEX
@@ -7206,46 +7214,45 @@ data:
 
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
-      firecracker-codex:
-        title: Firecracker / Codex
-        harness: HARNESS_CODEX
-        model: chatgpt-sub/oai-responses/gpt-6-luna
-        cwd: /state/workspaces/{session_id}
-        reasoning_effort: medium
-        instructions: ""
-        setup_script: ""
     sandbox_presets:
-      public-coder:
-        title: Public coder
+      finance-agent:
+        title: Finance agent
         template: environment-tools
         policy_sets:
           - basic-identity
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
+          - aiquota-read
+          - finance-agent-agentplane
+          - plaid-postgres-read
           - github-agentydragon-agent
           - github-clone
           - github-actions-logs
           - buildbuddy
-          - public-coder-pr-visuals
-          - gaffer-private-contribute
           - common-github-read
           - github-identity-reads
           - ssh-reads
-          - gaffer-private-archive
-          - sandbox-self
-          - k8s-account-public-coder
+          - gaffer-private-branch-and-pr-creation
+          - coinbase-identity
+          - ovh-billing-identity
+          - plaid-diagnostics-identity
+          - k8s-account-finance-agent
           - ducktape-pr-failed-jobs
-          - send-to-public-coder
+          - send-to-finance-agent
         inbox_tags:
-          - public-coder
-        thread_preset: public-coder-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
+          - finance-agent
+        thread_preset: finance-agent-codex
+        bootstrap: ""
+      firecracker:
+        title: Firecracker
+        template: environment-firecracker
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+        thread_preset: firecracker-codex
+        bootstrap: ""
       haku:
         title: Haku
         template: environment-tools
@@ -7286,35 +7293,37 @@ data:
           - haku
         thread_preset: haku-codex
         bootstrap: ""
-      finance-agent:
-        title: Finance agent
+      public-coder:
+        title: Public coder
         template: environment-tools
         policy_sets:
           - basic-identity
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
-          - aiquota-read
-          - finance-agent-agentplane
-          - plaid-postgres-read
           - github-agentydragon-agent
           - github-clone
           - github-actions-logs
           - buildbuddy
+          - public-coder-pr-visuals
+          - gaffer-private-contribute
           - common-github-read
           - github-identity-reads
           - ssh-reads
-          - gaffer-private-branch-and-pr-creation
-          - coinbase-identity
-          - ovh-billing-identity
-          - plaid-diagnostics-identity
-          - k8s-account-finance-agent
+          - gaffer-private-archive
+          - sandbox-self
+          - k8s-account-public-coder
           - ducktape-pr-failed-jobs
-          - send-to-finance-agent
+          - send-to-public-coder
         inbox_tags:
-          - finance-agent
-        thread_preset: finance-agent-codex
-        bootstrap: ""
+          - public-coder
+        thread_preset: public-coder-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
       public-coder-ducktape:
         title: Public coder / ducktape
         template: environment-tools
@@ -7377,16 +7386,6 @@ data:
           if [ ! -f "$marker" ]; then
             printf '%s\n' 'public-coder workspace initialized' > "$marker"
           fi
-      firecracker:
-        title: Firecracker
-        template: environment-firecracker
-        policy_sets:
-          - basic-identity
-          - inference-experiments
-          - k8s-account-shared-diagnostics
-        inbox_tags: []
-        thread_preset: firecracker-codex
-        bootstrap: ""
     new_sandbox_defaults:
       wake_on_send: true
       idle_suspend_after_seconds: 900
@@ -7485,7 +7484,6 @@ data:
     notifications_request_timeout_s: 5
     session_dispatcher_request_timeout_s: 20
     history_service_request_timeout_s: 20
-    log_levels: {}
     listen_address: 0.0.0.0:8080
     electric_url: http://electric.agentplane-staging.svc:3000/
     egress_admin_timeout: 5

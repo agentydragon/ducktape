@@ -807,7 +807,9 @@ py_library(
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//cluster/cdk8s/agentplane:model_selections",
         "//model_catalog:catalog",
+        "//util:urls",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pydantic",
     ],
 )
 
