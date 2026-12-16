@@ -25,9 +25,10 @@ The bound differs: `Eval.lean` bounds the depth of the evaluation, the machine t
 
 A machine that `suspends` also pauses an async function's activation at any `await` (`Config.pause?`). Its frames
 become the awaited promise's handlers (`Code.awaitContinuation`), which a job resumes, and `runProgram` runs the
-queued jobs once the program's statements have run. The evaluator stops at an `await` that is not a statement at the
-top of the body, and leaves jobs queued, so the proofs that the machine agrees with it (`MachineSound.lean`,
-`MachineComplete.lean`) are about the machine that does not suspend.
+queued jobs once the program's statements have run. The synchronous evaluator
+leaves jobs queued. Its remaining comparison with the non-suspending mode
+in `MachineSound.lean` supports the shared-fragment startup check. Use
+`SuspendingEquivalence.lean` to compare production runs and their pending jobs.
 -/
 
 namespace CoreJS.Machine
