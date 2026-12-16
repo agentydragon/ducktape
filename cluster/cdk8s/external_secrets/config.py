@@ -125,7 +125,6 @@ def chart(app: App) -> Chart:
             "buildbuddy-executor",  # prebuilt KVM worker containerDisks
             "cpap-sync",
             "flux-system",
-            "haku-gitlab-ci",
             "ollama",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "public-coder-agent",
