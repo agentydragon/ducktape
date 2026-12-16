@@ -1375,11 +1375,37 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_region_local",
+    srcs = ["EsmSplit/CoreJS/RegionLocal.lean"],
+    module_system = True,
+    deps = [":corejs_program_link"],
+)
+
+lean_proof_test(
+    name = "corejs_region_local_axioms_test",
+    modules = ["EsmSplit.CoreJS.RegionLocal"],
+    required_theorems = [
+        "CoreJS.Sees.refl",
+        "CoreJS.inRegion_of",
+        "CoreJS.local_inRegion_commute",
+        "CoreJS.localWithObjects_inRegion_commute",
+    ],
+    deps = [":corejs_region_local"],
+)
+
+assert_no_deps(
+    name = "corejs_region_local_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_region_local"],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
+        ":corejs_region_local",
         ":corejs_split",
         ":semantics",
     ],
