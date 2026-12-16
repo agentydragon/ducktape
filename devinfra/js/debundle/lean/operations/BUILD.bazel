@@ -1878,6 +1878,7 @@ lean_library(
     deps = [
         ":operations_lexical_exchange",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory",
     ],
 )
 

@@ -2,6 +2,7 @@ module
 
 public import Operations.LexicalExchange
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.RegExpFactory
 
 public section
 
@@ -110,20 +111,23 @@ diagnostic on failure; no substituted unit reaches the emitter. -/
 def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w, HostPromise.Worlds ps w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready))) := do
-  match ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready a b with
-  | .ok (_, ⟨runs⟩) => return ⟨fun w _ => runs w⟩
+  let rule : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps) := fun state pre x y =>
+    ExactProjectedSwap.liftRule _ LexicalExchange.check? state pre x y <|>
+      RegExpFactory.check? ps state pre x y
+  match ExactProjectedSwap.checkScheduleFor rule ready a b with
+  | .ok (_, ⟨runs⟩) => return ⟨runs⟩
   | .error reason =>
     unless !ps.isEmpty && a.any (fun u => match u.stmt with
         | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
         | _ => false) do throw reason
-    let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleWith LexicalExchange.check? ready
+    let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleFor rule ready
         (projected ps a) (projected ps b) |
       throw reason
     return ⟨by
       intro w hw display n
       rw [project_runs hw n a, project_runs hw n b]
-      exact runs w display n⟩
+      exact runs w hw display n⟩
 
 end EsmSplit.Approaches.Operations.StableRead
 
