@@ -5,7 +5,12 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { MailboxSubscriptionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { stubWatchFetch } from "../testing/watch";
-import { dispatcherSubscriptionState, followDispatcherSubscriptions } from "./dispatcher_subscriptions";
+import {
+  dispatcherSubscriptionState,
+  followDispatcherSubscriptions,
+  PROVIDER_STATUS_IDS,
+  providerStatusIds,
+} from "./dispatcher_subscriptions";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -78,4 +83,32 @@ it.each([
   [{ expiresAt: timestampFromMs(3_000) }, "pending decision"],
 ] as const)("derives the state of %o at a fixed time", (fields, state) => {
   expect(dispatcherSubscriptionState(create(MailboxSubscriptionSchema, fields), 2_000)).toBe(state);
+});
+
+it("follows the provider status of live watches with a set a version bump does not change", () => {
+  const watch = (id: string, version: number, fields: object = {}) =>
+    create(MailboxSubscriptionSchema, {
+      subscriptionId: id,
+      version: BigInt(version),
+      expiresAt: timestampFromMs(3_000),
+      ...fields,
+    });
+  const held = [
+    watch("b", 2, { accepted: true }),
+    watch("a", 1),
+    watch("cancelled", 3, { cancelled: true }),
+    watch("rejected", 4, { accepted: false }),
+    watch("expired", 5, { expiresAt: timestampFromMs(1_000) }),
+  ];
+  expect(providerStatusIds(held, 2_000)).toEqual(["a", "b"]);
+  expect(providerStatusIds([watch("b", 9, { accepted: true }), ...held.slice(1)], 2_000)).toEqual(["a", "b"]);
+});
+
+it("keeps the newest watches within the provider status limit", () => {
+  const held = Array.from({ length: PROVIDER_STATUS_IDS + 1 }, (_, index) =>
+    create(MailboxSubscriptionSchema, { subscriptionId: `watch-${index}`, version: BigInt(index + 1) })
+  );
+  const ids = providerStatusIds(held, 0);
+  expect(ids).toHaveLength(PROVIDER_STATUS_IDS);
+  expect(ids).not.toContain("watch-0");
 });

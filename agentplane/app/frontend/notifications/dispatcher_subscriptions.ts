@@ -26,6 +26,26 @@ export function dispatcherSubscriptionState(
   return subscription.accepted ? "accepted" : "pending decision";
 }
 
+/** The provider status watch accepts at most this many IDs. */
+export const PROVIDER_STATUS_IDS = 64;
+
+/** Whether the provider schedules the watch, so its source status is worth showing. A rejected one has its decision. */
+export function hasProviderStatus(state: DispatcherSubscriptionState): boolean {
+  return state === "pending decision" || state === "accepted";
+}
+
+/**
+ * The IDs whose provider status to follow, sorted so that a version bump on a held row leaves the set unchanged: the
+ * newest {@link PROVIDER_STATUS_IDS} pending or accepted subscriptions.
+ */
+export function providerStatusIds(subscriptions: Iterable<MailboxSubscription>, now: number): string[] {
+  const newest = [...subscriptions]
+    .filter((subscription) => hasProviderStatus(dispatcherSubscriptionState(subscription, now)))
+    .sort((a, b) => (a.version > b.version ? -1 : a.version < b.version ? 1 : 0))
+    .map((subscription) => subscription.subscriptionId);
+  return [...new Set(newest)].slice(0, PROVIDER_STATUS_IDS).sort();
+}
+
 /**
  * A Session's Dispatcher subscriptions from `WatchSubscriptions`: current rows in version order, then changes, each an
  * upsert by `subscription_id`. A reconnect resumes after the last version received. `onNone` reports a Dispatcher with

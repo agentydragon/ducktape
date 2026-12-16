@@ -463,6 +463,43 @@ function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
   );
 }
 
+// The provider's status for the requested Dispatcher subscriptions: the accepted watch has a GitHub access error; the
+// provider has not picked up the pending one, so it is absent.
+function providerStatusFrames(ids: readonly string[]): unknown[] {
+  const accepted = {
+    id: "00000000-0000-4000-8000-000000000001",
+    source: { github: { repository: "test-owner/dispatcher-accepted", subject: { pullRequest: { number: 1 } } } },
+    lastSuccessAt: ago(20 * 60000),
+    nextSourceCheckAt: ago(-60000),
+    errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+    error: "GitHub App access unavailable (HTTP 403)",
+    errorSince: ago(10 * 60000),
+    errorObservedAt: ago(30000),
+    github: {
+      access: [
+        {
+          appId: "42",
+          installationId: "12",
+          repositoryId: "201",
+          lastSuccessAt: ago(20 * 60000),
+          errorKind: "SOURCE_FAILURE_KIND_ACCESS_DENIED",
+          error: "GitHub App access unavailable (HTTP 403)",
+          errorSince: ago(10 * 60000),
+          errorObservedAt: ago(30000),
+          retryAt: ago(-60000),
+        },
+      ],
+    },
+  };
+  const frame = { snapshot: { subscriptions: ids.includes(accepted.id) ? [accepted] : [] } };
+  return [
+    toJson(
+      WatchSubscriptionsResponseSchema,
+      fromJson(WatchSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
+    ),
+  ];
+}
+
 function addDispatcherActivityHost(): void {
   const fixtures: ThreadView[] = [
     // A shared Codex host reports current attachment and turn state for Sessions whose retained
@@ -2687,6 +2724,11 @@ routes.unshift(
       // Every fixture row has a version, so a resumed watch has caught up.
       return ndjsonWatch(query.get("after_version") === "0" ? frames : [{ caughtUp: {} }], signal);
     },
+  ],
+  [
+    "GET",
+    /^\/upstream\/notifications\/v1\/providerSubscriptions:watch$/,
+    (_match, query, signal) => ndjsonWatch(providerStatusFrames(query.getAll("subscription_ids")), signal),
   ],
   [
     "GET",

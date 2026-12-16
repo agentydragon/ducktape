@@ -39,7 +39,12 @@ ts_library(
     name = "inbox_watch",
     srcs = ["inbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = ["//agentplane/app/frontend/transport:watch_stream"],
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/notification_service/api/notifications:notifications_pb",
+    ],
 )
 
 agentplane_vitest_test(
@@ -50,6 +55,8 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/notification_service/api/notifications:notifications_pb",
     ],
 )
 
