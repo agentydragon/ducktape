@@ -3255,6 +3255,7 @@ lean_proof_test(
         "Operations.UnitTrace",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.certifiedLinked",
         "EsmSplit.Approaches.Operations.StartupTrace.transfer",
         "EsmSplit.Approaches.Operations.checkReactionHead_same",
         "EsmSplit.Approaches.Operations.observeReaction_calls",
@@ -4426,6 +4427,7 @@ executable_test(
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_graph",
+        ":operations_graph_readback_trace",
         ":operations_graph_trace",
         ":operations_reference",
         ":operations_startup_transfer",
@@ -4447,10 +4449,9 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_graph_trace",
+        ":operations_graph_readback_trace",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

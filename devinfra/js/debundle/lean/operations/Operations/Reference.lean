@@ -152,28 +152,12 @@ def replayUnits {α : Type} (fuel : Nat)
     | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
     | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
 
-/-- Continue only after the last unit returns. Preserve the exact state on
-a synchronous throw or model stop, including any jobs still queued. -/
-@[expose]
-def GraphTrace.thenRun (trace : GraphTrace w) (next : M w Unit) : Res w Unit :=
-  match trace with
-  | .normal _ s => next s
-  | .stopped _ s _ (.threw v) => .throw v s
-  | .stopped _ s _ (.unknown why) => .unknown why s
-  | .stopped _ _ _ .fuel => .fuel
-  | .stopped _ _ _ (.violated promise) => .violated promise
-
 theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUnit) (s : State w)
     (next : M w Unit) :
     (machineTrace fuel start units s).thenRun next =
       (Machine.runUnits true fuel units >>= fun _ => next) s := by
-  induction units generalizing start s with
-  | nil => rfl
-  | cons unit rest ih =>
-    rcases unit with ⟨id, stmt, env⟩
-    simp only [machineTrace, traceWith, machineUnit, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
-      M.bind_apply]
-    cases inRegion id (Machine.execStmt (W := w) true fuel env stmt) s <;> first | rfl | exact ih _ _
+  exact traceWith_bind (machineUnit fuel) (Machine.runUnits true fuel) rfl
+    (by rintro ⟨id, stmt, env⟩ rest; rfl) start units s next
 
 theorem machineTrace_normal {w fuel start units s count final}
     (h : machineTrace (w := w) fuel start units s = .normal count final) :
