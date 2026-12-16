@@ -1,8 +1,8 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import Operations.Discover
 import EsmSplit.CoreJS.ClassAliasWindow
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ReadArgumentFrame
 import EsmSplit.CoreJS.UndefinedCall
 
@@ -43,7 +43,7 @@ private def checkLookupGuard (field : LinkedUnit) (s : State w) (expected : Bool
     unless expected && g.callee == "lookup" && g.arguments == f.params do
       throw (IO.userError "unexpected lookup guard or arguments")
     let .ok .undef _ := readVar closed g.callee s | throw (IO.userError "lookup helper already initialized")
-    let .throw (.error .type "not a function") _ := callFn 64 (.obj m) (.obj c) [.obj c, .str "item"] s |
+    let .throw (.error .type "not a function") _ := Machine.call true 64 (.obj m) (.obj c) [.obj c, .str "item"] s |
       throw (IO.userError "callback did not throw at the lookup call")
 
 /-- Link the field fixture and evaluate its prefix before inspecting the field
@@ -99,7 +99,7 @@ public def main (args : List String) : IO Unit := do
   let [(id, _)] := imported.body | throw (IO.userError "expected one opaque dependency")
   let events := [toString id, "capture", toString shim]
   let rest := [toString factory, toString forwarder]
-  match runProgram (world stop) [] 256 graph.before with
+  match Machine.runProgram true (world stop) [] 256 graph.before with
   | .ok () s =>
     unless mode == "absent" && s.world.state.reverse == events ++ rest do
       throw (IO.userError s!"unexpected success: {s.world.state.reverse}")

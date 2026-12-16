@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
 
@@ -17,7 +18,7 @@ private def expect (label : String) (actual expected : Expr) : Stmt :=
   .ite (.binary .strictEq actual expected) (.block []) (.throw (.str label))
 
 private def check (label : String) (body : List Stmt) : IO Unit := do
-  match runProgram world [] 1000 (.single body) with
+  match Machine.runProgram true world [] 1000 (.single body) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{label}: {reason}")
   | .unknown reason _ => throw (IO.userError s!"{label}: {reason.message}")

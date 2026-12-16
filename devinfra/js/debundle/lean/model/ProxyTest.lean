@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -45,7 +46,7 @@ private def checkResults : IO Unit := do
     expect "call keeps receiver and argument" (.callMethod receiver (.str "run") [.num 2]) (.num 12),
     .decl .const "withoutTrap" (.new constructor [targetWithGetter, .obj []]),
     expect "forwarded getter keeps the proxy receiver" (.get withoutTrap (.str "self")) withoutTrap]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram true world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy behavior stopped: {reason}")
@@ -53,7 +54,7 @@ private def checkResults : IO Unit := do
 
 private def checkUnsupported : IO Unit := do
   let program := withProxy [.expr (.hasProp (.str "answer") wrapper)]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram true world [] 1000 (.single program) with
   | .unknown (.model "unsupported Proxy property operation") _ => pure ()
   | _ => throw (IO.userError "Proxy presence test did not stop")
 
@@ -67,7 +68,7 @@ private def checkGetInvariant : IO Unit := do
     .decl .const "handler" (.obj [.init (.str "get") trap]),
     .decl .const "wrapper" (.new constructor [target, handler]),
     .expr (.get wrapper (.str "key"))]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram true world [] 1000 (.single program) with
   | .throw (.error .type "Proxy get violates target property invariants") _ => pure ()
   | _ => throw (IO.userError "Proxy get did not check the descriptor after the trap")
 
