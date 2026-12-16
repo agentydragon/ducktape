@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 )
 
 const testCodexCatalog = `{"models":[{"slug":"test/route-a"},{"slug":"test/route-b"}]}`
@@ -22,10 +24,9 @@ func writeCodexCatalog(t *testing.T, contents string) string {
 func TestCodexCatalogIsServedAuthenticatedAndSignalledOnResponses(t *testing.T) {
 	caller := identityWorkload(t)
 	backend := newFakeLiteLLM(t)
-	ingress := newConfiguredIngressTestServer(t, config{
-		LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey,
-		CodexModelCatalogFile: writeCodexCatalog(t, testCodexCatalog),
-	})
+	c := testConfig(backend.URL)
+	c.settings.CodexModelCatalogFile = proto.String(writeCodexCatalog(t, testCodexCatalog))
+	ingress := newConfiguredIngressTestServer(t, c)
 	client := ingress.client(t, caller.URI)
 
 	catalogURL := ingress.URL + codexCatalogPath + "?client_version=0.0.0"

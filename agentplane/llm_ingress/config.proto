@@ -21,22 +21,6 @@ message Settings {
     message: "central_sampler_services and central_sampler_identity_callers require each other"
     expression: "(size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
   };
-  // Retired settings stay rejected rather than ignored, so a file still carrying them fails loudly.
-  option (buf.validate.message).cel = {
-    id: "settings.retired_resolve_workloads_via_policy_service"
-    message: "resolve_workloads_via_policy_service is retired"
-    expression: "!has(this.resolve_workloads_via_policy_service)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.retired_kubeconfig"
-    message: "kubeconfig is retired"
-    expression: "!has(this.kubeconfig)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.litellm_key_from_secret"
-    message: "litellm_key comes from its Secret, never the settings file"
-    expression: "!has(this.litellm_key)"
-  };
 
   // Namespaces containing accepted live workload credentials.
   repeated string allowed_service_account_namespaces = 1 [(buf.validate.field).repeated = {
@@ -77,9 +61,9 @@ message Settings {
   }];
   agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
 
-  bool resolve_workloads_via_policy_service = 13;
-  string kubeconfig = 14;
-  string litellm_key = 15;
+  // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
+  reserved 13 to 15;
+  reserved resolve_workloads_via_policy_service, kubeconfig, litellm_key;
 }
 
 // Agentplane client policy for an exposed route, not verified provider capacity.
@@ -97,8 +81,18 @@ message Model {
   ];
 }
 
-// Header-name, duplicate-key and baggage-key rules live in the ingress's Go validation.
 message Attribution {
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_baggage_keys"
+    message: "attribution has duplicate output key"
+    expression: "this.baggage.all(field, this.baggage.filter(other, other.key == field.key).size() == 1)"
+  };
+  // W3C baggage keys are HTTP tokens.
+  option (buf.validate.message).cel = {
+    id: "attribution.baggage_key"
+    message: "attribution baggage key is invalid"
+    expression: "this.baggage.all(field, field.key.matches('^[!#$%&\\'*+.^_`|~0-9A-Za-z-]+$'))"
+  };
   option (buf.validate.message).cel = {
     id: "attribution.output"
     message: "attribution must configure at least one output"
@@ -116,8 +110,23 @@ message Attribution {
 }
 
 message JsonHeader {
-  // HTTP header name receiving a JSON object.
-  string name = 1 [(buf.validate.field).required = true];
+  // Credential and routing headers the ingress or LiteLLM interprets are never attribution targets.
+  option (buf.validate.message).cel = {
+    id: "json_header.reserved_name"
+    message: "attribution has invalid JSON header"
+    expression: "!this.name.matches('(?i)^x-(api-key|litellm-api-key|real-ip|http-method-override|litellm-agent-id|litellm-customer-id|forwarded-.*|original-.*)$')"
+  };
+  option (buf.validate.message).cel = {
+    id: "json_header.unique_keys"
+    message: "attribution has duplicate output key"
+    expression: "this.fields.all(field, this.fields.filter(other, other.key == field.key).size() == 1)"
+  };
+
+  // HTTP header name receiving a JSON object: an `x-` token.
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[Xx]-[!#$%&'*+.^_`|~0-9A-Za-z-]*$"
+  ];
   repeated Field fields = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 

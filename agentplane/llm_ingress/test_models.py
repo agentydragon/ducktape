@@ -18,6 +18,12 @@ _HEADER = config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY])
         pytest.param(default_attribution(), id="default"),
         pytest.param(config_pb2.Attribution(json_headers=[_HEADER], baggage=[_IDENTITY]), id="both outputs"),
         pytest.param(config_pb2.Attribution(baggage=[_NAMESPACE, _IDENTITY]), id="baggage only"),
+        pytest.param(
+            config_pb2.Attribution(
+                json_headers=[_HEADER, config_pb2.JsonHeader(name="X-Other-Verified", fields=[_IDENTITY])]
+            ),
+            id="distinct headers",
+        ),
     ],
 )
 def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Attribution) -> None:
@@ -34,6 +40,33 @@ def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Att
         pytest.param(
             config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="x-verified", fields=[_NAMESPACE])]),
             id="header without identity",
+        ),
+        pytest.param(config_pb2.Attribution(baggage=[_IDENTITY, _IDENTITY]), id="duplicate baggage key"),
+        pytest.param(
+            config_pb2.Attribution(
+                json_headers=[config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY, _IDENTITY])]
+            ),
+            id="duplicate header key",
+        ),
+        pytest.param(
+            config_pb2.Attribution(baggage=[config_pb2.Field(key="not a token", source=VerifiedClaim.IDENTITY)]),
+            id="baggage key not a token",
+        ),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="verified", fields=[_IDENTITY])]),
+            id="header without x- prefix",
+        ),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="x-bad header", fields=[_IDENTITY])]),
+            id="header not a token",
+        ),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="X-Api-Key", fields=[_IDENTITY])]),
+            id="credential header",
+        ),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="X-Forwarded-For", fields=[_IDENTITY])]),
+            id="routing header",
         ),
     ],
 )

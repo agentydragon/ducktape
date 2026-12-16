@@ -4,9 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -41,25 +39,13 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "127.0.0.1:6060" || c.LiteLLMKey != testLiteLLMKey || !c.LogLLMRequests ||
-		len(c.AllowedServiceAccountNamespaces) != 1 || c.AllowedServiceAccountNamespaces[0] != "yaml-namespace" ||
-		c.LiteLLMURL != "http://127.0.0.1:8100/prefix" || len(c.Models) != 1 || c.Models[0].TotalContextBudgetTokens != 8192 ||
-		c.CodexModelCatalogFile != "/yaml/codex_models.json" ||
-		c.LogLevels["root"] != "INFO" {
-		t.Fatalf("unexpected file settings: %+v", c)
-	}
-}
-
-func TestRetiredReaderSettingsAreRejected(t *testing.T) {
-	for key, setting := range map[string]string{
-		"resolve_workloads_via_policy_service": "resolve_workloads_via_policy_service: true\n",
-		"kubeconfig":                           "kubeconfig: /run/legacy/kubeconfig\n",
-	} {
-		t.Run(key, func(t *testing.T) {
-			if _, err := loadSettings(t, validSettings+setting); err == nil || !strings.Contains(err.Error(), key) {
-				t.Fatalf("accepted retired setting or omitted its key from the error: %v", err)
-			}
-		})
+	s := c.settings
+	if s.GetRpc().GetListenAddress() != "127.0.0.1:6060" || c.liteLLMKey != testLiteLLMKey || !s.GetLogLlmRequests() ||
+		len(s.GetAllowedServiceAccountNamespaces()) != 1 || s.GetAllowedServiceAccountNamespaces()[0] != "yaml-namespace" ||
+		s.GetLitellmUrl() != "http://127.0.0.1:8100/prefix" || len(s.GetModels()) != 1 ||
+		s.GetModels()[0].GetTotalContextBudgetTokens() != 8192 || s.GetCodexModelCatalogFile() != "/yaml/codex_models.json" ||
+		s.GetLogLevels()["root"] != "INFO" {
+		t.Fatalf("unexpected file settings: %v", s)
 	}
 }
 
@@ -85,9 +71,9 @@ func TestSettingsFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 }
 
 func TestProviderKeyIsNotDecodedFromTheSettingsFile(t *testing.T) {
-	settings := strings.Replace(validSettings, "log_llm_requests: true\n", "litellm_key: file-secret\nlog_llm_requests: true\n", 1)
-	if _, err := loadSettings(t, settings); err == nil {
-		t.Fatal("accepted the provider credential from the settings file")
+	path := configtest.WriteSettings(t, validSettings+"litellm_key: file-secret\n")
+	if _, err := configtest.Load(t, "AGENTPLANE_LLM_INGRESS_", loadConfig, []string{configFileEnv + "=" + path}); err == nil {
+		t.Fatal("took the provider credential from the settings file")
 	}
 }
 
@@ -106,32 +92,37 @@ func TestAttributionConfig(t *testing.T) {
 		{name: "unknown source", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: claim\n      source: body_metadata\n", fails: true},
 		{name: "credential header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Api-Key\n      fields:\n        - key: a\n          source: pod_name\n", fails: true},
 		{name: "routing header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Forwarded-For\n      fields:\n        - key: a\n          source: pod_name\n", fails: true},
+		{name: "header without x- prefix", yaml: "attribution:\n  json_headers:\n    - name: verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
+		{name: "duplicate JSON key", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n        - key: a\n          source: pod_name\n", fails: true},
+		{name: "header duplicated across case", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n    - name: X-Verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
+		{name: "baggage key not a token", yaml: "attribution:\n  baggage:\n    - key: not a token\n      source: identity\n", fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			settings := strings.Replace(validSettings, "log_llm_requests: true\n", test.yaml+"log_llm_requests: true\n", 1)
 			c, err := loadSettings(t, settings)
 			if test.fails {
 				if err == nil {
-					t.Fatalf("invalid attribution accepted: %+v", c.Attribution)
+					t.Fatalf("invalid attribution accepted: %v", c.settings.GetAttribution())
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
+			a := c.settings.GetAttribution()
 			switch test.name {
 			case "default":
-				if len(c.Attribution.JSONHeaders) != 1 || c.Attribution.JSONHeaders[0].Name != "x-litellm-spend-logs-metadata" || len(c.Attribution.Baggage) != 0 {
-					t.Fatalf("default attribution = %+v", c.Attribution)
+				if len(a.GetJsonHeaders()) != 1 || a.GetJsonHeaders()[0].GetName() != "x-litellm-spend-logs-metadata" || len(a.GetBaggage()) != 0 {
+					t.Fatalf("default attribution = %v", a)
 				}
 			case "baggage only":
-				if len(c.Attribution.JSONHeaders) != 0 || len(c.Attribution.Baggage) != 2 || c.Attribution.Baggage[0].Key != "Custom.PodUid" {
-					t.Fatalf("baggage-only attribution = %+v", c.Attribution)
+				if len(a.GetJsonHeaders()) != 0 || len(a.GetBaggage()) != 2 || a.GetBaggage()[0].GetKey() != "Custom.PodUid" {
+					t.Fatalf("baggage-only attribution = %v", a)
 				}
 			case "mixed-case custom key":
-				if len(c.Attribution.JSONHeaders) != 1 || c.Attribution.JSONHeaders[0].Name != "X-Custom-Verified" ||
-					c.Attribution.JSONHeaders[0].Fields[0].Key != "Agentplane.PodName" {
-					t.Fatalf("custom attribution lost spelling: %+v", c.Attribution)
+				if len(a.GetJsonHeaders()) != 1 || a.GetJsonHeaders()[0].GetName() != "X-Custom-Verified" ||
+					a.GetJsonHeaders()[0].GetFields()[0].GetKey() != "Agentplane.PodName" {
+					t.Fatalf("custom attribution lost spelling: %v", a)
 				}
 			}
 		})
@@ -150,20 +141,12 @@ func TestLoadConfigRejectsInvalidModelBudgets(t *testing.T) {
 }
 
 func TestSharedListenerRequiresTLS(t *testing.T) {
-	c := config{
-		AllowedServiceAccountNamespaces: []string{"test-namespace"},
-		PolicyService:                   identitycache.Peer{Target: "policy-controller:8443", TLS: peertls.ClientTLS{CAFile: "/tls/ca", ServerURI: peertls.PolicyControllerURI, CertFile: "/tls/cert", KeyFile: "/tls/key", ClientURI: peertls.LLMIngressURI}},
-		LiteLLMURL:                      "http://127.0.0.1:8100",
-		LiteLLMKey:                      testLiteLLMKey,
-		Attribution:                     defaultAttribution(),
-		RPC:                             listener.Config{ListenAddress: ":8080", Auth: []*listener.SPIFFEAuth{{CAFile: "/tls/ca"}}},
+	plaintext := strings.Replace(validSettings, "tls: {cert_file: /tls/cert, key_file: /tls/key}, ", "", 1)
+	if plaintext == validSettings {
+		t.Fatal("fixture no longer configures listener TLS")
 	}
-	if err := validateConfig(&c); err == nil {
+	if _, err := loadSettings(t, plaintext); err == nil {
 		t.Fatal("shared HTTP/2 listener accepted plaintext")
-	}
-	c.RPC.TLS = &listener.TLS{CertFile: "/tls/cert", KeyFile: "/tls/key"}
-	if err := validateConfig(&c); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -176,11 +159,11 @@ func TestSamplerIdentityDelegationRequiresServiceActors(t *testing.T) {
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.LLMIngressURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
 		c, err := loadSettings(t, settingsWithoutPolicyService+block)
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 	c, err := loadSettings(t, validSettings+"  surprise: true\n")
-	if err != nil || c.PolicyService.Target != "policy-controller:8443" {
-		t.Fatalf("future policy_service setting: %+v, %v", c.PolicyService, err)
+	if err != nil || c.settings.GetPolicyService().GetTarget() != "policy-controller:8443" {
+		t.Fatalf("future policy_service setting: %v, %v", c.settings.GetPolicyService(), err)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -56,9 +57,11 @@ func (a *SPIFFEAuth) UnmarshalMapstructure(input any) error {
 	return nil
 }
 
-// CLEANUP(added 2026-12-15): Drop the mapstructure decoding (tags, UnmarshalMapstructure) once every service
-// decodes its settings file through agentplane/protosettings (schema: agentplane/identity/auth/listener.proto);
-// FromConfig is then the only source.
+// Config is a listener settings block decoded by mapstructure.
+//
+// CLEANUP(added 2026-12-15): Delete Config and UnmarshalMapstructure once every service decodes its settings file
+// through agentplane/protosettings (schema: agentplane/identity/auth/listener.proto) and calls the functions taking
+// *listenerconfig.Listener.
 type Config struct {
 	ListenAddress string        `mapstructure:"listen_address"`
 	TLS           *TLS          `mapstructure:"tls"`
@@ -107,7 +110,20 @@ func (c Config) tlsConfig(localURI string, publicRPCs, serviceClients bool) (*tl
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	files := peertls.Config{CertFile: c.TLS.CertFile, KeyFile: c.TLS.KeyFile, CAFile: c.Auth[0].CAFile}
+	return serverTLSConfig(peertls.Config{CertFile: c.TLS.CertFile, KeyFile: c.TLS.KeyFile, CAFile: c.Auth[0].CAFile}, localURI, publicRPCs, serviceClients)
+}
+
+// TLSConfigWithServices is Config.TLSConfigWithServices for a settings block protovalidate has checked against
+// listener.proto.
+func TLSConfigWithServices(settings *listenerconfig.Listener, localURI string) (*tls.Config, error) {
+	files := peertls.Config{
+		CertFile: settings.GetTls().GetCertFile(), KeyFile: settings.GetTls().GetKeyFile(),
+		CAFile: settings.GetAuth()[0].GetCaFile(),
+	}
+	return serverTLSConfig(files, localURI, true, true)
+}
+
+func serverTLSConfig(files peertls.Config, localURI string, publicRPCs, serviceClients bool) (*tls.Config, error) {
 	if serviceClients {
 		return files.WorkloadServerTLSConfigWithServices(localURI, publicRPCs)
 	}

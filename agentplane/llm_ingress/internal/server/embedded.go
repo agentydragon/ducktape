@@ -11,6 +11,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -44,10 +46,14 @@ func LoadEmbeddedIfConfigured() (*EmbeddedService, error) {
 
 // PolicyService is the Identity source the ingress uses when it runs by itself. A combined egress
 // process can instead reuse its existing PolicyService Identity view.
-func (s *EmbeddedService) PolicyService() identitycache.Peer { return s.config.PolicyService }
+func (s *EmbeddedService) PolicyService() identitycache.Peer {
+	return identitycache.PeerFromConfig(s.config.settings.GetPolicyService())
+}
 
 // ListenAddress is the existing ingress listener address from its settings file.
-func (s *EmbeddedService) ListenAddress() string { return s.config.RPC.ListenAddress }
+func (s *EmbeddedService) ListenAddress() string {
+	return s.config.settings.GetRpc().GetListenAddress()
+}
 
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
 // the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
@@ -61,7 +67,7 @@ func (s *EmbeddedService) NewHTTPServer(
 	if s == nil {
 		return nil, nil, nil, errors.New("LLM ingress is not configured")
 	}
-	callers, err := policyservice.SVIDResolver(policy, s.config.AllowedServiceAccountNamespaces)
+	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -69,21 +75,21 @@ func (s *EmbeddedService) NewHTTPServer(
 }
 
 func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *identitycache.Cache) (*http.Server, *grpc.Server, func(), error) {
-	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.LogLevels))
+	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.settings.GetLogLevels()))
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	models := make(map[string]modelConfig, len(s.config.Models))
-	for _, model := range s.config.Models {
-		models[model.Model] = model
+	models := make(map[string]*llmingressconfig.Model, len(s.config.settings.GetModels()))
+	for _, model := range s.config.settings.GetModels() {
+		models[model.GetModel()] = model
 	}
-	modelRule, err := auth.AnySubject(callers).AllowServiceCallers(s.config.ModelConfigServiceCallers)
+	modelRule, err := auth.AnySubject(callers).AllowServiceCallers(s.config.settings.GetModelConfigServiceCallers())
 	if err != nil {
 		handler.transport.CloseIdleConnections()
 		return nil, nil, nil, err
 	}
 	grpcServer, healthStatus := newModelConfigServerWithHealth(modelRule, &modelConfigService{models: models})
-	tlsConfig, err := s.config.RPC.TLSConfigWithServices(peertls.LLMIngressURI)
+	tlsConfig, err := listener.TLSConfigWithServices(s.config.settings.GetRpc(), peertls.LLMIngressURI)
 	if err != nil {
 		handler.transport.CloseIdleConnections()
 		return nil, nil, nil, err
@@ -114,7 +120,7 @@ func (s *EmbeddedService) Serve(
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
 ) error {
-	callers, err := policyservice.SVIDResolver(policy, s.config.AllowedServiceAccountNamespaces)
+	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces())
 	if err != nil {
 		return err
 	}
@@ -128,7 +134,7 @@ func (s *EmbeddedService) serve(
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
 ) error {
-	listener, err := net.Listen("tcp", s.config.RPC.ListenAddress)
+	listener, err := net.Listen("tcp", s.ListenAddress())
 	if err != nil {
 		return err
 	}
@@ -148,7 +154,7 @@ func (s *EmbeddedService) serve(
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.ServeTLS(listener, "", "") }()
-	loggerFor(s.config.LogLevels).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
+	loggerFor(s.config.settings.GetLogLevels()).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
 	shutdown := func() error {
 		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
