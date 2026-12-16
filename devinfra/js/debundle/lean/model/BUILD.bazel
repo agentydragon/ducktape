@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_lean//lean:defs.bzl", "lean_proof_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
@@ -390,7 +391,14 @@ executable_test(
     name = "world_interaction_history_test",
     src = "WorldInteractionHistoryTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_proof_test(
+    name = "world_interaction_history_axioms_test",
+    modules = ["WorldInteractionHistoryTest"],
+    required_theorems = ["property_replies_then_throw_records_order"],
+    deps = [":world_interaction_history_test_runner_modules"],
 )
 
 js_test(
@@ -573,10 +581,7 @@ executable_test(
     name = "host_interaction_order_test",
     src = "HostInteractionOrderTest.lean",
     module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_machine",
-    ],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 executable_test(

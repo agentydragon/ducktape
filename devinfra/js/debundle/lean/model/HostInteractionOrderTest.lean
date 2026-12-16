@@ -1,7 +1,6 @@
 module
 
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -45,7 +44,7 @@ private def expectedEvents : List HostEvent :=
     .call IntrinsicName.mathRandom .undef []]
 
 private def preservesInteractionOrder : Bool :=
-  match execStmts 20 ⟨[], .undef, none⟩ interactionStmts (initialState hostEventWorld 0 []) with
+  match Machine.runProgram true hostEventWorld [] 20 (.single interactionStmts) with
   | .throw value s =>
     decide (value = .str "after host call") &&
       decide ((show List HostEvent from s.world.state) = expectedEvents)
