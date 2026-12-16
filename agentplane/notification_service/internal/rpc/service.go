@@ -65,5 +65,11 @@ func Methods(options Options, resolver *auth.SVIDResolver) (auth.Methods, error)
 		notificationspb.Notifications_CancelSubscription_FullMethodName: owners,
 		notificationspb.Notifications_WatchSubscriptions_FullMethodName: owners,
 	}
+	// Dispatcher watches are read by subscription ID; only the Dispatcher could prove a workload owns one.
+	providerStatus, err := auth.Services(options.OperatorReaderServices)
+	if err != nil {
+		return nil, err
+	}
+	methods[notificationspb.Notifications_WatchProviderSubscriptionStatus_FullMethodName] = providerStatus
 	return methods.WithServiceCallers([]string{notificationspb.Notifications_WatchSubscriptions_FullMethodName}, options.OperatorReaderServices)
 }

@@ -25,10 +25,14 @@ func TestEveryRPCAdmitsOnlyItsCallers(t *testing.T) {
 		t.Run(method.Name, func(t *testing.T) {
 			for _, uri := range []string{fixture.workload.URI, fixture.otherWorkload.URI, peertls.AppURI, ""} {
 				want := codes.Unimplemented
+				providerStatus := method.Name == notificationspb.Notifications_WatchProviderSubscriptionStatus_FullMethodName
 				if uri == "" {
 					want = codes.Unauthenticated
-				} else if uri == peertls.AppURI && method.Name != notificationspb.Notifications_WatchSubscriptions_FullMethodName {
+				} else if uri == peertls.AppURI && method.Name != notificationspb.Notifications_WatchSubscriptions_FullMethodName && !providerStatus {
 					want = codes.PermissionDenied
+				} else if uri != peertls.AppURI && providerStatus {
+					// A service-only rule refuses a workload SVID as unauthenticated.
+					want = codes.Unauthenticated
 				}
 				if got := status.Code(method.Call(callContext(t), grpcmethods.AsCaller(connection, uri))); got != want {
 					t.Errorf("caller %q got %v, want %v", uri, got, want)
