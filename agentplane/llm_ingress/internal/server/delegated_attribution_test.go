@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -138,5 +139,38 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	}
 	if verifiedBaggage.Member("litellm.metadata.spend_logs_metadata.agentplane.session_id").Value() != want["agentplane.session_id"] || verifiedBaggage.Member("untrusted").Value() != "" {
 		t.Fatalf("unexpected delegated baggage %v", verifiedBaggage)
+	}
+}
+
+// A configured session_id field names its own key in each destination, and a caller without a Session omits it.
+func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
+	attribution := &llmingressconfig.Attribution{
+		JsonHeaders: []*llmingressconfig.JsonHeader{{
+			Name:   proto.String("x-test-verified"),
+			Fields: []*llmingressconfig.Field{claimField("test.session", verifiedSessionID)},
+		}},
+		Baggage: []*llmingressconfig.Field{claimField("test.baggage.session", verifiedSessionID)},
+	}
+	const sessionID = "00000000-0000-4000-8000-000000000088"
+	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withSession.Get("x-test-verified"); got != `{"test.session":"`+sessionID+`"}` {
+		t.Fatalf("JSON header = %q", got)
+	}
+	parsed, err := baggage.Parse(withSession.Get("baggage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Member("test.baggage.session").Value(); got != sessionID {
+		t.Fatalf("baggage member = %q", got)
+	}
+	withoutSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withoutSession.Get("x-test-verified"); got != "{}" {
+		t.Fatalf("JSON header without Session = %q", got)
 	}
 }

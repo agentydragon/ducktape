@@ -137,7 +137,8 @@ message Field {
     (buf.validate.field).string.min_len = 1
   ];
   // Verified caller field supplying the value. A ServiceAccount caller has no identity claims and an Identity caller
-  // no namespace or service_account claim; a field whose claim the caller lacks is omitted.
+  // no namespace or service_account claim; only a delegated central-sampler call has a session_id. A field whose
+  // claim the caller lacks is omitted.
   string source = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string = {
@@ -147,7 +148,8 @@ message Field {
         "pod_name",
         "pod_uid",
         "identity",
-        "identity_uid"
+        "identity_uid",
+        "session_id"
       ]
     }
   ];

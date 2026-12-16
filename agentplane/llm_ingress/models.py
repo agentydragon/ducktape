@@ -9,7 +9,8 @@ class VerifiedClaim(StrEnum):
     """Fields supplied by the authenticated caller.
 
     A ServiceAccount caller has no identity claims and an Identity caller no namespace or
-    service_account claim; a field whose claim the caller lacks is omitted.
+    service_account claim; only a delegated central-sampler call has a session_id. A field whose
+    claim the caller lacks is omitted.
     """
 
     NAMESPACE = "namespace"
@@ -18,6 +19,7 @@ class VerifiedClaim(StrEnum):
     POD_UID = "pod_uid"
     IDENTITY = "identity"
     IDENTITY_UID = "identity_uid"
+    SESSION_ID = "session_id"
 
 
 def default_attribution() -> config_pb2.Attribution:

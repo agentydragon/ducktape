@@ -85,6 +85,7 @@ func TestAttributionConfig(t *testing.T) {
 	}{
 		{name: "default"},
 		{name: "baggage only", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: Custom.PodUid\n      source: pod_uid\n    - key: Custom.Identity\n      source: identity\n"},
+		{name: "session_id source", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: custom.session\n          source: session_id\n        - key: custom.identity\n          source: identity\n  baggage:\n    - key: langfuse.session.id\n      source: session_id\n    - key: custom.identity\n      source: identity\n"},
 		{name: "mixed-case custom key", yaml: "attribution:\n  json_headers:\n    - name: X-Custom-Verified\n      fields:\n        - key: Agentplane.PodName\n          source: pod_name\n        - key: Agentplane.Identity\n          source: identity\n"},
 		{name: "empty", yaml: "attribution: {json_headers: [], baggage: []}\n", fails: true},
 		{name: "empty JSON fields", yaml: "attribution:\n  json_headers:\n    - name: x-custom-verified\n      fields: []\n", fails: true},

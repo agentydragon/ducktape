@@ -27,8 +27,8 @@ object is:
 ```
 
 `attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
-`pod_name`, `pod_uid`, `identity` or `identity_uid`. Identity callers have no `namespace` or
-`service_account` claims. A field the caller lacks is omitted, never sent empty. The default sends all six as `agentplane.*` JSON members in
+`pod_name`, `pod_uid`, `identity`, `identity_uid` or `session_id`. Identity callers have no `namespace` or
+`service_account` claims; only a delegated central-sampler call has a `session_id`. A field the caller lacks is omitted, never sent empty. The default sends all six as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
 four `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom

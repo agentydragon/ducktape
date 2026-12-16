@@ -450,6 +450,10 @@ func verifiedRequestHeaders(
 ) (http.Header, error) {
 	forwarded := make(http.Header)
 	forwarded.Set("Authorization", "Bearer "+key)
+	if sessionID != "" {
+		claims = maps.Collect(maps.All(claims))
+		claims[verifiedSessionID] = sessionID
+	}
 	for _, header := range attribution.GetJsonHeaders() {
 		members := make(map[string]string, len(header.GetFields()))
 		for _, field := range header.GetFields() {
@@ -473,6 +477,9 @@ func verifiedRequestHeaders(
 	if sessionID == "" {
 		return forwarded, nil
 	}
+	// CLEANUP(added 2026-12-16): Remove the rest of this function once staging's attribution lists the
+	//   `session_id` source for the JSON header and baggage keys it needs; those fields then produce
+	//   what the two hardcoded members below produce.
 	// This claim is supplied by an explicitly trusted sampler, not inferred from
 	// its service certificate. Workload attribution comes from the verified SVID.
 	members := map[string]string{}
