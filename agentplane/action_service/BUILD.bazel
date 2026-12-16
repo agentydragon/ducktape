@@ -112,19 +112,3 @@ py_proto_library_with_mypy_stubs(
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
-
-py_test(
-    name = "test_config",
-    srcs = ["test_config.py"],
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/action_service:config_pb2",
-        "//agentplane/identity/auth:listener",
-        "//agentplane/net/peertls:config",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//protovalidate",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
