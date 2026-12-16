@@ -25,8 +25,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var rpcIntegrationDatabase *postgres.Database
@@ -186,9 +187,9 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 
 func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 	h, _ := newHostFixture(t)
-	h.Settings.Models["fixed-effort"] = samplersettings.ModelConfig{
-		Connection: "provider", ProviderModel: "fixed-effort", API: protocol.APIStyleAnthropicMessages,
-		AnthropicMessages: &anthropic.Config{MaxTokens: 1024}, ExecEncoding: protocol.ExecEncodingJSON,
+	h.Settings.Models["fixed-effort"] = &samplerconfig.Model{
+		Connection: proto.String("provider"), ProviderModel: proto.String("fixed-effort"), Api: proto.String("anthropic_messages"),
+		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, ExecEncoding: proto.String("json"),
 		ReasoningEfforts: []string{"low", "high"},
 	}
 	h.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
@@ -395,8 +396,8 @@ func TestModelChangeExplainsRejectedResponsesSession(t *testing.T) {
 	if _, err := h.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	replacement := h.Settings.Models["test-model"]
-	replacement.ProviderModel = "another-model"
+	replacement := cloneModel(h.Settings.Models["test-model"])
+	replacement.ProviderModel = proto.String("another-model")
 	h.Settings.Models["replacement"] = replacement
 	change := &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "replacement"}
 	_, err := h.ChangeModel(ctx, change)
@@ -422,38 +423,42 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 			const oldModel = "chatgpt-sub/oai-responses/fixture-old"
 			const newModel = "chatgpt-sub/oai-responses/fixture-new"
-			connection := samplersettings.ConnectionConfig{
-				BaseURL: "https://ingress.example.test",
-				Auth:    samplersettings.AuthConfig{Type: samplersettings.AuthTypeAgentplaneIngress},
+			connection := &samplerconfig.Connection{
+				BaseUrl: proto.String("https://ingress.example.test"),
+				Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAgentplaneIngress)},
 			}
-			old := settings.Models["test-model"]
-			old.Connection, old.ProviderModel = "fixture-ingress", oldModel
-			replacement := old
-			replacement.ProviderModel = newModel
+			old := cloneModel(settings.Models["test-model"])
+			old.Connection, old.ProviderModel = proto.String("fixture-ingress"), proto.String(oldModel)
+			replacement := cloneModel(old)
+			replacement.ProviderModel = proto.String(newModel)
 			grouped := strings.HasPrefix(scenario, "group-")
 			if grouped {
 				// Route IDs and provider model names deliberately differ. Neither wire model
 				// matches the subscription naming convention.
-				old.ProviderModel, replacement.ProviderModel = "provider-a", "provider-b"
-				settings.ContextCompatibilityGroups = map[string][]string{"fixture": {oldModel, newModel}}
+				old.ProviderModel, replacement.ProviderModel = proto.String("provider-a"), proto.String("provider-b")
+				group, err := structpb.NewList([]any{oldModel, newModel})
+				if err != nil {
+					t.Fatal(err)
+				}
+				settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
 				if scenario == "group-standard" {
-					old.Responses.Dialect, replacement.Responses.Dialect = responses.DialectStandard, responses.DialectStandard
-					old.ExecEncoding, replacement.ExecEncoding = protocol.ExecEncodingJSON, protocol.ExecEncodingJSON
+					old.Responses.Dialect, replacement.Responses.Dialect = proto.String("standard"), proto.String("standard")
+					old.ExecEncoding, replacement.ExecEncoding = proto.String("json"), proto.String("json")
 				}
 			}
-			settings.Connections[old.Connection] = connection
+			settings.Connections[old.GetConnection()] = connection
 			settings.Models[oldModel], settings.Models[newModel] = old, replacement
-			chat := samplersettings.ModelConfig{Connection: old.Connection, ProviderModel: "fixture-chat", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
+			chat := &samplerconfig.Model{Connection: old.Connection, ProviderModel: proto.String("fixture-chat"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
 			settings.Models["fixture-chat"] = chat
-			standard := replacement
-			standard.Responses.Dialect = responses.DialectStandard
+			standard := cloneModel(replacement)
+			standard.Responses.Dialect = proto.String("standard")
 			settings.Models["fixture-standard"] = standard
-			otherProvider := replacement
-			otherProvider.ProviderModel = "fixture-account/oai-responses/fixture-new"
+			otherProvider := cloneModel(replacement)
+			otherProvider.ProviderModel = proto.String("fixture-account/oai-responses/fixture-new")
 			settings.Models["fixture-other-provider"] = otherProvider
-			otherConnection := replacement
-			otherConnection.Connection = "other-ingress"
-			settings.Connections[otherConnection.Connection] = connection
+			otherConnection := cloneModel(replacement)
+			otherConnection.Connection = proto.String("other-ingress")
+			settings.Connections[otherConnection.GetConnection()] = connection
 			settings.Models["fixture-other-connection"] = otherConnection
 
 			request := hostCreateRequest()
@@ -494,11 +499,11 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err := switchTo("active", newModel); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "unfinished work") {
 				t.Fatalf("change during an active turn: %v", err)
 			}
-			source := old
+			source := cloneModel(old)
 			if scenario == "foreign-history" || scenario == "group-foreign-history" {
 				source.ProviderModel = otherProvider.ProviderModel
 			}
-			prep := providerrequest.Preparation{ModelConfig: source, SessionConfiguration: session.Configuration}
+			prep := providerrequest.Preparation{Model: source, SessionConfiguration: session.Configuration}
 			initial, _, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, source), &prep, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
@@ -523,9 +528,9 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				}
 				prep.Compaction = true
 				if scenario == "foreign-compaction" {
-					prep.ModelConfig = otherProvider
+					prep.Model = otherProvider
 				}
-				request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, prep.ModelConfig)
+				request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, prep.Model)
 				compaction, _, err := store.BeginCompaction(ctx, owner, request, conversation.Context(), &prep, *storetest.AttemptPolicy())
 				if err != nil {
 					t.Fatal(err)
@@ -571,7 +576,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err != nil || session.Model != newModel || session.Blocked {
 				t.Fatalf("session after change=%+v err=%v", session, err)
 			}
-			prep.ModelConfig = replacement
+			prep.Model = replacement
 			prep.Compaction = false
 			_, body, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, replacement), &prep, storetest.AttemptPolicy())
 			if err != nil {
@@ -584,8 +589,8 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err := json.Unmarshal(body, &continued); err != nil {
 				t.Fatal(err)
 			}
-			if continued.Model != replacement.ProviderModel {
-				t.Fatalf("continued provider model = %q, want %q", continued.Model, replacement.ProviderModel)
+			if continued.Model != replacement.GetProviderModel() {
+				t.Fatalf("continued provider model = %q, want %q", continued.Model, replacement.GetProviderModel())
 			}
 			var input strings.Builder
 			for _, item := range continued.Input {
@@ -633,9 +638,10 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 
 func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
 	h, _ := newHostFixture(t)
-	chat := samplersettings.ModelConfig{Connection: "provider", ProviderModel: "old-provider-model", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
+	chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
 	h.Settings.Models["old-chat"] = chat
-	chat.ProviderModel = "replacement-provider-model"
+	chat = cloneModel(chat)
+	chat.ProviderModel = proto.String("replacement-provider-model")
 	h.Settings.Models["new-chat"] = chat
 	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 	request := hostCreateRequest()
@@ -705,4 +711,8 @@ func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
 	if !strings.Contains(history.String(), "remember this") || !strings.Contains(history.String(), "continue") {
 		t.Fatalf("conversation records=%s", history.String())
 	}
+}
+
+func cloneModel(model *samplerconfig.Model) *samplerconfig.Model {
+	return proto.Clone(model).(*samplerconfig.Model)
 }

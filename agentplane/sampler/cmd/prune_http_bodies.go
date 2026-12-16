@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -63,7 +64,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	if (*apply || writer != nil) && destination == "" {
 		return errors.New("--apply and legacy writer comparison require keep_http_bodies_after_export: false and a History target")
 	}
-	databaseURL, err := url.Parse(settings.DatabaseURL)
+	databaseURL, err := url.Parse(settings.GetDatabaseUrl())
 	if err != nil {
 		return errors.New("database_url is not a URL")
 	}
@@ -95,7 +96,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 		}
 	} else if *apply {
 		basis = "live_handoff"
-		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, settings.HistoryTokenFile, settings.HistoryTLS, settings.HistoryExportTimeout())
+		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 		if err != nil {
 			return err
 		}

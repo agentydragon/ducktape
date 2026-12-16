@@ -1,9 +1,6 @@
 package chatcompletions
 
-import (
-	"fmt"
-	"math"
-)
+import "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 
 // SamplingConfig carries only explicitly configured, non-neutral Chat Completions options.
 // Provider defaults remain omitted from the request.
@@ -12,17 +9,20 @@ type SamplingConfig struct {
 	TopK *int     `json:"top_k,omitempty"`
 }
 
-func (config SamplingConfig) Validate() error {
-	if config.TopP == nil && config.TopK == nil {
-		return fmt.Errorf("at least one sampling parameter is required")
+// SamplingFromConfig is the request form of a route's chat_sampling; unset means provider defaults.
+func SamplingFromConfig(config *samplerconfig.ChatSampling) SamplingConfig {
+	var sampling SamplingConfig
+	if config == nil {
+		return sampling
 	}
-	if config.TopP != nil && (math.IsNaN(*config.TopP) || math.IsInf(*config.TopP, 0) || *config.TopP < 0 || *config.TopP > 1) {
-		return fmt.Errorf("top_p must be between 0 and 1")
+	if config.TopP != nil {
+		sampling.TopP = config.TopP
 	}
-	if config.TopK != nil && *config.TopK <= 0 {
-		return fmt.Errorf("top_k must be positive")
+	if config.TopK != nil {
+		topK := int(config.GetTopK())
+		sampling.TopK = &topK
 	}
-	return nil
+	return sampling
 }
 
 func (config SamplingConfig) Equal(other SamplingConfig) bool {

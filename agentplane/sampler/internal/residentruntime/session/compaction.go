@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -45,12 +46,12 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return err
 	}
-	config := r.settings.Models[model]
+	config := r.settings.GetModels()[model]
 	adapter, err := adapterFor(config)
 	if err != nil {
 		return err
 	}
-	if config.API != conversation.API {
+	if samplersettings.API(config) != conversation.API {
 		return protocol.ErrPrecondition
 	}
 	plan, err := adapter.PrepareCompaction(conversation, session, metadata)

@@ -36,10 +36,10 @@ func runAuditJournal(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load sampler settings: %w", err)
 	}
-	if settings.HistoryTarget == "" {
+	if settings.HistoryTarget == nil {
 		return errors.New("sampler settings must name history_target")
 	}
-	samplerURL, err := auditDatabaseURL(settings.DatabaseURL, "sampler-journal-audit")
+	samplerURL, err := auditDatabaseURL(settings.GetDatabaseUrl(), "sampler-journal-audit")
 	if err != nil {
 		return errors.New("sampler database_url is not a URL")
 	}
@@ -56,7 +56,7 @@ func runAuditJournal(ctx context.Context, args []string) error {
 	}
 	defer samplerDB.Close()
 	options := sessionstore.JournalAuditOptions{
-		SessionID: *session, Destination: settings.HistoryTarget, RecentTail: *recentTail,
+		SessionID: *session, Destination: settings.GetHistoryTarget(), RecentTail: *recentTail,
 		MaxSessions: *maxSessions, MaxEntriesPerSession: *maxEntries,
 		MaxEncodedBytesPerSession: *maxBytes,
 	}

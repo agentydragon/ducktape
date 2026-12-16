@@ -188,7 +188,7 @@ func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":"fixture"}`)
 			}))
 			defer server.Close()
-			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
 			var transient *protocol.ProviderTransientError
 			if !errors.As(err, &transient) || transient.RetryAfter != 7*time.Second {
 				t.Fatalf("HTTP %d error=%v, want transient with Retry-After 7s", status, err)
@@ -197,7 +197,7 @@ func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
-	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {
 		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
@@ -216,7 +216,7 @@ func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
 			defer server.Close()
 
 			recorder := &providertest.EvidenceRecorder{}
-			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false,
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false,
 				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
 			var known *protocol.KnownFailureError
 			if !errors.As(err, &known) {
@@ -266,7 +266,7 @@ func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
 	defer server.Close()
 
 	recorder := &observedProviderEvidence{}
-	response, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false,
+	response, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false,
 		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
 	if err != nil || response == nil {
 		t.Fatalf("response=%+v error=%v", response, err)
@@ -291,7 +291,7 @@ func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	_, _ = Sample(t.Context(), server.Client(), server.URL, "", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+	_, _ = Sample(t.Context(), server.Client(), server.URL, "", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
 	if authorizationPresent {
 		t.Fatal("SVID-authenticated request carried an Authorization header")
 	}
@@ -347,7 +347,7 @@ func TestTerminalCompletionMetrics(t *testing.T) {
 				hooks.Progress = func() error { return progressErr }
 			}
 			before := terminalMetrics(t)
-			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, hooks)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), DialectLite, sink, nil, false, hooks)
 			if !errors.Is(err, tc.wantErr) || string(sink.Wire) != strings.Join(tc.chunks, "") {
 				t.Fatalf("sample error %v, recorded wire %q", err, sink.Wire)
 			}
@@ -451,7 +451,7 @@ func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *tes
 			ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
 			client := providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond)
 			recorder := &providertest.EvidenceRecorder{}
-			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, compaction, hooks)
+			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, compaction, hooks)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -482,7 +482,7 @@ func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
 	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
@@ -516,7 +516,7 @@ func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
 	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
@@ -542,7 +542,7 @@ func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
 		}
 		return nil
 	}}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var persistenceErr *protocol.ProviderEvidencePersistenceError
 	if !errors.As(err, &persistenceErr) || !errors.Is(err, want) || recorder.SemanticProgress != 0 || progress.Load() != 0 {
 		t.Fatalf("evidence failure=%v, semantic progress writes=%d, idle callbacks=%d", err, recorder.SemanticProgress, progress.Load())
@@ -554,7 +554,7 @@ func TestResponsesRequestUsesCodexToolsAndPreservesOpaqueContext(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"reasoning","encrypted_content":"opaque","provider_sequence":9007199254740993}`), &item); err != nil {
 		t.Fatal(err)
 	}
-	body, err := BuildRequest(RequestParams{Model: "fixture-model", Attribution: protocol.SessionAttribution{SessionID: "fixture-session"}, Items: []Item{item}, Tools: testToolSurface(protocol.ExecEncodingFreeform)}, Config{Dialect: DialectLite}, protocol.ExecEncodingFreeform)
+	body, err := BuildRequest(RequestParams{Model: "fixture-model", Attribution: protocol.SessionAttribution{SessionID: "fixture-session"}, Items: []Item{item}, Tools: testToolSurface(protocol.ExecEncodingFreeform)}, DialectLite, protocol.ExecEncodingFreeform)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,8 +605,7 @@ func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
 			t.Run(string(dialect)+"/"+effort, func(t *testing.T) {
 				attribution := protocol.SessionAttribution{SessionID: "session", ThreadID: "thread", TurnID: "turn"}
 				params := RequestParams{Model: "fixture", Effort: effort, Attribution: attribution, Tools: testToolSurface(protocol.ExecEncodingJSON)}
-				config := Config{Dialect: dialect}
-				body, err := BuildRequest(params, config, protocol.ExecEncodingJSON)
+				body, err := BuildRequest(params, dialect, protocol.ExecEncodingJSON)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -635,7 +634,7 @@ func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
 				} else if body.Reasoning != nil || len(body.Include) != 0 {
 					t.Fatal("standard request without effort includes reasoning configuration")
 				}
-				compaction, err := BuildCompactionRequest(params, config, protocol.ExecEncodingJSON)
+				compaction, err := BuildCompactionRequest(params, dialect, protocol.ExecEncodingJSON)
 				if dialect == DialectStandard {
 					if err == nil {
 						t.Fatal("standard compaction accepted")
@@ -710,8 +709,7 @@ func TestDialectAndExecEncodingAreIndependent(t *testing.T) {
 	for _, mode := range []Dialect{DialectStandard, DialectLite} {
 		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
 			t.Run(string(mode)+"/"+string(encoding), func(t *testing.T) {
-				config := Config{Dialect: mode}
-				body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Tools: testToolSurface(encoding)}, config, encoding)
+				body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Tools: testToolSurface(encoding)}, mode, encoding)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -784,7 +782,7 @@ func TestDialectAndExecEncodingAreIndependent(t *testing.T) {
 					_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"))
 				}))
 				defer server.Close()
-				if _, err := Sample(context.Background(), server.Client(), server.URL, "Bearer fixture", encoded, config, nil, nil, false, protocol.ProviderHooks{}); err != nil {
+				if _, err := Sample(context.Background(), server.Client(), server.URL, "Bearer fixture", encoded, mode, nil, nil, false, protocol.ProviderHooks{}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -808,7 +806,7 @@ func TestStandardResponsesSerializesTextAndAsyncNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := state.items
-	body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Items: items, Tools: testToolSurface(protocol.ExecEncodingJSON)}, Config{Dialect: DialectStandard}, protocol.ExecEncodingJSON)
+	body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Items: items, Tools: testToolSurface(protocol.ExecEncodingJSON)}, DialectStandard, protocol.ExecEncodingJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1343,7 +1341,7 @@ func TestOverlappingWirePersistence(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
 			})}
 			before := terminalMetrics(t)
-			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, protocol.ProviderHooks{Progress: func() error {
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), DialectLite, sink, nil, false, protocol.ProviderHooks{Progress: func() error {
 				progress++
 				return nil
 			}})

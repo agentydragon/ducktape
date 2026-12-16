@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -113,11 +114,11 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		}
 		return sessionstore.TurnCompact, nil
 	}
-	config, configured := r.settings.Models[session.Model]
+	config, configured := r.settings.GetModels()[session.Model]
 	if !configured {
 		return "", &protocol.KnownFailureError{Message: "The selected model route is no longer configured. Choose an available model to continue."}
 	}
-	if state.API != config.API {
+	if state.API != samplersettings.API(config) {
 		return "", protocol.ErrPrecondition
 	}
 
@@ -141,7 +142,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		if err != nil {
 			return "", err
 		}
-		if conversation.API != config.API {
+		if conversation.API != samplersettings.API(config) {
 			return "", protocol.ErrPrecondition
 		}
 		if conversation.Pending != nil {
@@ -161,11 +162,11 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 	if len(calls) > 0 {
 		call := &calls[0]
-		if !call.IsModelTool(config.ExecEncoding) {
+		if !call.IsModelTool(samplersettings.ExecEncoding(config)) {
 			if !call.HasValidShape() {
 				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool call shape", "call": call}}
 			}
-			if call.IsConfiguredToolName(config.ExecEncoding) {
+			if call.IsConfiguredToolName(samplersettings.ExecEncoding(config)) {
 				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "unsupported model tool encoding", "call": call}}
 			}
 			content := []protocol.ContentPart{{Type: "input_text", Text: unsupportedToolCallMessage(*call)}}
@@ -220,7 +221,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		}
 	}
 	if frontier == nil && config.AutoCompactTokens != nil && conversation.ContextTokens != nil &&
-		*conversation.ContextTokens >= *config.AutoCompactTokens && adapter.CanAutoCompact(conversation.Context()) {
+		*conversation.ContextTokens >= int(config.GetAutoCompactTokens()) && adapter.CanAutoCompact(conversation.Context()) {
 		if err := r.compact(ctx, owner, live, session.Model); err != nil {
 			return "", err
 		}
@@ -304,7 +305,7 @@ func (r *Driver) runSteps(ctx context.Context, owner sessionstore.Owner, live *l
 func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session,
 	adapter protocolAdapter, step samplingStep,
 ) (*sessionstore.CellDispatch, error) {
-	config := r.settings.Models[session.Model]
+	config := r.settings.GetModels()[session.Model]
 	intentID, wire, snapshot := step.id, step.wire, step.snapshot
 	requestCtx := samplermetrics.WithRequest(ctx, intentID)
 	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, step.extraHeaders, false)
@@ -321,11 +322,11 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 			return nil, err
 		}
 		for _, call := range pending {
-			if !call.HasValidShape() || (call.IsConfiguredToolName(config.ExecEncoding) && !call.IsModelTool(config.ExecEncoding)) {
+			if !call.HasValidShape() || (call.IsConfiguredToolName(samplersettings.ExecEncoding(config)) && !call.IsModelTool(samplersettings.ExecEncoding(config))) {
 				return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool encoding", "call": call}}
 			}
 		}
-		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(config.ExecEncoding) &&
+		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(samplersettings.ExecEncoding(config)) &&
 			live != nil && live.code.Err() == nil && ctx.Err() == nil && !r.isDraining() {
 			return &sessionstore.CellHandoff{HostInstance: r.codeHost.InstanceID(), Call: pending[0]}, nil
 		}
@@ -387,7 +388,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	if connErr != nil || session.ActiveCommand == nil || live.code.Err() != nil || ctx.Err() != nil || r.isDraining() {
 		return samplingStep{}, r.store.FinishTool(ctx, owner, intentID, call, result)
 	}
-	config := r.settings.Models[session.Model]
+	config := r.settings.GetModels()[session.Model]
 	next := sessionstore.SamplingHandoff{
 		Drain:        r.slot.Drain(),
 		HostInstance: r.codeHost.InstanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,

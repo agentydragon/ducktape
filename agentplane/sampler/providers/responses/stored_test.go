@@ -248,11 +248,11 @@ func TestIncrementalProjectionRecognizesOutputsInRetainedPrefix(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				all, err := state.ProjectRecords(0, Config{Dialect: dialect}, encoding)
+				all, err := state.ProjectRecords(0, dialect, encoding)
 				if err != nil {
 					t.Fatal(err)
 				}
-				suffix, err := state.ProjectRecords(2, Config{Dialect: dialect}, encoding)
+				suffix, err := state.ProjectRecords(2, dialect, encoding)
 				if err != nil {
 					t.Fatal(err)
 				}

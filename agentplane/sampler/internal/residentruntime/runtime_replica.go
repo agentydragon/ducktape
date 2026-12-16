@@ -114,7 +114,7 @@ func (r *Runtime) recover(ctx context.Context, work <-chan struct{}) {
 			}
 		}
 		r.mu.Lock()
-		capacity := r.settings.MaxLiveSessions - r.busyLocked()
+		capacity := int(r.settings.GetMaxLiveSessions()) - r.busyLocked()
 		r.mu.Unlock()
 		if capacity > 0 {
 			sessions, err := r.store.RecoverableSessions(ctx, excluded, capacity, r.codeHost.InstanceID())
@@ -149,7 +149,7 @@ func (r *Runtime) launchLocked(sessionID string) {
 		task.signal()
 		return
 	}
-	if r.busyLocked() >= r.settings.MaxLiveSessions {
+	if r.busyLocked() >= int(r.settings.GetMaxLiveSessions()) {
 		return
 	}
 	task := &residentSession{wake: make(chan struct{}, 1), busy: true}

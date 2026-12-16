@@ -15,6 +15,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 func messageFields(record json.RawMessage) map[string]json.RawMessage {
@@ -107,10 +108,7 @@ type RequestParams struct {
 	Tools        protocol.ToolSurface
 }
 
-func BuildRequest(params RequestParams, config Config, previousMessageID string) (Request, error) {
-	if err := config.Validate(); err != nil {
-		return Request{}, err
-	}
+func BuildRequest(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID string) (Request, error) {
 	if params.Model == "" {
 		return Request{}, errors.New("Anthropic request model is required")
 	}
@@ -137,16 +135,16 @@ func BuildRequest(params RequestParams, config Config, previousMessageID string)
 	// current code, so a rollout that edits it makes Anthropic reject replayed signed thinking
 	// ("The tools list differs from the one this block was created with").
 	body := Request{
-		Model: params.Model, MaxTokens: config.MaxTokens, System: system, Messages: messages, Stream: true, Thinking: config.Thinking,
-		Tools: []Tool{{Name: "exec", Description: params.Tools.Description, InputSchema: schema, Strict: config.StrictToolInput, EagerInputStreaming: config.EagerInputStreaming}},
+		Model: params.Model, MaxTokens: int(config.GetMaxTokens()), System: system, Messages: messages, Stream: true, Thinking: thinkingRequest(config.GetThinking()),
+		Tools: []Tool{{Name: "exec", Description: params.Tools.Description, InputSchema: schema, Strict: config.GetStrictToolInput(), EagerInputStreaming: config.GetEagerInputStreaming()}},
 	}
 	if params.Effort != "" {
 		body.OutputConfig = &OutputConfig{Effort: params.Effort}
 	}
-	if config.PromptCache != nil {
-		body.CacheControl = &CacheControl{Type: "ephemeral", TTL: config.PromptCache.TTL}
+	if cache := config.GetPromptCache(); cache != nil {
+		body.CacheControl = &CacheControl{Type: "ephemeral", TTL: cache.GetTtl()}
 	}
-	if config.CacheDiagnostics {
+	if config.GetCacheDiagnostics() {
 		var previous *string
 		if previousMessageID != "" {
 			previous = &previousMessageID
@@ -156,23 +154,23 @@ func BuildRequest(params RequestParams, config Config, previousMessageID string)
 	return body, nil
 }
 
-func anthropicBetas(config Config) string {
+func anthropicBetas(config *samplerconfig.AnthropicMessages) string {
 	var betas []string
 	// Include capabilities from the first request, so enabling continuation features never changes
 	// a cached prefix's headers halfway through a conversation.
-	if config.Compaction != nil {
+	if config.GetCompaction() != nil {
 		betas = append(betas, "compact-2026-09-04")
 	}
-	if config.PerMessageEffort {
+	if config.GetPerMessageEffort() {
 		betas = append(betas, "mid-conversation-output-config-2026-07-01")
 	}
-	if config.Thinking != nil && config.Thinking.BlockBinding != nil {
+	if config.GetThinking().GetBlockBinding() != nil {
 		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
 	return strings.Join(betas, ",")
 }
 
-func Headers(config Config) map[string]string {
+func Headers(config *samplerconfig.AnthropicMessages) map[string]string {
 	headers := map[string]string{"content-type": "application/json", "anthropic-version": "2023-06-01"}
 	if betas := anthropicBetas(config); betas != "" {
 		headers["anthropic-beta"] = betas
@@ -192,7 +190,7 @@ func (r Response) Audit() *Audit {
 	return &Audit{Response: r.Message, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}
 }
 
-func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config Config, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
+func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/messages", bytes.NewReader(wire))
 	if err != nil {
 		return nil, err

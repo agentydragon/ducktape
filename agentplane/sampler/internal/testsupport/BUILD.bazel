@@ -13,11 +13,11 @@ go_library(
     deps = [
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/sessionconfig",
-        "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",
-        "//agentplane/sampler/providers/anthropic",
         "//agentplane/sampler/providers/responses",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
     ],
 )

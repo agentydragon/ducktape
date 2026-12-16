@@ -11,14 +11,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func openContentStoreSession(t *testing.T, store *Store, account string) (*Session, Owner) {
@@ -40,13 +41,13 @@ func openContentStoreSession(t *testing.T, store *Store, account string) (*Sessi
 
 func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, encoding protocol.ExecEncoding) (string, []byte) {
 	t.Helper()
-	connection := samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}
-	config := samplersettings.ModelConfig{
-		Connection: "fixture-connection", ProviderModel: "fixture-provider-model",
-		API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectStandard}, ExecEncoding: encoding,
+	connection := &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}
+	config := &samplerconfig.Model{
+		Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"),
+		Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")}, ExecEncoding: proto.String(string(encoding)),
 	}
 	intent := ProviderRequestIntent(PendingIntentSampling, connection, config)
-	requestID, wire, err := store.Begin(t.Context(), owner, intent, &providerrequest.Preparation{ModelConfig: config}, providerAttemptTestPolicyPointer())
+	requestID, wire, err := store.Begin(t.Context(), owner, intent, &providerrequest.Preparation{Model: config}, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}

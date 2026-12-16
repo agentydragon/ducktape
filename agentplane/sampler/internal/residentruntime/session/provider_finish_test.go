@@ -14,6 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.T) {
@@ -21,13 +23,13 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 		t.Run(map[bool]string{false: "retry_persistence", true: "commit_reply_lost"}[committed], func(t *testing.T) {
 			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			admitProviderCommand(t, store, owner, session.ID, "ambiguous-finish", false)
-			config := samplersettings.ModelConfig{
-				Connection: "fixture-connection", ProviderModel: "fixture-provider-model", API: protocol.APIStyleResponses,
-				ExecEncoding: protocol.ExecEncodingFreeform, Responses: responses.Config{Dialect: responses.DialectLite},
+			config := &samplerconfig.Model{
+				Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
+				ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
 			}
-			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}, config)
+			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}, config)
 			preparation := &providerrequest.Preparation{
-				ModelConfig: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
+				Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
 			}
 			intentID, _, err := store.Begin(t.Context(), owner, request, preparation, storetest.AttemptPolicy())
 			if err != nil {
@@ -41,7 +43,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			writes := 0
-			runtime := &Driver{store: store, settings: samplersettings.Settings{RPCTimeoutSeconds: 5}}
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeoutSeconds: proto.Int32(5)}}}
 			err = runtime.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 				writes++
 				if writes == 1 {
@@ -150,7 +152,7 @@ func TestRemovedRouteFailsWithoutBlockingSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &Driver{store: store, settings: samplersettings.Settings{RPCTimeoutSeconds: 5}}
+	runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeoutSeconds: proto.Int32(5)}}}
 	_, err = advanceFixture(t, runtime, owner, nil, current)
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {

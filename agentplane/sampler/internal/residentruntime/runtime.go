@@ -55,9 +55,9 @@ func (s *residentSession) signal() {
 // New takes the shared Code Mode host it attaches logical sessions to and shuts down.
 func New(store *sessionstore.Store, settings samplersettings.Settings, codeHost *session.CodeModeHost) *Runtime {
 	return &Runtime{
-		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: codeHost, claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
+		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()), codeHost: codeHost, claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
 		openCodeSession: codeHost.OpenSession,
-		tasks:           map[string]*residentSession{}, executing: make(chan struct{}, settings.MaxLiveSessions),
+		tasks:           map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
 		changed: make(chan struct{}, 1), draining: make(chan struct{}),
 	}
 }

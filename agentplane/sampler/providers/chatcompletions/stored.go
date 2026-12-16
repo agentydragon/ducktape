@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 const (
@@ -79,18 +80,18 @@ func PrepareNextProfile(store content.ReadWriter, id content.ContentID, model, e
 
 // PrepareCompactionRequest keeps the sampling tool definitions in the prompt and
 // disables their selection for the appended summary request.
-func PrepareCompactionRequest(store content.ReadWriter, profileID content.ContentID, config CompactionConfig) (content.ContentID, content.ContentID, error) {
+func PrepareCompactionRequest(store content.ReadWriter, profileID content.ContentID, config *samplerconfig.ChatCompaction) (content.ContentID, content.ContentID, error) {
 	profile, err := content.GetJSON[requestProfile](store, profileID, profileKind)
 	if err != nil {
 		return "", "", err
 	}
 	profile.ToolChoice = "none"
-	profile.MaxTokens = config.MaxTokens
+	profile.MaxTokens = int(config.GetMaxTokens())
 	profileID, err = content.PutJSON(store, profileKind, profile)
 	if err != nil {
 		return "", "", err
 	}
-	instruction, err := config.summaryPrompt()
+	instruction, err := summaryPrompt(config)
 	if err != nil {
 		return "", "", err
 	}

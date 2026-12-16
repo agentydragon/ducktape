@@ -133,8 +133,8 @@ type Request struct {
 }
 
 type CacheControl struct {
-	TTL  PromptCacheTTL `json:"ttl"`
-	Type string         `json:"type"`
+	TTL  string `json:"ttl"`
+	Type string `json:"type"`
 }
 
 type CompactionDirective struct {
