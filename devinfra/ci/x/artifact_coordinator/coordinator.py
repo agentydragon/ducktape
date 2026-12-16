@@ -46,8 +46,6 @@ class BuildEvidence:
         outputs = build.by_label()
         desired = {}
         for release in releases:
-            if not release.uses_default_config:
-                continue
             try:
                 digests = [
                     (filename, resolve_asset_output(outputs, target, filename).digest)
@@ -177,9 +175,7 @@ def reconcile(
     for release in sorted(releases, key=lambda release: release.pkg):
         if (tag := desired.get(release.pkg)) is None:
             continue
-        gate = evidence.tests.publication_gate(
-            release.pkg, release.tests, action="released or promoted", uses_default_config=release.uses_default_config
-        )
+        gate = evidence.tests.publication_gate(release.pkg, release.tests, action="released or promoted")
         if gate is TestGate.BLOCK:
             continue
         found = repo.published_release(tag)

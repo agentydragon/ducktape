@@ -8,10 +8,8 @@ SOURCE = "2" * 40
 RBE = "registry/image@sha256:" + "a" * 64
 
 
-def release(pkg: str = "bbr", targets: str = "//pkg:wheel", filenames: str = "wheel.whl", flags: str = "") -> Release:
-    return Release(
-        pkg, tuple(zip(targets.split(), filenames.split(), strict=True)), tests="//pkg:test", bazel_flags=flags
-    )
+def release(pkg: str = "bbr", targets: str = "//pkg:wheel", filenames: str = "wheel.whl") -> Release:
+    return Release(pkg, tuple(zip(targets.split(), filenames.split(), strict=True)), tests="//pkg:test")
 
 
 def output(target: str = "//pkg:wheel", filename: str = "wheel.whl", digest: str = "a" * 64) -> Output:
@@ -50,8 +48,6 @@ def own_build(row: Release, identity: str) -> Invocation:
         "--remote_header=<REDACTED>",
         "--remote_upload_local_results",
     ]
-    if row.bazel_flags:
-        args.append("--compilation_mode=opt")
     return dataclasses.replace(
         normal([output(target, filename) for target, filename in row.assets]),
         requested_patterns=tuple(target for target, _ in row.assets),

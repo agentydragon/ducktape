@@ -74,14 +74,7 @@ def test_invalid_asset_evidence_keeps_the_release(outputs: list[Output]) -> None
 def test_matrix_row_encodes_targets_and_workflow_inputs() -> None:
     """release.yml reads the row's keys; filenames is the planner's own affair."""
     row = TWO_ASSETS.as_matrix_row()
-    assert row == {
-        "pkg": "bundle",
-        "targets": "//:a //:b",
-        "tests": "",
-        "bazel_flags": "",
-        "release_metadata": "false",
-        "metadata_platform": "",
-    }
+    assert row == {"pkg": "bundle", "targets": "//:a //:b", "tests": ""}
 
 
 def by_label_a(digest: str = "aa" * 32) -> dict[str, list[Output]]:
@@ -138,15 +131,6 @@ def test_a_programming_error_still_crashes() -> None:
         is_published(SINGLE_ASSET, by_label_a(), bug)
 
 
-def test_custom_bazel_flags_never_take_the_fast_path() -> None:
-    """debundle builds under -c opt, so bazel-ci's outputs are not its outputs."""
-    custom = dataclasses.replace(SINGLE_ASSET, pkg="debundle", bazel_flags="-c opt")
-    assert not is_published(custom, by_label_a(), lambda _: True)
-    assert [row["pkg"] for row in matrix_include(plan([custom], by_label_a(), lambda _: True, workers=2), NO_CI)] == [
-        "debundle"
-    ]
-
-
 def test_skip_ci_releases_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     output_file = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
@@ -194,9 +178,8 @@ def test_no_invocation_releases_everything(tmp_path: Path, monkeypatch: pytest.M
     assert len(emitted_targets) == len(set(emitted_targets)), "a target is claimed by two rows"
 
 
-def test_registered_releases_have_valid_filenames_and_metadata_flags() -> None:
+def test_registered_releases_have_valid_filenames() -> None:
     for row in load_releases(ARTIFACT_TARGETS, SKILLS_REGISTRY):
-        assert row.as_matrix_row()["release_metadata"] in {"true", "false"}, row.pkg
         for _, filename in row.assets:
             assert "/" not in filename, f"{row.pkg}: filename must be a bare asset name, not a path"
 

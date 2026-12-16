@@ -26,24 +26,9 @@ class Release:
     pkg: str
     assets: tuple[tuple[str, str], ...]
     tests: str = ""
-    bazel_flags: str = ""
-    release_metadata: bool = False
-    metadata_platform: str = ""
-
-    @property
-    def uses_default_config(self) -> bool:
-        """Whether this row was built under the same Bazel config as bazel-ci."""
-        return not self.bazel_flags
 
     def as_matrix_row(self) -> dict[str, str]:
-        return {
-            "pkg": self.pkg,
-            "targets": " ".join(target for target, _ in self.assets),
-            "tests": self.tests,
-            "bazel_flags": self.bazel_flags,
-            "release_metadata": str(self.release_metadata).lower(),
-            "metadata_platform": self.metadata_platform,
-        }
+        return {"pkg": self.pkg, "targets": " ".join(target for target, _ in self.assets), "tests": self.tests}
 
 
 def load_releases(artifact_targets: Path, skills_registry: Path) -> list[Release]:
@@ -56,14 +41,7 @@ def parse_releases(artifact_targets_json: str, skills_registry_json: str) -> lis
     doc = json.loads(artifact_targets_json)
     pins = doc["pins"]
     rows = [
-        Release(
-            pkg=name,
-            assets=tuple((pin["target"], pin["filename"]) for pin in owned),
-            tests=entry.get("tests", ""),
-            bazel_flags=entry.get("bazelFlags", ""),
-            release_metadata=entry.get("releaseMetadata", False),
-            metadata_platform=entry.get("metadataPlatform", ""),
-        )
+        Release(pkg=name, assets=tuple((pin["target"], pin["filename"]) for pin in owned), tests=entry.get("tests", ""))
         for name, entry in doc["releases"].items()
         if (owned := [pin for pin in pins.values() if pin["release"] == name])
     ]

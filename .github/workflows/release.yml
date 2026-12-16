@@ -120,7 +120,4 @@ jobs:
         with:
           pkg: ${{ matrix.pkg }}
           bazel_targets: ${{ matrix.targets }}
-          bazel_flags: ${{ matrix.bazel_flags }}
-          release_metadata: ${{ matrix.release_metadata }}
-          metadata_platform: ${{ matrix.metadata_platform }}
           rbe_container_image: ${{ inputs.rbe_container_image }}
