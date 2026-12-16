@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 )
@@ -116,6 +117,20 @@ func ClientTLS(leaf peertls.Config, clientURI, serverURI string) *peertls.Client
 	return &peertls.ClientTLS{
 		CAFile: leaf.CAFile, ServerURI: serverURI,
 		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: clientURI,
+	}
+}
+
+// ClientTLSConfig is c as a settings block. Empty fields stay unset, so a server-only block keeps no client identity.
+func ClientTLSConfig(c *peertls.ClientTLS) *peertlsconfig.ClientTLS {
+	optional := func(value string) *string {
+		if value == "" {
+			return nil
+		}
+		return &value
+	}
+	return &peertlsconfig.ClientTLS{
+		CaFile: optional(c.CAFile), ServerUri: optional(c.ServerURI), CertFile: optional(c.CertFile),
+		KeyFile: optional(c.KeyFile), ClientUri: optional(c.ClientURI),
 	}
 }
 

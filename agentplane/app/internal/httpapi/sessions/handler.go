@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -47,8 +47,8 @@ type ThreadOpener interface {
 }
 
 type Dependencies struct {
-	SandboxPresets map[string]settings.SandboxPreset
-	ThreadPresets  map[string]settings.ThreadPreset
+	SandboxPresets map[string]*appconfig.SandboxPreset
+	ThreadPresets  map[string]*appconfig.ThreadPreset
 	Environments   EnvironmentReader
 	Identities     IdentityReader
 	Dispatcher     Dispatcher
@@ -61,8 +61,8 @@ type Handler struct {
 	// intentionally implements only Session methods; all other RPCs stay unimplemented here and are
 	// not mounted by RegisterRoutes.
 	apppb.UnimplementedAppServiceServer
-	sandboxPresets map[string]settings.SandboxPreset
-	threadPresets  map[string]settings.ThreadPreset
+	sandboxPresets map[string]*appconfig.SandboxPreset
+	threadPresets  map[string]*appconfig.ThreadPreset
 	environments   EnvironmentReader
 	identities     IdentityReader
 	dispatcher     Dispatcher
@@ -194,7 +194,7 @@ func sessionUpstreamRPCError(code codes.Code, message string, cause error, opera
 	}
 }
 
-func sessionDefaults(sandboxPresets map[string]settings.SandboxPreset, threadPresets map[string]settings.ThreadPreset, sandbox *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
+func sessionDefaults(sandboxPresets map[string]*appconfig.SandboxPreset, threadPresets map[string]*appconfig.ThreadPreset, sandbox *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
 	defaults := &sessionpb.SessionSpec{}
 	var setupScript *string
 	if presetName := sandbox.GetConfiguration().GetPreset(); presetName != "" {
@@ -202,23 +202,21 @@ func sessionDefaults(sandboxPresets map[string]settings.SandboxPreset, threadPre
 		if !ok {
 			return nil, nil, errors.New("Sandbox names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
 		}
-		thread, ok := threadPresets[preset.ThreadPreset]
+		thread, ok := threadPresets[preset.GetThreadPreset()]
 		if !ok {
 			return nil, nil, errors.New("Sandbox preset " + quote(presetName) + " names an unknown ThreadPreset")
 		}
-		harness, ok := sessionpb.Harness_value[thread.Harness]
+		harness, ok := sessionpb.Harness_value[thread.GetHarness()]
 		if !ok {
-			return nil, nil, errors.New("ThreadPreset names an unknown Harness " + quote(thread.Harness))
+			return nil, nil, errors.New("ThreadPreset names an unknown Harness " + quote(thread.GetHarness()))
 		}
 		exact := &sessionpb.ExactEnvironment{Name: sandbox.GetName(), Uid: sandbox.GetUid()}
 		defaults.Placement = sessionplacement.ForHarness(sessionpb.Harness(harness), exact)
-		defaults.Model = thread.Model
-		defaults.Cwd = thread.CWD
-		if thread.ReasoningEffort != nil {
-			defaults.ReasoningEffort = *thread.ReasoningEffort
-		}
-		defaults.Instructions = thread.Instructions
-		script := thread.SetupScript
+		defaults.Model = thread.GetModel()
+		defaults.Cwd = thread.GetCwd()
+		defaults.ReasoningEffort = thread.GetReasoningEffort()
+		defaults.Instructions = thread.GetInstructions()
+		script := thread.GetSetupScript()
 		setupScript = &script
 	}
 	if setupWasSet {

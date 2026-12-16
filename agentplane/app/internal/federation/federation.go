@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -23,26 +24,12 @@ import (
 )
 
 const (
-	modeDirect          = "direct"
 	modeExchange        = "exchange"
 	profileAuthentik    = "authentik"
 	profileDex          = "dex"
 	clientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 	requestTimeout      = 10 * time.Second
 )
-
-// Config is the app-owned federation configuration. Issuer, audience and JWKS values are
-// independently pinned for the login and target token; direct mode still checks both profiles.
-type Config struct {
-	Mode              string
-	ServiceURL        string
-	LoginJWKSURI      string
-	LoginTokenProfile string
-	Target            ProviderConfig
-	Scope             string
-	TokenEndpoint     string
-	HTTPClient        *http.Client
-}
 
 // ProviderConfig pins one token issuer and audience.
 type ProviderConfig struct {
@@ -88,7 +75,7 @@ func (e *UpstreamError) Error() string {
 
 // Client verifies the current operator login and mints one target token per exchange call.
 type Client struct {
-	cfg          Config
+	settings     *appconfig.ActionFederation
 	loginIssuer  string
 	clientID     string
 	clientSecret string
@@ -101,37 +88,42 @@ type Client struct {
 	now          func() time.Time
 }
 
-// New validates federation settings and prepares lazy verifiers. Login-provider discovery is
-// deferred until a refresh token is needed.
-func New(cfg Config, loginOIDC auth.OIDCConfig) (*Client, error) {
-	if err := validateConfig(cfg, loginOIDC); err != nil {
+// New validates federation settings and prepares lazy verifiers. Issuer, audience and JWKS values are independently
+// pinned for the login and target token; direct mode still checks both profiles. Login-provider discovery is deferred
+// until a refresh token is needed.
+func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOIDC auth.OIDCConfig) (*Client, error) {
+	if err := validateConfig(settings, loginOIDC); err != nil {
 		return nil, err
 	}
 	var httpClient *http.Client
-	if cfg.HTTPClient == nil {
+	if baseClient == nil {
 		httpClient = &http.Client{}
 	} else {
-		clientCopy := *cfg.HTTPClient
+		clientCopy := *baseClient
 		httpClient = &clientCopy
 	}
 	httpClient.Timeout = requestTimeout
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	login, err := newTokenVerifier(ProviderConfig{
-		Issuer: loginOIDC.Issuer, Audience: loginOIDC.ClientID, JWKSURI: cfg.LoginJWKSURI,
-		TokenProfile: cfg.LoginTokenProfile,
+		Issuer: loginOIDC.Issuer, Audience: loginOIDC.ClientID, JWKSURI: settings.GetLoginJwksUri(),
+		TokenProfile: settings.GetLoginTokenProfile(),
 	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid login token verifier settings: %w", err)
 	}
-	target, err := newTokenVerifier(cfg.Target, httpClient)
+	target := settings.GetTarget()
+	targetVerifier, err := newTokenVerifier(ProviderConfig{
+		Issuer: target.GetIssuer(), Audience: target.GetAudience(), JWKSURI: target.GetJwksUri(),
+		TokenProfile: target.GetTokenProfile(),
+	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid target token verifier settings: %w", err)
 	}
 	return &Client{
-		cfg: cfg, loginIssuer: loginOIDC.Issuer, clientID: loginOIDC.ClientID,
+		settings: settings, loginIssuer: loginOIDC.Issuer, clientID: loginOIDC.ClientID,
 		clientSecret: loginOIDC.ClientSecret,
 		renewBefore:  time.Duration(loginOIDC.TokenRenewBeforeSeconds) * time.Second,
-		httpClient:   httpClient, login: login, target: target, now: time.Now,
+		httpClient:   httpClient, login: login, target: targetVerifier, now: time.Now,
 	}, nil
 }
 
@@ -160,7 +152,7 @@ func (c *Client) Exchange(ctx context.Context, row SessionLoginRow) (string, err
 	}
 
 	accessToken := loginToken
-	if c.cfg.Mode == modeExchange {
+	if c.settings.GetMode() == modeExchange {
 		accessToken, err = c.exchangeToken(ctx, loginToken)
 		if err != nil {
 			return "", err
@@ -296,13 +288,13 @@ func (c *Client) loginTokenURL(ctx context.Context) (string, error) {
 
 func (c *Client) exchangeToken(ctx context.Context, loginToken string) (string, error) {
 	form := url.Values{
-		"client_id":             {c.cfg.Target.Audience},
+		"client_id":             {c.settings.GetTarget().GetAudience()},
 		"grant_type":            {"client_credentials"},
 		"client_assertion_type": {clientAssertionType},
 		"client_assertion":      {loginToken},
-		"scope":                 {c.cfg.Scope},
+		"scope":                 {c.settings.GetScope()},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.TokenEndpoint, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.settings.GetTokenEndpoint(), strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", federationError("operator_federation_exchange_failed", http.StatusBadGateway)
 	}
@@ -388,33 +380,19 @@ func tokenExpiry(token tokenResponse, now time.Time) (time.Time, error) {
 	return now.Add(time.Duration(expiresIn) * time.Second), nil
 }
 
-func validateConfig(cfg Config, login auth.OIDCConfig) error {
-	if cfg.Mode != modeDirect && cfg.Mode != modeExchange {
-		return errors.New("action_federation.mode must be direct or exchange")
-	}
-	if !validServiceURL(cfg.ServiceURL) {
+// validateConfig holds what config.proto can't state: URL shapes and the login OIDC inputs.
+func validateConfig(settings *appconfig.ActionFederation, login auth.OIDCConfig) error {
+	if !validServiceURL(settings.GetServiceUrl()) {
 		return errors.New("action_federation.service_url must be an HTTP(S) endpoint URL without credentials, query, or fragment")
 	}
 	if !validIssuerOrJWKSURL(login.Issuer) || strings.TrimSpace(login.ClientID) == "" || login.ClientSecret == "" {
 		return errors.New("login OIDC issuer, client ID, and client secret are required")
 	}
-	if !validIssuerOrJWKSURL(cfg.LoginJWKSURI) {
+	if !validIssuerOrJWKSURL(settings.GetLoginJwksUri()) {
 		return errors.New("action_federation.login_jwks_uri must be an HTTPS URL, or HTTP on loopback")
 	}
-	if cfg.LoginTokenProfile != profileAuthentik && cfg.LoginTokenProfile != profileDex {
-		return errors.New("action_federation.login_token_profile must be authentik or dex")
-	}
-	if err := validateProvider(cfg.Target); err != nil {
-		return fmt.Errorf("action_federation.target: %w", err)
-	}
-	if strings.TrimSpace(cfg.Scope) == "" {
-		return errors.New("action_federation.scope must not be blank")
-	}
-	if cfg.Mode == modeExchange && !validTokenEndpoint(cfg.TokenEndpoint) {
+	if settings.GetMode() == modeExchange && !validTokenEndpoint(settings.GetTokenEndpoint()) {
 		return errors.New("action_federation.token_endpoint must be an HTTPS URL, or HTTP on loopback, without credentials, query, or fragment")
-	}
-	if cfg.Mode == modeDirect && cfg.TokenEndpoint != "" {
-		return errors.New("action_federation.token_endpoint must be empty in direct mode")
 	}
 	maxDurationSeconds := int64(^uint64(0)>>1) / int64(time.Second)
 	if login.TokenRenewBeforeSeconds < 0 || int64(login.TokenRenewBeforeSeconds) > maxDurationSeconds {

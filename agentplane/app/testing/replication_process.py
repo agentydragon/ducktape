@@ -284,6 +284,8 @@ async def spawn_go_app(
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
+        # An override of None removes a fixture default, such as a bearer token file a caller replaces with its SVID.
+        configured = {key: value for key, value in configured.items() if value is not None}
         if oidc is not None:
             configured.setdefault("oidc", oidc.model_dump(mode="json", exclude_unset=True))
         config_file = Path(directory) / "config.yaml"
@@ -604,7 +606,7 @@ async def app_process(
                 "kubeconfig": str(sandboxes.kubeconfig),
                 "sandbox_namespace": sandboxes.namespace,
                 "history_service_target": history.read_target,
-                "history_service_token_file": "",
+                "history_service_token_file": None,
                 "history_service_tls": history.reader_tls.model_dump(mode="json"),
             }
             if gateway is None:
@@ -629,13 +631,13 @@ async def app_process(
                 )
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
-                settings["policy_service_token_file"] = ""
+                settings["policy_service_token_file"] = None
                 settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
                 settings["environment_service"] = EnvironmentServicePeer(
                     target=environments.target, request_timeout_s=20, tls=environments.tls
                 ).model_dump(mode="json")
                 settings["session_dispatcher_target"] = gateway.target
-                settings["session_dispatcher_token_file"] = ""
+                settings["session_dispatcher_token_file"] = None
                 if gateway.tls is not None:
                     settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
             if electric_url is not None:

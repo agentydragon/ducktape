@@ -287,7 +287,7 @@ async def external_mcp(
                     "kubeconfig": str(api_server.kubeconfig),
                     "sandbox_namespace": policy.namespace,
                     "policy_service_target": policy.peer(APP_URI).target,
-                    "policy_service_token_file": "",
+                    "policy_service_token_file": None,
                     "policy_service_tls": policy.peer(APP_URI).tls.model_dump(mode="json"),
                     "actions_tls": client_tls(APP_URI, ACTIONS_URI).model_dump(mode="json"),
                     "connection_service_url": f"https://{edge_target}",

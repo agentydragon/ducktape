@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
@@ -39,19 +40,6 @@ type OIDCConfig struct {
 	StaticKeys []ed25519.PublicKey
 }
 
-// OIDCSettings contains the non-secret relying-party settings authored in the mounted app YAML.
-// Pointer durations distinguish omitted values (defaults) from explicit zero for token renewal.
-type OIDCSettings struct {
-	Issuer                     string `mapstructure:"issuer"`
-	PublicBaseURL              string `mapstructure:"public_base_url"`
-	SessionMaxSeconds          *int   `mapstructure:"session_max_seconds"`
-	SessionIdleSeconds         *int   `mapstructure:"session_idle_seconds"`
-	SessionActivityStepSeconds *int   `mapstructure:"session_activity_step_seconds"`
-	TokenRenewBeforeSeconds    *int   `mapstructure:"token_renew_before_seconds"`
-	// Unpadded base64url Ed25519 public keys; nil means the issuer's keys come from discovery.
-	StaticEd25519Keys []string `mapstructure:"static_ed25519_keys"`
-}
-
 // RedirectURI is the fixed public callback registered with the identity provider.
 func (c OIDCConfig) RedirectURI() string {
 	return strings.TrimRight(c.PublicBaseURL, "/") + "/auth/callback"
@@ -68,9 +56,9 @@ func (c OIDCConfig) CookieName() string {
 // Secure reports whether the browser cookie must be sent only over HTTPS.
 func (c OIDCConfig) Secure() bool { return strings.HasPrefix(c.PublicBaseURL, "https://") }
 
-// LoadOIDC overlays explicit credential inputs onto the static settings file section. It returns
-// nil,nil when the feature is wholly unconfigured and an error for partial or invalid configuration.
-func LoadOIDC(settings *OIDCSettings) (*OIDCConfig, error) {
+// LoadOIDC overlays explicit credential inputs onto the settings file's oidc section. It returns nil,nil when the
+// feature is wholly unconfigured and an error for partial or invalid configuration.
+func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	secretNames := []string{
 		"AGENTPLANE_OIDC_CLIENT_ID", "AGENTPLANE_OIDC_CLIENT_SECRET", "AGENTPLANE_OIDC_SESSION_SECRET",
 	}
@@ -93,26 +81,14 @@ func LoadOIDC(settings *OIDCSettings) (*OIDCConfig, error) {
 		}
 	}
 	c := &OIDCConfig{
-		Issuer: settings.Issuer, ClientID: secrets[0], ClientSecret: secrets[1], SessionSecret: secrets[2],
-		PublicBaseURL:              settings.PublicBaseURL,
-		SessionMaxSeconds:          intSetting(settings.SessionMaxSeconds, 604800),
-		SessionIdleSeconds:         intSetting(settings.SessionIdleSeconds, 86400),
-		SessionActivityStepSeconds: intSetting(settings.SessionActivityStepSeconds, 300),
-		TokenRenewBeforeSeconds:    intSetting(settings.TokenRenewBeforeSeconds, 30),
+		Issuer: settings.GetIssuer(), ClientID: secrets[0], ClientSecret: secrets[1], SessionSecret: secrets[2],
+		PublicBaseURL:              settings.GetPublicBaseUrl(),
+		SessionMaxSeconds:          int(settings.GetSessionMaxSeconds()),
+		SessionIdleSeconds:         int(settings.GetSessionIdleSeconds()),
+		SessionActivityStepSeconds: int(settings.GetSessionActivityStepSeconds()),
+		TokenRenewBeforeSeconds:    int(settings.GetTokenRenewBeforeSeconds()),
 	}
-	if c.SessionMaxSeconds <= 0 {
-		return nil, errors.New("oidc.session_max_seconds must be positive")
-	}
-	if c.SessionIdleSeconds <= 0 {
-		return nil, errors.New("oidc.session_idle_seconds must be positive")
-	}
-	if c.SessionActivityStepSeconds <= 0 {
-		return nil, errors.New("oidc.session_activity_step_seconds must be positive")
-	}
-	if c.TokenRenewBeforeSeconds < 0 {
-		return nil, errors.New("oidc.token_renew_before_seconds must be non-negative")
-	}
-	keys, err := staticKeys(settings.Issuer, settings.StaticEd25519Keys)
+	keys, err := staticKeys(settings.GetIssuer(), settings.GetStaticEd25519Keys())
 	if err != nil {
 		return nil, err
 	}
@@ -127,15 +103,12 @@ func LoadOIDC(settings *OIDCSettings) (*OIDCConfig, error) {
 // (RFC 6761) may pin keys, so no setting can make the app trust a key for a real issuer, the
 // production one included; a real issuer's keys come from its discovery document.
 func staticKeys(issuer string, encoded []string) ([]ed25519.PublicKey, error) {
-	if encoded == nil {
+	if len(encoded) == 0 {
 		return nil, nil
 	}
 	parsed, err := url.Parse(issuer)
 	if err != nil || !strings.HasSuffix(parsed.Hostname(), ".test") {
 		return nil, errors.New("oidc.static_ed25519_keys requires an issuer under the reserved .test domain")
-	}
-	if len(encoded) == 0 {
-		return nil, errors.New("oidc.static_ed25519_keys must not be empty; omit it to use discovery")
 	}
 	keys := make([]ed25519.PublicKey, 0, len(encoded))
 	for _, value := range encoded {
@@ -146,13 +119,6 @@ func staticKeys(issuer string, encoded []string) ([]ed25519.PublicKey, error) {
 		keys = append(keys, key)
 	}
 	return keys, nil
-}
-
-func intSetting(value *int, fallback int) int {
-	if value == nil {
-		return fallback
-	}
-	return *value
 }
 
 func (c OIDCConfig) validate() error {

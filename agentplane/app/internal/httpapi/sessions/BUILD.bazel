@@ -12,8 +12,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions",
     deps = [
         "//agentplane/app:app_service_go_proto",
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi",
-        "//agentplane/app/internal/settings",
         "//agentplane/canonicaluuid",
         "//agentplane/environments/reference",
         "//agentplane/environments/v1:environment_service_go_proto",
@@ -40,7 +40,7 @@ go_test(
     srcs = ["handler_test.go"],
     embed = [":sessions"],
     deps = [
-        "//agentplane/app/internal/settings",
+        "//agentplane/app:config_go_proto",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
