@@ -154,15 +154,14 @@ that use case, not a general interaction proof.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
-**Next checkpoint.** All [six baseline splits](ENGINEERING_LOG.md#2026-12-16-scope-transfer-across-the-library-splits)
-kept the active order but needed the shared fragment. The
-[scope checker](Operations/MachineScopeCheck.lean) now composes reads,
-binary expressions, arrays and data properties. Adding call and assignment
-rules let [minified SemVer and D3 Shape](ENGINEERING_LOG.md#2026-12-16-ordered-transfer-without-replay)
-pass with replay disabled in development builds. Start with classes in
-D3 Array and constructor calls in Acorn. Agreement on
-free cells permits evaluating an expression in a changed scope at the
-same point. Moving it past another effect needs a separate exchange proof.
+**Next checkpoint.** [Four of six splits](ENGINEERING_LOG.md#2026-12-16-ordered-and-exchanged-controls)
+pass with replay disabled on a development branch. Finish object methods,
+catch and loop continuations. Check these rules on small fixtures with
+shadowing, abrupt completion and exhausted fuel. Repeat the ordered
+CLI controls before removing that fallback. Keep the exchange failures
+separate. Agreement on free cells permits evaluating an expression in
+a changed scope at the same point. Moving it past another effect needs
+a proof at the reached state.
 
 **Deletion test.** First exclude `Eval` from the checked links, scope
 laws, checkpoint and machine fuel proofs. Then make the layout checker

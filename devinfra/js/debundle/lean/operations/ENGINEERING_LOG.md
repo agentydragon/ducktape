@@ -5,6 +5,32 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: ordered and exchanged controls
+
+A [development build with replay disabled](https://app.buildbuddy.io/invocation/4de80e67-8e1a-47e9-8525-f4727a19baa3)
+transferred 782 of 797 active units across changed scopes. SemVer, D3
+Shape, D3 Array and Marked passed. The remaining misses were Acorn's
+loop and YAML's catch and 13 object methods. A [separate method proof](https://app.buildbuddy.io/invocation/0a137324-2a0a-45b0-ad3c-876f8392a075)
+left only the catch in YAML. These runs measure coverage of the machine
+rule. The layout still carries a recursive evaluator guarantee.
+
+The six workflows all keep active order. The smaller CLI cases exercise
+more of the checker:
+
+- [Disabling both replays](https://app.buildbuddy.io/invocation/8ac44550-f0b6-475a-adca-a72dd8eeae17)
+  passed 73 of 120 CLI targets.
+- [Disabling only ordered replay](https://app.buildbuddy.io/invocation/619ac634-4bb4-4880-ba13-32415365caf5)
+  passed 87 CLI targets and four splits. Statement conditionals appeared
+  in 22 of the 33 CLI failures. Multiple gaps can occur in one target.
+- [Restoring replay](https://app.buildbuddy.io/invocation/b1c9ded1-6c55-4787-830f-c448ea05b3a0)
+  recovered all 35 failures from the second run.
+
+For a loop, relate continuations at smaller bounds: each return to the
+test consumes a machine transition. Requiring agreement at every bound
+before entering the body would assume the loop theorem we need to prove.
+For exchanges, check the order of reads and writes separately from the
+scope proof. Keep the library selectors unchanged in both experiments.
+
 ## 2026-12-16: ordered transfer without replay
 
 [SemVer](https://app.buildbuddy.io/invocation/604f83d8-23f7-4ba8-ac1b-9b39b72c06aa)
