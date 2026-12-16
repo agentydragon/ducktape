@@ -35,6 +35,7 @@ proto_library(
     srcs = ["persistent.proto"],
     visibility = ["//agentplane/env/runtime:__subpackages__"],
     deps = [
+        "//agentplane/harness_host:harness_host_proto",
         "//agentplane/proto:identity_proto",
         "//agentplane/proto:session_proto",
     ],
@@ -46,6 +47,7 @@ go_proto_library(
     proto = ":persistent_proto",
     visibility = ["//agentplane/env/runtime:__subpackages__"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
     ],

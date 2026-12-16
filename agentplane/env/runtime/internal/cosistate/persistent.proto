@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package agentplane.env.runtime.cosistate;
 
+import "agentplane/harness_host/harness_host.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
@@ -37,6 +38,9 @@ message SessionRecordSpec {
   // Records predating placement have implicit generation one.
   int64 placement_generation = 14;
   bool admission_fenced = 15;
+  // Immutable retry receipt, retained after the local journal reopens.
+  .agentplane.harness_host.InspectHandoffRequest handoff = 16;
+  .agentplane.proto.Sealed handoff_seal = 17;
 }
 
 message IngressAckSpec {
