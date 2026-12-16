@@ -4,9 +4,7 @@ package httpapi
 
 import (
 	"context"
-	"maps"
 	"net/http"
-	"slices"
 	"sort"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
@@ -104,10 +102,7 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 
 func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
 	response := &apppb.ListSandboxPresetsResponse{}
-	presets := h.config.Settings.GetSandboxPresets()
-	// Listed by name: a settings map keeps no order.
-	for _, name := range slices.Sorted(maps.Keys(presets)) {
-		preset := presets[name]
+	for _, preset := range h.config.Settings.GetSandboxPresetList() {
 		// The ThreadPreset resolves into the same complete SessionDefaults used when a thread is opened.
 		thread := h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
 		defaults := &apppb.SessionDefaults{
@@ -118,7 +113,7 @@ func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (
 			defaults.Harness = sessionpb.Harness(value)
 		}
 		response.Presets = append(response.Presets, &apppb.SandboxPreset{
-			Name: name, Title: preset.GetTitle(), Template: preset.GetTemplate(),
+			Name: preset.GetName(), Title: preset.GetTitle(), Template: preset.GetTemplate(),
 			PolicySets: preset.GetPolicySets(), InboxTags: preset.GetInboxTags(),
 			SessionDefaults: defaults, Bootstrap: preset.GetBootstrap(),
 		})

@@ -12,6 +12,7 @@ import (
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -169,9 +170,13 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections(healthConnections)
 
+	sandboxPresetsByName := map[string]*appconfig.SandboxPreset{}
+	for _, preset := range s.GetSandboxPresetList() {
+		sandboxPresetsByName[preset.GetName()] = preset
+	}
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxPresets: s.GetSandboxPresets(),
+		SandboxPresets: sandboxPresetsByName,
 		ThreadPresets:  s.GetThreadPresets(), Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
