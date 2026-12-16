@@ -6,6 +6,7 @@ py_library(
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
     deps = [
         "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:node_scheduling",
@@ -22,6 +23,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

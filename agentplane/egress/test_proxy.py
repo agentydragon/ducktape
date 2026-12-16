@@ -38,14 +38,9 @@ from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt, stop_after_delay, wait_fixed
 
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlatformRoute,
-    PlatformRoutes,
-    TLSConnectRouteTransport,
-)
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.settings import PostgresSettings, Settings
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
@@ -818,16 +813,13 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
             ca_file=egress.runtime_ca_file,
             certificate=egress.client_certificate,
         ),
-        platform_routes=PlatformRoutes(
-            listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-            routes={
-                "rules": PlatformRoute(
-                    service_prefixes=("/agentplane.egress.EgressRules/",),
-                    upstream=f"localhost:{egress.replica.admin_listener.port}",
-                    transport=TLSConnectRouteTransport(server_uri=EGRESS_PROXY_URI),
-                )
-            },
-        ),
+        platform_routes={
+            "rules": PlatformRoute(
+                service_prefixes=["/agentplane.egress.EgressRules/"],
+                upstream=f"localhost:{egress.replica.admin_listener.port}",
+                transport=RouteTransport(mode="tls_connect", server_uri=EGRESS_PROXY_URI),
+            )
+        },
     ) as sidecar:
         listener = sidecar.platform_route_listener
         async with grpc.aio.insecure_channel(f"{listener.host}:{listener.port}") as channel:

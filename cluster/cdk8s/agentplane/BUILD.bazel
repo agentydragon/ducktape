@@ -489,6 +489,7 @@ py_library(
         ":environment",
         ":platform_routes",
         ":sandbox_pod",
+        "//agentplane/egress/sidecar:config_pb2",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:node_scheduling",
@@ -497,6 +498,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",
     ],
 )
 
@@ -508,8 +510,8 @@ py_library(
         ":environment",
         ":kubernetes_grants",
         ":telemetry",
-        "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/env:config",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
@@ -518,6 +520,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",
     ],
 )
 
@@ -577,6 +580,7 @@ py_library(
         ":template_storage",
         ":workload_routes",
         "//agentplane/egress:platform_routes",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/env:config",
         "//agentplane/net/peertls:config",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
@@ -591,6 +595,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",
     ],
 )
 
@@ -1715,12 +1720,14 @@ py_library(
         ":llm_ingress",
         ":notifications",
         "//agentplane/egress:platform_routes",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//constructs",
+        "@pypi//protobuf",
     ],
 )
 
@@ -1798,8 +1805,9 @@ py_library(
         ":docs",
         ":llm_ingress",
         ":runner_gateway",
-        "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/net/peertls:config",
+        "@pypi//protobuf",
     ],
 )
 
@@ -1881,6 +1889,7 @@ py_library(
         ":workload_routes",
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/env:config",
         "//agentplane/firecracker:config_pb2",
         "//cluster/cdk8s:config_format",

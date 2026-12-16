@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestLoadConfigReadsNestedProxySettings(t *testing.T) {
@@ -34,13 +36,13 @@ postgres_listen_address: 127.0.0.1:15432
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Proxy.Address != "egress.example:9001" {
-		t.Fatalf("proxy address = %q", config.Proxy.Address)
+	if config.GetProxy().GetAddress() != "egress.example:9001" {
+		t.Fatalf("proxy address = %q", config.GetProxy().GetAddress())
 	}
-	if err := config.validate(); err != nil {
+	if err := validate(config); err != nil {
 		t.Fatal(err)
 	}
-	limits := config.Proxy.connectLimits()
+	limits := connectLimits(config.GetProxy())
 	if limits.HandshakeTimeout != 17*time.Second || limits.MaxRefusalBodyBytes != 4096 {
 		t.Fatalf("CONNECT limits = %+v", limits)
 	}
@@ -48,26 +50,25 @@ postgres_listen_address: 127.0.0.1:15432
 	if server.ReadHeaderTimeout != 7*time.Second || server.IdleTimeout != 42*time.Second {
 		t.Fatalf("workload proxy timeouts: header = %v, idle = %v", server.ReadHeaderTimeout, server.IdleTimeout)
 	}
-	if config.ListenAddress != "127.0.0.1:0" {
-		t.Fatalf("listen_address = %q, want the file's value", config.ListenAddress)
+	if config.GetListenAddress() != "127.0.0.1:0" {
+		t.Fatalf("listen_address = %q, want the file's value", config.GetListenAddress())
 	}
-	if config.PostgresListenAddress != "127.0.0.1:15432" {
-		t.Fatalf("postgres_listen_address = %q", config.PostgresListenAddress)
+	if config.GetPostgresListenAddress() != "127.0.0.1:15432" {
+		t.Fatalf("postgres_listen_address = %q", config.GetPostgresListenAddress())
 	}
-	if config.ReadinessListenAddress != "0.0.0.0:3129" {
-		t.Fatalf("keys the file omits must keep their defaults: %+v", config)
+	if config.GetReadinessListenAddress() != "0.0.0.0:3129" {
+		t.Fatalf("keys the file omits must keep their defaults: %v", config)
 	}
-	route := config.PlatformRoutes.Routes["Control.Route"]
-	routeTransport, routeOkay := route.Transport.(plaintextRouteTransportConfig)
-	if config.PlatformRoutes.ListenAddress != "127.0.0.1:3130" || route.Upstream != "gateway:80" ||
-		!routeOkay || routeTransport.TokenFile != "/var/run/control/token" ||
-		len(route.ServicePrefixes) != 1 || route.ServicePrefixes[0] != "/agentplane.test.Service/" {
-		t.Fatalf("platform route = %+v", route)
+	route := config.GetPlatformRoutes().GetRoutes()["Control.Route"]
+	if config.GetPlatformRoutes().GetListenAddress() != "127.0.0.1:3130" || route.GetUpstream() != "gateway:80" ||
+		route.GetTransport().GetMode() != platformRoutePlaintext || route.GetTransport().GetTokenFile() != "/var/run/control/token" ||
+		len(route.GetServicePrefixes()) != 1 || route.GetServicePrefixes()[0] != "/agentplane.test.Service/" {
+		t.Fatalf("platform route = %v", route)
 	}
 }
 
 func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t *testing.T) {
-	s := &sidecar{config: config{Proxy: proxyConfig{ConnectHandshakeTimeoutSeconds: 17}}}
+	s := &sidecar{config: &sidecarconfig.Settings{Proxy: &sidecarconfig.Proxy{ConnectHandshakeTimeoutSeconds: proto.Int32(17)}}}
 	before := time.Now()
 	ctx, cancel := s.routeEstablishmentContext(context.Background())
 	defer cancel()
@@ -97,8 +98,11 @@ platform_routes: {routes: {}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(config.PlatformRoutes.Routes) != 0 || config.PlatformRoutes.ListenAddress != "" {
-		t.Fatalf("empty platform route configuration = %+v", config.PlatformRoutes)
+	if err := validate(config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.GetPlatformRoutes().GetRoutes()) != 0 || config.GetPlatformRoutes().GetListenAddress() != "" {
+		t.Fatalf("empty platform route configuration = %v", config.GetPlatformRoutes())
 	}
 }
 
@@ -133,23 +137,22 @@ workload_routes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	svid := config.Proxy.SVID
+	svid := proxySVID(config.GetProxy())
 	if svid.CAFile != "/run/runner/ca.crt" || svid.CertFile != "/run/runner/tls.crt" || svid.KeyFile != "/run/runner/tls.key" {
 		t.Fatalf("proxy transport = %#v, want TLS with the CA and SPIFFE files", svid)
 	}
-	route := config.PlatformRoutes.Routes["egress-rules"]
-	if config.PlatformRoutes.ListenAddress != "127.0.0.1:3130" ||
-		route.Upstream != "egress-admin.agentplane.svc.cluster.local:8081" ||
-		len(route.ServicePrefixes) != 1 || route.ServicePrefixes[0] != "/agentplane.egress.v1.RulesService/" {
-		t.Fatalf("Rules route = %+v", route)
+	route := config.GetPlatformRoutes().GetRoutes()["egress-rules"]
+	if config.GetPlatformRoutes().GetListenAddress() != "127.0.0.1:3130" ||
+		route.GetUpstream() != "egress-admin.agentplane.svc.cluster.local:8081" ||
+		len(route.GetServicePrefixes()) != 1 || route.GetServicePrefixes()[0] != "/agentplane.egress.v1.RulesService/" {
+		t.Fatalf("Rules route = %v", route)
 	}
-	routeTransport, okay := route.Transport.(tlsConnectRouteTransportConfig)
-	if !okay || routeTransport.ServerURI != peertls.EgressProxyURI {
-		t.Fatalf("Rules route transport = %#v, want TLS CONNECT pinned to %q", route.Transport, peertls.EgressProxyURI)
+	if transport := route.GetTransport(); transport.GetMode() != platformRouteTLSConnect || transport.GetServerUri() != peertls.EgressProxyURI {
+		t.Fatalf("Rules route transport = %v, want TLS CONNECT pinned to %q", transport, peertls.EgressProxyURI)
 	}
-	workloadRoute := config.WorkloadRoutes["notifications.agentplane.svc.cluster.local:8080"]
-	if workloadRoute.Upstream != "notifications.agentplane.svc.cluster.local:8443" || workloadRoute.ServerURI != "spiffe://agentplane/notifications" {
-		t.Fatalf("notification workload route = %+v", workloadRoute)
+	workloadRoute := config.GetWorkloadRoutes()["notifications.agentplane.svc.cluster.local:8080"]
+	if workloadRoute.GetUpstream() != "notifications.agentplane.svc.cluster.local:8443" || workloadRoute.GetServerUri() != "spiffe://agentplane/notifications" {
+		t.Fatalf("notification workload route = %v", workloadRoute)
 	}
 }
 
@@ -189,13 +192,13 @@ workload_routes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := config.validate(); err != nil {
+	if err := validate(config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Proxy.Address != "p.example:8888" || config.Proxy.SVID.CertFile != "/cert" ||
-		config.PlatformRoutes.Routes["rules"].Upstream != "rules.test:8081" ||
-		config.WorkloadRoutes["rules.test:443"].Upstream != "rules.test:8443" {
-		t.Fatalf("known settings changed while ignoring unknown keys: %+v", config)
+	if config.GetProxy().GetAddress() != "p.example:8888" || config.GetProxy().GetTransport().GetAuth().GetCertFile() != "/cert" ||
+		config.GetPlatformRoutes().GetRoutes()["rules"].GetUpstream() != "rules.test:8081" ||
+		config.GetWorkloadRoutes()["rules.test:443"].GetUpstream() != "rules.test:8443" {
+		t.Fatalf("known settings changed while ignoring unknown keys: %v", config)
 	}
 }
 
@@ -227,7 +230,6 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		"SPIFFE cert relative":                     strings.Replace(required, "/cert", "cert", 1),
 		"not an object":                            "- proxy\n",
 		"empty":                                    "",
-		"null platform routes":                     required + "platform_routes: null\n",
 		"routes not an object":                     required + "platform_routes: {routes: [rules]}\n",
 		"route missing transport":                  required + strings.Replace(validRoute, ", transport: {mode: plaintext}", "", 1),
 		"unknown route mode":                       required + strings.Replace(validRoute, "mode: plaintext", "mode: http", 1),
@@ -249,7 +251,7 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config, err := loadConfig(configtest.WriteSettings(t, content))
 			if err == nil {
-				err = config.validate()
+				err = validate(config)
 			}
 			if err == nil {
 				t.Fatal("sidecar accepted malformed or contradictory settings")
@@ -264,12 +266,12 @@ func TestSidecarRequiresValidProxyLimits(t *testing.T) {
 		setting string
 		tooHigh string
 	}{
-		{"read_header_timeout_seconds", "read_header_timeout_seconds: 30\n", "9223372037"},
-		{"idle_timeout_seconds", "idle_timeout_seconds: 120\n", "9223372037"},
-		{"connect_handshake_timeout_seconds", "connect_handshake_timeout_seconds: 10, ", "9223372037"},
-		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", "9223372036854775807"},
+		{"read_header_timeout_seconds", "read_header_timeout_seconds: 30\n", "2147483648"},
+		{"idle_timeout_seconds", "idle_timeout_seconds: 120\n", "2147483648"},
+		{"connect_handshake_timeout_seconds", "connect_handshake_timeout_seconds: 10, ", "2147483648"},
+		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", "2147483648"},
 	} {
-		for _, value := range []string{"", "null", "0", "-1", "1.5", "'2'", field.tooHigh} {
+		for _, value := range []string{"", "null", "0", "-1", "1.5", field.tooHigh} {
 			t.Run(field.name+"/"+value, func(t *testing.T) {
 				content := strings.Replace(requiredSidecarSettings, field.setting, "", 1)
 				if value != "" {
@@ -281,7 +283,7 @@ func TestSidecarRequiresValidProxyLimits(t *testing.T) {
 				}
 				c, err := loadConfig(configtest.WriteSettings(t, content))
 				if err == nil {
-					err = c.validate()
+					err = validate(c)
 				}
 				if err == nil {
 					t.Fatalf("accepted %q for %s", value, field.name)

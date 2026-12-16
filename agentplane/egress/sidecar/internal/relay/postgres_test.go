@@ -10,17 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"google.golang.org/protobuf/proto"
 )
 
-func startTestPostgresRelay(t *testing.T, c config) (*sidecar, string, <-chan error) {
+func startTestPostgresRelay(t *testing.T, c *sidecarconfig.Settings) (*sidecar, string, <-chan error) {
 	t.Helper()
-	c.PostgresListenAddress = "127.0.0.1:0"
+	c.PostgresListenAddress = proto.String("127.0.0.1:0")
 	s, err := newSidecar(c)
 	if err != nil {
 		t.Fatalf("configure PostgreSQL relay: %v", err)
 	}
-	listener, err := net.Listen("tcp", c.PostgresListenAddress)
+	listener, err := net.Listen("tcp", c.GetPostgresListenAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +136,7 @@ func TestPostgresListenerSetupFailurePreventsSidecarStartup(t *testing.T) {
 	occupied := listenertest.Loopback(t)
 	defer occupied.Close()
 	c := testSidecarConfig(central.listener.Addr().String(), central.client)
-	c.PostgresListenAddress = occupied.Addr().String()
+	c.PostgresListenAddress = proto.String(occupied.Addr().String())
 	s, err := newSidecar(c)
 	if err != nil {
 		t.Fatal(err)

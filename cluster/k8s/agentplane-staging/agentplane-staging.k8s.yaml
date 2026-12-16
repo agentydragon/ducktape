@@ -9607,6 +9607,41 @@ data:
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -9615,41 +9650,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -9678,19 +9678,54 @@ data:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
+      docs.agentplane-staging.svc.cluster.local:8443:
+        upstream: docs.agentplane-staging.svc.cluster.local:8443
+        server_uri: spiffe://agentplane/docs
+        server_only: true
       llm-ingress.agentplane-staging.svc.cluster.local:8080:
         upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/llm-ingress
       sessions.agentplane-staging.svc.cluster.local:8080:
         upstream: sessions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
-      docs.agentplane-staging.svc.cluster.local:8443:
-        upstream: docs.agentplane-staging.svc.cluster.local:8443
-        server_uri: spiffe://agentplane/docs
-        server_only: true
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -9699,41 +9734,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
@@ -10119,6 +10119,41 @@ data:
     platform_routes:
       listen_address: 0.0.0.0:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -10127,41 +10162,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 0.0.0.0:3128
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -10190,19 +10190,54 @@ data:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
+      docs.agentplane-staging.svc.cluster.local:8443:
+        upstream: docs.agentplane-staging.svc.cluster.local:8443
+        server_uri: spiffe://agentplane/docs
+        server_only: true
       llm-ingress.agentplane-staging.svc.cluster.local:8080:
         upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/llm-ingress
       sessions.agentplane-staging.svc.cluster.local:8080:
         upstream: sessions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
-      docs.agentplane-staging.svc.cluster.local:8443:
-        upstream: docs.agentplane-staging.svc.cluster.local:8443
-        server_uri: spiffe://agentplane/docs
-        server_only: true
     platform_routes:
       listen_address: 0.0.0.0:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -10211,41 +10246,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 0.0.0.0:3128
     postgres_listen_address: 0.0.0.0:15432
     readiness_listen_address: 0.0.0.0:3129
@@ -10653,6 +10653,41 @@ data:
     platform_routes:
       listen_address: 0.0.0.0:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -10661,41 +10696,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: "[::]:3128"
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -10724,19 +10724,54 @@ data:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
+      docs.agentplane-staging.svc.cluster.local:8443:
+        upstream: docs.agentplane-staging.svc.cluster.local:8443
+        server_uri: spiffe://agentplane/docs
+        server_only: true
       llm-ingress.agentplane-staging.svc.cluster.local:8080:
         upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/llm-ingress
       sessions.agentplane-staging.svc.cluster.local:8080:
         upstream: sessions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
-      docs.agentplane-staging.svc.cluster.local:8443:
-        upstream: docs.agentplane-staging.svc.cluster.local:8443
-        server_uri: spiffe://agentplane/docs
-        server_only: true
     platform_routes:
       listen_address: 0.0.0.0:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -10745,41 +10780,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: "[::]:3128"
     postgres_listen_address: "[::]:15432"
     readiness_listen_address: 0.0.0.0:3129
@@ -15210,6 +15210,41 @@ data:
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -15218,41 +15253,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -15281,19 +15281,54 @@ data:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
+      docs.agentplane-staging.svc.cluster.local:8443:
+        upstream: docs.agentplane-staging.svc.cluster.local:8443
+        server_uri: spiffe://agentplane/docs
+        server_only: true
       llm-ingress.agentplane-staging.svc.cluster.local:8080:
         upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/llm-ingress
       sessions.agentplane-staging.svc.cluster.local:8080:
         upstream: sessions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
-      docs.agentplane-staging.svc.cluster.local:8443:
-        upstream: docs.agentplane-staging.svc.cluster.local:8443
-        server_uri: spiffe://agentplane/docs
-        server_only: true
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
+        egress-rules:
+          service_prefixes:
+            - /agentplane.egress.EgressRules/
+          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/egress-proxy
+        environments:
+          service_prefixes:
+            - /agentplane.environments.v1.EnvironmentService/
+          upstream: environments.agentplane-staging.svc.cluster.local:8082
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/sandbox-controller
+        history:
+          service_prefixes:
+            - /agentplane.history_service.HistoryService/
+          upstream: history-service.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/history-ingress
+        model-config:
+          service_prefixes:
+            - /agentplane.llm_ingress.v1.ModelConfigService/
+          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/llm-ingress
+        notifications:
+          service_prefixes:
+            - /agentplane.notification_service.Notifications/
+          upstream: notifications.agentplane-staging.svc.cluster.local:8080
+          transport:
+            mode: tls_connect
+            server_uri: spiffe://agentplane/notifications
         telemetry:
           service_prefixes:
             - /opentelemetry.proto.collector.trace.v1.TraceService/
@@ -15302,41 +15337,6 @@ data:
           upstream: alloy.monitoring.svc.cluster.local:4317
           transport:
             mode: plaintext
-        egress-rules:
-          service_prefixes:
-            - /agentplane.egress.EgressRules/
-          upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
-        notifications:
-          service_prefixes:
-            - /agentplane.notification_service.Notifications/
-          upstream: notifications.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/notifications
-        model-config:
-          service_prefixes:
-            - /agentplane.llm_ingress.v1.ModelConfigService/
-          upstream: llm-ingress.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/llm-ingress
-        history:
-          service_prefixes:
-            - /agentplane.history_service.HistoryService/
-          upstream: history-service.agentplane-staging.svc.cluster.local:8080
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/history-ingress
-        environments:
-          service_prefixes:
-            - /agentplane.environments.v1.EnvironmentService/
-          upstream: environments.agentplane-staging.svc.cluster.local:8082
-          transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/sandbox-controller
     listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
@@ -15898,10 +15898,6 @@ data:
       max_connect_refusal_body_bytes: 65536
     read_header_timeout_seconds: 30
     idle_timeout_seconds: 120
-    workload_routes: {}
-    platform_routes:
-      listen_address: 127.0.0.1:3130
-      routes: {}
     listen_address: 0.0.0.0:3128
     readiness_listen_address: 0.0.0.0:3129
 immutable: false
@@ -16171,7 +16167,6 @@ data:
       max_connect_refusal_body_bytes: 65536
     read_header_timeout_seconds: 30
     idle_timeout_seconds: 120
-    workload_routes: {}
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
@@ -16206,7 +16201,6 @@ data:
       max_connect_refusal_body_bytes: 65536
     read_header_timeout_seconds: 30
     idle_timeout_seconds: 120
-    workload_routes: {}
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:

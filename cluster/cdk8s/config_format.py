@@ -2,8 +2,9 @@
 
 Models include their defaults; plain mappings preserve which keys the source supplied.
 Protobuf messages are checked against their protovalidate rules and keep only set fields, in field-number order,
-under their proto field names. A file another source completes at runtime names the top-level fields that source
-supplies in `waive_required`; only their `required` rule is waived.
+under their proto field names; map entries are sorted by key, since protobuf map iteration follows a per-process hash
+order. A file another source completes at runtime names the top-level fields that source supplies in
+`waive_required`; only their `required` rule is waived.
 cdk8s YAML formatting omits null mapping values;
 JSON preserves them and uses Pydantic's encoder for model-specific JSON policies.
 """
@@ -15,6 +16,7 @@ from typing import Any
 
 import protovalidate
 from cdk8s import Yaml
+from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from pydantic import BaseModel, TypeAdapter
@@ -34,7 +36,31 @@ def _message_dict(message: Message, waive_required: Set[str]) -> dict[str, Any]:
     ]
     if violations:
         raise protovalidate.ValidationError(f"invalid {message.DESCRIPTOR.full_name}", violations)
-    return MessageToDict(message, preserving_proto_field_name=True)
+    rendered = MessageToDict(message, preserving_proto_field_name=True)
+    for field, _ in message.ListFields():
+        _sort_maps(field, rendered)
+    return rendered
+
+
+def _sort_maps(field: FieldDescriptor, rendered: dict[str, Any]) -> None:
+    """Sort the map entries under `field` in a rendered message, recursively."""
+    message_type = field.message_type
+    # Well-known types render in their own JSON forms, not as their fields.
+    if message_type is None or field.name not in rendered or message_type.full_name.startswith("google.protobuf."):
+        return
+    if message_type.GetOptions().map_entry:
+        entries = rendered[field.name] = {key: rendered[field.name][key] for key in sorted(rendered[field.name])}
+        message_type = message_type.fields_by_name["value"].message_type
+        if message_type is None or message_type.full_name.startswith("google.protobuf."):
+            return
+        children = list(entries.values())
+    elif isinstance(rendered[field.name], list):
+        children = rendered[field.name]
+    else:
+        children = [rendered[field.name]]
+    for child in children:
+        for nested in message_type.fields:
+            _sort_maps(nested, child)
 
 
 def yaml_config(

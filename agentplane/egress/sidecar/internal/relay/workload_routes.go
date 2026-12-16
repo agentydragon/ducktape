@@ -21,41 +21,36 @@ import (
 // A workload route names one HTTP origin the workload already uses. Only the
 // credential-holding sidecar originates the destination TLS connection; the
 // central proxy sees an authenticated CONNECT and opaque service TLS bytes.
-type workloadRouteConfig struct {
-	Upstream   string `yaml:"upstream"`
-	ServerURI  string `yaml:"server_uri"`
-	ServerOnly bool   `yaml:"server_only"`
-}
-
 type workloadRoute struct {
-	config    workloadRouteConfig
+	upstream  string
 	security  *tls.Config
 	transport *http.Transport
 	handler   *httputil.ReverseProxy
 }
 
 func (s *sidecar) prepareWorkloadRoutes() error {
-	if len(s.config.WorkloadRoutes) == 0 {
+	if len(s.config.GetWorkloadRoutes()) == 0 {
 		return nil
 	}
-	s.workloadRoutes = make(map[string]*workloadRoute, len(s.config.WorkloadRoutes))
-	for authority, config := range s.config.WorkloadRoutes {
-		security, err := s.proxyHop.transport.svid.ClientTLSConfig(config.ServerURI)
+	s.workloadRoutes = make(map[string]*workloadRoute, len(s.config.GetWorkloadRoutes()))
+	for authority, config := range s.config.GetWorkloadRoutes() {
+		upstream := config.GetUpstream()
+		security, err := s.proxyHop.transport.svid.ClientTLSConfig(config.GetServerUri())
 		if err != nil {
 			return fmt.Errorf("workload route %q: %w", authority, err)
 		}
-		if config.ServerOnly {
+		if config.GetServerOnly() {
 			// Public service: still verify its SVID, but do not present a client certificate.
 			security.GetClientCertificate = nil
 			security.Certificates = nil
 		}
 		security.NextProtos = []string{"h2", "http/1.1"}
-		route := &workloadRoute{config: config, security: security}
+		route := &workloadRoute{upstream: upstream, security: security}
 		route.transport = &http.Transport{
 			ForceAttemptHTTP2:     true,
 			ExpectContinueTimeout: time.Second, IdleConnTimeout: time.Minute,
 			DialTLSContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				if network != "tcp" || address != config.Upstream {
+				if network != "tcp" || address != upstream {
 					return nil, errors.New("unexpected workload route destination")
 				}
 				return s.dialTLSRoute(ctx, address, security)
@@ -70,15 +65,15 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 			Rewrite: func(r *httputil.ProxyRequest) {
 				r.Out.RequestURI = ""
 				r.Out.URL.Scheme = "https"
-				r.Out.URL.Host = config.Upstream
-				r.Out.Host = config.Upstream
+				r.Out.URL.Host = upstream
+				r.Out.Host = upstream
 				r.Out.Header.Del("Authorization")
 				r.Out.Header.Del("Proxy-Authorization")
 				r.Out.Header.Del("Proxy-Connection")
 				r.Out.Header.Del(untrustedWorkloadTokenHeader)
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-				slog.Warn("workload TLS route refused", "upstream", config.Upstream, "error", err)
+				slog.Warn("workload TLS route refused", "upstream", upstream, "error", err)
 				refuseWorkloadRoute(w, err)
 			},
 		}
@@ -103,18 +98,6 @@ func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls
 	return secured, nil
 }
 
-func validateWorkloadRoute(authority string, config workloadRouteConfig) error {
-	for _, address := range []string{authority, config.Upstream} {
-		if err := validateAuthority(address); err != nil {
-			return fmt.Errorf("workload route address: %w", err)
-		}
-	}
-	if config.ServerURI == "" {
-		return errors.New("workload route server_uri is required")
-	}
-	return nil
-}
-
 func (s *sidecar) closeWorkloadRoutes() {
 	for _, route := range s.workloadRoutes {
 		route.transport.CloseIdleConnections()
@@ -125,9 +108,9 @@ func (s *sidecar) closeWorkloadRoutes() {
 // CONNECT authority. The sidecar adds destination TLS and its Runner SVID after central admission;
 // the central proxy sees only opaque service TLS bytes.
 func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *workloadRoute) {
-	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
+	upstream, err := s.dialTLSRoute(s.workloadContext, route.upstream, route.security)
 	if err != nil {
-		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
+		slog.Warn("workload CONNECT route refused", "upstream", route.upstream, "error", err)
 		refuseWorkloadRoute(w, err)
 		return
 	}
@@ -144,7 +127,7 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	if err := duplex.Copy(s.workloadContext, duplex.Endpoint{
 		Conn: client, Reader: buffered.Reader, CloseAfterWrite: true,
 	}, duplex.Endpoint{Conn: upstream}); err != nil {
-		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
+		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.upstream, "error", err)
 	}
 }
 

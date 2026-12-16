@@ -451,6 +451,7 @@ py_test(
     deps = [
         ":config_format",
         "//:conftest",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/net/peertls:config_pb2",
         "//cluster/rotators/attic_jwt_rotation:config",
         "//util:settings_contract",

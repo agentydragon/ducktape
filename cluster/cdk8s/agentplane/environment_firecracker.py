@@ -18,6 +18,7 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from agentplane.env.config import CodexConfigValue, CodexReadiness
 from agentplane.firecracker import config_pb2
 from cluster.cdk8s.agentplane import platform_routes, sandbox_pod, template_storage, workload_routes
@@ -82,11 +83,13 @@ class EnvironmentFirecrackerTemplate(Construct):
             listen_address=f"[::]:{sandbox_pod.SIDECAR_LISTEN_PORT}",
             platform_routes=platform_routes.listener(*platform_routes.runner_routes(namespace), listen_host="0.0.0.0"),
             workload_routes=workload_routes.sidecar_routes(namespace),
-            proxy_transport=sidecar_config.TLSProxyTransport(
-                ca_file=sidecar_config.RUNNER_WORKLOAD_TRUST_FILE,
-                auth=sidecar_config.SpiffeProxyAuth(
-                    cert_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt",
-                    key_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key",
+            proxy_transport=ProxyTransport(
+                mode="tls",
+                ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
+                auth=ProxyAuth(
+                    mode="spiffe",
+                    cert_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt"),
+                    key_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key"),
                 ),
             ),
         )
