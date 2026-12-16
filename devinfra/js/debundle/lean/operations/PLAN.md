@@ -107,7 +107,7 @@ count as a successful split.
 - [x] [Strict checks on complete minified bundles](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
       exercise Acorn, SemVer, D3 Shape, D3 Array, Marked and Zod. The
       [Zod layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-      still leaves most implementations in the entry.
+      still leaves most implementations unassigned.
 - [x] [Recover minified SemVer](README.md#recover-minified-semver) from
       hand-written YAML. Compare version and range queries through the
       split entry with the original in an isolated realm.
@@ -164,14 +164,17 @@ private binding. Work through these checks in order:
    assigns the remaining executable units before exclusions and retries.
    [CLI tests](selector_resolution_test.mjs) check the output. Keep the
    policy with the resolved claims and refuse unsupported routing.
-3. The [small facade](https://app.buildbuddy.io/invocation/ceea52b5-8b50-448e-8b0b-980091f0fa1c)
-   works when the private body requests registration before initialization.
-   In Zod, try identifying the external namespace through the root's `z`
-   export. The external and root registrations share 258 property names.
-   Use the resolved binding in the anonymous registration call.
-4. Try that layout on the complete minified Zod entry. Require certified
-   startup and the public consumer before counting the split. Separately,
-   compare the emitted implementations of `errors.js` with upstream.
+3. The [two-getter example](https://github.com/agentydragon/ducktape/pull/25172)
+   and [test on the complete Zod bundle](https://github.com/agentydragon/ducktape/pull/25174)
+   both pass. The root's `z` getter identifies the external namespace
+   even though the tables share 258 keys. Enter the cycle through the
+   private body so both registrations finish before the getters run.
+4. Next, separate `v4/core/index` from `v4/core/core`. Try to finish
+   the core namespace registration, utility initialization, core setup
+   and error constructors in that order. Keep mutable bindings with
+   their writers. Check the actual order reached from the public entry.
+   Require certified startup and the consumer before counting the split.
+   Compare the emitted implementations of `errors.js` with upstream.
 
 Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 After these changes, try another minified library with the same CLI.
@@ -514,9 +517,12 @@ observations bracketing startup.
 
 ### Lodash publication gates
 
-The [669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup)
-depends on supplied observations and a finite clock. The stock CLI stopped
-at 642 in that experiment. Keep `--placement-only` until these gates pass:
+The [stock run](https://app.buildbuddy.io/invocation/3a19f03b-a5c9-40d8-b362-c0627b4ad951)
+stops at unit 90 of `lodash.min.mjs`. The first missing observation is
+the native source of `Object.prototype.hasOwnProperty`. The earlier
+[669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup) used
+supplied observations and a finite clock. Keep `--placement-only` until
+these gates pass:
 
 1. **Proof.** Tie each live receiver’s site to its allocation and the exact
    staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
