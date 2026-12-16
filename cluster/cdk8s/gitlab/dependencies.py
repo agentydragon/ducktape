@@ -185,6 +185,10 @@ def _object_storage(chart: Chart) -> None:
                 f"  bucket: {name}\n"
                 "  pathstyle: true\n"
                 "  checksum_disabled: true\n"
+                # 2026-12-16: the default 100 concurrent 32 MiB part copies per blob commit overran the HDD volume
+                # servers' -concurrentUploadLimitMB=256 (seaweedfs/cluster.py; 3 servers, 768 MiB) and failed 1-2 GiB
+                # layer pushes with 503s from CopyObjectPart. 4 caps one commit at 128 MiB in flight.
+                "  multipartcopymaxconcurrency: 4\n"
                 # Omit the driver's default ACL; SeaweedFS requires WriteAcp for explicit ACLs.
                 "  objectownership: true\n"
                 "redirect:\n"
