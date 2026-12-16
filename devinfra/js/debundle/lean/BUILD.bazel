@@ -746,6 +746,7 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.reaches_iff_run",
         "CoreJS.Machine.Suspending.reaches_iff",
         "CoreJS.Machine.Suspending.run_eq_of_units",
+        "CoreJS.Machine.Suspending.ends_of_offset",
         "CoreJS.Machine.Suspending.Equivalent.of_ends",
         "CoreJS.Machine.Suspending.Equivalent.of_offset",
         "CoreJS.Machine.Suspending.Equivalent.of_runs",

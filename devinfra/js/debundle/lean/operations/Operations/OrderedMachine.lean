@@ -257,55 +257,41 @@ private theorem tiny {us : List LinkedUnit} (safe : pureStart us = true)
     | 1 => cases stmt <;> first | rfl | contradiction
     | _ + 2 => omega
 
-/-- Strength is computed from machine evidence, independently of any
-recursive-evaluator guarantees carried by the layout. -/
-def level {p q : Program} {d : Display} (l : CheckedLink p w d) (r : CheckedLink q w d) : Strength :=
-  if pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked) then .allOutcomes else .upToStop
-
-/-- Preserve the queue before jobs as well as the equivalence after draining.
-The former is needed for startup staging and cannot be recovered from the latter. -/
-structure Evidence (p q : Program) (strength : Strength) : Prop where
+/-- The machine agrees before the drain, including any captured continuations.
+For the first two budgets we also need to rule out effects on the first tick. -/
+structure Evidence (p q : Program) : Prop where
   units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
     (right : CheckedLink q world display) (n : Nat),
-    Machine.runUnits true (n+2) (unitsOf left.linked) left.ready =
-      Machine.runUnits true (n+2) (unitsOf right.linked) right.ready
-  equivalent : Machine.Suspending.Equivalent strength (fun _ => True) p q
+    (2 ≤ n ∨ (pureStart (unitsOf left.linked) && pureStart (unitsOf right.linked)) = true) →
+    Machine.runUnits true n (unitsOf left.linked) left.ready =
+      Machine.runUnits true n (unitsOf right.linked) right.ready
 
 /-- The probe fixes the actual linked scopes and hoisted captures for all
 worlds and displays. Only the two smallest bounds need a separate check. -/
 theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (ok : compatible (active l) (active r) = true) : Evidence p q (level l r) := by
+    (ok : compatible (active l) (active r) = true) : Evidence p q := by
   obtain ⟨pair, ready, root, empty, same, _⟩ := proof
-  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok ⊢
+  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
   have units (world : World) (display : Display) (n : Nat) :
       Machine.runUnits true (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
       Machine.runUnits true (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
     rw [← ready, filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
       filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
   constructor
-  · intro world display left right n
-    rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)]
-    exact units world display n
-  · unfold level
-    split
-    · rename_i safe
-      obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp safe
-      intro world _ display n
-      apply Machine.Suspending.run_eq_of_units (pair.before.forWorld world display) (pair.after.forWorld world display)
-      by_cases small : n < 2
-      · simp only [CheckedLink.forWorld] at a b ⊢
-        rw [tiny a n small, tiny b n small, empty, ready]
-      · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
-        exact units world display k
-    · exact Machine.Suspending.Equivalent.of_offset (k := 2) fun world _ display n =>
-        Machine.Suspending.run_eq_of_units (pair.before.forWorld world display)
-          (pair.after.forWorld world display) (units world display n)
+  intro world display left right n bound
+  rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at bound ⊢
+  by_cases small : n < 2
+  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp (bound.resolve_left (by omega))
+    simp only [CheckedLink.forWorld] at a b ⊢
+    rw [tiny a n small, tiny b n small, empty, ready]
+  · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+    exact units world display k
 
-/-- Refuse an unsupported scope change before promising either strength.
+/-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
 def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) : Option (PLift (Evidence p q (level l r))) :=
+    (l : CheckedLink p w d) (r : CheckedLink q w d) : Option (PLift (Evidence p q)) :=
   if ok : compatible (active l) (active r) = true then some ⟨evidence proof l r ok⟩ else none
 
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
@@ -313,23 +299,28 @@ theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready :=
-  (evidence proof l r ok).units l r (n+6)
+  (evidence proof l r ok).units l r (n+8) (.inl (by omega))
 
-/-- Exact evidence covers the requested bound directly. With only
-up-to-stop equivalence, use the separate pre-drain bound proof. -/
-theorem Evidence.run {p q : Program} {d : Display} {strength : Strength}
-    (ev : Evidence p q strength) (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q := by
-  by_cases exactLevel : strength = .allOutcomes
-  · subst strength
-    exact ev.equivalent w trivial d (n+8)
-  · exact Machine.Suspending.run_eq_of_units l r (ev.units l r (n+6))
+theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
+    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
+    (bound : 2 ≤ n ∨ (pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked)) = true) :
+    Machine.runProgram true w d n p = Machine.runProgram true w d n q :=
+  Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
+
+/-- Even when the first tick differs, the complete result (including
+any abrupt outcome) is the same in every world and display. -/
+theorem Evidence.ends {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
+    (world : World) (display : Display) (result : Res world Unit) :
+    Machine.Suspending.Ends world display p result ↔ Machine.Suspending.Ends world display q result :=
+  Machine.Suspending.ends_of_offset (worlds := fun _ => True) (k := 2)
+    (fun w _ d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) (n+2) (.inl (by omega)))
+    world trivial display result
 
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
-  (evidence proof l r ok).run l r n
+  (evidence proof l r ok).run l r (n+8) (.inl (by omega))
 
 /-- The graph supplies both checked starts, order and the export permutation.
 The extra executable check only inspects scopes and syntax. In particular
@@ -346,7 +337,7 @@ theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Op
     (ok : compatible (active l) (active r) = true) :
     reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
-    Evidence state.installed next.layout.installed (level l r) ∧
+    Evidence state.installed next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, before, after, ready, units, exports⟩ :=
@@ -374,7 +365,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, ready, units, ev, exports⟩ :=
     stagedEvidence initialized runLog inOrder decoded l r ok
-  exact ⟨installed, ready, units, ev.run l r n, exports⟩
+  exact ⟨installed, ready, units, ev.run l r (n+8) (.inl (by omega)), exports⟩
 
 /-- A normal machine result, a live read at the requested export and
 settlement of the promise identified before draining. A stopped machine

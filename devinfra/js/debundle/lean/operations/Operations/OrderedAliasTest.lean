@@ -36,13 +36,15 @@ private def tinyBounds : IO Unit := do
   let r ← IO.ofExcept (checkLink q)
   let some ⟨ev⟩ := OrderedMachine.certify checked.orderedLinks l r
     | throw (IO.userError "lost the offset proof")
-  if h : OrderedMachine.level l r = .upToStop then
-    have _weak : Machine.Suspending.Equivalent .upToStop (fun _ => True) p q := h ▸ ev.equivalent
-    let .unknown .. := Machine.runProgram true World.probe [] 1 p
-      | throw (IO.userError "expected the top-level pause to stop")
-    let .fuel := Machine.runProgram true World.probe [] 1 q
-      | throw (IO.userError "inert row did not consume the tick")
-  else throw (IO.userError "claimed every bound after dropping an inert row")
+  if OrderedMachine.pureStart (unitsOf l.linked) then
+    throw (IO.userError "claimed every bound after dropping an inert row")
+  let .unknown .. := Machine.runProgram true World.probe [] 1 p
+    | throw (IO.userError "expected the top-level pause to stop")
+  let .fuel := Machine.runProgram true World.probe [] 1 q
+    | throw (IO.userError "inert row did not consume the tick")
+  have _exact := ev.ends ⟨l, r⟩ World.probe []
+  let .unknown .. := Machine.runProgram true World.probe [] 2 q
+    | throw (IO.userError "missing the same stop after the inert row")
 
 public def main (args : List String) : IO Unit := do
   tinyBounds
@@ -73,12 +75,11 @@ public def main (args : List String) : IO Unit := do
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
   let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
-  if h : OrderedMachine.level left right = .allOutcomes then
-    have exactRuns : Machine.Suspending.Equivalent .allOutcomes (fun _ => True) graph.installed output :=
-      h ▸ ev.equivalent
-    have _afterDrain := exactRuns world trivial next.startupDisplay 256
+  if h : (OrderedMachine.pureStart (unitsOf left.linked) && OrderedMachine.pureStart (unitsOf right.linked)) = true then
+    have exactRuns := fun n => ev.run left right n (.inr h)
+    have _afterDrain := exactRuns 256
     for fuel in [:8] do
-      have _small := exactRuns world trivial next.startupDisplay fuel
+      have _small := exactRuns fuel
       let .fuel := Machine.runProgram true world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
   else throw (IO.userError "expected exact equivalence for declaration starts")
