@@ -8,9 +8,8 @@ public import EsmSplit.CoreJS.OperationFuel
 /-!
 # CoreJS: more steps never change a machine run that finished
 
-`mono`: a machine run (`Machine.run`), call, construction or conversation that ends with anything but `Res.fuel`
-ends the same way with any larger bound. As in `Fuel.lean`, the proof compares the two runs step by step: a step
-keeps `⊑` when the calls it makes do (`step_le`).
+These one-step laws compare two bounds of the suspending machine.
+`Suspending.mono` combines them with the laws for async calls and reaction handlers.
 -/
 
 namespace CoreJS.Machine
@@ -91,17 +90,12 @@ theorem step_le (c : Config) : step h c ⊑ step h' c := by
 
 end step
 
-/-- The hooks of `run`'s steps with the bound `n + 1`. -/
-def hooks (n : Nat) (mode : Bool := false) : Hooks W :=
-  { call := Machine.call mode n, construct := Machine.construct mode n, converse := Machine.converse mode n,
-    expr := fun env e => Machine.run mode n (.expr env e, []) >>= Ret.val?, fuel := n }
-
 /-- The machine's functions with the bound `n`, against the same with the bound `m`. -/
-structure Mono (W : World) (n m : Nat) (a : Bool := false) (b : Bool := false) : Prop where
-  call : Call.le (Machine.call a n : Call W) (Machine.call b m)
-  construct : ∀ target callee args, (Machine.construct a n target callee args : M W _) ⊑ Machine.construct b m target callee args
-  converse : ∀ code cells told, (Machine.converse a n code cells told : M W _) ⊑ Machine.converse b m code cells told
-  run : ∀ c, (Machine.run a n c : M W _) ⊑ Machine.run b m c
+structure Mono (W : World) (n m : Nat) : Prop where
+  call : Call.le (Machine.call true n : Call W) (Machine.call true m)
+  construct : ∀ target callee args, (Machine.construct true n target callee args : M W _) ⊑ Machine.construct true m target callee args
+  converse : ∀ code cells told, (Machine.converse true n code cells told : M W _) ⊑ Machine.converse true m code cells told
+  run : ∀ c, (Machine.run true n c : M W _) ⊑ Machine.run true m c
 
 /-- A part of a rule: one of the machine's functions with the smaller bound. -/
 syntax "machine_mono_part " ident : tactic
@@ -119,49 +113,42 @@ macro_rules
           exact attempt_le (perform_le ($h).call (fun f args => ($h).construct f f args) _ _ _)
       | with_reducible exact getProp_le ($h).call _ _)
 
-section succ
+variable {n m : Nat}
 
-variable {n m : Nat} (ih : Mono W n m)
-
-include ih
-
-omit ih in
-theorem Mono.hooks {a b : Bool} (h : Mono W n m a b) (hnm : n ≤ m) :
-    Hooks.le (hooks n a : Hooks W) (hooks m b) where
+theorem Mono.hooks (h : Mono W n m) (hnm : n ≤ m) :
+    Hooks.le (hooks W n) (hooks W m) where
   call := h.call
   construct := h.construct
   converse := h.converse
   expr _ _ := M.le_bind (h.run _) fun _ => M.le_refl _
   fuel := hnm
 
-omit ih in
-theorem Mono.run_succ {mode : Bool} (sim : Mono W n m mode mode) (hnm : n ≤ m) (c : Config) :
-    (Machine.run mode (n + 1) c : M W _) ⊑ Machine.run mode (m + 1) c := by
+theorem Mono.run_succ (sim : Mono W n m) (hnm : n ≤ m) (c : Config) :
+    (Machine.run true (n + 1) c : M W _) ⊑ Machine.run true (m + 1) c := by
   unfold Machine.run
   split
   · exact M.le_refl _
   · exact M.le_bind (step_le (sim.hooks hnm) c) sim.run
 
-omit ih in
-theorem Mono.call_of_dispatch {a b : Bool} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
-    (regular : ∀ f, (dispatch a (Machine.call a n) (Machine.run a n) (Machine.converse a n) f this args : M W Val) ⊑
-      dispatch b (Machine.call b m) (Machine.run b m) (Machine.converse b m) f this args) :
-    (Machine.call a (n + 1) callee this args : M W _) ⊑ Machine.call b (m + 1) callee this args := by
+theorem Mono.call_of_dispatch (sim : Mono W n m) (callee this : Val) (args : List Val)
+    (regular : ∀ f, (dispatch true (Machine.call true n) (Machine.run true n) (Machine.converse true n) f this args : M W Val) ⊑
+      dispatch true (Machine.call true m) (Machine.run true m) (Machine.converse true m) f this args) :
+    (Machine.call true (n + 1) callee this args : M W _) ⊑ Machine.call true (m + 1) callee this args := by
   cases callee with
   | host name =>
     by_cases reflectSet : name = IntrinsicName.reflectSet
     · subst name
-      change reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call a n) args ⊑
-        reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call b m) args
+      change reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call true n) args ⊑
+        reflectedSetWith (W := W) (m := M W) (fun run => run) (Machine.call true m) args
       exact reflectedSetWith_le sim.call args
     · by_cases reflectGet : name = IntrinsicName.reflectGet
       · subst name
-        change reflectedGetWith (fun run => run) (Machine.call a n) args ⊑
-          reflectedGetWith (fun run => run) (Machine.call b m) args
+        change reflectedGetWith (fun run => run) (Machine.call true n) args ⊑
+          reflectedGetWith (fun run => run) (Machine.call true m) args
         exact reflectedGetWith_le sim.call args
       · by_cases special : name = Object.definePropertiesHandle
         · subst name
-          change prim (Machine.call a n) .defineProperties args ⊑ prim (Machine.call b m) .defineProperties args
+          change prim (Machine.call true n) .defineProperties args ⊑ prim (Machine.call true m) .defineProperties args
           exact prim_le sim.call .defineProperties args
         · by_cases define : name = Object.definePropertyHandle
           · subst name
@@ -177,34 +164,14 @@ theorem Mono.call_of_dispatch {a b : Bool} (sim : Mono W n m a b) (callee this :
               (withKeyReflection_le sim.call (.host name) (args.headD .undef) (regular (.host name)))
   | _ => exact regular _
 
-theorem Mono.call_succ (callee this : Val) (args : List Val) :
-    (Machine.call false (n + 1) callee this args : M W _) ⊑ Machine.call false (m + 1) callee this args := by
-  have regular (callee : Val) :
-      (dispatchCall (fun run => run) (runLocalCall (Machine.call false n) fun env ss => Machine.run false n (.stmts env ss, []) >>= Ret.flow?)
-          (Machine.converse false n) callee this args : M W Val) ⊑
-        dispatchCall (fun run => run) (runLocalCall (Machine.call false m) fun env ss => Machine.run false m (.stmts env ss, []) >>= Ret.flow?)
-          (Machine.converse false m) callee this args := by
-    unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
-    dsimp only
-    repeat' first | machine_mono_part ih | mono_step
-    apply AsyncPrefix.invokeBody_le ih.call
-    intro promise
-    exact M.le_bind (M.le_refl _) fun env =>
-      runAsyncBody_le ih.call (fun env stmts => M.le_bind (ih.run _) fun _ => M.le_refl _) promise env _
-  exact ih.call_of_dispatch callee this args regular
-
-end succ
-
-section simulation
-
-variable {a b : Bool} {n m : Nat} (ih : Mono W n m a b)
+variable (ih : Mono W n m)
 include ih
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
-    (Machine.construct a (n + 1) target callee args : M W _) ⊑ Machine.construct b (m + 1) target callee args := by
+    (Machine.construct true (n + 1) target callee args : M W _) ⊑ Machine.construct true (m + 1) target callee args := by
   have superArgsMono (argExprs : SuperCall) (env : Env) :
-      (evalSuperArguments (fun es => Machine.run a n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
-        evalSuperArguments (fun es => Machine.run b m (.args env es, []) >>= Ret.vals?) env args argExprs := by
+      (evalSuperArguments (fun es => Machine.run true n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
+        evalSuperArguments (fun es => Machine.run true m (.args env es, []) >>= Ret.vals?) env args argExprs := by
     cases argExprs with
     | forward => exact M.le_refl _
     | explicit es => exact M.le_bind (ih.run _) fun _ => M.le_refl _
@@ -218,34 +185,9 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
   repeat' first | machine_mono_part ih | exact superArgsMono _ _ | mono_step
 
 theorem Mono.converse_succ (code : Nat) (cells : List (Option Addr)) (told : Told) :
-    (Machine.converse a (n + 1) code cells told : M W _) ⊑ Machine.converse b (m + 1) code cells told := by
+    (Machine.converse true (n + 1) code cells told : M W _) ⊑ Machine.converse true (m + 1) code cells told := by
   unfold Machine.converse
   repeat' first | machine_mono_part ih | mono_step
-
-end simulation
-
-theorem mono : ∀ n m, n ≤ m → Mono W n m := by
-  intro n
-  induction n with
-  | zero =>
-    intro m _
-    exact
-      ⟨fun _ _ _ => M.le_outOfFuel _, fun _ _ _ => M.le_outOfFuel _, fun _ _ _ => M.le_outOfFuel _,
-        fun _ => M.le_outOfFuel _⟩
-  | succ n ih =>
-    intro m hm
-    cases m with
-    | zero => omega
-    | succ m =>
-      have ih' := ih m (by omega)
-      exact ⟨ih'.call_succ, ih'.construct_succ, ih'.converse_succ, ih'.run_succ (by omega)⟩
-
-/-- **More steps never change a machine run that finished.** -/
-theorem run_mono {n m : Nat} {c : Config} {s : State W} {r : Res W Ret} (h : run false n c s = r) (hr : r ≠ .fuel)
-    (hnm : n ≤ m) : run false m c s = r := by
-  rcases (mono (W := W) n m hnm).run c s with hf | he
-  · exact absurd (h ▸ hf) hr
-  · exact he ▸ h
 
 end CoreJS.Machine
 

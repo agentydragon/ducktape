@@ -11,7 +11,7 @@ variable {W : World} {n m : Nat}
 
 /-- A pause installs the same pair of handlers with the same frames. Both
 settlement and suspension depend only on the result of the activation. -/
-private theorem activation_le (ih : Mono W n m true true) (promise : Addr) (c : Config) :
+private theorem activation_le (ih : Mono W n m) (promise : Addr) (c : Config) :
     (asyncActivation (call true n) (run true n) promise c : M W Val) ⊑ asyncActivation (call true m) (run true m) promise c := by
   unfold asyncActivation
   refine M.le_bind (attempt_le (ih.run c)) ?_
@@ -28,7 +28,7 @@ private theorem activation_le (ih : Mono W n m true true) (promise : Addr) (c : 
       · exact M.le_bind (M.le_refl _) fun _ => ih.call _ _ _
       · exact M.le_refl _
 
-private theorem localCall_le (ih : Mono W n m true true) (f : Func) (closed : Env) (receiver : Val)
+private theorem localCall_le (ih : Mono W n m) (f : Func) (closed : Env) (receiver : Val)
     (args : List Val) :
     (suspendingLocalCall (call true n) (run true n) f closed receiver args : M W Val) ⊑
       suspendingLocalCall (call true m) (run true m) f closed receiver args := by
@@ -39,7 +39,7 @@ private theorem localCall_le (ih : Mono W n m true true) (f : Func) (closed : En
     | machine_mono_part ih
     | mono_step
 
-private theorem dispatch_le (ih : Mono W n m true true) (callee receiver : Val) (args : List Val) :
+private theorem dispatch_le (ih : Mono W n m) (callee receiver : Val) (args : List Val) :
     (dispatch true (call true n) (run true n) (converse true n) callee receiver args : M W Val) ⊑
       dispatch true (call true m) (run true m) (converse true m) callee receiver args := by
   refine M.le_bind (M.le_refl (continuation? callee)) ?_
@@ -51,7 +51,7 @@ private theorem dispatch_le (ih : Mono W n m true true) (callee receiver : Val) 
 
 /-- Increasing the step bound preserves every non-fuel result, including
 pauses and activation of a saved continuation by either reaction. -/
-theorem mono : ∀ n m, n ≤ m → Mono W n m true true := by
+theorem mono : ∀ n m, n ≤ m → Mono W n m := by
   intro n
   induction n with
   | zero =>

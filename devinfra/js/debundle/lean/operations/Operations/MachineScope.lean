@@ -87,9 +87,9 @@ private theorem paused_mismatch (v : Val) (fs : List Frame) (f : Frame) (n : Nat
 -- step guards throws, so unwinding a frame cannot finish in that tick.
 private theorem nonempty (f : Frame) (s : State w) :
     Machine.run true 1 (.raise .undef, f :: k) s ≠ .throw .undef s := by
-  change (step (hooks 0 true) (.raise .undef, f :: k) >>= Machine.run true 0) s ≠ _
+  change (step (hooks w 0) (.raise .undef, f :: k) >>= Machine.run true 0) s ≠ _
   rw [M.bind_apply]
-  cases h : step (hooks 0 true) (.raise .undef, f :: k) s <;> try (intro eq; cases eq)
+  cases h : step (hooks w 0) (.raise .undef, f :: k) s <;> try (intro eq; cases eq)
   exact absurd h (step_noThrow _ _ _ _ _)
 
 -- A frame expecting a different kind of result rejects every legal
@@ -156,13 +156,9 @@ private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Sta
   | succ n ih =>
     cases hc : c.finished? (W := w) with
     | some r =>
-      obtain ⟨o, _, he⟩ := attempt_run_finished hc n []
-      simp only [Config.under, List.append_nil] at he
-      change c = Outcome.over o [] at he
-      subst c
-      cases o with
-      | error v => exact congrFun (raised _ (Nat.le_refl _) v) s
-      | ok r => exact Stable.result same kind result (raised 1 (Nat.succ_pos n) .undef)
+      rcases Config.finished_cases hc with ⟨v, rfl⟩ | ⟨r, rfl⟩
+      · exact congrFun (raised _ (Nat.le_refl _) v) s
+      · exact Stable.result same kind result (raised 1 (Nat.succ_pos n) .undef)
     | none =>
       cases hp : c.pause? (W := w) with
       | some p =>
@@ -181,15 +177,15 @@ private theorem Stable.truncate {c : Config} {s : State w} {n : Nat} (same : Sta
         simp [e, Pure.pure] at h
       | none =>
         have advance (i : List Frame) : Machine.run true (n+1) (c.under i) s =
-            (step (hooks n true) c >>= fun d => Machine.run true n (d.under i)) s := by
+            (step (hooks w n) c >>= fun d => Machine.run true n (d.under i)) s := by
           rw [Machine.run]
           unfold Config.stop?
           rw [Config.finished?_under hc, pause_under hc, hp]
-          change (step (hooks n true) (c.under i) >>= Machine.run true n) s = _
+          change (step (hooks w n) (c.under i) >>= Machine.run true n) s = _
           rw [step_under _ _ _ hc, map_eq_pure_bind, bind_assoc]
           simp only [pure_bind]
         simp only [advance, M.bind_apply]
-        cases e : step (hooks n true) c s <;> try rfl
+        cases e : step (hooks w n) c s <;> try rfl
         apply ih _ (fun m hm => result m (Nat.le.step hm)) (fun m hm => raised m (Nat.le.step hm))
         intro i j ret err
         simpa only [advance, M.bind_apply, e] using same ret err
@@ -238,10 +234,6 @@ theorem Scoped.regexp (data : RegExpData) : Scoped (.regexp data) := by
 
 def evaluate (n : Nat) (env : Env) (a : Expr) : M w Val :=
   Machine.run true n (.expr env a, []) >>= Ret.val?
-
-def hooks (w : World) (n : Nat) : Hooks w :=
-  { call := Machine.call true n, construct := Machine.construct true n,
-    converse := Machine.converse true n, expr := evaluate n, fuel := n }
 
 def advance (k : List Frame) (n : Nat) (m : M w Next) : M w Ret :=
   Next.over k <$> guarded m >>= Machine.run true n

@@ -656,7 +656,19 @@ lean_library(
     name = "corejs_machine_compose",
     srcs = ["EsmSplit/CoreJS/MachineCompose.lean"],
     module_system = True,
-    deps = [":corejs_machine_fuel"],
+    deps = [":corejs_machine"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_compose_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineCompose"],
+    required_theorems = [
+        "CoreJS.Machine.Config.finished_cases",
+        "CoreJS.Machine.Config.finished?_under",
+        "CoreJS.Machine.step_noThrow",
+        "CoreJS.Machine.step_under",
+    ],
+    deps = [":corejs_machine_compose"],
 )
 
 lean_library(
