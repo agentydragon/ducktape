@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -35,6 +36,28 @@ const identityClaimsOn = "on"
 // it refuses to delete that Identity. `off` makes no claim call at all.
 func (c config) identityClaimsEnabled() bool {
 	return c.settings.GetIdentityClaims().GetMode() == identityClaimsOn
+}
+
+func (c config) docsTimeout() time.Duration {
+	return protosettings.Duration(c.settings.GetDocsTimeout(), c.settings.GetDocsTimeoutSeconds(), time.Second)
+}
+
+func (c config) maxWait() time.Duration {
+	return protosettings.Duration(c.settings.GetMaxWait(), c.settings.GetMaxWaitSeconds(), time.Second)
+}
+
+func (c config) directWait() time.Duration {
+	return protosettings.Duration(c.settings.GetDirectWait(), c.settings.GetDirectWaitSeconds(), time.Second)
+}
+
+func (c config) claimCallTimeout() time.Duration {
+	claims := c.settings.GetIdentityClaims()
+	return protosettings.Duration(claims.GetCallTimeout(), claims.GetCallTimeoutSeconds(), time.Second)
+}
+
+func (c config) claimSyncPeriod() time.Duration {
+	claims := c.settings.GetIdentityClaims()
+	return protosettings.Duration(claims.GetSyncPeriod(), claims.GetSyncPeriodSeconds(), time.Second)
 }
 
 func (c config) policyService() identitycache.Peer {

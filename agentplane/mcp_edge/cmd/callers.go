@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
@@ -29,10 +28,6 @@ func startIdentities(ctx context.Context, c config) (identitySource, func(), err
 	return cachedIdentities{cache}, stop, nil
 }
 
-func secondsDuration(seconds float64) time.Duration {
-	return time.Duration(seconds * float64(time.Second))
-}
-
 // startClaims returns the Claimer the settings select: one over its own connection to PolicyService, authenticated by
 // the edge's SVID (the server derives the `connection` claim kind from it), or ClaimsOff.
 func startClaims(c config) (*connections.Claimer, func(), error) {
@@ -44,7 +39,7 @@ func startClaims(c config) (*connections.Claimer, func(), error) {
 		return nil, nil, fmt.Errorf("dial PolicyService for Identity claims: %w", err)
 	}
 	claims := identityclaims.NewClient(policypb.NewPolicyServiceClient(connection))
-	return connections.NewClaimer(claims, secondsDuration(c.settings.GetIdentityClaims().GetCallTimeoutSeconds())), func() { _ = connection.Close() }, nil
+	return connections.NewClaimer(claims, c.claimCallTimeout()), func() { _ = connection.Close() }, nil
 }
 
 // cachedIdentities is the PolicyService-backed view; a stale view lists nothing and is not ready.
