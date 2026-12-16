@@ -20,14 +20,16 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
     | throw (IO.userError "expected a suspended await")
   let .ok .undef _ := readCell live paused | throw (IO.userError "live written before drain")
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing promise")
+  let .fuel := Machine.drainJobs 256 0 paused
+    | throw (IO.userError "completed a pending await without a job budget")
   let out := trace.finish 256
   unless OrderedMachine.observed cells live result promise (.num 42) (.num 42) out do
     throw (IO.userError "wrong live cell, resumed write or settlement")
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
 
-/-- Both initializers transfer directly across the scope change. The
-shared fragment alone cannot justify a suspended continuation. -/
+/-- Both initializers transfer across the scope change with the
+continuation still in the job queue. -/
 private def check (seed : String) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("const seed = " ++ seed ++ "; export var live; " ++
@@ -69,8 +71,6 @@ private def check (seed : String) : IO Unit := do
           | some live =>
             observe source live
             observe target live
-            let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
-              | throw (IO.userError "the shared machine did not stop at suspension")
             let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds allowed source target 248)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
