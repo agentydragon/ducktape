@@ -207,6 +207,8 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
                 "model": name,
                 "displayName": "Test " + name.removeprefix("test-").replace("-", " ").title(),
                 "reasoningEfforts": ["low", "medium", "high"],
+                # An unset explicit-presence field is ProtoJSON null under the gateway's EmitUnpopulated.
+                "defaultReasoningEffort": None,
             }
             for name in model_names
         ],

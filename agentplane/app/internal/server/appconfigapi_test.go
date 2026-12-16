@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -26,15 +27,16 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	// Nil slices (HARNESS_CLAUDE models, the preset's PolicySets) must reach the browser as [], not null.
 	config := settings.Config{
 		Models: runtimeconfig.ModelCatalog{
-			Models: []runtimeconfig.ModelOption{{
-				Model: "model-a", DisplayName: "Model A", ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: new("high"),
-			}},
 			Harnesses: map[string][]string{
 				"HARNESS_CODEX":  {"model-a"},
 				"HARNESS_CLAUDE": nil,
 			},
 		},
 		Settings: &appconfig.Settings{
+			Models: &catalogconfig.ModelCatalog{Models: []*catalogconfig.ModelOption{{
+				Model: proto.String("model-a"), DisplayName: proto.String("Model A"), ReasoningEfforts: []string{"low", "high"},
+				DefaultReasoningEffort: proto.String("high"),
+			}}},
 			FrontendConfig: &appconfig.FrontendConfig{
 				TraceSearch: &appconfig.TraceSearch{
 					GrafanaBaseUrl: proto.String("https://grafana.example.test/"), TempoDatasourceUid: proto.String("fixture-tempo"),

@@ -4,9 +4,9 @@ import {
   ListModelsResponseSchema,
   ListSandboxPresetsResponseSchema,
   type ListModelsResponse,
-  type ModelOptionSchema,
   type SandboxPreset,
 } from "../../../app_service_pb";
+import type { ModelOptionSchema } from "../../../../sandboxes/runtimeconfig/catalog_pb";
 import { Harness } from "../../../../proto/session_pb";
 
 /** Shared model metadata for UI tests that are not specifically testing effort availability. */

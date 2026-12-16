@@ -74,13 +74,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 }
 
 func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.ListModelsResponse, error) {
-	response := &apppb.ListModelsResponse{}
-	for _, model := range h.config.Models.Models {
-		response.Models = append(response.Models, &apppb.ModelOption{
-			Model: model.Model, DisplayName: model.DisplayName,
-			ReasoningEfforts: model.ReasoningEfforts, DefaultReasoningEffort: model.DefaultReasoningEffort,
-		})
-	}
+	response := &apppb.ListModelsResponse{Models: h.config.Settings.GetModels().GetModels()}
 
 	harnessNames := make([]string, 0, len(h.config.Models.Harnesses))
 	for name := range h.config.Models.Harnesses {

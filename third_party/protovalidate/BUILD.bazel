@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//devinfra/js/proto:stage.bzl", "stage_protobuf_es")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 # `buf.validate.validate_pb2`, which the protovalidate wheel imports at runtime but does not ship.
@@ -5,4 +7,18 @@ py_proto_library_with_mypy_stubs(
     name = "validate_pb2",
     visibility = ["//visibility:public"],
     deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)
+
+stage_protobuf_es(
+    name = "validate_generated",
+    proto = "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+)
+
+# protobuf-es bindings for browser schemas that carry protovalidate rules. Consumers set
+# `rewrite_imports` to `./buf/validate/validate_pb.js:./third_party/protovalidate`.
+js_library(
+    name = "validate_pb",
+    srcs = [":validate_generated"],
+    visibility = ["//visibility:public"],
+    deps = ["//:node_modules/@bufbuild/protobuf"],
 )
