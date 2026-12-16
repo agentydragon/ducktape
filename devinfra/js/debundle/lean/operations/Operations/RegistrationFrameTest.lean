@@ -295,7 +295,9 @@ public def main : IO Unit := do
   if PrivateFrame.permits (pivot.id + 1) reader then
     throw (IO.userError "callback no longer captures the flag region")
   if (checkAt? unsafePair 4).isSome then throw (IO.userError "callback capture passed the frame check")
-  let some mismatch := NormalExport.refute? (admitted (host false)) [] unsafeEarly unsafeLate "live" 100
+  let some runs := NormalExport.observe? (host false) [] unsafeEarly unsafeLate 100
+    | throw (IO.userError "the captured flag schedules did not complete normally")
+  let some mismatch := NormalExport.refute? (admitted (host false)) runs "live"
     | throw (IO.userError "the captured flag did not distinguish live")
   unless mismatch.before == .bool true && mismatch.after == .bool false &&
       mismatch.right.world.state == ["register", "callback threw"] do

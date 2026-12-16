@@ -447,32 +447,30 @@ private def checkMissedBranch (graph : GraphState) (display : Display) : IO Unit
       match stmt with
       | .decl .const name (.cond test yes _) => (id, .decl .const name (.cond test yes .undef))
       | _ => (id, stmt) } }
-  match runProgram (exchangeWorld false) display 128 graph.installed with
-  | .ok () original =>
-    match runProgram (exchangeWorld false) display 128 mutant with
-    | .ok () changed =>
-      unless original.world.state == changed.world.state && original.out == changed.out do
-        throw (IO.userError "the false-branch mutation was not missed by the exercised true branch")
-    | _ => throw (IO.userError "the missed-branch control changed the exercised outcome")
-  | _ => throw (IO.userError "the missed-branch control changed the exercised outcome")
   let admitted : ∀ w, HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-  if (NormalExport.refute? (admitted (exchangeWorld false)) display graph.installed mutant "branch" 128).isSome then
+  let some exercised := NormalExport.observe? (exchangeWorld false) display graph.installed mutant 128
+    | throw (IO.userError "the missed-branch control changed the exercised outcome")
+  unless exercised.left.world.state == exercised.right.world.state && exercised.left.out == exercised.right.out do
+    throw (IO.userError "the false-branch mutation was not missed by the exercised true branch")
+  if (NormalExport.refute? (admitted (exchangeWorld false)) exercised "branch").isSome then
     throw (IO.userError "the matching normal reply incorrectly distinguished branch")
   let alternateWorld := exchangeWorldWithReply false false
-  let check := NormalExport.refute? (admitted alternateWorld) display graph.installed mutant
+  let some alternate := NormalExport.observe? alternateWorld display graph.installed mutant 128
+    | throw (IO.userError "the other reply did not complete normally")
+  let check := NormalExport.refute? (admitted alternateWorld) alternate
   for name in ["result", "missing"] do
-    if (check name 128).isSome then
+    if (check name).isSome then
       throw (IO.userError s!"the unchanged or absent export {name} distinguished the mutation")
-  let some mismatch := check "branch" 128
+  let some mismatch := check "branch"
     | throw (IO.userError "the other normal reply did not distinguish the public branch cell")
   unless (mismatch.left.world.state : List String) == ["register", "callback-return"] &&
       mismatch.right.world.state == mismatch.left.world.state &&
       mismatch.before == .num 11 && mismatch.after == .undef do
     throw (IO.userError "expected branch to change from 11 to undefined after the same retained reply")
-  let _normal : ¬ ScheduleEquivalent .normalCompletion (HostPromise.Worlds []) graph.installed mutant :=
-    mismatch.notNormalEquivalent
-  let _exact : ¬ ScheduleEquivalent .allOutcomes (HostPromise.Worlds []) graph.installed mutant :=
-    mismatch.notAllOutcomes
+  let _normal : ¬ Machine.Suspending.SameNormal (HostPromise.Worlds []) graph.installed mutant :=
+    mismatch.notSameNormal
+  let _exact : ¬ Machine.Suspending.Equivalent .allOutcomes (HostPromise.Worlds []) graph.installed mutant :=
+    mismatch.notEquivalent .allOutcomes
   match checkMoveSchedule [] graph.installed mutant true with
   | .error refusal =>
     unless refusal.scheduleFailure.isSome do
