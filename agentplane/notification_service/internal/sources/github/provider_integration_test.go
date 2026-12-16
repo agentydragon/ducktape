@@ -20,11 +20,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func merged(base, extra map[string]any) map[string]any {
@@ -723,9 +724,8 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	h.follow(pullRequestSource(7), "follow")
 	claim := h.claim()
 	due := h.next(claim)
-	settings := settings.DefaultSettings()
-	settings.AppID = fixture.AppID + 1
-	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state,
+		&notificationconfig.GitHub{AppId: proto.Int32(fixture.AppID + 1)})
 	if err != nil {
 		t.Fatal(err)
 	}

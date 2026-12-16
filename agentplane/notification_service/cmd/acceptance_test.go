@@ -166,8 +166,8 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	dispatcher := &mailboxDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
 	service := start(t, func(c *config) {
-		c.Actions.URL = "http://" + actionService
-		c.SessionDispatcher.Target = dispatcherAddress
+		c.settings.Actions.Url = proto.String("http://" + actionService)
+		c.settings.SessionDispatcher.Target = proto.String(dispatcherAddress)
 	})
 
 	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {

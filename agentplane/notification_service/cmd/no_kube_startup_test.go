@@ -9,16 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -57,19 +58,19 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		return path
 	}
 	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
-	c := defaultConfig()
-	c.DatabaseURL = noKubeTestDatabase.URL
-	c.Namespace = noKubeTestNamespace
-	c.Host, c.HTTPPort = "127.0.0.1", 0
-	c.RPC = listener.Config{
-		ListenAddress: grpcAddressFD,
-		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+	actions, sessionDispatcher := bearerPeers("http://127.0.0.1:1", tokenFile("actions"), "127.0.0.1:1", tokenFile("dispatcher"))
+	c := config{
+		settings: &notificationconfig.Settings{
+			Namespace: proto.String(noKubeTestNamespace),
+			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
+			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
+			Rpc:     spiffeListener(grpcAddressFD, serving),
+			Actions: actions, SessionDispatcher: sessionDispatcher,
+			PolicyService:          policyServiceSettings(policy.Peer()),
+			OperatorReaderServices: []string{peertls.AppURI},
+		},
+		databaseURL: noKubeTestDatabase.URL,
 	}
-	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
-	c.PolicyService = policy.Peer()
-	c.OperatorReaderServices = []string{peertls.AppURI}
 
 	server := grpcserver.StartService(t, noKubeCallDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	defer func() {

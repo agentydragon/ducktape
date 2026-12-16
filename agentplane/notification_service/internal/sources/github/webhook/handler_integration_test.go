@@ -25,17 +25,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -45,14 +46,12 @@ const (
 	bodyLimit = 1024
 )
 
-func testSettings() settings.Settings {
-	settings := settings.DefaultSettings()
-	settings.AppID = testAppID
-	settings.PrivateKey = "unused-private-key"
-	settings.WebhookSecret = testSecret
-	settings.MaxBodyBytes = bodyLimit
-	return settings
+func testSettings() *notificationconfig.GitHub {
+	return &notificationconfig.GitHub{AppId: proto.Int32(testAppID), MaxBodyBytes: proto.Int32(bodyLimit)}
 }
+
+// discardPayloads sets a zero raw-body retention.
+func discardPayloads(s *notificationconfig.GitHub) { s.RawBodyRetentionHours = proto.Int32(0) }
 
 func openDatabase(t *testing.T, url string) *sql.DB {
 	t.Helper()
@@ -60,17 +59,13 @@ func openDatabase(t *testing.T, url string) *sql.DB {
 	return db
 }
 
-func newHandler(db *sql.DB, configure func(*settings.Settings)) *Handler {
-	return newHandlerWithRetention(db, settings.DefaultRetention(), configure)
-}
-
-func newHandlerWithRetention(db *sql.DB, retention settings.Retention, configure func(*settings.Settings)) *Handler {
+func newHandler(db *sql.DB, configure func(*notificationconfig.GitHub)) *Handler {
 	settings := testSettings()
 	if configure != nil {
-		configure(&settings)
+		configure(settings)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
+	return New(settings, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.
@@ -90,14 +85,10 @@ type route struct {
 	db  *sql.DB
 }
 
-func newRoute(t *testing.T, configure func(*settings.Settings)) route {
-	return newRouteWithRetention(t, settings.DefaultRetention(), configure)
-}
-
-func newRouteWithRetention(t *testing.T, retention settings.Retention, configure func(*settings.Settings)) route {
+func newRoute(t *testing.T, configure func(*notificationconfig.GitHub)) route {
 	t.Helper()
 	db := openDatabase(t, integrationDatabase.URL)
-	handler := newHandlerWithRetention(db, retention, configure)
+	handler := newHandler(db, configure)
 	return route{Handler: handler, URL: serve(t, handler), db: db}
 }
 
@@ -233,7 +224,7 @@ func TestAcceptedDeliveryIsStoredOnceAndRedeliveredAsDuplicate(t *testing.T) {
 }
 
 func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T) {
-	r := newRouteWithRetention(t, settings.Retention{Hours: new(7), PayloadHours: new(0)}, nil)
+	r := newRoute(t, discardPayloads)
 	d := signedDelivery("issue_comment", issueComment(7, "comment content"))
 	d.post(t, r.URL).expect(t, http.StatusAccepted, acceptedBody)
 
@@ -299,9 +290,7 @@ func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {
 // The example of GitHub's "Validating webhook deliveries" documentation, which the other tests' own signing cannot
 // stand in for.
 func TestSignatureIsTheHMACGitHubDocuments(t *testing.T) {
-	appSettings := testSettings()
-	appSettings.WebhookSecret = "It's a Secret to Everybody"
-	handler := New(appSettings, settings.DefaultRetention(), nil)
+	handler := New(testSettings(), "It's a Secret to Everybody", nil)
 
 	if !handler.signed([]byte("Hello, World!"), "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17") {
 		t.Error("the documented signature was refused")
@@ -309,7 +298,7 @@ func TestSignatureIsTheHMACGitHubDocuments(t *testing.T) {
 }
 
 func TestSignatureRejectsOtherGitHubAlgorithms(t *testing.T) {
-	handler := New(testSettings(), settings.DefaultRetention(), nil)
+	handler := New(testSettings(), testSecret, nil)
 	body := []byte("signed payload")
 	for name, mac := range map[string]hash.Hash{
 		"sha1":   hmac.New(sha1.New, []byte(testSecret)),
@@ -513,8 +502,8 @@ func TestAdmissionReclaimsQueueCapacity(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := testSettings()
-				s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
-				h := New(s, settings.DefaultRetention(), nil)
+				s.WebhookConcurrency, s.WebhookQueueSize = proto.Int32(1), proto.Int32(1)
+				h := New(s, testSecret, nil)
 				h.slots <- struct{}{}
 				ctx, cancel := context.WithTimeout(t.Context(), h.bound)
 				defer cancel()
@@ -549,8 +538,8 @@ func TestAdmissionReclaimsQueueCapacity(t *testing.T) {
 func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := testSettings()
-		s.WebhookConcurrency, s.WebhookQueueSize = 1, 1
-		h := New(s, settings.DefaultRetention(), nil)
+		s.WebhookConcurrency, s.WebhookQueueSize = proto.Int32(1), proto.Int32(1)
+		h := New(s, testSecret, nil)
 		h.slots <- struct{}{}
 		r := httptest.NewRequest(http.MethodPost, "/v1/webhooks/github", strings.NewReader("body"))
 		started := make(chan struct{})
@@ -570,7 +559,7 @@ func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
 
 func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.URL)
-	handler := newHandler(db, func(s *settings.Settings) { s.WebhookConcurrency = 1 })
+	handler := newHandler(db, func(s *notificationconfig.GitHub) { s.WebhookConcurrency = proto.Int32(1) })
 	started := make(chan struct{})
 	var once sync.Once
 	url := serve(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -675,7 +664,10 @@ func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 
 func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.Clone(t))
-	handler := newHandlerWithRetention(db, settings.Retention{Hours: new(7), PayloadHours: new(0)}, func(s *settings.Settings) { s.AsyncReceipts = true })
+	handler := newHandler(db, func(s *notificationconfig.GitHub) {
+		discardPayloads(s)
+		s.AsyncReceipts = proto.Bool(true)
+	})
 	url := serve(t, handler)
 	d := signedDelivery("issue_comment", issueComment(7, "pending"))
 	err := transaction.New(db).Run(t.Context(), func(tx transaction.Tx) error {

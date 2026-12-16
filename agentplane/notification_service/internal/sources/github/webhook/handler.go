@@ -18,8 +18,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 
 	githubapi "github.com/google/go-github/v93/github"
 	"github.com/google/uuid"
@@ -53,28 +53,30 @@ type Handler struct {
 	appID         int64
 	secret        []byte
 	maxBodyBytes  int64
-	payloadHours  *int
-	slots         chan struct{}
-	waiting       chan struct{}
-	queueWait     time.Duration
-	database      *fanout.Coordinator
-	bound         time.Duration
+	// discardPayloads is a zero raw-body retention: only the fact is stored.
+	discardPayloads bool
+	slots           chan struct{}
+	waiting         chan struct{}
+	queueWait       time.Duration
+	database        *fanout.Coordinator
+	bound           time.Duration
 }
 
-// New is the handler for the App that settings name. The settings are validated by their owner.
-func New(appSettings settings.Settings, retention settings.Retention, database *fanout.Coordinator) *Handler {
+// New is the handler for the App that settings name, verifying deliveries signed with secret. The settings are
+// validated by their owner.
+func New(settings *notificationconfig.GitHub, secret string, database *fanout.Coordinator) *Handler {
 	return &Handler{
-		metrics:       newRequestMetrics(),
-		asyncReceipts: appSettings.AsyncReceipts,
-		appID:         appSettings.AppID,
-		secret:        []byte(appSettings.WebhookSecret),
-		maxBodyBytes:  int64(appSettings.MaxBodyBytes),
-		payloadHours:  retention.PayloadHours,
-		slots:         make(chan struct{}, appSettings.WebhookConcurrency),
-		waiting:       make(chan struct{}, appSettings.WebhookQueueSize),
-		queueWait:     time.Duration(appSettings.WebhookQueueWaitMS) * time.Millisecond,
-		database:      database,
-		bound:         time.Duration(appSettings.WebhookTimeoutMS) * time.Millisecond,
+		metrics:         newRequestMetrics(),
+		asyncReceipts:   settings.GetAsyncReceipts(),
+		appID:           int64(settings.GetAppId()),
+		secret:          []byte(secret),
+		maxBodyBytes:    int64(settings.GetMaxBodyBytes()),
+		discardPayloads: !settings.GetRetainRawBodiesIndefinitely() && settings.GetRawBodyRetentionHours() == 0,
+		slots:           make(chan struct{}, settings.GetWebhookConcurrency()),
+		waiting:         make(chan struct{}, settings.GetWebhookQueueSize()),
+		queueWait:       time.Duration(settings.GetWebhookQueueWaitMs()) * time.Millisecond,
+		database:        database,
+		bound:           time.Duration(settings.GetWebhookTimeoutMs()) * time.Millisecond,
 	}
 }
 
@@ -196,7 +198,7 @@ func (h *Handler) receive(ctx context.Context, w http.ResponseWriter, header htt
 		h.reject(ctx, w, header, http.StatusInternalServerError, "payload_unreadable", internalFault, nil)
 		return
 	}
-	if h.payloadHours != nil && *h.payloadHours == 0 {
+	if h.discardPayloads {
 		ingest.Payload = nil
 	}
 	created, err := h.database.Receive(ctx, ingest, h.asyncReceipts)

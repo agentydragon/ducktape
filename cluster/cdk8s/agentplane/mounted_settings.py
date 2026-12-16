@@ -8,14 +8,14 @@ from agentplane.app.settings import Settings as AppSettings
 from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.environments.settings import Settings as EnvironmentSettings
 from agentplane.history_service.settings import Settings as HistorySettings
-from agentplane.notification_service.settings import Settings as NotificationSettings
 from agentplane.policy_controller.settings import Settings as PolicySettings
 from agentplane.sampler.settings import Settings as SamplerSettings
 from agentplane.session_dispatcher.settings import Settings as SessionSettings
 
-# Aliased: this module's own `llm_ingress()` and `mcp_edge()` readers take the modules' names.
+# Aliased: this module's own `llm_ingress()`, `mcp_edge()` and `notifications()` readers take the modules' names.
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.notifications import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
@@ -54,7 +54,7 @@ def mcp_edge(docs: Sequence[Document]) -> Document:
 
 
 def notifications(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "notifications", "notifications", NotificationSettings.config_file_env)
+    return mounted_config_yaml(docs, "notifications", "notifications", NOTIFICATIONS_CONFIG_FILE_ENV)
 
 
 def policy_controller(docs: Sequence[Document]) -> Document:

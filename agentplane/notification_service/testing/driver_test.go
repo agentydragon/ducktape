@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -30,8 +32,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -39,6 +43,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -233,27 +238,39 @@ func TestNotificationProcessDriver(t *testing.T) {
 		}
 	}
 
-	c := defaultConfig()
-	c.DatabaseURL = input.DatabaseURL
-	c.Namespace = input.Namespace
-	c.RPC = listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: input.ServerCertFile, KeyFile: input.ServerKeyFile},
-		Auth: []*listener.SPIFFEAuth{
-			{CAFile: input.ClientCAFile},
-		},
-	}
 	// Actions and Dispatcher connect lazily. The seeded row is not due for delivery.
 	token := filepath.Join(t.TempDir(), "peer-token")
 	if err := os.WriteFile(token, []byte("unused-test-peer-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
-	c.PolicyService = input.PolicyService
-	owner := input.Owner
+	policyService, owner := input.PolicyService, input.Owner
 	if input.LocalWorkloadURI != "" {
-		c.PolicyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
+		policyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
+	}
+	policyTLS := policyService.TLS
+	c := config{
+		settings: &notificationconfig.Settings{
+			Namespace: proto.String(input.Namespace),
+			Rpc: &listenerconfig.Listener{
+				ListenAddress: proto.String("127.0.0.1:0"),
+				Tls:           &listenerconfig.TLS{CertFile: proto.String(input.ServerCertFile), KeyFile: proto.String(input.ServerKeyFile)},
+				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(input.ClientCAFile)}},
+			},
+			Actions:           &notificationconfig.Actions{Url: proto.String("http://127.0.0.1:1"), TokenFile: proto.String(token)},
+			SessionDispatcher: &notificationconfig.SessionDispatcher{Target: proto.String("127.0.0.1:1"), TokenFile: proto.String(token)},
+			PolicyService: &peertlsconfig.PolicyServicePeer{
+				Target: proto.String(policyService.Target),
+				Tls: &peertlsconfig.ClientTLS{
+					CaFile: proto.String(policyTLS.CAFile), ServerUri: proto.String(policyTLS.ServerURI),
+					CertFile: proto.String(policyTLS.CertFile), KeyFile: proto.String(policyTLS.KeyFile),
+					ClientUri: proto.String(policyTLS.ClientURI),
+				},
+			},
+		},
+		databaseURL: input.DatabaseURL,
+	}
+	if err := protosettings.Validate(c.settings); err != nil {
+		t.Fatal(err)
 	}
 	if strings.TrimSpace(owner.Name) == "" || strings.TrimSpace(owner.UID) == "" {
 		t.Fatal("the subscription owner needs a name and UID")
@@ -264,7 +281,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 
 	seeded := seedSubscription(t, c, owner)
 
-	grpcListener, err := net.Listen("tcp", c.RPC.ListenAddress)
+	grpcListener, err := net.Listen("tcp", c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,10 +300,10 @@ func TestNotificationProcessDriver(t *testing.T) {
 
 func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscription {
 	t.Helper()
-	db := postgres.Open(t, c.DatabaseURL)
+	db := postgres.Open(t, c.databaseURL)
 	requestID := uuid.New()
 	idempotencyKey := "notification-process-" + uuid.NewString()
-	created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
+	created, err := subscriptionstore.New(db, transaction.New(db), c.quotas()).Subscribe(t.Context(), subscriptionstore.Owner{
 		Identity: owner,
 	}, sourceadapter.Subscribe{
 		SessionID:      "notification-process-" + uuid.NewString(),

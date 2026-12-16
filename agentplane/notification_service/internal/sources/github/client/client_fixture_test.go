@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 )
 
 func testRevision(sha string) githubmodel.HeadRevision {
@@ -13,13 +13,13 @@ func testRevision(sha string) githubmodel.HeadRevision {
 }
 
 // newTestClient serves fake over HTTP and returns a client for it; edit adjusts the settings first.
-func newTestClient(t *testing.T, fake *fixture.FakeGitHub, edit ...func(*settings.Settings)) *Client {
+func newTestClient(t *testing.T, fake *fixture.FakeGitHub, edit ...func(*notificationconfig.GitHub)) *Client {
 	t.Helper()
 	settings := fake.Serve()
 	for _, apply := range edit {
-		apply(&settings)
+		apply(settings)
 	}
-	apiClient, err := New(settings)
+	apiClient, err := New(settings, fixture.KeyPEM())
 	if err != nil {
 		t.Fatal(err)
 	}

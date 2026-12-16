@@ -14,10 +14,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 )
 
 var _ sources.Provider = (*Provider)(nil)
@@ -39,17 +39,22 @@ type Provider struct {
 	prRequestBurst   int
 }
 
-func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
+func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHub) (*Provider, error) {
 	metrics, err := newDefaultReconciliationMetrics()
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)
 	}
+	// An omitted interval inherits freshness_seconds, for settings files from before PR repair.
+	repairSeconds := settings.GetFreshnessSeconds()
+	if settings.PrRepairIntervalSeconds != nil {
+		repairSeconds = settings.GetPrRepairIntervalSeconds()
+	}
 	return &Provider{
-		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
+		client: client, fanout: coordinator, state: sharedState, appID: int64(settings.GetAppId()),
 		metrics:          metrics,
-		prRepairInterval: settings.PRRepairInterval(),
-		prRequestSpacing: time.Hour / time.Duration(settings.PRAPIRequestsPerHour),
-		prRequestBurst:   settings.PRAPIRequestBurst,
+		prRepairInterval: time.Duration(repairSeconds) * time.Second,
+		prRequestSpacing: time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
+		prRequestBurst:   int(settings.GetPrApiRequestBurst()),
 	}, nil
 }
 

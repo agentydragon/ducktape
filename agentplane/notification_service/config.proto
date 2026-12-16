@@ -1,0 +1,305 @@
+// The Notification Service settings file. The database URL and the GitHub App's private key and webhook secret come
+// from Secret-backed environment variables.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.notification_service;
+
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.database_pool"
+    message: "database_max_idle cannot exceed database_max_open"
+    expression: "this.database_max_idle <= this.database_max_open"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the Notification Service's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/notifications'"
+  };
+
+  // Workload credential, Identity and destination Sandbox namespace.
+  string namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  bool discover_dispatcher_watches = 2;
+  bool dispatcher_subscriptions = 3;
+  int32 source_workers = 4 [
+    default = 4,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 256
+    }
+  ];
+  int32 database_max_open = 5 [
+    default = 16,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
+  ];
+  int32 database_max_idle = 6 [
+    default = 8,
+    (buf.validate.field).int32 = {
+      gte: 0
+      lte: 1024
+    }
+  ];
+  Actions actions = 7 [(buf.validate.field).required = true];
+  SessionDispatcher session_dispatcher = 8 [(buf.validate.field).required = true];
+  // Exact service SVIDs admitted to read-only Session diagnostics; they do not assert an agent Identity.
+  repeated string operator_reader_services = 9 [(buf.validate.field).repeated.unique = true];
+  Quotas quotas = 10;
+  // Bounds a call's backend work and each write to a watch stream.
+  double request_timeout_s = 11 [
+    default = 15,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  string host = 12 [
+    default = "0.0.0.0",
+    (buf.validate.field).string.min_len = 1
+  ];
+  agentplane.identity.auth.listener.Listener rpc = 13 [(buf.validate.field).required = true];
+  // The HTTP listener's port, used only for the signed GitHub webhook.
+  int32 http_port = 14 [
+    default = 8081,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65535
+    }
+  ];
+  // PolicyService, where every Identity reader learns the live Identities.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 15 [(buf.validate.field).required = true];
+  // GitHub App and retention settings. Retention alone does not enable the source.
+  GitHub github = 16;
+
+  // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
+  reserved database_url, runner_gateway;
+}
+
+// The Action Service's canonical request/event read API, reached over gRPC at the URL's host and port.
+message Actions {
+  option (buf.validate.message).cel = {
+    id: "actions.caller"
+    message: "actions needs exactly one caller credential: the Notification Service's SVID or a bearer token file"
+    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/notifications' && !has(this.token_file) : has(this.token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "actions.server_uri"
+    message: "actions.tls.server_uri must be spiffe://agentplane/actions"
+    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/actions'"
+  };
+
+  agentplane.net.peertls.ClientTLS tls = 1;
+  // An http or https origin; URL rules live in the service's Go validation.
+  string url = 2 [(buf.validate.field).required = true];
+  // The rotating projected token used when caller SVID TLS is not configured.
+  string token_file = 3 [(buf.validate.field).string.min_len = 1];
+  double request_timeout_s = 4 [
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+}
+
+message SessionDispatcher {
+  option (buf.validate.message).cel = {
+    id: "session_dispatcher.caller"
+    message: "session_dispatcher needs exactly one caller credential: the Notification Service's SVID or a bearer token file"
+    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/notifications' && !has(this.token_file) : has(this.token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "session_dispatcher.server_uri"
+    message: "session_dispatcher.tls.server_uri must be spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
+  };
+
+  agentplane.net.peertls.ClientTLS tls = 1;
+  // Session Dispatcher gRPC host:port for queued runner notices.
+  string target = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  double request_timeout_s = 3 [
+    default = 15,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // The rotating projected token used when caller SVID TLS is not configured.
+  string token_file = 4 [(buf.validate.field).string.min_len = 1];
+}
+
+// Configure the same quotas on all replicas.
+message Quotas {
+  // Maximum Sessions with subscriptions per owning Identity.
+  int32 sessions_per_account = 1 [
+    default = 64,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // Maximum non-cancelled, unexpired subscriptions per Session.
+  int32 active_subscriptions_per_session = 2 [
+    default = 64,
+    (buf.validate.field).int32.gte = 1
+  ];
+}
+
+// Retention applies whether or not the App is configured; setting `app_id` enables the source. api_url and
+// api_version rules, and the App's Secrets, live in the service's Go validation.
+message GitHub {
+  option (buf.validate.message).cel = {
+    id: "github.app_id"
+    message: "GitHub App settings require app_id"
+    expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.fact_retention"
+    message: "fact_retention_hours and retain_facts_indefinitely are mutually exclusive"
+    expression: "!(this.retain_facts_indefinitely && has(this.fact_retention_hours))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.raw_body_retention"
+    message: "raw_body_retention_hours and retain_raw_bodies_indefinitely are mutually exclusive"
+    expression: "!(this.retain_raw_bodies_indefinitely && has(this.raw_body_retention_hours))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.raw_bodies_within_facts"
+    message: "raw body retention cannot exceed fact retention"
+    expression: "this.retain_facts_indefinitely || !this.retain_raw_bodies_indefinitely && this.raw_body_retention_hours <= this.fact_retention_hours"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.pr_repair_interval"
+    message: "pr_repair_interval_seconds must be at least freshness_seconds"
+    expression: "!has(this.pr_repair_interval_seconds) || this.pr_repair_interval_seconds >= this.freshness_seconds"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.webhook_deadlines"
+    message: "webhook_queue_wait_ms must leave time for ingestion"
+    expression: "this.webhook_queue_wait_ms < this.webhook_timeout_ms"
+  };
+
+  // Hours to retain GitHub delivery facts (including IDs, digests and subject links) and generated mergeability
+  // transitions. This bounds replay and deduplication. Raw webhook bodies and inbox payloads have separate lifetimes.
+  int32 fact_retention_hours = 1 [
+    default = 168,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 87600
+    }
+  ];
+  // Hours to retain raw GitHub webhook bodies; zero stores no new body and expires existing bodies on the next
+  // maintenance pass.
+  int32 raw_body_retention_hours = 2 [
+    default = 72,
+    (buf.validate.field).int32 = {
+      gte: 0
+      lte: 87600
+    }
+  ];
+  bool async_receipts = 3;
+  string wake_mode = 4 [
+    default = "app",
+    (buf.validate.field).string = {
+      in: [
+        "app",
+        "shadow",
+        "targeted"
+      ]
+    }
+  ];
+  // Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix (GitHub
+  // Enterprise's /api/v3).
+  string api_url = 5 [default = "https://api.github.com"];
+  double request_timeout_s = 6 [
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // The X-GitHub-Api-Version date, YYYY-MM-DD. YAML needs it quoted, or it reads as a timestamp.
+  string api_version = 7 [default = "2022-11-28"];
+  // Public numeric GitHub App ID; not a secret.
+  int32 app_id = 8 [(buf.validate.field).int32.gt = 0];
+  // Maximum age of shared GitHub access validation and subject repair, in seconds.
+  int32 freshness_seconds = 9 [
+    default = 600,
+    (buf.validate.field).int32 = {
+      gte: 60
+      lte: 3600
+    }
+  ];
+  // Base interval between periodic PR repairs, before adding up to 20% jitter. Absent means freshness_seconds.
+  int32 pr_repair_interval_seconds = 10 [(buf.validate.field).int32 = {
+    gte: 60
+    lte: 86400
+  }];
+  // Sustained HTTP requests per hour per installation for PR reconciliation.
+  int32 pr_api_requests_per_hour = 11 [
+    default = 3600,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 5000
+    }
+  ];
+  // Requests worth of credit per installation when admitting PR refreshes.
+  int32 pr_api_request_burst = 12 [
+    default = 32,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+  // Maximum raw webhook request body size in bytes.
+  int32 max_body_bytes = 13 [
+    default = 1048576,
+    (buf.validate.field).int32 = {
+      gte: 1024
+      lte: 26214400
+    }
+  ];
+  // Concurrent webhook bodies through durable commit. Queued requests wait before body reads.
+  int32 webhook_concurrency = 14 [
+    default = 8,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 64
+    }
+  ];
+  // Requests waiting before body buffering per replica.
+  int32 webhook_queue_size = 15 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1024
+  }];
+  int32 webhook_queue_wait_ms = 16 [
+    default = 250,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 10000
+    }
+  ];
+  // Includes admission, body read and commit.
+  int32 webhook_timeout_ms = 17 [
+    default = 10000,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 60000
+    }
+  ];
+  // Keep delivery facts and mergeability transitions forever; replaces fact_retention_hours.
+  bool retain_facts_indefinitely = 18;
+  // Keep raw webhook bodies forever; replaces raw_body_retention_hours and requires retain_facts_indefinitely.
+  bool retain_raw_bodies_indefinitely = 19;
+}
