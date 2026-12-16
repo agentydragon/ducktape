@@ -119,8 +119,14 @@ count as a successful split.
 - [x] [Public aliases and a captured write](selector_gate_test.mjs):
       observe the same cell before and after the write and refuse an early
       read caused by changing the import order.
-- [ ] Extend the schedule matrix to lazy registration and a later call.
-      Track unsupported operations separately.
+- [x] [Lazy registration](https://github.com/agentydragon/ducktape/pull/25148):
+      a getter sees a later replacement through the live binding. Entering
+      the cycle through the wrong module fails before publication.
+- [ ] Close the [anonymous statement gap](ENGINEERING_LOG.md#2026-12-15-check-the-origin-of-the-claim).
+      Require one eligible source statement even under a wildcard. Keep
+      declarations in the preceding match context and require binding
+      claims for declarators. Test a packed declaration and a control
+      statement with a nested hoisted variable.
 
 The decision procedure should establish preservation when it succeeds.
 Exact state equality suffices for some exchanges. Other proofs can use
@@ -150,14 +156,15 @@ private binding. Work through these checks in order:
 
 1. [Three utility helpers landed](https://github.com/agentydragon/ducktape/pull/25136)
    with the full consumer. Ten declarations from the trial remain.
-2. Honor [`catchall_file`](../../SPEC.md#unassigned-source) in the Lean YAML
-   path. Give the private module exactly the unclaimed movable units.
-   Excluding an explicit owner or refusing its move must leave its units
-   out of the catchall. Check this through the emitted files.
-3. Exercise a [facade](README.md#existing-esm-graphs) on a small fixture. The
-   private body requests the registration module before the initializer.
-   The registration stores a getter for a later binding. Verify the
-   public names and live reads. Refuse an order that reads too early.
+2. [Catchall routing](https://github.com/agentydragon/ducktape/pull/25142)
+   assigns the remaining executable units before exclusions and retries.
+   [CLI tests](selector_resolution_test.mjs) check the output. Keep the
+   policy with the resolved claims and refuse unsupported routing.
+3. The [small facade](https://app.buildbuddy.io/invocation/ceea52b5-8b50-448e-8b0b-980091f0fa1c)
+   works when the private body requests registration before initialization.
+   In Zod, try identifying the external namespace through the root's `z`
+   export. The external and root registrations share 258 property names.
+   Use the resolved binding in the anonymous registration call.
 4. Try that layout on the complete minified Zod entry. Require certified
    startup and the public consumer before counting the split. Separately,
    compare the emitted implementations of `errors.js` with upstream.
@@ -182,8 +189,9 @@ workarounds. Reduce those cases before proposing changes to the YAML.
 - **One execution model.** [Direct machine exchanges](Operations/MachineExchange.lean)
   now cover a redundant variable reset across a suspending call and pairs
   of closed literal arrays. [Dense and sparse arrays](https://github.com/agentydragon/ducktape/pull/25134)
-  share allocation facts. Next, check a lexical input against an initialized
-  cell. Retain the synchronous
+  share allocation facts. A [lexical element](https://github.com/agentydragon/ducktape/pull/25150)
+  can read an initialized cell across an independent numeric initializer.
+  The layout proof still blocks an array peer. Retain the synchronous
   fallback until every caller has equivalent coverage.
 
 ## Progress and next steps (2026-12-14)
