@@ -30,6 +30,8 @@ const (
 	// An Identity caller has these instead of namespace and service_account.
 	verifiedIdentity    verifiedClaim = "identity"
 	verifiedIdentityUID verifiedClaim = "identity_uid"
+	// Only a delegated central-sampler call has one.
+	verifiedSessionID verifiedClaim = "session_id"
 )
 
 func claimField(key string, source verifiedClaim) *llmingressconfig.Field {
