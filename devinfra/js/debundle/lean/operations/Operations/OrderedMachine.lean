@@ -96,29 +96,23 @@ private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es =
     subst vs
     cases n <;> rfl
   | cons e es ih =>
-    cases lit : e.literalValue? with
-    | none => simp [elements?, lit] at hit
-    | some v =>
-      cases rest : elements? es with
-      | none => simp [elements?, lit, rest] at hit
-      | some tail =>
-        simp [elements?, lit, rest] at hit
-        subst vs
-        match n with
-        | 0 | 1 | 2 =>
-          rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
-          cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
-        | n + 3 =>
-          have head : (Machine.run true (n+3) (.args env (e :: es), k) : M w Ret) =
-              Machine.run true n (.args env es, .argTail [v] :: k) := by
-            cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst lit <;> rfl
-          rw [head, ih rest, List.length_cons,
-            show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
-          cases n - (4 * tail.length + 1) with
-          | zero => rfl
-          | succ =>
-            match tail with
-            | [] | [_] | _ :: _ :: _ => rfl
+    simp only [elements?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hit
+    obtain ⟨v, lit, tail, rest, rfl⟩ := hit
+    match n with
+    | 0 | 1 | 2 =>
+      rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
+      cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
+    | n + 3 =>
+      have head : (Machine.run true (n+3) (.args env (e :: es), k) : M w Ret) =
+          Machine.run true n (.args env es, .argTail [v] :: k) := by
+        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst lit <;> rfl
+      rw [head, ih rest, List.length_cons,
+        show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
+      cases n - (4 * tail.length + 1) with
+      | zero => rfl
+      | succ =>
+        match tail with
+        | [] | [_] | _ :: _ :: _ => rfl
 
 def array? : Expr → Option (Nat × Obj)
   | .arr es => do
@@ -144,35 +138,30 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
   all_goals try contradiction
   all_goals
     rename_i es
-    cases vals : elements? es with
-    | none => simp [vals] at hit
-    | some vs =>
-      simp [vals] at hit
-      rcases hit with ⟨rfl, rfl⟩
-      unfold Machine.execStmt
-      apply M.bind_congr _ (fun _ => rfl)
-      first
-      | change Machine.run true n (.args env es, [.arrayDone, .declStmt env kind x]) = _
-      | change Machine.run true n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
-      rw [arguments vals]
-      cases n - (4 * vs.length + 1) with
-      | zero => rfl
-      | succ m =>
+    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at hit
+    obtain ⟨vs, vals, rfl, rfl⟩ := hit
+    unfold Machine.execStmt
+    apply M.bind_congr _ (fun _ => rfl)
+    first
+    | change Machine.run true n (.args env es, [.arrayDone, .declStmt env kind x]) = _
+    | change Machine.run true n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
+    rw [arguments vals]
+    cases n - (4 * vs.length + 1) with
+    | zero => rfl
+    | succ m =>
+      have step (obj : Obj) (next : M w Machine.Next)
+          (eq : next = do Machine.give (.val (.obj (← alloc obj)))) :
+          (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run true m) =
+            arrayRun env kind x obj (m+1) := by
         funext s
-        have step (obj : Obj) :
-            ((Machine.Next.over [.declStmt env kind x] <$> Machine.guarded
-              (do Machine.give (.val (.obj (← alloc obj)))) >>= Machine.run true m) : M w Ret) s =
-              arrayRun env kind x obj (m+1) s := by
-          simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
-          cases s.heap[s.region]? <;> rfl
-        have sparse (obj : Obj) :
-            ((Machine.Next.over [.declStmt env kind x] <$> Machine.guarded
-              (do Machine.give (.val (← Val.obj <$> alloc obj))) >>= Machine.run true m) : M w Ret) s =
-              arrayRun env kind x obj (m+1) s := by
-          simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
-          cases s.heap[s.region]? <;> rfl
-        match vs with
-        | [] | [_] | _ :: _ :: _ => first | exact step _ | exact sparse _
+        simp only [eq, map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
+        cases s.heap[s.region]? <;> rfl
+      have sparse (obj : Obj) :
+          (do Machine.give (.val (← Val.obj <$> alloc obj)) : M w Machine.Next) =
+            (do Machine.give (.val (.obj (← alloc obj)))) := by
+        simp only [map_eq_pure_bind, bind_assoc, pure_bind]
+      match vs with
+      | [] | [_] | _ :: _ :: _ => first | exact step _ _ rfl | exact step _ _ (sparse _)
 
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
