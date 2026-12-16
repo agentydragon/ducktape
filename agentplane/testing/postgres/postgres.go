@@ -3,9 +3,11 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -169,6 +171,48 @@ func (db *Database) Clone(t testing.TB) string {
 		}
 	})
 	return db.databaseURL(name)
+}
+
+// DumpClone takes a logical backup of one test clone and returns a function
+// that restores it in place. Both clients run inside the fixture container.
+// The test must keep the schema fixed and quiesce writers before restoring.
+func (db *Database) DumpClone(t testing.TB, clone *sql.DB) func() {
+	t.Helper()
+	var name string
+	if err := clone.QueryRowContext(t.Context(), `SELECT current_database() WHERE current_database() ~ '^test_[0-9]+$'`).Scan(&name); err != nil {
+		t.Fatalf("identify PostgreSQL test clone: %v", err)
+	}
+	file := "/tmp/" + rand.Text() + ".dump"
+	run := func(ctx context.Context, args ...string) error {
+		code, output, err := db.container.Exec(ctx, args)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			detail, err := io.ReadAll(output)
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("%s exited %d: %s", args[0], code, detail)
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := run(ctx, "rm", "-f", file); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := run(t.Context(), "pg_dump", "-U", postgresUser, "-Fc", "-f", file, "-d", name); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := run(t.Context(), "pg_restore", "-U", postgresUser, "--clean", "--if-exists", "--single-transaction", "-d", name, file); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // Open returns a PostgreSQL database handle for dsn and closes it when the test completes.
