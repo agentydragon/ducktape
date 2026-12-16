@@ -263,15 +263,27 @@ def parseModule (source : String) : Except String Module := do
   let note ← optionalString raw "note"
   pure { members, sourceMatches, annotations, imports, comment, note }
 
+inductive UnassignedMode where
+  | inlineInEntry
+  | catchallFile (target : String)
+  | perAtomicGroup
+  | coarseAtomicGroups (complete : Array String)
+  deriving Repr, Inhabited, BEq
+
 structure AuthoringConfig where
   mainChunkId : String
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
   inputs : Yaml
-  unassignedMode : Yaml
+  unassignedMode : Array (String × UnassignedMode)
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
+
+def AuthoringConfig.catchalls (config : AuthoringConfig) : Array (String × String) :=
+  config.unassignedMode.filterMap fun (chunk, mode) => match mode with
+    | .catchallFile owner => some (chunk, owner)
+    | _ => none
 
 private def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
@@ -281,21 +293,24 @@ private def parseStringListMap (value : Yaml) : Except String (Array (String × 
     let paths ← Yaml.strings item
     return (key, ← paths.mapM canonicalModulePath)
 
-private def validateUnassignedModes (value : Yaml) : Except String Unit := do
-  for (_, mode) in (← Yaml.entries value) do
+private def parseUnassignedModes (value : Yaml) : Except String (Array (String × UnassignedMode)) := do
+  (← Yaml.entries value).mapM fun (chunk, mode) => do
     let kind ← Yaml.getString mode "kind"
     match kind with
     | "inline_in_entry" | "per_atomic_group" =>
       knownKeys mode "unassigned_mode[]" ["kind"]
+      return (chunk, if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup)
     | "catchall_file" =>
       knownKeys mode "unassigned_mode[]" ["kind", "target"]
-      let _target ← optionalString mode "target"
+      let target := (← optionalString mode "target").getD "residual/unhandled"
+      let owner ← (canonicalModulePath target).mapError fun why => s!"{chunk}: catchall_file target: {why}"
+      return (chunk, .catchallFile owner)
     | "coarse_atomic_groups" =>
       knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
-      match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
-      | none => pure ()
-      | some owners =>
-        let _owners ← (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+      let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
+        | none => pure #[]
+        | some owners => (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+      return (chunk, .coarseAtomicGroups complete)
     | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
 
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
@@ -326,9 +341,7 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _root ← Yaml.getString inputs "root"
   let _jsListPath ← Yaml.getString inputs "js_list_path"
   let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
-  let unassignedMode ← Yaml.find raw "unassigned_mode"
-  let _unassignedModeEntries ← Yaml.entries unassignedMode
-  validateUnassignedModes unassignedMode
+  let unassignedMode ← parseUnassignedModes (← Yaml.find raw "unassigned_mode")
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
     !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode"].contains key
   pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, unassignedMode, metadata }

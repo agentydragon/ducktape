@@ -3244,6 +3244,7 @@ lean_library(
     deps = [
         ":operations_selector_output",
         ":operations_selector_readback",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
     ],
 )
 
@@ -3253,6 +3254,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.remaining_iff",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.residual",
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.witness",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
@@ -5227,6 +5230,7 @@ lean_library(
     deps = [
         ":operations_selector_candidates",
         ":operations_selector_placement",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean/selectors:export",
         "//devinfra/js/debundle/lean/selectors:resolution",
     ],

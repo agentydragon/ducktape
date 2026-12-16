@@ -24,7 +24,13 @@ function run(label, source, members = pins, flags = []) {
   return runSpec(label, source, members.map(pin), flags);
 }
 
-async function runSpec(label, source, members, flags, options = []) {
+async function runSpec(
+  label,
+  source,
+  members,
+  flags,
+  { options = [], mode = { kind: "inline_in_entry" }, order = members.map(([owner]) => owner) } = {}
+) {
   const root = path.join(process.env.TEST_TMPDIR, label);
   const modules = path.join(root, "modules");
   const config = path.join(root, "config.yaml");
@@ -38,8 +44,8 @@ async function runSpec(label, source, members, flags, options = []) {
     `main_chunk_id: main
 module_roots: {library: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [${members.map(([owner]) => owner).join(", ")}]}
+unassigned_mode: {main: ${JSON.stringify(mode)}}
+import_order: {main: ${JSON.stringify(order)}}
 `
   );
   for (const [owner, spec] of members) {
@@ -109,7 +115,7 @@ for (const scenario of ["publish", "exclude", "refuse"]) {
       "const a = 5; const b = 9; export const result = a + b;",
       [["left", left], pin(pins[1])],
       refusal ? ["--keep-going"] : [],
-      scenario === "exclude" ? ["--exclude", "main::left"] : []
+      { options: scenario === "exclude" ? ["--exclude", "main::left"] : [] }
     );
     assert.equal(status, refusal ? 2 : 0, JSON.stringify(verdict));
     assert.equal(verdict.status, refusal ? "partial" : "accepted");
@@ -171,6 +177,67 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 }
+
+test("a catchall supplies the reader's private bindings without moving import or export lists", async () => {
+  const reader = pin(["reader", "result", "total"]);
+  const attempt = (label, members, mode, order) => {
+    const root = path.join(process.env.TEST_TMPDIR, label);
+    mkdirSync(root);
+    writeFileSync(path.join(root, "dep.mjs"), "export const n = 9;");
+    const source = 'import {n} from "./dep.mjs"; const a=5,b=n; const result=a+b; export {result};';
+    return runSpec(label, source, members, ["--lower-all"], { mode, order });
+  };
+  const mode = { kind: "catchall_file", target: "/Rest/" };
+  rejected(await attempt("inline-reader", [reader]), /unclaimed/);
+  rejected(await attempt("unordered-rest", [reader], mode), /rest.*absent from the authored import order/);
+  for (const existing of [false, true]) {
+    const members = existing ? [pin(["rest", "a", "first"]), reader] : [reader];
+    const { out, status, verdict } = await attempt("facade-" + existing, members, mode, ["rest", "reader"]);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(
+      verdict.moves.map(({ owner, units }) => [owner, units]),
+      [
+        ["rest", [1, 2]],
+        ["reader", [3]],
+      ]
+    );
+    assert.deepEqual(verdict.moves[0].members, existing ? { 1: { a: "first" } } : {});
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  }
+});
+
+test("exclusion and retry leave explicit claims out of the default catchall", async () => {
+  const source = "const a=5; const b=14; export {b as result};";
+  for (const scenario of ["only", "exclude", "refuse"]) {
+    const refuse = scenario === "refuse";
+    const left = structural + (refuse ? "imports: [{module: missing}]\n" : "");
+    const members = scenario === "only" ? [] : [["left", left]];
+    const { out, status, verdict } = await runSpec(
+      "default-" + scenario,
+      source,
+      members,
+      refuse ? ["--keep-going"] : [],
+      {
+        mode: { kind: "catchall_file" },
+        order: [...members.map(([owner]) => owner), "residual/unhandled"],
+        options: scenario === "exclude" ? ["--exclude", "main::left"] : [],
+      }
+    );
+    assert.equal(status, refuse ? 2 : 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(
+      verdict.moves.map(({ target, units }) => [target, units]),
+      [["main/residual/unhandled.mjs", scenario === "only" ? [0, 1] : [1]]]
+    );
+    if (refuse)
+      assert.deepEqual(
+        verdict.refused.map(({ request }) => request.units),
+        [[0]]
+      );
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  }
+});
 
 test("a binding guard skips a shadowing local and finds a captured module binding", async () => {
   const reader = `source_matches:

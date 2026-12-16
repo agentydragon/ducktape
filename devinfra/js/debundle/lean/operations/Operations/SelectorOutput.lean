@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.LinkedInput
 public import Operations.SelectorCandidates
 public import Operations.SelectorPlacement
 public import Lean.Data.Json
@@ -362,6 +363,8 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
+    (settled.candidates.catchall.map fun owner =>
+      (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do

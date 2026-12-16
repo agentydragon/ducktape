@@ -1458,6 +1458,19 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+With `unassigned_mode: {main: {kind: catchall_file, target: rest}}`, list
+`rest` in `main`'s `import_order` when it receives units. The target defaults
+to `residual/unhandled`. It can have its own selectors or no YAML file at all.
+After resolving explicit claims, Operations assigns the remaining executable
+units to that target. Imports and export lists stay in the entry. For example,
+a reader that uses private bindings can import them from `rest` without adding
+those names to the entry's public exports.
+
+`inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
+an owner or skipping a refused move leaves its units in the original chunk.
+A catchall move faces the same location, linking and schedule checks as any
+other move.
+
 In a [binding guard](../../docs/selectors.md#syntactic-holes) such as
 `AST_CONTAINS_BINDING(value)`, Operations checks the resolved reference in
 the source chunk. Given `const a = 5` selected as `value`, `() => a` captures
@@ -1470,8 +1483,8 @@ resolver before a move runs:
 
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
-  owner's claimed units in the chunk. An owner with no claims has no units to
-  move. Operations rejects a nonempty `imports:` list for such an owner
+  owner's assigned units in the chunk. Operations rejects a nonempty
+  `imports:` list for an owner with no assigned units
   because there is no output module to carry those requests.
 - **Steps.** Owners in an import cycle (a strongly connected component of
   the reads) move in one step; every other owner is a step of its own. Steps
