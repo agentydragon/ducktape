@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -300,19 +299,7 @@ func violatedRules(t *testing.T, file string) []string {
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settings := &historyconfig.Settings{}
-	if err := protosettings.Decode(path, settings); err != nil {
-		t.Fatal(err)
-	}
-	var invalid *protovalidate.ValidationError
-	if err := protosettings.Validate(settings); !errors.As(err, &invalid) {
-		t.Fatalf("Validate = %v, want a protovalidate.ValidationError", err)
-	}
-	var rules []string
-	for _, violation := range invalid.Violations {
-		rules = append(rules, violation.Proto.GetRuleId())
-	}
-	return rules
+	return settingstest.RuleIDs(t, protosettings.Load(path, &historyconfig.Settings{}))
 }
 
 func TestEventBlockProfileFromYAML(t *testing.T) {
