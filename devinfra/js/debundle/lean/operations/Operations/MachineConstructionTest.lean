@@ -6,9 +6,17 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+private def arrayResult {w : World} (u : LinkedUnit) (s : State w) : IO Obj := do
+  let .decl .var x _ := u.stmt | throw (IO.userError "missing declaration")
+  let .ok (.obj addr) _ := readVar u.env x s | throw (IO.userError "missing array result")
+  unless addr == ⟨u.id+1, 0⟩ do throw (IO.userError "array identity followed execution order")
+  let some o := s.objAt addr | throw (IO.userError "missing allocated object")
+  unless o.array && o.proto == some arrayProto do throw (IO.userError "wrong array prototype")
+  return o
+
 /-- Exercise the machine certificate directly at the reached prefix, including
 the stored reader, without the startup transfer fallback. -/
-private def check (source : String) (expected : Bool) : IO Unit := do
+private def check (source : String) (expected : Bool) (inspectArrays := false) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -26,6 +34,16 @@ private def check (source : String) (expected : Bool) : IO Unit := do
       throw (IO.userError s!"wrong constructor exchange (expected {expected}): {source}")
     if (MachineExchange.checkSchedule? xs ys 248 link.ready).isSome then
       throw (IO.userError s!"accepted without a constructor contract: {source}")
+    if inspectArrays then
+      let .ok () done := Machine.runUnits true 256 xs link.ready | throw (IO.userError "array run failed")
+      let holes ← arrayResult aux done
+      let single ← arrayResult item done
+      unless holes.props.lookup (.str "length") == some (.data (.num 2) true false false) &&
+          (holes.props.lookup (.str "0")).isNone && (holes.props.lookup (.str "1")).isNone do
+        throw (IO.userError "new Array(2) must leave two holes")
+      unless single.props.lookup (.str "length") == some (.data (.num 1) true false false) &&
+          single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
+        throw (IO.userError "new Array('2') must store one string")
 
 public def main : IO Unit := do
   let reader := "var box = {read: () => item}; "
@@ -33,7 +51,18 @@ public def main : IO Unit := do
   let direct := "var aux = new RegExp('x'); "
   let invoke := "var aux = build('x'); "
   let marker := "var item = /tag/; export {box, aux, item};"
-  check (direct ++ "var item = new RegExp('tag'); export {aux, item};") true
+  let holes := "var aux = new Array(2); "
+  let single := "var item = new Array('2'); export {aux, item};"
+  let regexp := "var item = new RegExp('tag'); export {aux, item};"
+  check (holes ++ single) true (inspectArrays := true)
+  check (holes ++ regexp) true
+  check (direct ++ single) true
+  check ("var aux = new Array(1.5); " ++ regexp) false
+  check ("var aux = new Array(4294967296); " ++ regexp) false
+  check ("function Array() { throw 0; } " ++ holes ++ regexp) false
+  check (reader ++ "var aux = new Array(box.read()); " ++ marker) false
+  check ("var aux = new String('x'); " ++ regexp) false
+  check (direct ++ regexp) true
   check (reader ++ direct ++ marker) true
   for value in ["/tag/", "7", "{tag: 1}"] do
     check (factory ++ reader ++ invoke ++ "var item = " ++ value ++ "; export {box, aux, item};") true
