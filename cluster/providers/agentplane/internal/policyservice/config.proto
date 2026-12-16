@@ -1,0 +1,43 @@
+// The Crossplane provider's settings file, its complete deployment contract; it has no environment overrides.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package cluster.providers.agentplane.policyservice;
+
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice/policyserviceconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the provider's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/crossplane-provider-agentplane'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.environment_service_caller"
+    message: "environment_service.tls.client_uri must be the provider's"
+    expression: "!has(this.environment_service) || this.environment_service.tls.client_uri == 'spiffe://agentplane/crossplane-provider-agentplane'"
+  };
+
+  .agentplane.net.peertls.PolicyServicePeer policy_service = 1 [(buf.validate.field).required = true];
+  bool standing_workload_registrations = 2;
+  // Where EnvironmentTemplate declarations are written; without it the provider does not reconcile them.
+  EnvironmentServicePeer environment_service = 3;
+}
+
+// EnvironmentService over mutual TLS with the provider's SVID.
+message EnvironmentServicePeer {
+  option (buf.validate.message).cel = {
+    id: "environment_service.server_uri"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  .agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}

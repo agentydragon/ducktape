@@ -10,7 +10,6 @@ from pathlib import Path
 import grpc
 import pytest
 import pytest_bazel
-import yaml
 from cdk8s import App, Chart
 from google.protobuf import json_format
 from python.runfiles import Runfiles
@@ -36,7 +35,9 @@ from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from cluster.cdk8s.agentplane.service_database import Database
-from cluster.providers.agentplane.settings import Settings as ProviderSettings
+
+# Aliased: the Policy Controller's `config_pb2` is imported above.
+from cluster.providers.agentplane.internal.policyservice import config_pb2 as provider_config_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -88,7 +89,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         database_max_connections=4,
         binding_sweep_interval_seconds=60,
     )
-    provider = ProviderSettings(
+    provider = provider_config_pb2.Settings(
         policy_service=PolicyServicePeer(
             target=f"{_POLICY_DNS}:{_POLICY_PORT}",
             tls=ClientTLS(
@@ -98,7 +99,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
                 cert_file=_TLS_DIR / "cert.pem",
                 key_file=_TLS_DIR / "key.pem",
             ),
-        )
+        ).config()
     )
     for name, uri, settings in (
         (
@@ -109,7 +110,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         (
             "identity-provider",
             CROSSPLANE_PROVIDER_AGENTPLANE_URI,
-            yaml.safe_dump(provider.model_dump(mode="json", exclude_none=True)),
+            json_format.MessageToJson(provider, preserving_proto_field_name=True),
         ),
     ):
         cert, key = _issue(ca, uri, directory / name)

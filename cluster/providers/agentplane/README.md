@@ -33,7 +33,7 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   `cluster/cdk8s/crossplane_provider_agentplane.py`; the Policy Controller lists it in `reader_services` and
   `writer_services` (the writer role also admits the Grant methods; no narrower role exists). `spec.providerConfigRef`
   is ignored.
-- The settings file (`settings.py`, read by `internal/policyservice`) is the only configuration.
+- The settings file (`internal/policyservice/config.proto`) is the only configuration.
 
 ## PolicySet and PolicyBinding
 
