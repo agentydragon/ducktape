@@ -37,7 +37,9 @@ func TestHTTPFailureKinds(t *testing.T) {
 		body   string
 		kind   protocol.ProviderFailureKind
 	}{
-		{400, `{"error":{"code":"context_length_exceeded","message":"fixture","type":"invalid_request_error"}}`, protocol.ProviderFailureRejected},
+		{400, `{"error":{"code":"context_length_exceeded","message":"fixture","type":"invalid_request_error"}}`, protocol.ProviderFailureContextOverflow},
+		{400, `{"error":{"code":"content_filter","message":"fixture"}}`, protocol.ProviderFailureContentFilter},
+		{400, `{"error":{"type":"invalid_request_error","message":"fixture"}}`, protocol.ProviderFailureRejected},
 		{401, `{"error":{"type":"authentication_error","message":"fixture"}}`, protocol.ProviderFailureRejected},
 		{400, `not json`, protocol.ProviderFailureRejected},
 		{408, `not json`, protocol.ProviderFailureRequestTimeout},
