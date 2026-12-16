@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
@@ -85,9 +85,9 @@ class CentralSampler(Construct):
             health_listen=f"0.0.0.0:{central_sampler.HEALTH_PORT}",
             listen_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"0.0.0.0:{self.service.pod_port}",
-                cert_file=Path(workload_tls.CERT_FILE),
-                key_file=Path(workload_tls.KEY_FILE),
-                client_ca_file=Path(workload_tls.TRUST_BUNDLE_FILE),
+                cert_file=workload_tls.CERT_FILE,
+                key_file=workload_tls.KEY_FILE,
+                client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
             ),
             connections=dict(props.connections),
             actions=props.actions,

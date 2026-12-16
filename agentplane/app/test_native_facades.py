@@ -12,6 +12,7 @@ import grpc
 import httpx
 import pytest
 import pytest_bazel
+from google.protobuf import json_format
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -141,7 +142,7 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
             service,
             f"127.0.0.1:{port}",
             token,
-            config_pb2.ClientTLS(ca_file=ca_file, server_uri=SESSION_DISPATCHER_URI),
+            config_pb2.ClientTLS(ca_file=str(ca_file), server_uri=SESSION_DISPATCHER_URI),
         )
     finally:
         await server.stop(grace=0)
@@ -152,7 +153,7 @@ def app_config(peer: Peer) -> dict[str, object]:
     return {
         "session_dispatcher_target": peer.target,
         "session_dispatcher_token_file": str(peer.token),
-        "session_dispatcher_tls": peer.tls.model_dump(mode="json", exclude_none=True),
+        "session_dispatcher_tls": json_format.MessageToDict(peer.tls, preserving_proto_field_name=True),
     }
 
 

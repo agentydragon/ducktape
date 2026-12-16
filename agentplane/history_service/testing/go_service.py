@@ -84,10 +84,10 @@ def migrate_history_database(database_url: str) -> None:
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target="test-policy-controller:8443",
                 tls=peertls_config_pb2.ClientTLS(
-                    ca_file=ca_file,
+                    ca_file=str(ca_file),
                     server_uri=POLICY_CONTROLLER_URI,
-                    cert_file=cert_file,
-                    key_file=key_file,
+                    cert_file=str(cert_file),
+                    key_file=str(key_file),
                     client_uri=HISTORY_SERVICE_URI,
                 ),
             ),
@@ -441,10 +441,10 @@ async def go_history_service(
             svid_ca, CENTRAL_SAMPLER_URI, sampler_directory, dns_name="localhost"
         )
         history_tls = peertls_config_pb2.ClientTLS(
-            ca_file=ca_file,
+            ca_file=str(ca_file),
             server_uri=HISTORY_SERVICE_URI,
-            cert_file=sampler_cert,
-            key_file=sampler_key,
+            cert_file=str(sampler_cert),
+            key_file=str(sampler_key),
             client_uri=CENTRAL_SAMPLER_URI,
         )
         settings = config_pb2.Settings(
@@ -488,10 +488,10 @@ async def go_history_service(
                 _restart=restart,
                 history_tls=history_tls,
                 reader_tls=peertls_config_pb2.ClientTLS(
-                    ca_file=ca_file,
+                    ca_file=str(ca_file),
                     server_uri=HISTORY_SERVICE_URI,
-                    cert_file=reader_cert,
-                    key_file=reader_key,
+                    cert_file=str(reader_cert),
+                    key_file=str(reader_key),
                     client_uri=APP_URI,
                 ),
                 svid_ca=svid_ca,

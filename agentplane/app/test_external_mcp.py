@@ -296,16 +296,22 @@ async def external_mcp(
                     "sandbox_namespace": policy.namespace,
                     "policy_service_target": policy.peer(APP_URI).target,
                     "policy_service_token_file": None,
-                    "policy_service_tls": policy.peer(APP_URI).tls.model_dump(mode="json"),
-                    "actions_tls": client_tls(APP_URI, ACTIONS_URI).model_dump(mode="json"),
+                    "policy_service_tls": json_format.MessageToDict(
+                        policy.peer(APP_URI).tls, preserving_proto_field_name=True
+                    ),
+                    "actions_tls": json_format.MessageToDict(
+                        client_tls(APP_URI, ACTIONS_URI), preserving_proto_field_name=True
+                    ),
                     "connection_service_url": f"https://{edge_target}",
-                    "connection_service_tls": client_tls(APP_URI, MCP_EDGE_URI).model_dump(mode="json"),
+                    "connection_service_tls": json_format.MessageToDict(
+                        client_tls(APP_URI, MCP_EDGE_URI), preserving_proto_field_name=True
+                    ),
                     "action_federation": {
                         "mode": "direct",
                         "service_url": f"https://{action_target}",
                         "login_jwks_uri": operator.jwks_uri,
-                        "login_token_profile": operator.token_profile.value,
-                        "target": operator.model_dump(mode="json"),
+                        "login_token_profile": operator.token_profile,
+                        "target": json_format.MessageToDict(operator, preserving_proto_field_name=True),
                         "scope": "openid",
                     },
                 },

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Set
-from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
@@ -105,9 +104,9 @@ class PolicyController(Construct):
             health_probe_bind_address=f":{_HEALTH_PORT}",
             grpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f":{grpc_tls_service.pod_port}",
-                cert_file=Path(workload_tls.CERT_FILE),
-                key_file=Path(workload_tls.KEY_FILE),
-                client_ca_file=Path(workload_tls.TRUST_BUNDLE_FILE),
+                cert_file=workload_tls.CERT_FILE,
+                key_file=workload_tls.KEY_FILE,
+                client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
             ),
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.

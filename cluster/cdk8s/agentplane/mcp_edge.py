@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import (
     ContainerResources,
@@ -114,9 +112,9 @@ class McpEdge(Construct):
         settings_contract = config_pb2.Settings(
             rpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"0.0.0.0:{self.tls.pod_port}",
-                cert_file=Path(serving_tls.cert_file),
-                key_file=Path(serving_tls.key_file),
-                client_ca_file=Path(serving_tls.ca_file),
+                cert_file=serving_tls.cert_file,
+                key_file=serving_tls.key_file,
+                client_ca_file=serving_tls.ca_file,
             ),
             operator_services=[APP_URI],
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
