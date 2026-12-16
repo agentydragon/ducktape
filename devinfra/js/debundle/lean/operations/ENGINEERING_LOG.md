@@ -5,6 +5,31 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-15: follow the imports from the entry
+
+- **Zod.** A selector based on the last getter matched two namespaces.
+  Use the root's `z: () => external` relationship to bind both receivers.
+  Selecting the calls by receiver then recovers the two registrations.
+  The [emitted graph](https://app.buildbuddy.io/invocation/a3623ce9-f473-4617-9d51-3aaa8f62da46)
+  enters through `body`, then visits `v4/classic/external`, whose side-effect
+  import lets `index` finish first. The getters read their targets later.
+  [Certified startup and the consumer](https://app.buildbuddy.io/invocation/ed851ce0-32bb-4677-ac33-58c7cbe95ac2)
+  passed on the complete minified entry. The catchall gives no evidence
+  of where the remaining implementations belong.
+- **Two order constraints.** Grouping the early registrations in one
+  module put the error setup [before registration](https://app.buildbuddy.io/invocation/2f0c8adb-aa17-41c9-822a-ac3134b8dddf).
+  Changing the imports put it [after later initializers](https://app.buildbuddy.io/invocation/34fe8f96-c0b8-4ec9-9188-97a8a4a1129c).
+  Visit the error module from the body and have it request its
+  prerequisites. Check the order in which modules finish. Keep
+  `defineLazyInternal` with the mutable cells it writes: an imported
+  binding is read-only even when the exporter can assign it.
+- **Lodash.** The [reduced call](https://app.buildbuddy.io/invocation/0718bb2d-8a1f-4513-8a5a-71735ddf826f)
+  is `Function.prototype.toString.call(Object.prototype.hasOwnProperty)`.
+  The receiver is a built-in. [Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
+  leaves the native text implementation-defined. Evidence tying a user
+  closure to its source range cannot supply this observation. Keep
+  native text tied to the selected deployment and receiver identity.
+
 ## 2026-12-15: which proof does the CLI use?
 
 - [ReportSink.check](Operations/Main.lean) passes the normal reference
