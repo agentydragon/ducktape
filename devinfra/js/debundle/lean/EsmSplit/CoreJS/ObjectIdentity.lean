@@ -125,7 +125,7 @@ theorem construct_heap_object {s : State W} {a : Addr} {o : Obj}
        else hostNew (Machine.converse mode n) IntrinsicName.object target args) s := by
   have notCollection : (IntrinsicName.object == CollectionKind.map.identity ||
       IntrinsicName.object == CollectionKind.set.identity) = false := by decide
-  simp only [constructTarget, Machine.construct, M.bind_apply, getNonProxyObj, found, plain, code,
+  simp only [constructTarget, Machine.construct, dispatchConstruct, M.bind_apply, getNonProxyObj, found, plain, code,
     Option.isSome_none, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.true_and, beq_iff_eq,
     notCollection, and_self]
 
@@ -186,7 +186,7 @@ theorem constructTarget_derived_object {s : State W} {child parent : Addr} {c p 
     simp only [isConstructor, M.bind_apply, getNonProxyObj, baseAt, direct, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte, base]
     rfl
-  rw [constructTarget, M.bind_apply]
+  rw [constructTarget, dispatchConstruct, M.bind_apply]
   simp only [getNonProxyObj, classAt, plain, derived, Option.isSome_none, Bool.false_eq_true,
     ↓reduceIte, link, constructParent, M.bind_apply, capable]
   exact (construct_heap_object baseAt direct base true n target args).1

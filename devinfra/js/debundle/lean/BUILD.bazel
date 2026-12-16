@@ -5005,6 +5005,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_construct_dispatch",
+    srcs = ["EsmSplit/CoreJS/ConstructDispatch.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_dispatch",
+        ":corejs_runtime_class_ops",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_eval_ops",
     srcs = ["EsmSplit/CoreJS/Runtime/EvalOps.lean"],
     module_system = True,
@@ -5081,6 +5092,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_ecmascript_array_prototype",
@@ -5153,6 +5165,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_evaluator_ops",

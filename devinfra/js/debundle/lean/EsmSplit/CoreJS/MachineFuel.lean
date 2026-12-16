@@ -214,7 +214,7 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
       cases value <;> try exact M.le_refl _
       case bool selected =>
         cases selected <;> exact M.le_bind (ih.run _) fun _ => M.le_refl _
-  unfold Machine.construct constructParent initDerivedFields hostNew constructHost constructCollectionParent
+  unfold Machine.construct dispatchConstruct constructParent initDerivedFields hostNew constructHost constructCollectionParent
   repeat' first | machine_mono_part ih | exact superArgsMono _ _ | mono_step
 
 theorem Mono.converse_succ (code : Nat) (cells : List (Option Addr)) (told : Told) :
