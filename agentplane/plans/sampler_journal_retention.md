@@ -124,6 +124,12 @@ The local reader audit and PostgreSQL tests cover these paths.
   drops a reply after History commits protection. It checks that Sampler still has the prefix,
   retries through the real ingress, reclaims several pages, admits another command and verifies
   the original entries and new suffix through History's page reader.
+- In the same suite, `TestRestoredHistoryReconcilesReclaimedSamplerJournal` restores three
+  logical History backups with `pg_restore` while Sampler keeps its reclaimed floor and
+  completed checkpoint. A backup taken before protection must stop export even if it contains
+  every reclaimed entry. With protection intact, Sampler resends only missing entries or
+  reannounces the Session without sending entries when only the snapshot is stale. The test
+  compares every recovered event and the final model with the originals.
 
 Record the deployed Sampler, History, and database maintenance image digests and each supported
 rollback image before trial. After protection, History rollback must honor the protected prefix
@@ -131,9 +137,9 @@ and preserve its store UUID. After deletion, Sampler rollback must preserve comm
 projections and use the floor-aware export and maintenance paths. A backup restore or receiver
 replacement requires pausing reclamation first. Resume only after the same History binding reports
 protection through every reclaimed floor. A rollback to older Sampler code requires rehydrating and
-verifying the local prefixes first. The code audit and focused tests leave mixed-image overlap,
-the deployed rollback set, an operator read through the deployed History API, and restore drills to
-verify before enabling reclamation.
+verifying the local prefixes first. Before enabling reclamation, verify mixed-image overlap,
+the deployed rollback set, an operator read through the deployed History API, and
+[recovery from a staging base backup and archived WAL](storage_representations.md#verify-archive-recoverability).
 
 ## Proof of retention in History
 
