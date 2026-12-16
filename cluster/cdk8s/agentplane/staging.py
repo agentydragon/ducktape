@@ -770,6 +770,7 @@ def environment() -> Environment:
         subscription_rollout="providers",
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
+        native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
                 "actions",
