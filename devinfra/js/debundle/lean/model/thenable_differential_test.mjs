@@ -143,6 +143,41 @@ compare(
 );
 
 compare(
+  "await and Promise.resolve read constructor once each and reuse the promise without Get(then)",
+  `
+  const value = {};
+  const p = Promise.resolve(value);
+  Object.defineProperty(p, "constructor", { get() { note(this === p); return Promise; } });
+  Object.defineProperty(p, "then", { get() { throw "unexpected then"; } });
+  note(Promise.resolve(p) === p);
+  Promise.resolve().then(() => note("first"));
+  async function wait() { note((await p) === value); }
+  wait();
+  Promise.resolve().then(() => note("last"));
+  note("sync");
+`,
+  ["true", "true", "true", "sync", "first", "true", "last"]
+);
+
+compare(
+  "a throwing promise constructor resumes catch before suspension",
+  `
+  const reason = {};
+  const p = Promise.resolve(0);
+  Object.defineProperty(p, "constructor", { get() { note("get"); throw reason; } });
+  async function wait() {
+    try { await p; } catch (e) { note(e === reason); }
+    await 0;
+    note("resumed");
+  }
+  Promise.resolve().then(() => note("queued"));
+  wait();
+  note("sync");
+`,
+  ["get", "true", "sync", "queued", "resumed"]
+);
+
+compare(
   "await and return preserve a non-callable object across two distinct lookups",
   `
   const x = {get then() { note("get"); return 42; }};

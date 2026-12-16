@@ -23,7 +23,10 @@ private theorem activation_le (ih : Mono W n m true true) (promise : Addr) (c : 
       exact M.le_bind (M.le_refl _) fun value =>
         (AsyncPrefix.complete_approx calls promise (.ok value)).le
     case paused value frames =>
-      exact M.le_bind (awaitedPromise_approx calls value).le fun _ => M.le_refl _
+      refine M.le_bind (attempt_le (awaitedPromise_approx calls value).le) ?_
+      rintro (reason | awaited)
+      · exact M.le_bind (M.le_refl _) fun _ => ih.call _ _ _
+      · exact M.le_refl _
 
 private theorem localCall_le (ih : Mono W n m true true) (f : Func) (closed : Env) (receiver : Val)
     (args : List Val) :

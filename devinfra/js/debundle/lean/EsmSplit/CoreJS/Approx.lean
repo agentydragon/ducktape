@@ -518,7 +518,7 @@ theorem awaitedPromise_approx (value : Val) :
   cases value <;> try exact Approx.refl _
   refine Approx.bind (Approx.refl _) fun obj => ?_
   split
-  · exact Approx.refl _
+  · exact Approx.bind (getFrom_approx h _ _ _) fun _ => Approx.refl _
   · exact Approx.bind (Approx.refl _) fun _ =>
       Approx.bind (AsyncPrefix.resolveObject_approx h _ _) fun _ => Approx.refl _
 
