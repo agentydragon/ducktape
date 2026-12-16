@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,9 +25,19 @@ type Result struct {
 	ContextTokens *int
 }
 
+// FinishReason is a choice's `finish_reason`; empty until the provider sends one.
+type FinishReason string
+
+const (
+	FinishStop          FinishReason = "stop"
+	FinishToolCalls     FinishReason = "tool_calls"
+	FinishLength        FinishReason = "length"
+	FinishContentFilter FinishReason = "content_filter"
+)
+
 type Audit struct {
 	ID           string          `json:"id"`
-	FinishReason string          `json:"finish_reason"`
+	FinishReason FinishReason    `json:"finish_reason"`
 	Usage        json.RawMessage `json:"usage,omitempty"`
 }
 
@@ -37,8 +46,8 @@ type chunk struct {
 	Error   json.RawMessage `json:"error"`
 	Usage   json.RawMessage `json:"usage"`
 	Choices []struct {
-		Index        int    `json:"index"`
-		FinishReason string `json:"finish_reason"`
+		Index        int          `json:"index"`
+		FinishReason FinishReason `json:"finish_reason"`
 		Delta        struct {
 			Role      string          `json:"role"`
 			Content   string          `json:"content"`
@@ -54,8 +63,8 @@ type toolCallDelta struct {
 }
 
 type streamedCall struct {
-	id, kind        string
-	name, arguments strings.Builder
+	id, kind, name string
+	arguments      strings.Builder
 }
 
 type frame struct {
@@ -146,7 +155,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleChatCompletions, dispatch)
 	if err == io.EOF {
-		return nil, providerio.ProviderTransportError(ctx, errors.New("Chat Completions stream ended before [DONE]"))
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Chat Completions stream ended before [DONE]"}
 	}
 	if err != nil {
 		return nil, err
@@ -166,7 +175,11 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		if summary := providerio.ErrorSummary(c.Error); summary != "" {
 			message += ": " + summary
 		}
-		return &protocol.KnownFailureError{Message: message, Evidence: map[string]any{"error": c.Error}}
+		kind := providerio.ErrorKind(c.Error)
+		if kind == "" {
+			kind = protocol.ProviderFailureRejected
+		}
+		return &protocol.ProviderFailure{Kind: kind, Message: message}
 	}
 	if !mergeStable(&s.audit.ID, c.ID) {
 		return malformed("response ID changed mid-stream")
@@ -256,10 +269,9 @@ func (s *stream) appendToolDelta(fragment toolCallDelta) error {
 		s.calls = append(s.calls, new(streamedCall))
 	}
 	call := s.calls[i]
-	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) {
+	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) || !mergeStable(&call.name, fragment.Function.Name) {
 		return malformed("tool call identity changed")
 	}
-	call.name.WriteString(fragment.Function.Name)
 	call.arguments.WriteString(fragment.Function.Arguments)
 	return nil
 }
@@ -277,35 +289,31 @@ func mergeStable(dst *string, value string) bool {
 
 func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
 	switch s.audit.FinishReason {
-	case "tool_calls":
+	case FinishToolCalls:
 		if len(s.calls) == 0 {
 			// TabbyAPI can report this finish reason even when its tool parser yields no calls.
 			slog.WarnContext(ctx, "Chat Completions finished with tool_calls but sent no tool calls", "response_id", s.audit.ID)
-			return nil, &protocol.ProviderTransientError{Cause: errors.New("invalid Chat Completions stream: tool_calls finish without any tool calls")}
+			return nil, malformed("tool_calls finish without any tool calls")
 		}
-	case "length":
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("Chat Completions reached its output token limit before completing the sample")}
-	case "stop":
+	case FinishLength:
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureOutputLimit, Message: "Chat Completions reached its output token limit before completing the sample"}
+	case FinishContentFilter:
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureContentFilter, Message: "Chat Completions stopped the sample with its content filter"}
+	case FinishStop:
 		if len(s.calls) > 0 {
 			return nil, malformed("finish reason does not match tool calls")
 		}
+	case "":
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Chat Completions stream sent [DONE] without a finish_reason"}
 	default:
-		return nil, &protocol.KnownFailureError{
-			Message:  fmt.Sprintf("Chat Completions returned an unsupported finish_reason: %q", s.audit.FinishReason),
-			Evidence: map[string]any{"finish_reason": s.audit.FinishReason},
-		}
+		return nil, malformed(fmt.Sprintf("unsupported finish_reason %q", s.audit.FinishReason))
 	}
 	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
 	m.ToolCalls = make([]toolCall, len(s.calls))
 	for i, call := range s.calls {
-		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
+		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name, Arguments: call.arguments.String()}}
 	}
 	if err := inspect(&protocol.CallIndex{}, []message{m}, 0); err != nil {
-		// The model may have reached its limit inside a tool argument even when
-		// the provider reports tool_calls. No call from this sample has run.
-		if errors.Is(err, protocol.ErrInvalid) {
-			return nil, &protocol.ProviderTransientError{Cause: malformed(err.Error())}
-		}
 		return nil, malformed(err.Error())
 	}
 	record, err := json.Marshal(m)
@@ -342,5 +350,5 @@ func startItem(id string, kind eventpb.ItemKind, toolName string) *eventpb.Event
 }
 
 func malformed(reason string) error {
-	return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason}, Message: "invalid Chat Completions stream: " + reason}
+	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Chat Completions stream: " + reason}
 }
