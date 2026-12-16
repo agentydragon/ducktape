@@ -20,7 +20,7 @@ exports_files(
         "emission/return_object_provider_import/main.js",
         "emission/return_object_provider_import/provider_module.js",
     ],
-    visibility = ["//devinfra/js/debundle/lean/debundle_cases:__pkg__"],
+    visibility = ["//devinfra/js/debundle/lean/cases:__pkg__"],
 )
 
 exports_files(
