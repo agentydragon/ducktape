@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -19,10 +19,10 @@ private def observed : World :=
 
 private def evaluate (world : World) (key : String) (args : List Expr) :=
   let expr := Expr.callMethod (.prim (.globalRef "Math") []) (.str key) args
-  evalExpr 100 ⟨[], .undef, none⟩ expr (initialState world 0 [])
+  CoreJS.ModelTest.runExpr 100 ⟨[], .undef, none⟩ expr (initialState world 0 [])
 
 private def result (key : String) (args : List Expr) : IO Unit := do
-  let .ok (.num number) _ := evaluate observed key args
+  let .ok (.ret (.num number)) _ := evaluate observed key args
     | throw (IO.userError s!"Math.{key} did not return a number")
   if number.isNaN then IO.println "NaN" else IO.println number.toBits.toNat
 
@@ -41,17 +41,17 @@ def main : IO Unit := do
   -- alone still leaves the writable member to the chosen world.
   for key in ["atan2", "cos", "sin", "sqrt"] do
     expectMissing (HostPremises.ecmascript.specialize World.probe) key
-  let .ok (.num sign) _ := evaluate standard "sign" [.num 2]
+  let .ok (.ret (.num sign)) _ := evaluate standard "sign" [.num 2]
     | throw (IO.userError "Math.sign was not available from the ECMAScript premise")
   unless sign == 1 do
     throw (IO.userError "Math.sign returned the wrong positive sign")
   let replaced : HostPremises := { refs := [(.property IntrinsicName.math "imul", .identity "%Math.trunc%")] }
-  let .ok (.num n) _ := evaluate (replaced.specialize standard) "imul" [.num 2.5, .num 3]
+  let .ok (.ret (.num n)) _ := evaluate (replaced.specialize standard) "imul" [.num 2.5, .num 3]
     | throw (IO.userError "Math.imul replacement failed")
   unless n == 2 do
     throw (IO.userError "Math.imul ignored its observed replacement")
   let replacement : HostPremises := { refs := [(.property IntrinsicName.math "atan2", .identity "%Math.abs%")] }
-  let .ok (.num changed) _ := evaluate (replacement.specialize standard) "atan2" [.num (-2), .num 1]
+  let .ok (.ret (.num changed)) _ := evaluate (replacement.specialize standard) "atan2" [.num (-2), .num 1]
     | throw (IO.userError "replaced Math.atan2 failed")
   unless changed == 2 do
     throw (IO.userError "Math.atan2 ignored the observed function identity")
