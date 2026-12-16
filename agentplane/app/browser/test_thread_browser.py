@@ -150,7 +150,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                "Session detached. The previous Environment was deleted. You can still read the conversation.",
                 exact=True,
             )
         ).to_be_visible()
@@ -165,7 +165,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                "Session detached. The previous Environment was deleted. You can still read the conversation.",
                 exact=True,
             )
         ).to_be_visible()
