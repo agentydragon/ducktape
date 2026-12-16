@@ -626,10 +626,6 @@ def Config.stop? (suspends : Bool) (c : Config) : Option (M W Ret) :=
     | true, some (read, k) => some ((fun v => Ret.paused v k) <$> read)
     | _, _ => none
 
-@[simp] theorem Config.stop?_false (c : Config) : c.stop? (W := W) false = c.finished? := by
-  unfold Config.stop?
-  cases c.finished? <;> rfl
-
 /-- The await handler of a paused activation (`Code.awaitContinuation`) that `callee` is, if it is one. -/
 def continuation? (callee : Val) : M W (Option (List Frame × Addr × Bool)) := do
   match callee with
@@ -734,6 +730,11 @@ def run (suspends : Bool) : Nat → Config → M W Ret
           expr := fun env e => run suspends n (.expr env e, []) >>= Ret.val?, fuel := n }
       run suspends n (← step hooks c)
 end
+
+/-- The hooks of a production step with `n` steps left for nested calls. -/
+def hooks (w : World) (n : Nat) : Hooks w :=
+  { call := call true n, construct := construct true n, converse := converse true n,
+    expr := fun env e => run true n (.expr env e, []) >>= Ret.val?, fuel := n }
 
 /-- A statement on a machine of its own. -/
 def execStmt (suspends : Bool) (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=

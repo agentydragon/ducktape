@@ -96,8 +96,8 @@ theorem ScopedTarget.consume (target : ScopedTarget t) (agree : Agree t.free e e
       (Machine.run true (m+1) (.raise err, frame env :: stack) : M w Ret) =
         Machine.run true m (.raise err, stack))
     (next : ∀ r : Ref, Agree r.names e e' → ∀ m,
-      Resumes (w := w) k l m (resume (Machine.hooks m true) (.ref r) (frame e))
-        (resume (Machine.hooks m true) (.ref r) (frame e'))) (n : Nat) :
+      Resumes (w := w) k l m (resume (hooks w m) (.ref r) (frame e))
+        (resume (hooks w m) (.ref r) (frame e'))) (n : Nat) :
     (Machine.run true n (.target e t, frame e :: k) : M w Ret) =
       Machine.run true n (.target e' t, frame e' :: l) := by
   refine target agree ⟨?_, ?_⟩ ?_ n
