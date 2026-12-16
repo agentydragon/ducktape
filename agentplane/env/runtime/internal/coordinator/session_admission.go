@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
+	"github.com/google/uuid"
 
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
@@ -194,6 +198,74 @@ func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.Fence
 		return rpcError(err)
 	}
 	return nil
+}
+
+// InspectHandoff reads the retired Environment's scoped state on the
+// destination volume. The source database lock excludes a still-running
+// Runtime; the durable seals exclude an unclean exit.
+func (h *harnessHost) InspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
+	r := h.runtime
+	if _, err := r.authorizeSession(ctx, true); err != nil {
+		return nil, err
+	}
+	if _, err := retained.ValidateSessionID(req.GetSessionId()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	launch := r.config.Launch
+	target := req.GetDestination()
+	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
+		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
+		return nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
+	}
+	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
+	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
+		return nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
+	}
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
+	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
+	}
+	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
+	}
+	defer backing.Close()
+	envSeal, found, err := cosistate.ReadEnvironmentSeal(ctx, source)
+	if err != nil || !found {
+		return nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
+	}
+	store, err := retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), source, r.config.HarnessStoreUID)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	record, err := store.Read(req.SessionId)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	ack, err := store.ReadAcknowledgement(req.SessionId)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	_, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(r.config.StateDir, "sessions", req.SessionId, "journal.sqlite")
+	if _, err := os.Stat(path); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
+	}
+	log, err := journal.Open(ctx, path, record.EventSourceId)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	defer log.Close()
+	end := log.SealState()
+	if end == nil || end.IncarnationUID != envSeal.IncarnationUID || end.Cursor != seal.Cursor || log.LastCursor() != end.Cursor {
+		return nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
+	}
+	return &harnesshostpb.InspectHandoffResponse{Seal: seal}, nil
 }
 
 // prepareSuccessor verifies the source records while the destination holds

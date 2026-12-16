@@ -13,6 +13,8 @@ service HarnessHost {
   // Dispatcher-only barrier. Success retires this placement for new admissions.
   // Already admitted work must still be drained before a handoff.
   rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse);
+  // Destination-side verification only, with no Session admission.
+  rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
@@ -39,6 +41,17 @@ message FenceSessionRequest {
 }
 
 message FenceSessionResponse {}
+
+message InspectHandoffRequest {
+  string session_id = 1;
+  DeliveryGuard previous = 2;
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.ExactEnvironment destination = 4;
+}
+
+message InspectHandoffResponse {
+  agentplane.proto.Sealed seal = 1;
+}
 
 message CreateSessionRequest {
   string session_id = 1;
