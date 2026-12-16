@@ -696,6 +696,51 @@ func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalenc
 	return nil
 }
 
+// TransferSealedNative changes the writer address without reopening the journal.
+// Only a trusted placement writer may call this after verifying host retirement
+// and the destination volume. A seal alone is not proof of either.
+func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Identity, previousUID string, destination Environment, seal *sessionpb.Sealed) error {
+	if !owner.valid() || previousUID == "" || destination.Name == "" || destination.UID == "" ||
+		destination.UID == previousUID || seal.GetIncarnationUid() == "" {
+		return ErrInvalidArgument
+	}
+	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.transfer_native", func(tx *sql.Tx) error {
+		row, err := lockRow(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
+			return ErrWriterMismatch
+		}
+		if row.environmentUID == nil || *row.environmentUID != previousUID {
+			return ErrEnvironmentMismatch
+		}
+		var feed historypb.SessionFeedState
+		if err := proto.Unmarshal(row.feedState, &feed); err != nil {
+			return err
+		}
+		host := feed.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+		if host.GetUid() != previousUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
+			return conflict("native journal does not end at the expected host seal")
+		}
+		// The successor announces at the same cursor. Update only the placement
+		// in the current snapshot; prior events and the seal remain intact.
+		host.Name, host.Uid = destination.Name, destination.UID
+		data, err := marshal(&feed)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_name=$2,
+			environment_uid=$3, feed_state=$4 WHERE id=$1`, id, destination.Name, destination.UID, data); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx, ChannelSessions, id); err != nil {
+			return err
+		}
+		return notify(ctx, tx, ChannelHistory, id)
+	})
+}
+
 // ReopenSealed drops the seal of an earlier incarnation so incarnationUID can continue the journal.
 //
 // Only a seal that names a different incarnation (or none) is dropped, and only when it ends the
