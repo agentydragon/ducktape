@@ -17,7 +17,7 @@ func ValidateCompaction(original *Context, records []json.RawMessage, audit *Aud
 		if audit != nil {
 			response = map[string]any{"events": events, "response": audit.Response}
 		}
-		return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "response": response}}
+		return &protocol.KnownFailureError{Message: "Responses compaction rejected: " + reason, Evidence: map[string]any{"reason": reason, "response": response}}
 	}
 	if len(records) != 1 {
 		return nil, knownFailure("compaction must produce exactly one compaction item and no tools")

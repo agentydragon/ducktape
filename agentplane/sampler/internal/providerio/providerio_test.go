@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -38,14 +39,34 @@ func TestHTTPFailureClassifiesKnownErrorsWithoutCopyingProviderText(t *testing.T
 		{`private diagnostic`, ""},
 	} {
 		response := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(test.body))}
-		err := ProviderStatusError(t.Context(), response, "provider", "x-request-id", 1<<20)
+		err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
 		var known *protocol.KnownFailureError
-		if !errors.As(err, &known) || strings.Contains(err.Error(), "private diagnostic") {
+		if !errors.As(err, &known) || strings.Contains(fmt.Sprint(known.Evidence), "private diagnostic") {
 			t.Fatalf("unexpected failure metadata %v", err)
 		}
 		if got, _ := known.Evidence["error_code"].(string); got != test.code {
 			t.Fatalf("error code %q, want %q", got, test.code)
 		}
+	}
+}
+
+func TestHTTPFailureReasonIsBounded(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("é", 1000)
+	body := `{"error":{"type":"invalid_request_error","message":"` + long + `","param":"private-sentinel"}}`
+	response := &http.Response{
+		StatusCode: 400,
+		Header:     http.Header{"X-Request-Id": []string{"req_fixture"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+	err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+	reason := err.Error()
+	for _, want := range []string{"HTTP 400", "invalid_request_error: provider-diagnostic", "req_fixture"} {
+		if !strings.Contains(reason, want) {
+			t.Fatalf("failure reason %q missing %q", reason, want)
+		}
+	}
+	if len(reason) > 500 || !utf8.ValidString(reason) || strings.Contains(reason, "private-sentinel") {
+		t.Fatalf("failure reason %q is not a bounded provider error summary", reason)
 	}
 }
 

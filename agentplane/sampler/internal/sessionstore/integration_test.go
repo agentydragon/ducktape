@@ -425,7 +425,7 @@ func TestStoreIntentJournalBlocksReplayAndPersistsKnownRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Reject(t.Context(), owner, second, &protocol.KnownFailureError{Evidence: map[string]any{"code": "invalid_request"}}); err != nil {
+	if err := store.Reject(t.Context(), owner, second, &protocol.KnownFailureError{Message: "fixture rejection", Evidence: map[string]any{"code": "invalid_request"}}); err != nil {
 		t.Fatal(err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
@@ -686,7 +686,7 @@ func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	const reason = "wait requires a known live cell_id"
-	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "dispatched": false}}); err != nil {
+	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Message: reason, Evidence: map[string]any{"reason": reason, "dispatched": false}}); err != nil {
 		t.Fatal(err)
 	}
 	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
@@ -1799,7 +1799,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 				}
 				if failure {
 					commandID := "first"
-					err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "rejected before dispatch"}})
+					err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "rejected before dispatch", Evidence: map[string]any{"reason": "rejected before dispatch"}})
 				} else {
 					err = store.FinishCommand(t.Context(), owner, session.ID, "first", "done")
 				}
@@ -1861,7 +1861,7 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Reject(t.Context(), owner, intentID, &protocol.KnownFailureError{Evidence: map[string]any{"http_status": 429}}); err != nil {
+			if err := store.Reject(t.Context(), owner, intentID, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: map[string]any{"http_status": 429}}); err != nil {
 				t.Fatal(err)
 			}
 			observed, err := store.GetSession(t.Context(), session.ID, "")
@@ -1895,7 +1895,7 @@ func TestWorkScansRetainAcceptedInputAfterKnownRejection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.Reject(t.Context(), owner, intent, &protocol.KnownFailureError{Evidence: map[string]any{"http_status": 429}}); err != nil {
+			if err := store.Reject(t.Context(), owner, intent, &protocol.KnownFailureError{Message: "fixture HTTP 429", Evidence: map[string]any{"http_status": 429}}); err != nil {
 				t.Fatal(err)
 			}
 			if ids, err := store.OwnedWork(t.Context(), []string{owner.Token}); err != nil || len(ids) != 0 {

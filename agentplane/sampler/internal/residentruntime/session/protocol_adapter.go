@@ -49,7 +49,7 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: attribution.SessionID}},
 	})
 	if err != nil {
-		return "", nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
+		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
 	}
 	if serviceSVID {
 		return "", map[string]string{auth.DelegationMetadataKey: encoded}, nil
@@ -148,7 +148,7 @@ func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, conne
 func readProviderCredential(connection *samplerconfig.Connection) (string, error) {
 	credential, err := samplersettings.ReadCredential(connection.GetAuth())
 	if err != nil {
-		return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "provider credential unavailable", "error": err.Error(), "dispatched": false}}
+		return "", &protocol.KnownFailureError{Message: "The provider credential for this model route is unavailable.", Evidence: map[string]any{"reason": "provider credential unavailable", "error": err.Error(), "dispatched": false}}
 	}
 	return credential, nil
 }

@@ -2,9 +2,17 @@ package protocol
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestKnownFailureWithoutMessageDoesNotPrintEvidence(t *testing.T) {
+	err := &KnownFailureError{Evidence: map[string]any{"events": []string{"private-sentinel"}}}
+	if strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("failure reason %q leaked evidence", err.Error())
+	}
+}
 
 func TestProviderErrorsPreserveTheirCauses(t *testing.T) {
 	cause := errors.New("provider operation failed")
