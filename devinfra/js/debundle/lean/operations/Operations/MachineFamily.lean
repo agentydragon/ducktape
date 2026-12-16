@@ -6,8 +6,8 @@ public import Operations.MachineSites
 
 @[expose] public section
 
-/-! Check a changed schedule once. Its derivation does not inspect the
-world, presentation, fuel or any execution. Equality before the FIFO
+/-! Check a changed schedule once. A prefix may inspect the probe link,
+independently of the deployment world and display. Equality before the FIFO
 drain includes the saved activations, host state and handed objects.
 Only a separate source witness below can establish a modeled ending. -/
 
@@ -176,10 +176,9 @@ def check (p q : Program) : Except String (Checked p q) := do
   let vs := active pair.after
   let count := exchangeCount us vs
   let ⟨checked⟩ ← schedule pair count
-  let some ⟨direct⟩ := MachineExchange.checkStatic? (us.take count) (vs.take count)
-    | throw "unsupported static exchange"
+  let ⟨runs⟩ ← SuspendExchange.uniformPrefix pair.before.ready 0 (us.take count) (vs.take count)
   return ⟨pair.sameExports publicNames, fun w d n =>
-    checked.before (n := n) (fun v display => congrFun (direct v n) (linkState v display pair.before.ready)) w d⟩
+    checked.before (runs n (Nat.zero_le n)) w d⟩
 
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
     Machine.runProgram true w d fuel p =
