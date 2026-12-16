@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -33,33 +32,43 @@ policy_service:
     client_uri: spiffe://agentplane/sessions
 `
 
-// required includes the explicit database Secret runtime input plus the static settings file.
-func required(t *testing.T, extra ...string) []string {
-	t.Helper()
-	return append([]string{
-		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, requiredFile), databaseURLEnv,
-	}, extra...)
-}
+const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions"
 
-func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+"resolve_workloads_via_policy_service: true\n")
-	_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err == nil || err.Error() != "invalid Runner Gateway settings" {
-		t.Fatalf("load retired workload reader setting: got %v, want a strict settings decode error", err)
+var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
+
+func TestSettingsLoadWithTheirDefaults(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.settings
+	if s.GetMaxQueuedPerSession() != 1000 || s.GetDispatcherWatchLeaseSeconds() != 300 ||
+		s.GetMailboxMessageBodyLimitBytes() != 32*1024 || s.GetUnacknowledgedMailboxMessagesPerSender() != 128 ||
+		s.GetMailboxNoticeQuietSeconds() != 2 || s.GetMailboxNoticeMaxWaitSeconds() != 10 ||
+		s.GetRunnerRequestTimeoutSeconds() != 10 {
+		t.Errorf("omitted settings did not take their defaults: %v", s)
+	}
+	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
+		t.Errorf("default EnvironmentService target = %q", got)
+	}
+	if c.databaseURL != "postgres://user:never-print-this@queue/dispatcher" {
+		t.Error("database URL was not read from its Secret variable")
 	}
 }
 
-func TestPolicyNamespaceIsRequired(t *testing.T) {
-	for name, contents := range map[string]string{
-		"missing": strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
-		"empty":   strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
+func TestRetiredSettingsAreIgnored(t *testing.T) {
+	for _, retired := range []string{
+		"resolve_workloads_via_policy_service: true\n",
+		"dispatcher_database_url: postgres://file.invalid/dispatcher\n",
+		"delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
 	} {
-		t.Run(name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, contents)
-			if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-				t.Fatal("accepted a missing policy_namespace")
-			}
-		})
+		c, err := loadTestConfig(t, requiredFile+retired)
+		if err != nil {
+			t.Fatalf("retired setting %q: %v", retired, err)
+		}
+		if c.databaseURL != "postgres://user:never-print-this@queue/dispatcher" {
+			t.Fatal("a retired file setting replaced the database URL")
+		}
 	}
 }
 
@@ -82,8 +91,7 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 		"enabled, zero timeout":      {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 0\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, strings.Replace(requiredFile, disabled, test.replacement, 1))
-			_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+			_, err := loadTestConfig(t, strings.Replace(requiredFile, disabled, test.replacement, 1))
 			if (err == nil) != test.accepted {
 				t.Fatalf("load = %v, want accepted=%v", err, test.accepted)
 			}
@@ -91,139 +99,41 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 	}
 }
 
-func TestSharedListenerRequiresSVIDTLS(t *testing.T) {
-	for name, contents := range map[string]string{
-		"SVID without TLS":    strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
-		"missing SPIFFE mode": strings.Replace(requiredFile, "    - {mode: spiffe, ca_file: /tmp/workload-ca}\n", "", 1),
+func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
+	for name, file := range map[string]string{
+		"no queue":                       requiredFile + "max_queued_per_session: 0\n",
+		"no message body":                requiredFile + "mailbox_message_body_limit_bytes: 0\n",
+		"negative notice quiet period":   requiredFile + "mailbox_notice_quiet_seconds: -1\n",
+		"no notice wait":                 requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
+		"no unacknowledged messages":     requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
+		"per-Sandbox EnvironmentService": requiredFile + "environment_service_target: '{sandbox}.test.invalid:8082'\n",
+		"empty policy_namespace":         strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
+		"no policy_namespace":            strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
+		"no sandbox_namespace":           strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
+		"no Gateway caller credential":   strings.Replace(requiredFile, "runner_token_file: /var/run/token\n", "", 1),
+		"listener SVID without TLS":      strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
+		"listener without SPIFFE":        strings.Replace(requiredFile, "    - {mode: spiffe, ca_file: /tmp/workload-ca}\n", "", 1),
+		"invalid service caller":         requiredFile + "dispatcher_service_callers: [not-an-account]\n",
+		"partial subscription limits":    requiredFile + "subscription_limits: {active_per_session: 2}\n",
+		"negative subscription limit":    requiredFile + "subscription_limits: {sessions_per_identity: 2, active_per_session: -1}\n",
+		"two documents":                  requiredFile + "---\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, contents)
-			if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-				t.Fatal("invalid listener settings were accepted")
+			_, err := loadTestConfig(t, file)
+			if err == nil {
+				t.Fatal("invalid settings were accepted")
+			}
+			if strings.Contains(err.Error(), "never-print-this") {
+				t.Fatalf("error carries the database URL: %v", err)
 			}
 		})
 	}
 }
 
-func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *testing.T) {
-	base := `dispatcher_service_delegation:
-  actors: [{spiffe_id: "spiffe://agentplane/actions"}]
-  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
-`
-	path := configtest.WriteSettings(t, requiredFile+base)
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.DispatcherServiceDelegation == nil || len(c.DispatcherServiceDelegation.Actors) != 1 ||
-		c.DispatcherServiceDelegation.Actors[0].SPIFFEID != peertls.ActionsURI ||
-		!slices.Equal(c.DispatcherServiceDelegation.Methods, []string{"/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"}) {
-		t.Fatalf("Dispatcher service delegation = %+v", c.DispatcherServiceDelegation)
-	}
-
-	for name, settings := range map[string]string{
-		"EnvironmentService method": strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.environments.v1.EnvironmentService/ListEnvironments", 1),
-		"unknown method":            strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.runner_gateway.dispatcher.SessionDispatcher/NotAnRPC", 1),
-		"Connection provenance":     strings.Replace(base, `spiffe_id: "spiffe://agentplane/actions"`, `spiffe_id: "spiffe://agentplane/actions", connection_provenance: true`, 1),
-		"Identity URI actor":        strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := configtest.WriteSettings(t, requiredFile+settings)
-			if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-				t.Fatal("invalid Dispatcher service delegation was accepted")
-			}
-		})
-	}
-}
-
-func TestHostProcessTargetsAreAccepted(t *testing.T) {
-	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
-	settings = strings.Replace(settings, "runner_control_target_template: 'environments.{namespace}.svc:8082'",
-		"runner_control_target_template: 127.0.0.1:41001", 1)
-	path := configtest.WriteSettings(t, settings)
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestEnvironmentServiceTargetDefaultsToTheEnvironmentsServiceInTheSandboxNamespace(t *testing.T) {
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
-		t.Fatalf("default EnvironmentService target = %q", got)
-	}
-	path := configtest.WriteSettings(t, requiredFile+"environment_service_target: '{sandbox}.test.invalid:8082'\n")
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-		t.Fatal("accepted a per-Sandbox EnvironmentService target")
-	}
-}
-
-func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
-	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:9000", 1)
-	path := configtest.WriteSettings(t, settings+"dispatcher_service_callers: [spiffe://agentplane/app]\n")
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(
-		t,
-		settingPrefix+"CONFIG_FILE="+path,
-		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9999",
-		settingPrefix+"DISPATCHER_SERVICE_CALLERS=spiffe://agentplane/actions",
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.RPC.ListenAddress != "127.0.0.1:9000" ||
-		!slices.Equal(c.DispatcherServiceCallers, []string{peertls.AppURI}) {
-		t.Fatalf("settings file values changed under environment overrides: %+v", c)
-	}
-}
-
-func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
-	for _, file := range []string{
-		requiredFile + "max_queued_per_session: 0\n",
-		requiredFile + "mailbox_message_body_limit_bytes: 0\n",
-		requiredFile + "mailbox_notice_quiet_seconds: -1\n",
-		requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
-		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
-		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
-		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",
-		"dispatcher_callers: [not-an-account]\ngateway_callers: [agentplane/a]\n",
-	} {
-		path := configtest.WriteSettings(t, file)
-		_, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-		if err == nil {
-			t.Fatalf("settings file was accepted: %s", file)
-		}
-		if strings.Contains(err.Error(), "never-print-this") {
-			t.Fatalf("error carries the database URL: %v", err)
-		}
-	}
-	if _, err := configtest.Load(t, settingPrefix, loadConfig,
-		required(t, settingPrefix+"DISPATCHER_DATABASE_URL=not-a-postgres-url")); err == nil {
-		t.Fatal("invalid runtime database URL was accepted")
-	}
-}
-
-func TestSettingsWithoutADefaultAreRequired(t *testing.T) {
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t)); err != nil {
-		t.Fatal(err)
-	}
-	for _, missing := range []string{"DISPATCHER_DATABASE_URL"} {
-		rest := slices.DeleteFunc(required(t), func(item string) bool {
-			return strings.HasPrefix(item, settingPrefix+missing+"=")
-		})
-		if _, err := configtest.Load(t, settingPrefix, loadConfig, rest); err == nil {
-			t.Fatalf("ran without %s", missing)
-		}
-	}
-	for name, key := range map[string]string{
-		"sandbox_namespace": "sandbox_namespace: agentplane\n",
-		"runner_token_file": "runner_token_file: /var/run/token\n",
-	} {
-		contents := strings.Replace(requiredFile, key, "", 1)
-		path := configtest.WriteSettings(t, contents)
-		if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-			t.Fatalf("ran without settings file field %s", name)
+func TestDatabaseURLIsARequiredPostgreSQLURL(t *testing.T) {
+	for _, value := range []string{"", "not-a-postgres-url"} {
+		if _, err := loadTestConfig(t, requiredFile, settingPrefix+"DISPATCHER_DATABASE_URL="+value); err == nil {
+			t.Fatalf("accepted database URL %q", value)
 		}
 	}
 }
@@ -237,98 +147,120 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 	}); err == nil {
 		t.Fatal("started without the required settings file")
 	}
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t,
-		settingPrefix+"CONFIG_FILE="+configtest.WriteSettings(t, requiredFile+"---\n"))); err == nil {
-		t.Fatal("accepted more than one YAML document")
-	}
 }
 
-func TestOptionalCentralSamplerTarget(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+`central_sampler:
-  target: sampler:8080
-  token_file: /run/token
-  tls: {ca_file: /run/ca.pem, server_uri: spiffe://agentplane/central-sampler}
-`)
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil || c.CentralSampler == nil || c.CentralSampler.Target != "sampler:8080" || c.CentralSampler.TLS == nil || c.CentralSampler.TLS.ServerURI != peertls.CentralSamplerURI {
-		t.Fatalf("configured sampler: %v %v", c.CentralSampler, err)
-	}
-	c.CentralSampler.TLS.ServerURI = peertls.PolicyControllerURI
-	if err := c.validate(); err == nil {
-		t.Fatal("accepted a central sampler target with another service identity")
-	}
-	c.CentralSampler.TLS = nil
-	c.CentralSampler.TokenFile = ""
-	if err := c.validate(); err == nil {
-		t.Fatal("accepted target without token file")
-	}
-}
-
-func TestSVIDCallersMayOmitBearerTokenFiles(t *testing.T) {
-	settings := strings.Replace(requiredFile, "runner_token_file: /var/run/token\n", "", 1)
-	settings = strings.Replace(settings,
-		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}",
-		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher, cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions}", 1)
-	settings += `central_sampler:
-  target: sampler:8080
-  tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/central-sampler, cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions}
+func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *testing.T) {
+	base := `dispatcher_service_delegation:
+  actors: [{spiffe_id: "spiffe://agentplane/actions"}]
+  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
 `
-	path := configtest.WriteSettings(t, settings)
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	c, err := loadTestConfig(t, requiredFile+base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RunnerTokenFile != "" || c.GatewayTLS.ClientURI != peertls.SessionsURI || c.CentralSampler.TokenFile != "" || c.CentralSampler.TLS.ClientURI != peertls.SessionsURI {
-		t.Fatalf("SVID caller settings were not retained: gateway=%+v sampler=%+v", c.GatewayTLS, c.CentralSampler)
+	d := c.settings.GetDispatcherServiceDelegation()
+	if len(d.GetActors()) != 1 || d.GetActors()[0].GetSpiffeId() != peertls.ActionsURI ||
+		!slices.Equal(d.GetMethods(), []string{"/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"}) {
+		t.Fatalf("Dispatcher service delegation = %v", d)
 	}
 
-	for name, mutate := range map[string]func(*config){
-		"wrong Gateway caller": func(c *config) { c.GatewayTLS.ClientURI = peertls.AppURI },
-		"mixed Gateway auth":   func(c *config) { c.RunnerTokenFile = "/run/token" },
-		"wrong sampler caller": func(c *config) { c.CentralSampler.TLS.ClientURI = peertls.AppURI },
-		"mixed sampler auth":   func(c *config) { c.CentralSampler.TokenFile = "/run/token" },
+	for name, settings := range map[string]string{
+		"EnvironmentService method": strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.environments.v1.EnvironmentService/ListEnvironments", 1),
+		"unknown method":            strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.runner_gateway.dispatcher.SessionDispatcher/NotAnRPC", 1),
+		"Connection provenance":     strings.Replace(base, `spiffe_id: "spiffe://agentplane/actions"`, `spiffe_id: "spiffe://agentplane/actions", connection_provenance: true`, 1),
+		"Identity URI actor":        strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			invalid := c
-			invalid.GatewayTLS = cloneClientTLS(c.GatewayTLS)
-			invalid.CentralSampler = cloneCentralTarget(c.CentralSampler)
-			mutate(&invalid)
-			if err := invalid.validate(); err == nil {
-				t.Fatal("accepted invalid SVID caller settings")
+			if _, err := loadTestConfig(t, requiredFile+settings); err == nil {
+				t.Fatal("invalid Dispatcher service delegation was accepted")
 			}
 		})
 	}
 }
 
-func cloneClientTLS(source *peertls.ClientTLS) *peertls.ClientTLS {
-	if source == nil {
-		return nil
+func TestHostProcessTargetsAreAccepted(t *testing.T) {
+	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
+	settings = strings.Replace(settings, "runner_control_target_template: 'environments.{namespace}.svc:8082'",
+		"runner_control_target_template: 127.0.0.1:41001", 1)
+	if _, err := loadTestConfig(t, settings); err != nil {
+		t.Fatal(err)
 	}
-	copy := *source
-	return &copy
 }
 
-func cloneCentralTarget(source *dispatcher.CentralTarget) *dispatcher.CentralTarget {
-	if source == nil {
-		return nil
+func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
+	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:9000", 1)
+	c, err := loadTestConfig(t, settings+"dispatcher_service_callers: [spiffe://agentplane/app]\n",
+		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9999",
+		settingPrefix+"DISPATCHER_SERVICE_CALLERS=spiffe://agentplane/actions",
+	)
+	if err != nil {
+		t.Fatal(err)
 	}
-	copy := *source
-	copy.TLS = cloneClientTLS(source.TLS)
-	return &copy
+	if c.settings.GetRpc().GetListenAddress() != "127.0.0.1:9000" ||
+		!slices.Equal(c.settings.GetDispatcherServiceCallers(), []string{peertls.AppURI}) {
+		t.Fatalf("settings file values changed under environment overrides: %v", c.settings)
+	}
 }
 
-func TestRuntimeProxyPeerAcceptsEachCutoverReceiver(t *testing.T) {
-	for _, uri := range []string{peertls.SessionDispatcherURI, peertls.SandboxControllerURI, peertls.ActionsURI} {
-		t.Run(uri, func(t *testing.T) {
-			contents := strings.Replace(requiredFile, peertls.SessionDispatcherURI, uri, 1)
-			path := configtest.WriteSettings(t, contents)
-			c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-			if uri == peertls.ActionsURI {
-				if err == nil {
-					t.Fatal("accepted unrelated Runtime proxy server identity")
-				}
-			} else if err != nil || c.GatewayTLS.ServerURI != uri {
-				t.Fatalf("Runtime proxy peer %q: %v", uri, err)
+func TestCentralSamplerNeedsItsServerAndExactlyOneSessionsCallerCredential(t *testing.T) {
+	const bearer = `central_sampler:
+  target: sampler:8080
+  token_file: /run/token
+  tls: {ca_file: /run/ca.pem, server_uri: spiffe://agentplane/central-sampler}
+`
+	c, err := loadTestConfig(t, requiredFile+bearer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sampler := c.settings.GetCentralSampler(); sampler.GetTarget() != "sampler:8080" ||
+		sampler.GetTls().GetServerUri() != peertls.CentralSamplerURI {
+		t.Fatalf("configured sampler: %v", sampler)
+	}
+	const svid = `central_sampler:
+  target: sampler:8080
+  tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/central-sampler, ` + sessionsSVID + `}
+`
+	if _, err := loadTestConfig(t, requiredFile+svid); err != nil {
+		t.Fatalf("Sessions SVID sampler caller: %v", err)
+	}
+	for name, file := range map[string]string{
+		"another server identity": strings.Replace(bearer, peertls.CentralSamplerURI, peertls.PolicyControllerURI, 1),
+		"no caller credential":    "central_sampler: {target: sampler:8080}\n",
+		"SVID with a token":       strings.Replace(svid, "  tls:", "  token_file: /run/token\n  tls:", 1),
+		"another caller SVID":     strings.Replace(svid, "client_uri: spiffe://agentplane/sessions", "client_uri: spiffe://agentplane/app", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
+				t.Fatal("accepted invalid central sampler settings")
+			}
+		})
+	}
+}
+
+func TestGatewayAcceptsEachCutoverReceiverAndExactlyOneSessionsCallerCredential(t *testing.T) {
+	tokenless := strings.Replace(requiredFile, "runner_token_file: /var/run/token\n", "", 1)
+	for _, uri := range []string{peertls.SessionDispatcherURI, peertls.SandboxControllerURI} {
+		svid := strings.Replace(tokenless,
+			"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}",
+			"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: "+uri+", "+sessionsSVID+"}", 1)
+		c, err := loadTestConfig(t, svid)
+		if err != nil || c.gatewayTLS().ServerURI != uri || c.gatewayTLS().ClientURI != peertls.SessionsURI ||
+			c.settings.GetRunnerTokenFile() != "" {
+			t.Fatalf("Runtime proxy peer %q: %v", uri, err)
+		}
+	}
+	svid := strings.Replace(requiredFile,
+		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}",
+		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher, "+sessionsSVID+"}", 1)
+	for name, file := range map[string]string{
+		"unrelated server identity": strings.Replace(requiredFile, peertls.SessionDispatcherURI, peertls.ActionsURI, 1),
+		"SVID with a token":         svid,
+		"another caller SVID": strings.Replace(strings.Replace(svid, "runner_token_file: /var/run/token\n", "", 1),
+			"client_uri: spiffe://agentplane/sessions}", "client_uri: spiffe://agentplane/app}", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, file); err == nil {
+				t.Fatal("accepted invalid Gateway caller settings")
 			}
 		})
 	}
@@ -337,32 +269,20 @@ func TestRuntimeProxyPeerAcceptsEachCutoverReceiver(t *testing.T) {
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsSessions(t *testing.T) {
 	base, _, _ := strings.Cut(requiredFile, "policy_service:")
 	configtest.CheckPolicyService(t, peertls.SessionsURI, peertls.SessionDispatcherURI, func(t *testing.T, block string) (string, error) {
-		path := configtest.WriteSettings(t, base+block)
-		c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-		if c.PolicyService == nil {
-			return "", err
-		}
-		return c.PolicyService.Target, err
+		c, err := loadTestConfig(t, base+block)
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }
 
 func TestSettingsIgnoreAdditions(t *testing.T) {
-	path := configtest.WriteSettings(t, requiredFile+"future_setting: {mode: future}\n")
-	if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err != nil {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSubscriptionLimits(t *testing.T) {
-	for _, yaml := range []string{"{}", "{active_per_session: 2}", "{sessions_per_identity: 2, active_per_session: -1}"} {
-		path := configtest.WriteSettings(t, requiredFile+"subscription_limits: "+yaml+"\n")
-		if _, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path)); err == nil {
-			t.Fatalf("accepted invalid limits %s", yaml)
-		}
-	}
-	path := configtest.WriteSettings(t, requiredFile+"subscription_limits: {active_per_session: 3, sessions_per_identity: 4}\n")
-	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
-	if err != nil || c.SubscriptionLimits == nil || c.SubscriptionLimits.PerSession != 3 || c.SubscriptionLimits.SessionsPerIdentity != 4 {
+	c, err := loadTestConfig(t, requiredFile+"subscription_limits: {active_per_session: 3, sessions_per_identity: 4}\n")
+	if limits := c.settings.GetSubscriptionLimits(); err != nil || limits.GetActivePerSession() != 3 || limits.GetSessionsPerIdentity() != 4 {
 		t.Fatalf("subscription limits were not loaded: %v", err)
 	}
 }

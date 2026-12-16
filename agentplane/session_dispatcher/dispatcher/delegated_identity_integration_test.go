@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
@@ -81,7 +82,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
 		Store: queueStore, DispatcherServices: sets.New(actor), Sandboxes: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
-		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &CentralTarget{Target: "sampler.example:8080"},
+		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
 	})
 	serverAddr := grpcserver.Serve(t, server)
 	clientTLS := ca.IssueClientTLS(t, actor, peertls.SessionDispatcherURI)

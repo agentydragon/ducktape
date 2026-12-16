@@ -240,7 +240,7 @@ runtime_integration_test(
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher:settings",
+        "//agentplane/session_dispatcher:config_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/system_tests/driver:action_cli",

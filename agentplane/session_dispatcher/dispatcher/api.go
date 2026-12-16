@@ -27,6 +27,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"go.opentelemetry.io/otel/attribute"
@@ -93,7 +94,7 @@ type Service struct {
 	PolicyReady        func() error
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
-	CentralTarget      *CentralTarget
+	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
@@ -104,7 +105,7 @@ type Service struct {
 	// in which case no claim call is made.
 	Claims *SessionClaims
 	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
-	SubscriptionLimits *store.SubscriptionLimits
+	SubscriptionLimits *dispatcherconfig.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {

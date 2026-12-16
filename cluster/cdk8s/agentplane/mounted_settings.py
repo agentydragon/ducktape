@@ -10,7 +10,6 @@ from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
 # Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
 from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
 from agentplane.sampler.settings import Settings as SamplerSettings
-from agentplane.session_dispatcher.settings import Settings as SessionSettings
 
 # Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `llm_ingress()`, `mcp_edge()` and
 # `notifications()` readers take the modules' names.
@@ -18,6 +17,7 @@ from cluster.cdk8s.agentplane.history_service import CONFIG_FILE_ENV as HISTORY_
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.notifications import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.runner_gateway_workload import CONFIG_FILE_ENV as SESSIONS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.sandbox_controller import CONFIG_FILE_ENV as ENVIRONMENTS_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
@@ -65,4 +65,4 @@ def policy_controller(docs: Sequence[Document]) -> Document:
 
 
 def sessions(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "sessions", "sessions", SessionSettings.config_file_env)
+    return mounted_config_yaml(docs, "sessions", "sessions", SESSIONS_CONFIG_FILE_ENV)

@@ -12,6 +12,7 @@ import (
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -19,6 +20,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -86,6 +88,21 @@ func serveSessionsTLS(t *testing.T, serverURI string, host harnesshostpb.Harness
 	server := grpc.NewServer(grpc.Creds(creds))
 	harnesshostpb.RegisterHarnessHostServer(server, host)
 	return grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SessionsURI, serverURI)
+}
+
+// centralSampler is the `central_sampler` settings block dialing target with tls or tokenFile.
+func centralSampler(target string, tls *peertls.ClientTLS, tokenFile string) *dispatcherconfig.CentralSampler {
+	sampler := &dispatcherconfig.CentralSampler{Target: proto.String(target)}
+	if tls != nil {
+		sampler.Tls = &peertlsconfig.ClientTLS{
+			CaFile: proto.String(tls.CAFile), ServerUri: proto.String(tls.ServerURI),
+			CertFile: proto.String(tls.CertFile), KeyFile: proto.String(tls.KeyFile), ClientUri: proto.String(tls.ClientURI),
+		}
+	}
+	if tokenFile != "" {
+		sampler.TokenFile = proto.String(tokenFile)
+	}
+	return sampler
 }
 
 type deliveryHost struct {
@@ -179,13 +196,15 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
 	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
-	central := &CentralTarget{}
+	var central *dispatcherconfig.CentralSampler
 	if useSVID {
 		host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.SessionDispatcherURI, proxy)
-		central.Target, central.TLS = serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
+		target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
+		central = centralSampler(target, tls, "")
 	} else {
 		host.TargetTemplate, host.TokenFile = serveTokenHost(t, proxy, "proxy-token")
-		central.Target, central.TokenFile = serveTokenHost(t, sampler, "sampler-token")
+		target, tokenFile := serveTokenHost(t, sampler, "sampler-token")
+		central = centralSampler(target, nil, tokenFile)
 	}
 	var guard *harnesshostpb.DeliveryGuard
 	if kind == placement.EnvironmentHosted {

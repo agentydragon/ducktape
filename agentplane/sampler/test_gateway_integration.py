@@ -70,9 +70,9 @@ from agentplane.sampler.testing import (
 )
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
+from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.settings import CentralSamplerTarget
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.driver.action_cli import submission
@@ -296,7 +296,7 @@ async def gateway_stack(
                         environments,
                         policy_controller,
                         database_url=gateway_database,
-                        central_sampler=CentralSamplerTarget(target=stub.target, tls=stub.client_tls),
+                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls.config()),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
                             "CreateSession",

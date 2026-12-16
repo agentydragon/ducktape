@@ -1,0 +1,177 @@
+// The Sessions (Session Dispatcher) settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.session_dispatcher;
+
+import "agentplane/identity/auth/delegation.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.identity_claims_enabled"
+    message: "identity_claims enabled requires identity_claim_sync_interval_seconds and identity_claim_timeout_seconds, the timeout at most the interval"
+    expression: "this.identity_claims != 'enabled' || has(this.identity_claim_sync_interval_seconds) && has(this.identity_claim_timeout_seconds) && this.identity_claim_timeout_seconds <= this.identity_claim_sync_interval_seconds"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.identity_claims_disabled"
+    message: "identity_claim_sync_interval_seconds and identity_claim_timeout_seconds require identity_claims enabled"
+    expression: "this.identity_claims != 'disabled' || !has(this.identity_claim_sync_interval_seconds) && !has(this.identity_claim_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the Sessions SVID"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/sessions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_tls_server_uri"
+    message: "gateway_tls.server_uri must identify the Gateway or Environments Runtime proxy"
+    expression: "this.gateway_tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_caller"
+    message: "the Environments connection needs exactly one caller credential: the Sessions SVID or runner_token_file"
+    expression: "has(this.gateway_tls.client_uri) ? this.gateway_tls.client_uri == 'spiffe://agentplane/sessions' && !has(this.runner_token_file) : has(this.runner_token_file)"
+  };
+
+  // Namespace of Agentplane Sandboxes.
+  string sandbox_namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Namespace of the PolicyService records (Identities a workload SVID may name) this Dispatcher enforces.
+  string policy_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // enabled: claim the Identity of every open Session at PolicyService. disabled: make no claim call.
+  string identity_claims = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "enabled",
+        "disabled"
+      ]
+    }
+  ];
+  // Period of the claim sync; set exactly when claims are enabled.
+  int32 identity_claim_sync_interval_seconds = 4 [(buf.validate.field).int32.gte = 1];
+  // Bounds each claim release, compensation and sync run; set exactly when claims are enabled.
+  int32 identity_claim_timeout_seconds = 5 [(buf.validate.field).int32.gte = 1];
+  // PolicyService serves Identity reads and workload authentication.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 6 [(buf.validate.field).required = true];
+  // Projected caller token; omitted when gateway_tls uses the Sessions SVID.
+  string runner_token_file = 7 [(buf.validate.field).string.min_len = 1];
+  // The shared TLS gRPC listener and its explicitly enabled auth modes.
+  agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
+  // Verifies the Environments SVID and authenticates as Sessions, for EnvironmentService and each Runtime proxy.
+  agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
+  // Stable Environments Service target or {namespace} template used for each Sandbox Runtime proxy.
+  string runner_control_target_template = 10 [
+    default = "environments.{namespace}.svc:8082",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // EnvironmentService target or {namespace} template, dialed with gateway_tls. It names one service for every
+  // Sandbox. Omitted, the Environments Service in sandbox_namespace.
+  string environment_service_target = 11 [
+    default = "environments.{namespace}.svc:8082",
+    (buf.validate.field).string = {
+      min_len: 1
+      not_contains: "{sandbox}"
+    }
+  ];
+  // Methods must belong to SessionDispatcher; the service's Go validation checks them against its method table.
+  agentplane.identity.auth.delegation.ServiceDelegation dispatcher_service_delegation = 12;
+  // Exact service SVIDs granted Dispatcher component authority; the service's Go validation checks the grammar.
+  repeated string dispatcher_service_callers = 13 [(buf.validate.field).repeated.unique = true];
+  // Queued commands per Session.
+  int32 max_queued_per_session = 14 [
+    default = 1000,
+    (buf.validate.field).int32.gte = 1
+  ];
+  int32 dispatcher_watch_lease_seconds = 15 [
+    default = 300,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // Most UTF-8 bytes in one direct message body.
+  int32 mailbox_message_body_limit_bytes = 16 [
+    default = 32768,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // Wait after the newest unannounced mailbox entry before a notice is prepared.
+  double mailbox_notice_quiet_seconds = 17 [
+    default = 2,
+    (buf.validate.field).double = {
+      gte: 0
+      lte: 3600
+      finite: true
+    }
+  ];
+  // Most a mailbox's oldest unannounced entry waits for a notice, however busy it is.
+  double mailbox_notice_max_wait_seconds = 18 [
+    default = 10,
+    (buf.validate.field).double = {
+      gt: 0
+      lte: 3600
+      finite: true
+    }
+  ];
+  // Unacknowledged direct messages one sender Identity may hold in a mailbox.
+  int32 unacknowledged_mailbox_messages_per_sender = 19 [
+    default = 128,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // Per-Sandbox Runner call timeout.
+  int32 runner_request_timeout_seconds = 20 [
+    default = 10,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // One-time staging resubscription notice for open Sessions created before this past RFC3339 timestamp; requires
+  // subscription_limits. Checked at startup.
+  string subscription_cutover_before = 21;
+  // Enables Dispatcher subscription management; set only when a provider is ready.
+  SubscriptionLimits subscription_limits = 22;
+  // Omitted, central Session admission is disabled.
+  CentralSampler central_sampler = 23;
+
+  // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
+  reserved resolve_workloads_via_policy_service, dispatcher_database_url, delegation;
+}
+
+message SubscriptionLimits {
+  int32 active_per_session = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 1
+  ];
+  int32 sessions_per_identity = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 1
+  ];
+}
+
+// The Central Sampler, which hosts centrally persisted Sessions.
+message CentralSampler {
+  option (buf.validate.message).cel = {
+    id: "central_sampler.server_uri"
+    message: "central_sampler.tls.server_uri must identify the Central Sampler"
+    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "central_sampler.caller"
+    message: "central_sampler needs exactly one caller credential: the Sessions SVID or a bearer token file"
+    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/sessions' && !has(this.token_file) : has(this.token_file)"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Projected bearer token; omitted when tls uses the Sessions SVID.
+  string token_file = 2 [(buf.validate.field).string.min_len = 1];
+  // Verifies the Central Sampler server SVID and optionally authenticates with the Sessions SVID.
+  agentplane.net.peertls.ClientTLS tls = 3;
+}
