@@ -715,7 +715,7 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
 			return ErrWriterMismatch
 		}
-		if row.environmentUID == nil || *row.environmentUID != previousUID {
+		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destination.UID) {
 			return ErrEnvironmentMismatch
 		}
 		var feed historypb.SessionFeedState
@@ -723,8 +723,15 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 			return err
 		}
 		host := feed.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if host.GetUid() != previousUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
+		if host.GetUid() != *row.environmentUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
 			return conflict("native journal does not end at the expected host seal")
+		}
+		// A lost reply can be retried until the successor opens the journal.
+		if *row.environmentUID == destination.UID {
+			if host.GetName() != destination.Name {
+				return ErrEnvironmentMismatch
+			}
+			return nil
 		}
 		// The successor announces at the same cursor. Update only the placement
 		// in the current snapshot; prior events and the seal remain intact.

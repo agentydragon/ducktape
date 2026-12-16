@@ -513,7 +513,10 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, apiError(err)
 		}
 		if target != nil && target.Name == "" {
-			target.Name = row.SandboxName
+			target.Name, err = row.CreationEnvironmentName()
+			if err != nil {
+				return nil, apiError(err)
+			}
 		}
 		if named.Name == "" {
 			named.Name = row.ExecutionIdentity.GetName()

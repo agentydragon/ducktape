@@ -81,6 +81,7 @@ go_test(
     embed = [":store"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",

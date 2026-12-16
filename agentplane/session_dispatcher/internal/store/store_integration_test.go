@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -760,5 +761,76 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 				t.Fatalf("workload proof = %#v, want Pod %+v", recorded, pod)
 			}
 		}
+	}
+}
+
+func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	id := uuid.NewString()
+	caller := testStoreCaller()
+	old, err := enqueueWithSession(t, store, ctx, id, "host", sandboxUID, input("old", "cancel"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CancelForCaller(ctx, old.CommandID, caller); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2 WHERE session_id=$1", id, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.Enqueue(ctx, id, "host", sandboxUID, input("new", "queue"), caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: sandboxUID, Destination: &sessionpb.ExactEnvironment{Name: "replacement", Uid: uuid.NewString()}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+	if err := store.BeginHandoff(ctx, h, caller); err != nil {
+		t.Fatal(err)
+	}
+	other := *h
+	other.Destination = &sessionpb.ExactEnvironment{Name: "other", Uid: uuid.NewString()}
+	if err := store.BeginHandoff(ctx, &other, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("competing placement: %v", err)
+	}
+	if _, err := store.CloseSession(ctx, h.SessionID, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("close during restore: %v", err)
+	}
+	if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("premature completion: %v", err)
+	}
+	if err := store.RecordHistoryTransfer(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteHandoff(ctx, h, caller); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.GetSession(ctx, id)
+	if err != nil || row.PlacementGeneration != 2 || row.SandboxUID != h.Destination.Uid || row.EnvironmentDeletedAt != nil {
+		t.Fatalf("placement: %+v %v", row, err)
+	}
+	if err := row.MatchRequest("host", sandboxUID, first.Placement, first.ExecutionIdentity, first.Spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := store.GetDispatchForCaller(ctx, old.CommandID, caller)
+	if err != nil || receipt.SandboxUID != sandboxUID || receipt.State != CancelledState {
+		t.Fatalf("lost cancellation: %+v %v", receipt, err)
+	}
+	_, head, err := store.SessionHead(ctx, id)
+	if err != nil || head.CommandID != pending.CommandID || head.SandboxUID != h.Destination.Uid {
+		t.Fatalf("queue: %+v %v", head, err)
 	}
 }

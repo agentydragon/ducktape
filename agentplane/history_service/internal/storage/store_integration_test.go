@@ -784,6 +784,10 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+		t.Fatalf("retry after lost transfer response: %v", err)
+	}
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
 	_, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
 	assertError(t, err, ErrEnvironmentMismatch)
 	checkpoint, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)

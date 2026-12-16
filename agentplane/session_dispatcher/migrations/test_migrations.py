@@ -57,7 +57,7 @@ def test_concurrent_runners_serialize(empty_postgres_url: str, empty_postgres_en
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(_run, (empty_postgres_url, empty_postgres_url)))
     with empty_postgres_engine.connect() as conn:
-        assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=52 AND is_applied")) == 1
+        assert conn.scalar(text(f"SELECT count(*) FROM {_VERSION} WHERE version_id=53 AND is_applied")) == 1
 
 
 if __name__ == "__main__":
