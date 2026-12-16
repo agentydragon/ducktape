@@ -398,6 +398,7 @@ structure Captures where
   total : Nat := 0
   maxReference : Nat := 0
   namedRefs : List String := []
+  hasModifiers : Bool := false
   /-- Named references have special syntax even with legacy escapes when a
       named capture occurs anywhere in the pattern. -/
   hasNames : Bool
@@ -463,6 +464,7 @@ partial def group (c : Cursor) (captures : Captures) :
   let (head, start) ← groupHead c
   let captures := match head with
     | .capturing _ => { captures with total := captures.total + 1 }
+    | .matchGroup => { captures with hasModifiers := captures.hasModifiers || !c.pair '?' ':' }
     | _ => captures
   let (stop, captures, names) ← alternatives start captures
   let stop ← stop.consume ')'
@@ -476,7 +478,9 @@ partial def group (c : Cursor) (captures : Captures) :
 
 end
 
-def validate (pattern flags : String) : Except String Unit := do
+/-- Retain decoded group names and modifier use for callers with stricter
+group syntax than the literal grammar. -/
+def validateGroups (pattern flags : String) : Except String (List String × Bool) := do
   let unicodeSets := flags.contains 'v'
   let unicode := flags.contains 'u' || unicodeSets
   let c : Cursor := { input := codePoints pattern unicode, unicode, unicodeSets }
@@ -484,6 +488,10 @@ def validate (pattern flags : String) : Except String Unit := do
   unless stop.peek.isNone do throw "unmatched ')' in regular expression"
   if captures.maxReference > captures.total then throw "regular expression reference exceeds capture count"
   if captures.namedRefs.any (fun name => !names.contains name) then throw "unknown regular expression capture name"
+  return (names, captures.hasModifiers)
+
+def validate (pattern flags : String) : Except String Unit := do
+  discard <| validateGroups pattern flags
 
 end NativeJs.RegExp
 

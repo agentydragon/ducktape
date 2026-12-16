@@ -11,6 +11,11 @@ inductive Part where
   | matched
   | first
 
+/-- No GetSubstitution token can start with a dollar and this unit.
+Reserve the context, numeric and named forms even when not implemented. -/
+def literalFollower (t : UInt16) : Bool :=
+  ![36, 38, 39, 60, 96].contains t && !(48 ≤ t && t ≤ 57)
+
 /-- Compile a replacement before searching. Accept $1 only with a
 declared capture. Decline all two-digit forms so $10 is never tokenized
 as an ordinary $1 followed by a digit. -/
@@ -19,12 +24,14 @@ def parse (hasCapture : Bool) : List UInt16 → Option (List Part)
   | c :: rest =>
     if c == 36 then
       match rest with
-      | [] => none
+      | [] => some [.literal 36]
       | t :: tail =>
         if t == 36 then (parse hasCapture tail).map (.literal 36 :: ·)
         else if t == 38 then (parse hasCapture tail).map (.matched :: ·)
         else if t == 49 && hasCapture && !tail.head?.any (fun d => 48 ≤ d && d ≤ 57) then
           (parse hasCapture tail).map (.first :: ·)
+        else if literalFollower t then
+          (parse hasCapture tail).map (.literal 36 :: .literal t :: ·)
         else none
     else (parse hasCapture rest).map (.literal c :: ·)
 

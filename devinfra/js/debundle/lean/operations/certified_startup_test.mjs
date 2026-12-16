@@ -352,9 +352,48 @@ test("RegExp constructors preserve slashes within classes and respect escaped br
   }
 });
 
-test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
+test("RegExp constructors decline syntax newer than the pinned Node dialect", () => {
   const flags = ["--host-promise", "ecmascript"];
-  for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
+  for (const [pattern, options] of [
+    ["(?i:x)", ""],
+    ["(?i:a/b)", "i"],
+    ["(?i:a\\/b)", "g"],
+    ["(?<n>a)|(?<n>b)", "g"],
+    ["(?:(?<n>a)|(?<\\u006e>b))", "i"],
+  ]) {
+    assert.throws(() => new RegExp(pattern, options), SyntaxError);
+    const body = `new RegExp(${JSON.stringify(pattern)}, ${JSON.stringify(options)});`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const pattern of ["(?<n>a)|(?<m>b)", "(?<=x)(?:y)", "[(?i:x)]", "\\(?i:x\\)"]) {
+    const body = `new RegExp(${JSON.stringify(pattern)});`;
+    runInNewContext(body);
+    assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp constructors quote bare slashes once, respecting escapes and class boundaries", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["/", "a/b", "[/]/", "\\[/", "[\\]/]/", "\\\\/", "\\//", "///", "a/😀"]) {
+    const expected = new RegExp(pattern).source;
+    const body = `
+      const pattern = ${JSON.stringify(pattern)};
+      const re = new RegExp(pattern, "g");
+      if (re.source !== ${JSON.stringify(expected)} || re.flags !== "g" || re.lastIndex !== 0) throw 1;
+      if (RegExp(re.source).source !== re.source) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp construction still declines line terminators, invalid classes and coercion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/\n]", "[/z-a]", "[/"]) {
     if (pattern === "[/z-a]" || pattern === "[/") assert.throws(() => new RegExp(pattern), SyntaxError);
     else assert.notEqual(new RegExp(pattern).source, pattern);
     const result = run(exact + `new RegExp(${JSON.stringify(pattern)});`, { flags, status: 1 });
@@ -389,6 +428,67 @@ test("constructing a class does not authorize unsupported execution", () => {
   assert.equal(result.reference.end, "stopped");
   assert.match(result.reference.reason, /RegExp.test/);
   assert.equal(result.certificateStartup, undefined);
+});
+
+test("Unicode RegExp construction reflects flags in native order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const mode of ["u", "gu", "ug"]) {
+    const source = "^[\\p{L}\\P{scx=Grek}\\u{1F642}]+$";
+    const expected = new RegExp(source, mode);
+    const body = `
+      const source = ${JSON.stringify(source)};
+      const r = new RegExp(source, "${mode}");
+      if (r.source !== source || r.flags !== "${expected.flags}" || !r.unicode || r.unicodeSets) throw 1;
+      if (r.global !== ${expected.global} || r.lastIndex !== 0 || RegExp(source, "${mode}").flags !== r.flags) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("invalid Unicode patterns and unsupported flags do not certify", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of [
+    "\\p{letter}",
+    "\\P{RGI_Emoji}",
+    "\\p{sc=Hrkt}",
+    "\\p{Script_Extensions=Katakana_Or_Hiragana}",
+    "[\\p{L}-z]",
+    "\\u{110000}",
+    "\\a",
+    "(?i:a)",
+    "(?<x>a)|(?<x>b)",
+  ]) {
+    assert.throws(() => new RegExp(pattern, "ug"), SyntaxError);
+    const body = `RegExp(${JSON.stringify(pattern)}, "ug");`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const mode of ["uu", "ugu", "uv", "v", "iu"]) {
+    const result = run(exact + `new RegExp("a", "${mode}");`, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported RegExp constructor flags");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
+test("Unicode flags keep otherwise supported matchers out of certified startup", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const body of [
+    'RegExp("cat", "u").test("cat");',
+    'new RegExp("[a-z]+", "gu").exec("cat");',
+    '"x=cat".match(RegExp("x=([^;]+)", "u"));',
+    '"cat".replace(RegExp("\\\\bcat\\\\b", "u"), "dog");',
+    '"cat".replace(RegExp("[a]", "ug"), "b");',
+    '"a b".split(RegExp("\\\\s+", "u"));',
+  ]) {
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.doesNotMatch(result.reference.reason, /constructor/);
+    assert.equal(result.certificateStartup, undefined);
+  }
 });
 
 test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
@@ -483,6 +583,19 @@ test("single-unit replacements expand dollars and whole matches once in input or
   assert.equal(wrong.certificateStartup, undefined);
 });
 
+test("literal dollars survive at the end and before non-substitution characters", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    if ("ab".replace(/ab/g, "$)") !== "$)") throw 1;
+    if ("ax".replace(/(x)/g, "$") !== "a$") throw 2;
+    if ("none".replace(/(x)/g, "$1$") !== "none") throw 3;
+    if ("ab".replace(/(ab)/g, "$)$1$") !== "$)ab$") throw 4;
+    if ("xx".replace(/x/g, "$x$$$&") !== "$x$x$x$x") throw 5;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("global capture replacement commits to the first matching alternative and resets the slot", () => {
   const flags = ["--host-promise", "ecmascript"];
   const body = String.raw`
@@ -559,14 +672,12 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"a/b".replace(new RegExp("[^/]", "g"), "<$&>")', "<a>/<b>"],
     ['"ax".replace(/[a-z]/g, "[$&]")', "[a][x]"],
     [String.raw`"a1".replace(/[\d]/g, "[$&]")`, "a[1]"],
-    ['"ax".replace(/(x)/g, "$")', "a$"],
     ['"ax".replace(/(x)/g, "$0")', "a$0"],
     ['"ax".replace(/(x)/g, "$01")', "ax"],
     ['"ax".replace(/(x)/g, "$10")', "ax0"],
     ['"ax".replace(/(x)/g, "$12")', "ax2"],
     ['"ax".replace(/(x)/g, "$2")', "a$2"],
     ['"ax".replace(/(x)/g, "$<name>")', "a$<name>"],
-    ['"none".replace(/(x)/g, "$1$")', "none"],
     ['"ax".replace(/(x)|/g, "<$1>")', "<>a<x><>"],
     ['"ax".replace(/()x/g, "<$1>")', "a<>"],
     ['"ax".replace(/((x))/g, "$1")', "ax"],
