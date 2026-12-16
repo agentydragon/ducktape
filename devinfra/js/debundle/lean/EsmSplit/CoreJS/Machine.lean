@@ -321,6 +321,27 @@ def enter (h : Hooks W) : Control → M W Next
   | .ret r => give r
   | .raise v => pure (.raise v, [])
 
+inductive MethodKind where
+  | method
+  | getter
+  | setter
+
+/-- [MethodDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-methoddefinitionevaluation)
+after key evaluation. The closure uses `home` for `super`. Supplying only one accessor slot
+lets `defineOwn` preserve the other half of an existing pair on `target`. -/
+def defineMethod (env : Env) (target home : Addr) (key : PropertyKey) (enumerable : Bool)
+    (kind : MethodKind) (f : Func) : M W Unit := do
+  let affix := match kind with
+    | .method => ""
+    | .getter => "get "
+    | .setter => "set "
+  let closure ← makeClassMethod env home key affix f
+  let desc : Desc := match kind with
+    | .method => { value := some closure, writable := some true }
+    | .getter => { get := some closure }
+    | .setter => { set := some closure }
+  defineOwn target key { desc with enumerable := some enumerable, configurable := some true }
+
 /-- Hand the result `r` to the frame `f`. -/
 def resume (h : Hooks W) (r : Ret) : Frame → M W Next
   | .objectDone a => do r.unit?; give (.val (.obj a))
@@ -424,17 +445,13 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     match p with
     | .init _ v => pure (.expr env v, [.propValue a key])
     | .method _ f =>
-      createData a key (← makeClassMethod env a key "" f)
+      defineMethod env a a key true .method f
       give .unit
     | .getter _ f =>
-      defineOwn a key
-          { get := some (← makeClassMethod env a key "get " f), enumerable := some true,
-            configurable := some true }
+      defineMethod env a a key true .getter f
       give .unit
     | .setter _ f =>
-      defineOwn a key
-          { set := some (← makeClassMethod env a key "set " f), enumerable := some true,
-            configurable := some true }
+      defineMethod env a a key true .setter f
       give .unit
     | _ => mismatch
   | .propValue a key => do
@@ -460,19 +477,13 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     let field ←
       match m with
       | .method static _ f => do
-        defineOwn (home static) key
-            { value := some (← makeClassMethod env (home static) key "" f), writable := some true,
-              enumerable := some false, configurable := some true }
+        defineMethod env (home static) (home static) key false .method f
         pure none
       | .getter static _ f => do
-        defineOwn (home static) key
-            { get := some (← makeClassMethod env (home static) key "get " f),
-              enumerable := some false, configurable := some true }
+        defineMethod env (home static) (home static) key false .getter f
         pure none
       | .setter static _ f => do
-        defineOwn (home static) key
-            { set := some (← makeClassMethod env (home static) key "set " f),
-              enumerable := some false, configurable := some true }
+        defineMethod env (home static) (home static) key false .setter f
         pure none
       | .field static _ _ => pure (some (static, key))
       | .staticBlock _ => mismatch

@@ -150,9 +150,8 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
         | succ r =>
           change advance (rest e a ps k) r (resume (hooks w r) (.val v) (.propKey e a _)) =
             advance (rest e' a ps l) r (resume (hooks w r) (.val v) (.propKey e' a _))
-          simp only [resume, Ret.val?, pure_bind, makeClassMethod_agree body]
+          simp only [resume, Ret.val?, pure_bind, defineMethod, makeClassMethod_agree body]
           have raised := unwindRest (e := e) (e' := e') ret a ps r
-          refine advanceBind raised rfl fun _ => ?_
           refine advanceBind raised rfl fun _ => ?_
           refine advanceBind raised rfl fun _ => ?_
           cases r with
