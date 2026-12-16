@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/v4/core/) recovers five upstream files
-and three namespace registrations. Of 1,070 executable units, 230 have
-specific owners and 840 remain in the `body` catchall. The public entry
+[handwritten YAML](modules/main/v4/core/) recovers eight upstream files
+and three namespace registrations. Of 1,070 executable units, 259 have
+specific owners and 811 remain in the `body` catchall. The public entry
 retains the export list.
 
 ## Ownership on this pin
@@ -17,11 +17,15 @@ retains the export list.
 | `v4/core/errors`                                |    14 |    14 | Both error constructors, initializer, descriptors and formatters      |
 | `v4/core/parse`                                 |    31 |    31 | Parse, encode, decode and validation factories and their dependencies |
 | `v4/core/regexes`                               |    72 |    71 | Regex namespace, patterns and helper functions                        |
+| `v4/core/checks`                                |    27 |    27 | 23 checks and four private helpers                                    |
+| `v4/core/doc`                                   |     1 |     1 | `Doc` class                                                           |
+| `v4/core/versions`                              |     1 |     1 | `version` object                                                      |
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
 the minified bundle rebuilt with a source map matched the test input
-byte for byte. The selected sets matched the five files under
-`zod/v4/core/` with 222 units and 219 named bindings. This count includes
+byte for byte. The original five files, [checks](https://app.buildbuddy.io/invocation/5b44923d-5121-433a-84ad-c7976ace2c85)
+and [doc and versions](https://app.buildbuddy.io/invocation/a1b71014-e757-4133-95ee-e193290e18fd)
+account for 251 units and 248 named bindings under `zod/v4/core/`. This count includes
 the generated namespace pairs in `util` and `regexes`. The names agree
 apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
 `_a` → `configTarget`. The CLI receives neither a map nor upstream sources.
@@ -44,9 +48,9 @@ apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
 ## Startup from the public entry
 
 The [config](config.yaml) gives the owner order. The CLI infers the
-requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/d88a9bae-7253-49b0-ba05-8a6f0ecf12d6)
 from the entry in depth-first postorder gives the table order above,
-then `body`, then the public entry. All eleven modules evaluated.
+then `body`, then the public entry. All fourteen modules evaluated.
 
 Registration installs getters without reading their targets. In contrast,
 the parse factories take `$ZodRealError` immediately. The constructors
@@ -55,7 +59,7 @@ must therefore run before those calls. Keep `installing`, `broke` and
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/db26e6ba-cc71-41e7-b82f-f0f5f5770359)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and

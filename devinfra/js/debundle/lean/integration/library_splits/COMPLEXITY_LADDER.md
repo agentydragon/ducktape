@@ -88,14 +88,14 @@ bbr test --test_output=all \
   "$p:operations_d3_array_test" "$p:operations_marked_test" "$p:zod_split_test"
 ```
 
-| Hand-written spec           | Input bytes | Recovered grouping                                                         | Public consumer                                |
-| --------------------------- | ----------: | -------------------------------------------------------------------------- | ---------------------------------------------- |
-| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                    | Parse a declaration and inspect its expression |
-| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                               | Parse versions and evaluate ranges             |
-| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                     | Draw curves, arcs and symbols and stack data   |
-| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                               | Sort, group, bin and intersect data            |
-| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files      | Render block and inline Markdown               |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: five core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
+| Hand-written spec           | Input bytes | Recovered grouping                                                          | Public consumer                                |
+| --------------------------- | ----------: | --------------------------------------------------------------------------- | ---------------------------------------------- |
+| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                     | Parse a declaration and inspect its expression |
+| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                                | Parse versions and evaluate ranges             |
+| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                      | Draw curves, arcs and symbols and stack data   |
+| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                | Sort, group, bin and intersect data            |
+| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files       | Render block and inline Markdown               |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: eight core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
@@ -108,10 +108,10 @@ can share a statement. [Pin the intended binding by a use site](../../operations
 such as a public getter.
 
 The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
-`v4/core/{util,core,errors,parse,regexes}.js`. The [emitted graph](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+`v4/core/{util,core,errors,parse,regexes,checks,doc,versions}.js`. The [emitted graph](https://app.buildbuddy.io/invocation/d88a9bae-7253-49b0-ba05-8a6f0ecf12d6)
 also has three namespace registrations and the two bundle helpers in
-their own modules. Of 1,070 executable units, 840 still share the `body`
-catchall. The [strict test](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
+their own modules. Of 1,070 executable units, 811 still share the `body`
+catchall. The [strict test](https://app.buildbuddy.io/invocation/db26e6ba-cc71-41e7-b82f-f0f5f5770359)
 checks startup and compares public behavior through the original and split
 entries.
 
