@@ -154,6 +154,24 @@ that use case, not a general interaction proof.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
+**Landing order.** Track the integration checks separately from what
+has reached trunk. The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
+cover changed bindings, blocks and loops. Land the reached-state exchange
+proofs with their individual controls, then remove the shared-fragment
+startup fallback. Check declaration and allocation effects at the state
+left by the common prefix. In particular, distinguish capturing a binding
+from eagerly reading its value and distinguish a computed key from a
+getter. Keep dense spreads and native constructors separate until the
+corresponding iterator and constructor obligations have machine proofs.
+
+Once startup uses only the suspending machine, remove the alternate mode
+and bridge theorems. Require machine evidence at every bound for ordered
+and exchanged placement. Preserve a separate normal startup witness.
+Finally move the remaining preview pivot proofs onto the same machine.
+A throw may expose different private state after a reorder: compare
+the thrown value, retained roots and pending jobs before claiming an
+observational equivalence. Do not promote it to an exact placement.
+
 **Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
 passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
 exposed gaps the library splits did not. Repeat the full matrix with

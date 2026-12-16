@@ -60,6 +60,45 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "capture" || mode == "immediate" then
+    let [a, b] := us | throw (IO.userError "unexpected region schedule")
+    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
+    let expected := mode == "capture"
+    for (xs, ys) in [(us, [b, a]), ([b, a], us)] do
+      unless accepts xs ys == expected do
+        throw (IO.userError "confused a captured address with a peer read")
+      if (MachineExchange.checkFootprintSchedule? [] xs ys 248 left.ready).isSome then
+        throw (IO.userError "region exchange bypassed supplied rows")
+    return
+  if mode == "scalar" then
+    let [a, b] := us | throw (IO.userError "unexpected scalar schedule")
+    let swap (peer : LinkedUnit) n := (MachineExchange.checkSchedule? [a, peer] [peer, a] n left.ready).isSome
+    unless swap b 248 && (MachineExchange.checkSchedule? [b, a] us 248 left.ready).isSome do
+      throw (IO.userError "missing independent scalar exchange")
+    if swap b 0 then throw (IO.userError "ignored the cost of nested arithmetic")
+    let rhs (e : Expr) : LinkedUnit := (b.id, .decl .var "b" e, b.env)
+    if swap (rhs (.binary .add (.var "a") (.num 1))) 248 then
+      throw (IO.userError "advanced a read ahead of its initializer")
+    let abrupt := rhs (.unary .not (.call (.var "fail") []))
+    let .throw (.num thrown) _ := Machine.runUnits true 256 [abrupt] left.ready
+      | throw (IO.userError "expected a throwing operand")
+    unless thrown == 7 do throw (IO.userError "wrong throw")
+    if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
+    return
+  if mode == "computed-key" then
+    let [seed, peer, table] := us | throw (IO.userError "unexpected computed key schedule")
+    let swapped := [seed, table, peer]
+    let accepts := fun xs ys => (MachineExchange.checkSchedule? xs ys 248 left.ready).isSome
+    unless accepts us swapped && accepts swapped us do
+      throw (IO.userError "refused an independent computed key")
+    if accepts [peer, table, seed] [table, peer, seed] then
+      throw (IO.userError "advanced a throwing key read in the temporal dead zone")
+    for operand in [Expr.var "peer", .assign (.var "peer") (.num 3)] do
+      let key := Expr.binary .mul (.var "seed") operand
+      let altered : LinkedUnit := (table.id, .decl .const "table" (.obj [.init key (.num 1)]), table.env)
+      if accepts [seed, peer, altered] [seed, altered, peer] then
+        throw (IO.userError "advanced a computed key across a conflicting read or write")
+    return
   if mode == "array-element" || mode == "array-dependency" then
     let [start, seed, peer, array] := us | throw (IO.userError "unexpected lexical array schedule")
     let swapped := [start, seed, array, peer]
@@ -127,18 +166,21 @@ public def main (args : List String) : IO Unit := do
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
-    -- Sharing the same live object is safe, but constructing a new one
-    -- or running a callback is outside the effect contract.
+    -- A fresh allocation can commute with a read of a hoisted function.
+    -- Calling the function or reading its new alias is a different effect.
     let read (u : LinkedUnit) (name : Name) (e : Expr) : LinkedUnit :=
       (u.id, .decl .const name e, u.env)
     let x := read a "a" (.var "start")
     let y := read b "b" (.var "start")
     let some _ := MachineExchange.checkSchedule? [x, y] [y, x] 248 left.ready
       | throw (IO.userError "refused two copies of a hoisted function")
-    for rhs in [Expr.obj [], .call (.var "start") [], .var "a"] do
+    let fresh := read b "b" (.obj [])
+    let some _ := MachineExchange.checkSchedule? [x, fresh] [fresh, x] 248 left.ready
+      | throw (IO.userError "refused allocation beside a hoisted function read")
+    for rhs in [Expr.call (.var "start") [], .var "a"] do
       let unsafeRead := read b "b" rhs
       if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
-        throw (IO.userError "accepted allocation, async dispatch or TDZ dependency")
+        throw (IO.userError "accepted async dispatch or TDZ dependency")
     let .ok () initialized := Machine.runUnits true 256 [x] left.ready
       | throw (IO.userError "could not initialize dependency control")
     let depends := read b "b" (.var "a")
@@ -239,13 +281,13 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    if (MachineExchange.check? us vs).isSome then
+    if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.check graph.installed next.layout.installed 4 248).isOk then
       throw (IO.userError "legacy transfer unexpectedly accepted the alias exchange")
-    let some _ := MachineExchange.checkReached? us vs 248 left.ready
+    let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
-    let some _ := MachineExchange.checkReached? vs us 248 left.ready
+    let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
@@ -278,12 +320,12 @@ public def main (args : List String) : IO Unit := do
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>
           (name, if name == "seed" then decoy else cell)})
     let wrongMoved := [start, seed, wrongAlias, spare]
-    if (MachineExchange.checkReached? us wrongMoved 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
       throw (IO.userError "reached-state proof accepted a changed source capture")
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
-    if (MachineExchange.checkReached? tdzSource tdzTarget 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? tdzSource tdzTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed the source initializer")
 
     let uninitializedSource := [start, alias, spare, seed]
@@ -291,19 +333,19 @@ public def main (args : List String) : IO Unit := do
     if mode == "lexical" then
       let some ⟨none, _⟩ := left.ready.cellAt source
         | throw (IO.userError "expected a lexical binding in the temporal dead zone")
-      if (MachineExchange.checkReached? uninitializedSource uninitializedTarget 248 left.ready).isSome then
+      if (MachineExchange.checkSchedule? uninitializedSource uninitializedTarget 248 left.ready).isSome then
         throw (IO.userError "accepted an alias with a source in the temporal dead zone")
 
     let missingCells := left.ready.cells.modify source.region (fun row => row.extract 0 source.index)
     let missingSource := {left.ready with cells := missingCells}
-    if (MachineExchange.checkReached? us moved 248 missingSource).isSome then
+    if (MachineExchange.checkSchedule? us moved 248 missingSource).isSome then
       throw (IO.userError "reached-state proof accepted a missing source cell")
 
     let interfering : LinkedUnit :=
       (spareId, .decl .const "spare" (.call (.var "mark") []), spareEnv)
     let interferingSource := [start, seed, alias, interfering]
     let interferingTarget := [start, seed, interfering, alias]
-    if (MachineExchange.checkReached? interferingSource interferingTarget 248 left.ready).isSome then
+    if (MachineExchange.checkSchedule? interferingSource interferingTarget 248 left.ready).isSome then
       throw (IO.userError "reached-state proof crossed an effectful initializer")
     return
   let [start, a, b, c, last] := us | throw (IO.userError "unexpected active schedule")
@@ -311,7 +353,7 @@ public def main (args : List String) : IO Unit := do
   if mode == "writes" then
     delivery left us 5 47
     delivery left moved 30 72
-    if (MachineExchange.check? us moved).isSome then
+    if (MachineExchange.checkStatic? us moved).isSome then
       throw (IO.userError "exchanged conflicting writes")
     let .error refusal := graph.apply move [] | throw (IO.userError "accepted reordered calls")
     unless refusal.scheduleFailure.isSome do throw (IO.userError refusal.reason)
@@ -321,7 +363,7 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
-    let some _ := MachineExchange.check? us vs | throw (IO.userError "no direct machine proof")
+    let some _ := MachineExchange.checkStatic? us vs | throw (IO.userError "no direct machine proof")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "production schedule transfer failed")
     delivery left us 0 42

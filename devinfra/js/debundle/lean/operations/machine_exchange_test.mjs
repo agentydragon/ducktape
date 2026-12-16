@@ -306,3 +306,35 @@ for (const [peer, element] of [
     }
   });
 }
+
+test("exchange negative and arithmetic initializers, preserving operand dependencies and throws", () => {
+  const { entry } = stageExchange("const a = -3; var b = (2 + 3) * 4; function fail() { throw 7; }", {
+    units: [1],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "scalar"]);
+});
+
+test("a computed key can cross an independent write but must preserve reads, writes and throws", () => {
+  const { entry } = stageExchange("const seed = 6; var peer = 2; const table = { [seed * 7]: 1 };", {
+    units: [0, 2],
+    importOrder: [],
+  });
+  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "computed-key"]);
+});
+
+test("exchange nested allocations across a capture but reject an eager peer read", () => {
+  for (const [mode, value] of [
+    ["capture", "() => item"],
+    ["immediate", "item"],
+  ]) {
+    const { entry } = stageExchange(
+      `export var item = /word/g; export var box = {nested: [-1, !0, {value: ${value}}]};`,
+      {
+        units: [1],
+        importOrder: [],
+      }
+    );
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
+  }
+});

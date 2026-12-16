@@ -3068,16 +3068,130 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_region",
+    testonly = False,
+    srcs = ["Operations/MachineRegion.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_fragment",
+        "//devinfra/js/debundle/lean:corejs_literal_value",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_region_axioms_test",
+    modules = ["Operations.MachineRegion"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegion.advance",
+        "EsmSplit.Approaches.Operations.MachineRegion.Operand.binary",
+        "EsmSplit.Approaches.Operations.MachineRegion.advanceBind",
+        "EsmSplit.Approaches.Operations.MachineRegion.members",
+        "EsmSplit.Approaches.Operations.MachineRegion.Operand.baseClass",
+        "EsmSplit.Approaches.Operations.MachineRegion.declaration",
+        "EsmSplit.Approaches.Operations.MachineRegion.local?",
+    ],
+    deps = [":operations_machine_region"],
+)
+
+lean_library(
+    name = "operations_machine_reduction",
+    testonly = False,
+    srcs = ["Operations/MachineReduction.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_projection",
+    testonly = False,
+    srcs = ["Operations/MachineProjection.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_literal_value",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_writer",
+    testonly = False,
+    srcs = ["Operations/MachineWriter.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_projection_axioms_test",
+    modules = ["Operations.MachineProjection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
+        "EsmSplit.Approaches.Operations.MachineProjection.path?",
+        "EsmSplit.Approaches.Operations.MachineProjection.project",
+    ],
+    deps = [":operations_machine_projection"],
+)
+
+lean_library(
+    name = "operations_machine_local_call",
+    testonly = False,
+    srcs = ["Operations/MachineLocalCall.lean"],
+    module_system = True,
+    deps = [":operations_machine_region"],
+)
+
+lean_proof_test(
+    name = "operations_machine_local_call_axioms_test",
+    modules = ["Operations.MachineLocalCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLocalCall.invoke",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.throwRead",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.localArrow",
+        "EsmSplit.Approaches.Operations.MachineLocalCall.local?",
+    ],
+    deps = [":operations_machine_local_call"],
+)
+
+lean_proof_test(
+    name = "operations_machine_writer_axioms_test",
+    modules = ["Operations.MachineWriter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineWriter.stable?",
+        "EsmSplit.Approaches.Operations.MachineWriter.check?",
+    ],
+    deps = [":operations_machine_writer"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_local_call",
+        ":operations_machine_projection",
+        ":operations_machine_reduction",
+        ":operations_machine_region",
+        ":operations_machine_writer",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
 )
@@ -3091,21 +3205,30 @@ executable_test(
 
 lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
-    modules = ["Operations.MachineExchange"],
+    modules = [
+        "Operations.MachineReduction",
+        "Operations.MachineExchange",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReduction.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
+        "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.append",
         "EsmSplit.Approaches.Operations.MachineExchange.commute",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
+        "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteIndependent",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",
         "EsmSplit.Approaches.Operations.MachineExchange.checkFootprintSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
-        "EsmSplit.Approaches.Operations.MachineExchange.check?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
-        "EsmSplit.Approaches.Operations.MachineExchange.checkReached?",
     ],
-    deps = [":operations_machine_exchange"],
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_reduction",
+    ],
 )
 
 lean_library(
