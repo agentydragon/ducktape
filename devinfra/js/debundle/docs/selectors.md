@@ -698,11 +698,11 @@ source_matches:
 - As a statement of a block or `case` body it absorbs a run of statements like
   `STMT_LIST;`, and the whole statement list must reference the binding.
   Elsewhere, a statement form matches one statement.
-- In [Lean Operations](../lean/operations/README.md#moves-from-authored-selector-ownership),
-  a read or write must resolve to the anchor in the same chunk. A nested
-  function can capture the anchor. A local variable or parameter with the same
-  spelling cannot satisfy the guard. An identifier without scope information
-  cannot satisfy it either. The Rust selector tools still compare spellings.
+- In Lean Operations, a read or write must resolve to the anchor in the
+  same chunk. A nested function can capture the anchor. A local variable or
+  parameter with the same spelling cannot satisfy the guard. An identifier
+  without scope information cannot satisfy it either. The Rust selector tools
+  still compare spellings.
 - Declarations, function and class names, and literal property names do not count.
 - The anchor binds like a free reference to that entity, so it must agree with
   the template's other uses of the same name.
