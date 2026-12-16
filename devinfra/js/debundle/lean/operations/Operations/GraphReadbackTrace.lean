@@ -2,6 +2,7 @@ module
 
 public import Operations.GraphTrace
 public import Operations.StartupTransfer
+public import Operations.TraceObservation
 
 public section
 
@@ -54,6 +55,25 @@ abbrev StartupTraceReadback (p : Program) {w : World} (display : Display) (fuel 
         | .ok () => beforeJobs w display fuel p = .ok () final
         | .error value => beforeJobs w display fuel p = .throw value final) ∧
         readCell addr final = reading
+
+open CoreJS.LinkedBehavior.JobObservation in
+/-- A staged live read fixes the pre-drain observation at any sufficient
+bound. In particular a throwing startup still roots its queued work.
+No post-drain equivalence follows just from observing a live cell. -/
+theorem StartupTraceReadback.observes {p w d fuel module name addr final ending reading}
+    (checked : StartupTraceReadback (w := w) p d fuel module name addr final ending reading)
+    (obs : Observation w) :
+    (∃ n, ObservesAt .beforeDrain (beforeJobs w d n p) obs) ↔
+      ObservesAt .beforeDrain (match ending with
+        | .ok () => .ok () final
+        | .error value => .throw value final) obs := by
+  obtain ⟨_, _, _, _, _, run, _⟩ := checked
+  cases ending with
+  | ok u =>
+    cases u
+    exact checkpointRun_observesAt (point := .beforeDrain) run (by simp) obs
+  | error _ =>
+    exact checkpointRun_observesAt (point := .beforeDrain) run (by simp) obs
 
 /-- Transfer the pre-drain checkpoint to the decoded installation, keeping
 the export address as well as its value. The checkpoint equality is checked

@@ -1,7 +1,6 @@
 module
 
-public import Operations.GraphReadbackTrace
-public import Operations.Reference
+public import Operations.MachineTrace
 public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.SuspendingFuel
 
@@ -49,6 +48,17 @@ private theorem checkpoint_unique {point : Checkpoint} {n m : Nat}
       exact h.resolve_left nf
     exact (more (Nat.le_max_left n m) a).trans (more (Nat.le_max_right n m) b).symm
 
+/-- A non-exhausted run fixes every observation at this checkpoint across budgets. -/
+theorem checkpointRun_observesAt {r : Res w Unit} {point : Checkpoint}
+    (run : checkpointRun point w d fuel p = r) (done : r ≠ .fuel) (obs : Observation w) :
+    (∃ n, ObservesAt point (checkpointRun point w d n p) obs) ↔ ObservesAt point r obs := by
+  subst r
+  constructor
+  · rintro ⟨n, seen⟩
+    rw [checkpoint_unique done seen.not_fuel]
+    exact seen
+  · exact fun seen => ⟨fuel, seen⟩
+
 /-- At either checkpoint, one non-exhausted trace decides all normal,
 throw and stop observations at that checkpoint across budgets. -/
 theorem machineTrace_observesAt (link : CheckedLink p w d) {r : Res w Unit} {point : Checkpoint}
@@ -56,12 +66,7 @@ theorem machineTrace_observesAt (link : CheckedLink p w d) {r : Res w Unit} {poi
     (done : r ≠ .fuel) (obs : Observation w) :
     (∃ n, ObservesAt point (checkpointRun point w d n p) obs) ↔ ObservesAt point r obs := by
   rw [machineTrace_checkpoint] at run
-  subst r
-  constructor
-  · rintro ⟨n, seen⟩
-    rw [checkpoint_unique done seen.not_fuel]
-    exact seen
-  · exact fun seen => ⟨fuel, seen⟩
+  exact checkpointRun_observesAt run done obs
 
 /-- A normal report always keeps the exact state. Only the completed
 checkpoint discharges the empty-queue obligation by running the drain. -/
@@ -72,24 +77,6 @@ theorem machineTrace_normalAt (link : CheckedLink p w d) {s : State w} (point : 
   refine ⟨fun h => h.1, fun h => ⟨h, ?_⟩⟩
   rintro rfl
   exact Machine.Suspending.normal_empty h
-
-/-- A staged live read fixes the pre-drain observation at any sufficient
-bound. In particular a throwing startup still roots its queued work.
-No post-drain equivalence follows just from observing a live cell. -/
-theorem StartupTraceReadback.observes {module name addr final ending reading}
-    (checked : StartupTraceReadback (w := w) p d fuel module name addr final ending reading)
-    (obs : Observation w) :
-    (∃ n, ObservesAt .beforeDrain (beforeJobs w d n p) obs) ↔
-      ObservesAt .beforeDrain (match ending with
-        | .ok () => .ok () final
-        | .error value => .throw value final) obs := by
-  obtain ⟨target, _, _, _, trace, run, _⟩ := checked
-  cases ending with
-  | ok u =>
-    cases u
-    exact machineTrace_observesAt target (point := .beforeDrain) (trace.trans run) (by simp) obs
-  | error _ =>
-    exact machineTrace_observesAt target (point := .beforeDrain) (trace.trans run) (by simp) obs
 
 /-- A completed diagnostic decides every abrupt observation of this program,
 even if another run used a different budget. This includes a stop during a
