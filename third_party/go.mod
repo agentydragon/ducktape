@@ -422,3 +422,8 @@ require (
 	k8s.io/streaming v0.37.3 // indirect
 	kubevirt.io/client-go v1.10.0
 )
+
+// kubevirt.io/client-go v1.10.0 requires k8s.io/kube-openapi v0.31.0, which does not exist (kube-openapi has
+// only pseudo-versions); kubevirt's own replace fixes it, but Go ignores replaces in dependencies. Without this,
+// `go get` and `go mod graph` fail. Drop once kubevirt's go.mod requires a real version.
+replace k8s.io/kube-openapi => k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad
