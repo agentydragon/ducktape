@@ -16,6 +16,11 @@ const fields = [
   "lastIndex",
 ];
 const observe = (regexp) => fields.map((field) => String(regexp[field]));
+const linePatterns = [
+  ["[^/\n]+/\r\n\u2028\u2029", "u"],
+  ["[^\\\n]/\\\r\\\u2028\\\u2029", ""],
+  ["\\\\\n/", "gu"],
+];
 const node = [
   ...observe(RegExp(source, "g")),
   ...observe(new RegExp("[a-z]", "g")),
@@ -27,14 +32,16 @@ const node = [
   ...observe(RegExp("^\\p{Letter}+$", "u")),
   ...observe(new RegExp("[\\P{Script=Greek}\\u{1F642}]", "gu")),
   ...observe(new RegExp("(?:猫|\\p{S})", "ug")),
+  ...linePatterns.flatMap(([pattern, flags]) => observe(new RegExp(pattern, flags))),
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);
-assert.deepEqual(model.slice(node.length), ["unknown", "unknown", "unknown", "unknown"]);
+assert.deepEqual(model.slice(node.length), Array(6).fill("unknown"));
 
 assert.throws(() => RegExp(String.raw`[\u036f-\u0300]`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`[\u0300-\u036f`, "g"), SyntaxError);
 assert.throws(() => new RegExp(String.raw`(?:cat|dog`, "i"), SyntaxError);
+for (const pattern of ["[^/\n", "[^\\\n]"]) assert.throws(() => new RegExp(pattern, "u"), SyntaxError);
 assert.doesNotThrow(() => new RegExp("[a-z]", "gi"));
 assert.equal(new RegExp("a/b", "i").source, String.raw`a\/b`);
 
