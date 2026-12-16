@@ -30,8 +30,8 @@ message ThreadPreset {
 }
 
 message SandboxPreset {
-  // Stable, displayable key.
-  string name = 1 [(buf.validate.field).required = true];
+  // Stable, displayable key; Settings requires it non-empty and unique.
+  string name = 1;
   string title = 2 [(buf.validate.field).required = true];
   string template = 3 [(buf.validate.field).required = true];
   // PolicySet names every launch is prefilled with.
