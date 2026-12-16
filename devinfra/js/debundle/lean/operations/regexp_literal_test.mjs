@@ -8,6 +8,9 @@ const flags = ["--host-promise", "ecmascript"];
 
 for (const [input, pattern, replacement] of [
   ["circle", /circle/g, "ring"],
+  ["xyxy", /[xy]/g, ""],
+  ["x".repeat(4095) + "z", /[yz]/g, "$&".repeat(2048)],
+  ["a".repeat(4096), new RegExp("[" + "b".repeat(128) + "]", "g"), "x"],
   ["blue", /blue/, "green"],
   ["xx", /x/, "[$&]"],
   ["blueblue", /blue/, "blue!"],
@@ -42,6 +45,12 @@ for (const [input, pattern, replacement] of [
 test("unsupported patterns and templates stop even on misses", () => {
   for (const [pattern, replacement = "ok", input = "ab"] of [
     [/ab./g],
+    [/x/g, "", "a".repeat(4097)],
+    [/[xy]/g, "b".repeat(4097)],
+    [new RegExp("[" + "a".repeat(255) + "]", "g")],
+    [new RegExp("[" + "b".repeat(129) + "]", "g"), "", "a".repeat(4096)],
+    // A copied miss takes the output one unit over the limit.
+    [/[xy]/g, "$&".repeat(512), "xy".repeat(128) + "!"],
     [/ab+/g],
     [/ab|cd/g],
     [/^ab/],

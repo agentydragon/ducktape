@@ -169,6 +169,7 @@ private def literalClassUnits : List Char → Option (List UInt16)
 /-- A single PatternCharacter, escaped syntax character, or positive class.
 Each successful match consumes exactly one UTF-16 unit. -/
 def literalMatchUnits (pattern : String) : Option (List UInt16) := do
+  guard (pattern.length ≤ 256)
   if let [c] := pattern.toList then
     guard (!NativeJs.RegExp.syntaxCharacter.contains c)
     let [u] := JSString.encodeChar c | none

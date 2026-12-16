@@ -15,7 +15,7 @@ def pieceLength (width : Nat) : List RegExpSubstitution.Part → Nat
   | .first :: rest => pieceLength width rest
 
 /-- Maximum number of UTF-16 units in one piece or the entire result. -/
-def outputLimit : Nat := 131072
+abbrev outputLimit : Nat := RegExpSubstitution.outputLimit
 
 /-- [RegExpBuiltinExec](https://tc39.es/ecma262/#sec-regexpbuiltinexec) for
 a nonempty sequence of fixed, case-sensitive atoms. Require the shared ASCII

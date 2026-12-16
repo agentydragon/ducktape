@@ -3705,6 +3705,7 @@ lean_proof_test(
         "CoreJS.RegExpSubstitution.expand_correct",
         "CoreJS.RegExpSubstitution.guarded_correct",
         "CoreJS.RegExpSubstitution.replace_correct",
+        "CoreJS.RegExpSubstitution.scan_correct",
         "CoreJS.RegExpSubstitution.unsupported_ineligible",
     ],
     deps = [":corejs_runtime_ecmascript_regexp_substitution_proof"],
