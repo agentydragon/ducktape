@@ -86,10 +86,9 @@ reading another module, add it here or the operations CLI refuses the move.
 
 Module YAMLs, binding annotations, and `claim_statement` entries accept
 optional `comment:` and `note:` strings. Use `comment:` for intent, invariants and module
-relationships; keep debt rationale and provenance in `note:`. Lean parses
-module and `claim_statement` comments and validates annotation comments without
-keeping them; emission of comments into generated JS is unconfirmed on the Lean
-path (<../lean/TODO.md> § Retired Rust pipeline).
+relationships; keep debt rationale and provenance in `note:`. Operations prints
+each `comment:` above what it describes; `note:` stays in the YAML
+(<../SPEC.md> § Comments).
 
 A binding that cannot yet be stabilized records its blocker in a `note:`:
 <selectors.md> § Selector debt.

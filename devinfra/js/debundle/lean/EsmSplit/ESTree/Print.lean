@@ -84,12 +84,27 @@ private def printItem (original : Original) (top : TopLevel) : Except String Str
     terminate <$> slice original top.span (.ofModuleItem top.item)
   | _ => throw s!"unexpected module item {(Node.ofModuleItem top.item).type}"
 
-/-- Print one planned module against its source. Every output must still pass the staged-output verifier. -/
-def program (original : Original) (program : Program) : Except String String := do
+/-- An authored spec comment as `//` lines, each ending in a newline. Every
+line terminator starts a new line, so no text can end a comment early; `*/`
+needs no escape in a line comment. Trailing whitespace on each line and trailing
+blank lines (a YAML `|` scalar's final newline) are dropped; an interior blank
+line prints as a bare `//`. -/
+def commentBlock (text : String) : String :=
+  let unified := ["\r", "\u2028", "\u2029"].foldl (fun acc t => acc.replace t "\n") (text.replace "\r\n" "\n")
+  String.join (((unified.splitOn "\n").reverse.dropWhile (·.trimAscii.isEmpty)).reverse.map fun line =>
+    let line := line.trimAsciiEnd.toString
+    (if line.isEmpty then "//" else "// " ++ line) ++ "\n")
+
+/-- Print one planned module against its source. Every output must still pass the staged-output verifier.
+`leading` places text before the body item at each index; the verifier rereads it with
+`OutputCheck.checkLeading`. -/
+def program (original : Original) (program : Program) (leading : Array (Nat × String) := #[]) :
+    Except String String := do
   unless program.sourceType == .module do throw "expected a module program"
   let body ← program.body.toList.mapM (printItem original)
   let header := program.hashbang.elim "" (· ++ "\n")
-  return header ++ String.join (body.map (· ++ "\n"))
+  let before (i : Nat) := String.join ((leading.toList.filter (·.1 == i)).map (·.2))
+  return header ++ String.join (body.zipIdx.map fun (item, i) => before i ++ item ++ "\n")
 
 end ESTree.Print
 

@@ -89,6 +89,8 @@ structure Module where
   members : Array Member := #[]
   sourceMatches : Array SourceMatch := #[]
   annotations : Yaml := .mapping #[]
+  /-- `annotations[].comment`, keyed by the annotated member's export name. -/
+  bindingComments : Array (String × String) := #[]
   imports : Option (Array DeclaredImport) := none
   comment : Option String := none
   note : Option String := none
@@ -110,11 +112,15 @@ private def optionalBool (value : Yaml) (key : String) (default : Bool) : Except
   | some (.scalar "false") => pure false
   | some _ => throw s!"{key}: expected `true` or `false`"
 
-private def validateAnnotations (value : Yaml) : Except String Unit := do
-  for (_, annotation) in (← Yaml.entries value) do
+/-- Annotation comments, by the member export name each entry is keyed by. `note` stays in the YAML. -/
+private def annotationComments (value : Yaml) : Except String (Array (String × String)) := do
+  let mut comments := #[]
+  for (name, annotation) in (← Yaml.entries value) do
     knownKeys annotation "annotations[]" ["comment", "note"]
-    let _comment ← optionalString annotation "comment"
     let _note ← optionalString annotation "note"
+    if let some comment ← optionalString annotation "comment" then
+      comments := comments.push (name, comment)
+  return comments
 
 private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
@@ -203,8 +209,7 @@ def parseModule (source : String) : Except String Module := do
   let annotations := (← Yaml.find? raw "annotations").getD (.mapping #[])
   let annotations := if annotations == .scalar "" || annotations == .scalar "null" || annotations == .scalar "~"
     then .mapping #[] else annotations
-  let _annotationEntries ← Yaml.entries annotations
-  validateAnnotations annotations
+  let bindingComments ← annotationComments annotations
   let imports ← match ← Yaml.find? raw "imports" with
     | none => pure none
     | some rows =>
@@ -213,7 +218,7 @@ def parseModule (source : String) : Except String Module := do
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
-  pure { members, sourceMatches, annotations, imports, comment, note }
+  pure { members, sourceMatches, annotations, bindingComments, imports, comment, note }
 
 inductive UnassignedMode where
   | inlineInEntry

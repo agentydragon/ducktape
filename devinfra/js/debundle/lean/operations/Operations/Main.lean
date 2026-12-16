@@ -9,6 +9,7 @@ public import Operations.Discover
 public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
+public import Operations.SpecComments
 public import Operations.FreshGlobal
 public import Operations.Move
 public import Operations.NodeVm
@@ -386,18 +387,30 @@ private abbrev OutputLayout.For (state : GraphState) :=
   { layout : OutputLayout // layout.program = state.checked.program }
 
 private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
-    (parsed : Option NativeJs.ResolvedProgram := none) :
+    (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
     IO (OutputLayout.For state) := do
   let graph := state.checked
   let mut parts := #[]
+  let mut offset := 0
   for part in graph.parts do
     let file := part.file
     let verbatim := match part.modules with
       | [m] => part.renames.isEmpty && m.imports == part.original.imports
       | _ => false
-    let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
-      else IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name)
-          part.renames.display)
+    let (programs, placed) ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
+      else IO.ofExcept (ESTreeEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
+          (some file.name) part.renames.display)
+    -- A comment describes the unit at its ordinal in the source file; check that this
+    -- graph unit is that node before printing the comment above it.
+    if comments.units.any (·.1 == file.name) then
+      for (_, units) in placed.toList do
+        for (id, _) in units do
+          unless id ≥ offset && graph.nodes[id]? == file.nodes[id - offset]? do
+            throw (IO.userError s!"{file.name}: unit {id} is not ordinal {id - offset} of its source")
+    let leading := placed.foldl (init := {}) fun acc name units =>
+      let text := SpecComments.leading comments file.name name offset units
+      if text.isEmpty then acc else acc.insert name text
+    offset := offset + file.nodes.size
     let output : OutputPart :=
       { programs := programs
         source := file.source
@@ -407,7 +420,8 @@ private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
         writtenImports := file.writtenImports
         standIn := part.standIn
         renames := part.renames
-        parsed := parsed }
+        parsed := parsed
+        leading }
     parts := parts.push output
   let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
   let restore (module : String) (p : ESTree.Program) : ESTree.Program :=
@@ -464,10 +478,11 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
-      checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO (Completion sink true) := do
+      checked.val.Readback false actual → delivery v actual := by intros; trivial)
+    (comments : SpecComments.Comments := {}) : IO (Completion sink true) := do
   let state := checked.val
   let report := checked.property
-  let output ← graphOutput state sink.deployment.profile parsed
+  let output ← graphOutput state sink.deployment.profile parsed comments
   let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
@@ -639,7 +654,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           throw (IO.userError "accepted callback IDs differ from the retained selector operations")
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
-    publishGraph guarantees ⟨names.state, evidence.down, source⟩ out work maxImportDepth
+    let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
+    publishGraph (comments := comments) guarantees ⟨names.state, evidence.down, source⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
       (fun tree actual => SelectorRealization.Staged authored excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →

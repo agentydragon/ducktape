@@ -127,6 +127,9 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   /-- Native resolution with identifier spans, used for rename checking when its text
   matches this part's source. -/
   parsed : Option NativeJs.ResolvedProgram := none
+  /-- Text printed before body items, by module and item index: the authored spec
+  comments. Rereading checks each gap holds exactly this text. -/
+  leading : Std.TreeMap String (Array (Nat × String)) := {}
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
 structure Readback where
@@ -180,6 +183,8 @@ private def compareDirectory
             pure (← NativeJs.readModule path, none)
       let program ← match original with
         | some original =>
+          IO.ofExcept <| (ESTree.OutputCheck.checkLeading planned parsed.program (part.leading.getD name #[])).mapError
+            fun why => s!"output module {name}: {why}"
           IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
             s!"output module {name} differs from its generated ESTree: {why}"
         | none => IO.ofExcept (unitProgram parsed.program)
@@ -238,7 +243,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       else
         let original ← IO.ofExcept original.get
         for (name, program) in part.programs.toList do
-          let text ← IO.ofExcept ((ESTree.Print.program original program).mapError fun why =>
+          let text ← IO.ofExcept ((ESTree.Print.program original program (part.leading.getD name #[])).mapError fun why =>
             s!"printing {name}: {why}")
           stageModule stage name text
     let result ← compareDirectory originals stage collectConstructorOffsets >>= check
