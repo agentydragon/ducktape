@@ -1045,14 +1045,34 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
   exact reachFrame_defineOwnWith away ha key d safe
     (fun _ => reachFrame_throwErr r R cells A _ _ _) (reachFrame_writeObj away a ha)
 
-private theorem reachFrame_setOnReceiverOutcome {r R cells A} (away : Away r R A) (receiver : Val)
-    (safeReceiver : SafeVal A receiver) (k : PropertyKey) (value : Val)
-    (safeValue : SafeVal A value) :
-    ReachFrame G r R cells A (fun _ => True) (setOnReceiverOutcome receiver k value : M W SetOutcome) := by
+private theorem reachFrame_defineOwnForSet {r R cells A} (away : Away r R A) {a : Addr}
+    (ha : A (.obj a)) (k : PropertyKey) (d : Desc) (safe : SafeDesc A d) :
+    ReachFrame G r R cells A (fun _ => True) (defineOwnForSet a k d : M W SetOutcome) := by
+  apply reachFrame_defineOwnWith away ha k d safe
+  · exact fun _ => reachFrame_pure r R cells A _ trivial
+  · exact fun f hf => (reachFrame_writeObj away a ha f hf).bind fun _ _ =>
+      reachFrame_pure r R cells A _ trivial
+
+private theorem reachFrame_ordinarySetWithOwnDescriptorReceiver {r R cells A}
+    (existing : Option Property) (k : PropertyKey) (value : Val) (safeValue : SafeVal A value)
+    {define : Desc → M W SetOutcome}
+    (framed : ∀ d, SafeDesc A d → ReachFrame G r R cells A (fun _ => True) (define d)) :
+    ReachFrame G r R cells A (fun _ => True) (ordinarySetWithOwnDescriptorReceiver existing k value define) := by
   have opt (v : Val) (hv : v ∈ some value) : SafeVal A v := by
     cases hv
     exact safeValue
   have empty (v : Val) (hv : v ∈ (none : Option Val)) : SafeVal A v := by cases hv
+  unfold ordinarySetWithOwnDescriptorReceiver
+  split
+  all_goals first
+    | exact reachFrame_pure r R cells A _ trivial
+    | exact reachFrame_unknown r R cells A _ _
+    | exact framed _ ⟨opt, empty, empty⟩
+
+private theorem reachFrame_setOnReceiverOutcome {r R cells A} (away : Away r R A) (receiver : Val)
+    (safeReceiver : SafeVal A receiver) (k : PropertyKey) (value : Val)
+    (safeValue : SafeVal A value) :
+    ReachFrame G r R cells A (fun _ => True) (setOnReceiverOutcome receiver k value : M W SetOutcome) := by
   cases receiver <;> simp only [setOnReceiverOutcome] <;>
     try exact reachFrame_unknown r R cells A _ _
   all_goals try exact reachFrame_pure r R cells A _ trivial
@@ -1060,13 +1080,8 @@ private theorem reachFrame_setOnReceiverOutcome {r R cells A} (away : Away r R A
     have ht := safeVal_obj.1 safeReceiver
     apply (reachFrame_getNonProxyObj away ht).bind
     intro o _
-    split
-    all_goals try split
-    all_goals
-      first
-      | exact reachFrame_pure r R cells A _ trivial
-      | exact (reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩).bind fun _ _ =>
-          reachFrame_pure r R cells A _ trivial
+    exact reachFrame_ordinarySetWithOwnDescriptorReceiver _ k value safeValue
+      (reachFrame_defineOwnForSet away ht k)
 
 private theorem reachFrame_requireSetSuccess {r R cells A} (result : SetOutcome) :
     ReachFrame G r R cells A (fun _ => True) (result.requireSuccess : M W Unit) := by
@@ -1329,9 +1344,9 @@ private theorem reachFrame_setOnReceiverWithOutcome {r R cells A} (away : Away r
       cases ownTrap <;> try exact reachFrame_unknown r R cells A _ _
       all_goals
         apply (reachFrame_readOwnProperty away target key).bind
-        intro desc _
-        split
-        · exact reachFrame_pure r R cells A _ trivial
+        intro existing _
+        apply reachFrame_ordinarySetWithOwnDescriptorReceiver existing key value safeValue
+        intro desc safeDesc
         apply (reachFrame_getFrom away call framed handler (.obj proxy.handler)
           (safeVal_obj.2 handler) (.str "defineProperty")).bind
         intro defineTrap _
@@ -1341,7 +1356,7 @@ private theorem reachFrame_setOnReceiverWithOutcome {r R cells A} (away : Away r
           intro object _
           split
           · exact reachFrame_unknown r R cells A _ _
-          · exact reachFrame_setOnReceiverOutcome away (.obj proxy.target) (safeVal_obj.2 target) key value safeValue
+          · exact reachFrame_defineOwnForSet away target key desc safeDesc
   | undef => exact reachFrame_setOnReceiverOutcome away .undef safeReceiver key value safeValue
   | null => exact reachFrame_setOnReceiverOutcome away .null safeReceiver key value safeValue
   | bool b => exact reachFrame_setOnReceiverOutcome away (.bool b) safeReceiver key value safeValue
