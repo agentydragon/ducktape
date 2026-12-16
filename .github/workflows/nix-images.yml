@@ -1,7 +1,7 @@
 # Build the Nix-built images listed in devinfra/ci/nix_images.json together and publish them to the
-# Forgejo registry. One runner builds every image whose inputs changed in a single `nix build`, so
-# their shared closure is built once; an image already verified at the same output path is skipped
-# (see devinfra/ci/nix_images.py). Pull requests build and smoke-test; only devel pushes and manual
+# Forgejo registry, copying each push to GitLab. One runner builds every image whose inputs changed
+# in a single `nix build`, so their shared closure is built once; an image already verified at the
+# same output path is skipped (see devinfra/ci/nix_images.py). Pull requests build and smoke-test; only devel pushes and manual
 # devel runs publish, one matrix job per image, so one broken image does not withhold the others.
 name: Nix images
 
@@ -171,6 +171,22 @@ jobs:
             -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
 
       - name: Push ${{ matrix.image }}
+        id: push
         env:
           IMAGE: ${{ matrix.image }}
-        run: python3 -m devinfra.ci.nix_images publish --image "$IMAGE" --sha "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          python3 -m devinfra.ci.nix_images publish --image "$IMAGE" --sha "$GITHUB_SHA"
+          repository="$(jq -r --arg image "$IMAGE" '.images[$image].repository' devinfra/ci/nix_images.json)"
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "name=${repository##*/}" >> "$GITHUB_OUTPUT"
+
+      # Skipped when `latest` already held the image; copy-images-to-gitlab.yml backfills those.
+      - if: steps.push.outputs.tag != ''
+        uses: ./.github/actions/push-to-gitlab
+        with:
+          source: ${{ steps.push.outputs.repository }}:${{ steps.push.outputs.tag }}
+          name: ${{ steps.push.outputs.name }}
+          tags: ${{ steps.push.outputs.tag }} latest
+          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
