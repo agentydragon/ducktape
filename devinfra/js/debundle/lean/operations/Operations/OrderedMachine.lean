@@ -163,11 +163,52 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
       match vs with
       | [] | [_] | _ :: _ :: _ => first | exact step _ _ rfl | exact step _ _ (sparse _)
 
+/-- A singleton lexical element reads its live cell before allocating.
+A throw unwinds the argument, array and declaration frames. -/
+theorem readArray (env : Env) (x source : Name) (n : Nat) :
+    (Machine.execStmt true (n+8) env (.decl .const x (.arr [.var source])) : M w Flow) =
+      ((readVar env source >>= fun v => arrayRun env .const x (arrayObject [v]) (n+1)) >>= Ret.flow?) := by
+  unfold Machine.execStmt
+  apply M.bind_congr _ (fun _ => rfl)
+  let k := [Frame.argHead env false [], .arrayDone, .declStmt env .const x]
+  change (Next.over k <$> guarded (do give (.val (← readVar env source))) >>=
+    Machine.run true (n+4)) = _
+  funext s
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases readVar env source s with
+  | ok v t =>
+    change (Next.over [.declStmt env .const x] <$> guarded
+      (do give (.val (.obj (← alloc (arrayObject [v]))))) >>= Machine.run true n) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, arrayRun, alloc]
+    cases t.heap[t.region]? <;> rfl
+  | _ => rfl
+
+private theorem readArraySame {env env' : Env} {x source : Name}
+    (dest : env.vars.lookup x = env'.vars.lookup x)
+    (src : env.vars.lookup source = env'.vars.lookup source) (n : Nat) :
+    (Machine.execStmt true (n+2) env (.decl .const x (.arr [.var source])) : M w Flow) =
+      Machine.execStmt true (n+2) env' (.decl .const x (.arr [.var source])) := by
+  match n with
+  | 0 | 1 => rfl
+  | 2 | 3 | 4 | 5 =>
+    unfold Machine.execStmt
+    apply M.bind_congr _ (fun _ => rfl)
+    let k (e : Env) := [Frame.argHead e false [], .arrayDone, .declStmt e .const x]
+    change (Next.over (k env) <$> guarded (do give (.val (← readVar env source))) >>=
+      Machine.run true _) = (Next.over (k env') <$> guarded (do give (.val (← readVar env' source))) >>=
+      Machine.run true _)
+    rw [readVar_agree src]
+    exact OrderedGlobalRead.resumeRead _ _ _ _ (fun _ => rfl) (fun _ => rfl)
+  | n+6 =>
+    rw [readArray, readArray, readVar_agree src]
+    simp only [arrayRun, OrderedGlobalRead.finish dest]
+
 /-- The machine keeps whole environments on its stack. Where an
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported (stmt : Stmt) : Bool :=
   OrderedCall.supported stmt || match stmt with
+  | .decl .const _ (.arr [.var _]) => true
   | .decl kind x e => (array? e).isSome || (e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e))
   | _ => false
 
@@ -183,7 +224,9 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   rcases Bool.or_eq_true_iff.mp ok with call | ok
   · exact OrderedCall.same agree call n
   split at ok
-  · rename_i kind x e _
+  · exact readArraySame (agree.vars _ (by simp [Stmt.free]))
+      (agree.vars _ (by simp [Stmt.free, Expr.free, freeExprs])) n
+  · rename_i kind x e _ _
     rcases Bool.or_eq_true_iff.mp ok with arr | ok
     · obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp arr
       rw [arrayDecl hit, arrayDecl hit]
