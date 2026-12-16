@@ -138,7 +138,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	}
 }
 
-// streamLimitReader fails a stream that exceeds its limit with a permanent KnownFailureError.
+// streamLimitReader fails a stream that exceeds its limit as malformed provider output.
 // io.LimitReader would end it with plain io.EOF, which providers classify as a transient early end,
 // so a deterministic runaway output would be resampled. It reads one byte past the limit so a
 // stream ending exactly at the limit still succeeds.
@@ -159,9 +159,9 @@ func (l *streamLimitReader) Read(p []byte) (int, error) {
 	n, err := l.reader.Read(p)
 	if int64(n) > l.remaining {
 		n, l.remaining = int(l.remaining), 0
-		return n, &protocol.KnownFailureError{
-			Message:  fmt.Sprintf("provider stream exceeded the %d MiB limit", l.limit>>20),
-			Evidence: map[string]any{"category": "provider_stream_limit_exceeded", "limit_bytes": l.limit},
+		return n, &protocol.ProviderFailure{
+			Kind:    protocol.ProviderFailureMalformedOutput,
+			Message: fmt.Sprintf("provider stream exceeded the %d MiB limit", l.limit>>20),
 		}
 	}
 	l.remaining -= int64(n)

@@ -217,13 +217,12 @@ func TestResponsesMalformedStreams(t *testing.T) {
 	}
 }
 
-func TestResponsesStreamPastLimitIsKnownFailure(t *testing.T) {
+func TestResponsesStreamPastLimitIsMalformedOutput(t *testing.T) {
 	stream := strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1))
 	_, err := readStream(t.Context(), stream, nil, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	var transient *protocol.ProviderTransientError
-	if !errors.As(err, &known) || errors.As(err, &transient) {
-		t.Fatalf("error = %v, want permanent known failure, not transient retry", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("error = %v, want a malformed-output failure", err)
 	}
 }
 

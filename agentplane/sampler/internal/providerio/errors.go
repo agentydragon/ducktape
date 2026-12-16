@@ -227,8 +227,8 @@ func ProviderTransportError(ctx context.Context, err error) error {
 	}
 	var evidenceErr *protocol.ProviderEvidencePersistenceError
 	var phaseErr *protocol.ProviderPhaseTimeoutError
-	var knownErr *protocol.KnownFailureError
-	if errors.As(err, &evidenceErr) || errors.As(err, &phaseErr) || errors.As(err, &knownErr) || ctx.Err() != nil {
+	var failure *protocol.ProviderFailure
+	if errors.As(err, &evidenceErr) || errors.As(err, &phaseErr) || errors.As(err, &failure) || ctx.Err() != nil {
 		return err
 	}
 	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureTransport, Message: "provider connection failed", Cause: err}

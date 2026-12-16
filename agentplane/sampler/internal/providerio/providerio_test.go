@@ -468,12 +468,9 @@ func TestStreamLimitReaderFailsOnlyPastLimit(t *testing.T) {
 		t.Fatalf("stream at limit read %d bytes, err=%v; want %d bytes and clean EOF", len(exact), err, limit)
 	}
 	over, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit+1)), limit))
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) || len(over) != limit {
-		t.Fatalf("stream past limit read %d bytes, err=%v; want %d bytes and a known failure", len(over), err, limit)
-	}
-	if known.Evidence["limit_bytes"] != int64(limit) {
-		t.Fatalf("stream limit evidence=%v, want limit_bytes=%d", known.Evidence, limit)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput || len(over) != limit {
+		t.Fatalf("stream past limit read %d bytes, err=%v; want %d bytes and a malformed-output failure", len(over), err, limit)
 	}
 }
 
@@ -484,13 +481,9 @@ func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
 	}
 	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
 		func(string, *Batch) error { return nil })
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) {
-		t.Fatalf("ReadSSE err=%v, want permanent known failure", err)
-	}
-	var transient *protocol.ProviderTransientError
-	if errors.As(err, &transient) {
-		t.Fatalf("stream limit became provider-transient: %v", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("ReadSSE err=%v, want a malformed-output failure", err)
 	}
 }
 
