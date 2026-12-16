@@ -51,7 +51,7 @@ theorem absent (env : Env) (global : GlobalEnv) (name : Name) (call : Call W)
       .throw (.error .reference s!"{name} is not defined") s ∧
     (resolveGlobal env global name >>= typeofGlobal call name) s = .ok (.str "undefined") s := by
   have resolved : resolveGlobal env global name s = .ok .unresolvable s := by
-    simp [resolveGlobal, localMiss, globalMiss, M.bind_apply, ordinary, missing, pure]
+    simp [resolveGlobal, Env.declarativeCell?, localMiss, globalMiss, M.bind_apply, ordinary, missing, pure]
   refine ⟨resolved, ?_, ?_⟩ <;> rw [M.bind_apply, resolved] <;> rfl
 
 /-- An initialized global cell can have the same type tag as a missing name. -/
@@ -64,7 +64,7 @@ theorem definedUndefined (env : Env) (global : GlobalEnv) (name : Name) (call : 
     (resolveGlobal env global name >>= readGlobal call name) s = .ok .undef s ∧
     (resolveGlobal env global name >>= typeofGlobal call name) s = .ok (.str "undefined") s := by
   have resolved : resolveGlobal env global name s = .ok (.declarative cell) s := by
-    simp [resolveGlobal, localMiss, found, pure]
+    simp [resolveGlobal, Env.declarativeCell?, localMiss, found, pure]
   have read : readGlobal call name (.declarative cell) s = .ok .undef s := by
     simp [readGlobal, readVar, M.bind_apply, getState, value, pure]
   refine ⟨resolved, ?_, ?_⟩

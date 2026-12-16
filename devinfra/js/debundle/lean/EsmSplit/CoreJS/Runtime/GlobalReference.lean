@@ -27,9 +27,14 @@ inductive GlobalReference where
   | object (object : Addr)
   | unresolvable
 
-/-- Lexical bindings passed in `env` shadow the global declarative and object records. -/
+/-- Resolve the cell before reading its value. An uninitialized local still
+shadows the global declaration, even for `typeof`. -/
+def Env.declarativeCell? (env : Env) (globals : List (Name × Addr)) (name : Name) : Option Addr :=
+  env.vars.lookup name <|> globals.lookup name
+
+/-- Consult the global object only after both declarative lookups miss. -/
 def resolveGlobal (env : Env) (global : GlobalEnv) (name : Name) : M W GlobalReference := do
-  match env.vars.lookup name <|> global.declarative.lookup name with
+  match env.declarativeCell? global.declarative name with
   | some a =>
     pure (.declarative a)
   | none =>

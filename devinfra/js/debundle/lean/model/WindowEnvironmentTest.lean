@@ -17,8 +17,9 @@ def main : IO Unit := do
     undefinedGlobals := ["missing"]
     readOnlyRefs := [(.binding "present", .undef)] }
   let s := { initialState world 1 [] with region := 1 }
+  let call : Call world := Machine.call true 10
   let direct := fun (bindings : Startup.Bindings) name =>
-    bindings.read (Machine.call true 10) ⟨[], .undef, none⟩ name
+    bindings.read call ⟨[], .undef, none⟩ name
   let .unknown (.unansweredHostRef (.binding "missing")) _ := direct (.ambient []) "missing" s |
     throw (IO.userError "a typeof observation cannot establish absence")
   let .ok .undef _ := direct (.ambient []) "present" s |
@@ -28,6 +29,17 @@ def main : IO Unit := do
   let .ok cell t := newCell ⟨none, true⟩ s | throw (IO.userError "cell allocation failed")
   let .throw (.error .reference _) _ := direct (.ambient [("present", cell)]) "present" t |
     throw (IO.userError "host answer shadowed an uninitialized declaration")
+  let .ok outer u := newCell ⟨some .undef, true⟩ t | throw (IO.userError "global cell allocation failed")
+  let shadow : Env := ⟨[("Array", cell)], .undef, none⟩
+  let globals := [("Array", outer)]
+  let .throw (.error .reference _) _ := (Startup.Bindings.ambient globals).read call shadow "Array" u |
+    throw (IO.userError "ambient lookup skipped an uninitialized local")
+  let global : GlobalEnv := ⟨globals, globalObject, .obj globalObject⟩
+  let typeOfName := fun name => (resolveGlobal shadow global name >>= typeofGlobal call name) u
+  let .throw (.error .reference _) _ := typeOfName "Array" |
+    throw (IO.userError "typeof skipped an uninitialized local")
+  let .ok (.str "undefined") _ := typeOfName "trulyMissing" |
+    throw (IO.userError "typeof did not recognize a missing name")
   let empty := ({} : WindowEnvironment).specialize World.probe
   unless (read empty (.binding "top")).isNone && (empty.globalTypeof "Worker" empty.init).isNone &&
       (empty.hostIn "navigator" "clipboard" empty.init).isNone &&
