@@ -9,7 +9,7 @@ from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 
-from agentplane.history_service.settings import IngressSettings, Settings
+from agentplane.history_service import config_pb2
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -31,6 +31,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "history-service"
+CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
@@ -76,21 +77,22 @@ class HistoryService(Construct):
         self.env = env
         self.callers = callers
         endpoint = service(env.namespace)
-        ingress_settings = IngressSettings(
-            # Sandboxes run in the environment's own namespace.
-            writer_namespaces=frozenset((env.namespace,)),
-            sampler_service_actor=CENTRAL_SAMPLER_URI,
-            settle_deltas=env.settle_deltas,
+        ingress_settings = config_pb2.Ingress(
             commit_entry_limit=env.history_commit_entry_limit,
             commit_byte_limit=env.history_commit_byte_limit,
             frame_queue_limit=env.history_frame_queue_limit,
-            event_block_writes=env.history_event_block_writes,
+            # Absent and false are the same setting.
+            event_block_writes=env.history_event_block_writes or None,
+            # Sandboxes run in the environment's own namespace.
+            writer_namespaces=[env.namespace],
+            sampler_service_actor=CENTRAL_SAMPLER_URI,
+            settle_deltas=env.settle_deltas,
             http_body_retention=env.history_http_body_retention,
             http_body_gc_batch_size=env.history_http_body_gc_batch_size,
             http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
-            ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS)
+            ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS).config()
             if delegation_actor is not None
             else None
         )
@@ -126,22 +128,31 @@ class HistoryService(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
-        settings = Settings(
-            reader_service_callers=frozenset({APP_URI})
-            | (
-                {ACTIONS_URI}
-                if env.actions.orchestration_v1 is not None
-                or "session_service_history" in actions.service_profile_peers(env)
-                else set()
-            ),
+        policy_service = PolicyServicePeer(
+            target=policy_controller.tls_service(env.namespace).authority,
+            tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
+        )
+        reader_service_callers = {APP_URI} | (
+            {ACTIONS_URI}
+            if env.actions.orchestration_v1 is not None
+            or "session_service_history" in actions.service_profile_peers(env)
+            else set()
+        )
+        # The defaults are written out so the ConfigMap states every value the service runs with.
+        settings = config_pb2.Settings(
+            reader_service_callers=sorted(reader_service_callers),
             service_delegation=service_delegation,
+            request_timeout_s=15,
+            migration_timeout_s=600,
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
             policy_namespace=env.namespace,
-            policy_service=PolicyServicePeer(
-                target=policy_controller.tls_service(env.namespace).authority,
-                tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
-            ),
+            policy_service=policy_service.config(),
             ingress=ingress_settings,
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
+            fold_concurrency=4,
+            fold_page_size=1000,
+            fold_interval_s=2,
+            native_frame_read_batch_size=200,
+            watch_lease_s=300,
         )
         config = SettingsFile(
             self,
@@ -150,7 +161,7 @@ class HistoryService(Construct):
             content=yaml_config(settings),
             path="/etc/agentplane-history-service/config.yaml",
         )
-        config.mount_into(workload.container, env=Settings.config_file_env)
+        config.mount_into(workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add fleet network admission."""

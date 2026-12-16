@@ -6,7 +6,6 @@ from typing import Any
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
-from agentplane.history_service.settings import Settings as HistorySettings
 
 # Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
 from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
@@ -15,6 +14,7 @@ from agentplane.session_dispatcher.settings import Settings as SessionSettings
 
 # Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `llm_ingress()`, `mcp_edge()` and
 # `notifications()` readers take the modules' names.
+from cluster.cdk8s.agentplane.history_service import CONFIG_FILE_ENV as HISTORY_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.notifications import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
@@ -45,7 +45,7 @@ def environments(docs: Sequence[Document]) -> Document:
 
 
 def history(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "history-service", "history-service", HistorySettings.config_file_env)
+    return mounted_config_yaml(docs, "history-service", "history-service", HISTORY_CONFIG_FILE_ENV)
 
 
 def llm_ingress(docs: Sequence[Document]) -> Document:

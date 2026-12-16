@@ -1,0 +1,185 @@
+// The History Service settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.history_service;
+
+import "agentplane/identity/auth/delegation.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/history_service/historyconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the History Service's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
+  };
+
+  // Exact component SVIDs granted backend-wide History read access.
+  repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  // Independent exact service actors allowed to read History as a live effective Identity.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 2;
+  // Bounds a call's backend work and each write to a watch stream.
+  double request_timeout_s = 3 [
+    default = 15,
+    (buf.validate.field).double = {
+      gt: 0
+      lte: 60
+    }
+  ];
+  double migration_timeout_s = 4 [
+    default = 600,
+    (buf.validate.field).double = {
+      gte: 0.001
+      lte: 86400
+    }
+  ];
+  // Serves the read API and the journal ingress.
+  agentplane.identity.auth.listener.Listener rpc = 5 [(buf.validate.field).required = true];
+  // Namespace of Session grants. Empty restricts Identity reads to own Sessions.
+  string policy_namespace = 6;
+  // PolicyService serving every Identity this service resolves.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  Ingress ingress = 8 [(buf.validate.field).required = true];
+  int32 fold_concurrency = 9 [
+    default = 4,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 64
+    }
+  ];
+  // How many entries a cycle folds per Session; the history store serves at most 1000.
+  int32 fold_page_size = 10 [
+    default = 1000,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1000
+    }
+  ];
+  // At most the longest time.Duration, in whole seconds.
+  double fold_interval_s = 11 [
+    default = 2,
+    (buf.validate.field).double = {
+      gte: 1e-9
+      lte: 9223372036
+    }
+  ];
+  // Maximum linked sequences per raw-history query, independent of API pagination.
+  int32 native_frame_read_batch_size = 12 [
+    default = 200,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // Seconds a watch or follow stream lasts before planned renewal.
+  double watch_lease_s = 13 [
+    default = 300,
+    (buf.validate.field).double.gt = 0
+  ];
+
+  // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
+  reserved 14 to 16;
+  reserved kubeconfig, resolve_workloads_via_policy_service, database_url;
+}
+
+// The Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
+message Ingress {
+  option (buf.validate.message).cel = {
+    id: "ingress.protection_requires_sampler"
+    message: "allow_sampler_protection requires sampler_service_actor"
+    expression: "!this.allow_sampler_protection || has(this.sampler_service_actor)"
+  };
+
+  int32 commit_entry_limit = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  int32 commit_byte_limit = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4194304
+    }
+  ];
+  int32 frame_queue_limit = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  bool event_block_writes = 4;
+  EventBlockProfile event_block_profile = 5;
+  // Per event kind (EventKind name without `EVENT_KIND_`) packing target, overriding event_block_profile's. Absent
+  // BOUNDARY_RECORD packs to 2 MiB.
+  map<string, int32> event_block_target_bytes_by_kind = 6 [(buf.validate.field).map.values.int32 = {
+    gte: 1
+    lte: 8388608
+  }];
+  // Namespaces in which live workload Identity credential records are resolved for journal writers.
+  repeated string writer_namespaces = 7 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+  // Exact Central Sampler service SVID admitted to push, and to delegate Session Identity provenance.
+  string sampler_service_actor = 8 [(buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"];
+  // Allow the configured Sampler to protect verified original journal prefixes. Existing protection always applies.
+  bool allow_sampler_protection = 9;
+  // Remove an item's streamed delta entries from stored history once its retained completion provably holds their
+  // concatenation. Turn off to keep every entry for debugging.
+  bool settle_deltas = 10 [default = true];
+  // Retention for separate central Sampler HTTP bodies: none, indefinite, or a positive integer duration in seconds,
+  // minutes, hours or days. The current policy covers all surviving detached bodies from capture time. Omission keeps
+  // legacy non-digest records inline and retains new digest-bearing bodies indefinitely.
+  string http_body_retention = 11 [(buf.validate.field).string.pattern = "^(none|indefinite|[1-9][0-9]*[smhd])$"];
+  // Maximum expired HTTP bodies deleted per transaction. Defaults to fold_page_size.
+  int32 http_body_gc_batch_size = 12 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 1000
+  }];
+  // Seconds between expired-body scans when caught up. Defaults to fold_interval_s.
+  double http_body_gc_interval_s = 13 [(buf.validate.field).double = {
+    gte: 0.001
+    lte: 86400
+  }];
+}
+
+// APB packing policy; an unset field takes the History default.
+message EventBlockProfile {
+  int32 target_bytes = 1 [
+    default = 65536,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 8388608
+    }
+  ];
+  int32 target_entries = 2 [
+    default = 32,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 256
+    }
+  ];
+  string codec = 3 [
+    default = "zstd",
+    (buf.validate.field).string = {
+      in: ["zstd"]
+    }
+  ];
+  int32 level = 4 [
+    default = 3,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4
+    }
+  ];
+}

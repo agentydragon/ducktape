@@ -50,25 +50,22 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if config.Ingress.HTTPBodyRetention == nil || config.Ingress.SamplerServiceActor == "" {
+	sampler := config.settings.GetIngress().GetSamplerServiceActor()
+	if config.httpBodyRetention == nil || sampler == "" {
 		return errors.New("prune-http-bodies requires ingress.http_body_retention and ingress.sampler_service_actor")
 	}
-	policy, err := storage.ParseHTTPBodyRetention(*config.Ingress.HTTPBodyRetention)
-	if err != nil {
-		return err
-	}
-	packers, err := config.Ingress.packers()
+	packers, err := eventPackers(config.settings.GetIngress())
 	if err != nil {
 		return fmt.Errorf("configure History boundary block packer: %w", err)
 	}
-	db, err := openDatabaseWithApplicationName(ctx, config.DatabaseURL, 2, "history-http-body-prune")
+	db, err := openDatabaseWithApplicationName(ctx, config.databaseURL, 2, "history-http-body-prune")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	history := storage.NewStore(db, storage.Options{
 		EventPackers: packers, RepackLockWait: options.lockWait,
-		HTTPBodyRetention: &policy, SamplerServiceActor: config.Ingress.SamplerServiceActor,
+		HTTPBodyRetention: config.httpBodyRetention, SamplerServiceActor: sampler,
 	})
 	result, err := history.PruneLegacyHTTPBodies(ctx, options.session, options.legacySamplerWriter, options.apply, options.guard.BeforeBatch)
 	writerScope := "configured_sampler_service"
