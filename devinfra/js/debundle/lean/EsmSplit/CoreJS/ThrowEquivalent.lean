@@ -52,11 +52,6 @@ def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : 
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
   ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
-/-- An error the engine raised rather than a value the program threw. -/
-def _root_.CoreJS.Val.engineError : Val → Bool
-  | .error .. => true
-  | _ => false
-
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
 with no pending job and the reachable heap `view`, under presentation `display`. An uncaught
 engine error is a stop (`StopsWith`), not a throw. -/

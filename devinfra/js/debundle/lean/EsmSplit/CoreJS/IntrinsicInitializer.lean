@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
+public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

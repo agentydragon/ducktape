@@ -2,8 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
-public import EsmSplit.CoreJS.StableIntrinsic
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.StableIntrinsicDescriptor
 
 @[expose] public section
 
@@ -345,17 +344,6 @@ end HostPromises
 
 instance : Repr HostPromise where
   reprPrec p prec := reprPrec p.id prec
-
-namespace LinkedBehavior
-
-theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
-    (h : ScheduleEquivalent level worlds a b) (sub : ∀ w, worlds' w → worlds w) :
-    ScheduleEquivalent level worlds' a b := by
-  cases level with
-  | allOutcomes => exact fun w hw => h w (sub w hw)
-  | normalCompletion => exact fun w hw => h w (sub w hw)
-
-end LinkedBehavior
 
 end CoreJS
 
