@@ -30,6 +30,21 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("inherited Array.prototype.values boxes a primitive receiver", () => {
+  const body = `
+    Object.prototype[Symbol.iterator] = [].values;
+    let caught = false;
+    try { [...1]; } catch { caught = true; }
+    if (!caught) throw "spread succeeded";`;
+  assert.throws(
+    () => runInNewContext(body),
+    (error) => error === "spread succeeded"
+  );
+  const refused = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 1 });
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "Array.prototype.values requires a modeled receiver");
+});
+
 test("a derived Error cannot be certified with the intrinsic prototype", () => {
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
   const body = `
