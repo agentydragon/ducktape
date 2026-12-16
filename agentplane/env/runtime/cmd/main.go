@@ -103,7 +103,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	}
 	logLevel.SetLevel(settings.LogLevel)
 	shutdownTracing, err := observability.Init(
-		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.Sandbox.UID),
+		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetSandbox().GetUid()),
 	)
 	if err != nil {
 		return fmt.Errorf("initialize tracing: %w", err)
@@ -111,6 +111,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	defer shutdownTracing()
 	instance, err := newRuntime(coordinator.Config{
 		Control: settings.Control, StateDir: settings.StateDir, Launch: settings.Launch,
+		HarnessStoreUID: settings.HarnessStoreUID, PlatformInstructions: settings.PlatformInstructions,
 		Supervision: settings.Supervision, SystemdLauncher: settings.SystemdLauncher,
 		ExecutionBackend:   settings.ExecutionBackend,
 		HarnessEnvironment: settings.HarnessEnvironment, InitializationCwd: settings.InitializationCwd,

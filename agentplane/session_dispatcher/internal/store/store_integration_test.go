@@ -403,6 +403,16 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
 		t.Fatalf("retained commands scheduled for delivery: %v, %v", work, err)
 	}
+	next, err := store.Enqueue(ctx, "session-deleted", "sandbox-deleted", uid, input("new-input", "held"), testStoreCaller())
+	if err != nil || next.State != QueueState {
+		t.Fatalf("detached input: %+v %v", next, err)
+	}
+	if err := store.EndSandbox(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := store.GetDispatch(ctx, next.CommandID); err != nil || after.State != QueueState || !after.UpdatedAt.Equal(next.UpdatedAt) {
+		t.Fatalf("cleanup rewrote detached input: %+v %v", after, err)
+	}
 	row, err := store.GetDispatch(ctx, "deleted-queued")
 	if err != nil || !proto.Equal(row.Command, input("deleted-queued", "q")) {
 		t.Fatalf("retained queued input: %+v, %v", row, err)
@@ -411,7 +421,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 		state  dispatcherpb.DeliveryState
 		reason string
 	}{
-		"deleted-queued":         {FailedState, "sandbox_deleted"},
+		"deleted-queued":         {QueueState, ""},
 		"deleted-delivering":     {UnknownState, "sandbox_deleted"},
 		"test-deleted-cancelled": {CancelledState, "test-prior-cancellation"},
 		interrupt.GetCommandId(): {AdmittedState, ""},
@@ -585,7 +595,7 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 			if got := <-marked; got != markFirst {
 				t.Fatalf("marker permission=%t, want %t", got, markFirst)
 			}
-			want := FailedState
+			want := QueueState
 			if markFirst {
 				want = UnknownState
 			}

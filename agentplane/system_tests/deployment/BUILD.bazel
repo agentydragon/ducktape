@@ -273,7 +273,7 @@ py_library(
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/app:oidc",
         "//agentplane/app:settings",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",

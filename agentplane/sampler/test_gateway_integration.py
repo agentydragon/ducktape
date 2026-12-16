@@ -21,7 +21,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.env import config as configuration
+from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import serve_gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
@@ -249,13 +249,13 @@ async def gateway_stack(
                 executor_url=executor_companion.url,
                 executor_socket=executor_companion.socket,
             )
-            control = configuration.EnvironmentRuntimeControl(
+            control = env_config_pb2.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
                 security=MTLS(
                     tls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
                     )
-                ),
+                ).config(),
             )
             async with (
                 history_ingress(history.ingress_target) as ingress,

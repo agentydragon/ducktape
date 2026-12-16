@@ -17,7 +17,9 @@ from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import RefusedError
 from agentplane.proto import identity_pb2
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.dispatcher_transport import native_client
 from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.policy_service import policy_client, policy_manager_client
 
@@ -77,21 +79,36 @@ async def create_scenario_identity(cluster: Cluster, name: str, policy_sets: lis
     return {"namespace": created.namespace, "name": created.name, "uid": created.uid}
 
 
-def _identity_has_pending_cleanup(error: BaseException) -> bool:
+def _pending_claims(error: BaseException) -> set[tuple[str, str]]:
     cause = error.__cause__
     if not isinstance(error, RefusedError) or not isinstance(cause, grpc.aio.AioRpcError):
-        return False
+        return set()
     for key, value in cause.trailing_metadata() or ():
         if key != "grpc-status-details-bin" or not isinstance(value, bytes):
             continue
         for detail in status_pb2.Status.FromString(value).details:
             failure = error_details_pb2.PreconditionFailure()
             if detail.Unpack(failure):
-                return bool(failure.violations) and all(
-                    violation.type in {"SandboxClaim", "SessionClaim", "ConnectionClaim", "WorkloadCredential"}
-                    for violation in failure.violations
+                return {(violation.type, violation.subject) for violation in failure.violations}
+    return set()
+
+
+def _identity_has_pending_cleanup(error: BaseException) -> bool:
+    claims = {kind for kind, _ in _pending_claims(error)}
+    return bool(claims) and claims <= {"SandboxClaim", "SessionClaim", "ConnectionClaim", "WorkloadCredential"}
+
+
+async def _close_detached_sessions(cluster: Cluster, identity: ScenarioIdentity, session_ids: list[str]) -> None:
+    """A retained Session holds its own claim after the fixture Sandbox is gone."""
+    async with native_client(cluster) as dispatcher:
+        for session_id in session_ids:
+            session = await dispatcher.get_session(session_id)
+            if session.identity != identity_ref(identity) or not session.status.detached:
+                continue
+            if session.status.admission == session_dispatcher_pb2.SessionStatus.ADMISSION_OPEN:
+                await dispatcher.unary(
+                    dispatcher.stub.CloseSession, session_dispatcher_pb2.CloseSessionRequest(session_id=session_id)
                 )
-    return False
 
 
 async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity) -> None:
@@ -127,7 +144,13 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
             reraise=True,
         ):
             with attempt:
-                await client.delete_identity(current)
+                try:
+                    await client.delete_identity(current)
+                except RefusedError as error:
+                    session_ids = [key for kind, key in _pending_claims(error) if kind == "SessionClaim"]
+                    if session_ids:
+                        await _close_detached_sessions(cluster, identity, session_ids)
+                    raise
 
 
 @asynccontextmanager

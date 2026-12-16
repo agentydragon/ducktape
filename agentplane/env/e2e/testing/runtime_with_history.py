@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
@@ -32,13 +32,16 @@ async def run_runtime_with_history(
     policy_controller: PolicyController,
     directory: Path,
 ) -> AsyncIterator[RunningRunner]:
-    control = EnvironmentRuntimeControl(
+
+    # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+    # gazelle:include_dep @pypi//protobuf
+    control = config_pb2.EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",
         security=MTLS(
             tls=environment_service.issue_workload_tls(
                 sandbox.environment_runtime_identity_uri, directory / "environment-runtime-transport"
             )
-        ),
+        ).config(),
     )
     launched = replace(config, launch=replace(config.launch, sandbox=sandbox.identity))
     # The second History replica verifies the Runtime's Sandbox Identity against the test API server.

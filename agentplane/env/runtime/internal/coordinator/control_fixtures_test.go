@@ -66,7 +66,7 @@ func startControl(t *testing.T, config runtimeTestConfig, mode environmentruntim
 			t.Fatal(err)
 		}
 		runtimeTLS := peers.ca.Issue(t, peers.runtimeURI)
-		config.Control.Security = environmentruntimetransport.Security{Mode: mode, TLS: &runtimeTLS}
+		config.Control.Security = mtlsSecurity(runtimeTLS)
 	}
 	r := newLifecycleRuntime(t, config)
 	peers.address = serveControl(t, r)

@@ -6,19 +6,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/service"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 	want := backend.Readiness{Timeout: 725 * time.Millisecond, ProbeTimeout: 55 * time.Millisecond, ProbeInterval: 130 * time.Millisecond}
 	config := Config{
 		StateDir: "/state", Supervision: "pid1",
-		Launch:             configuration.SandboxLaunch{Sandbox: configuration.SandboxIdentity{Namespace: "test-namespace", Name: "test-sandbox", UID: "test-sandbox-uid"}},
+		Launch:             &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test-namespace"), Name: proto.String("test-sandbox"), Uid: proto.String("test-sandbox-uid")}},
 		HarnessEnvironment: map[string]string{"PATH": "/usr/bin"},
 		ExecutionBackend: &backend.Config{
 			Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,

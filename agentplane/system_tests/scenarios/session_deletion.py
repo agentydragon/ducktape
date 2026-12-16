@@ -507,5 +507,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 timeout=15,
             )
         assert stale.value.code() == grpc.StatusCode.NOT_FOUND
+        for closed_id in (session, replacement_session):
+            await dispatcher.CloseSession(session_dispatcher_pb2.CloseSessionRequest(session_id=closed_id), timeout=15)
         evidence.update({"replacement_uid": replacement, "stale_uid_result": "NOT_FOUND", "passed": True})
         persist()

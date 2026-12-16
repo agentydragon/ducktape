@@ -82,7 +82,7 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
-	pinned := &harnesshostpb.DeliveryGuard{PlacementGeneration: 1, EnvironmentUid: r.config.Launch.Sandbox.UID, Continuation: &harnesshostpb.NativeContinuation{
+	pinned := &harnesshostpb.DeliveryGuard{PlacementGeneration: 1, EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), Continuation: &harnesshostpb.NativeContinuation{
 		HarnessStoreUid: "c806968a-ece4-4cad-a891-62f0ad175de9", NativeSessionId: "original", Harness: request.Spec.GetPlacement().GetEnvironmentHosted().GetHarness(),
 	}}
 	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
@@ -287,7 +287,7 @@ func TestFenceRetiresOnlyTheExpectedPlacement(t *testing.T) {
 	r, s := lifecycleTestSession(t)
 	host := &harnessHost{runtime: r}
 	ctx := sessionCallContext(r, t.Context())
-	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: r.config.Launch.Sandbox.UID, PlacementGeneration: 1}
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), PlacementGeneration: 1}
 	stale := &harnesshostpb.DeliveryGuard{EnvironmentUid: guard.EnvironmentUid, PlacementGeneration: 2}
 	fence := func(g *harnesshostpb.DeliveryGuard) error {
 		_, err := host.FenceSession(ctx, &harnesshostpb.FenceSessionRequest{SessionId: s.ID(), Guard: g})

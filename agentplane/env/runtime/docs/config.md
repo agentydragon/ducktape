@@ -8,10 +8,12 @@ Pods and VMs start the same executable with the same configuration contract:
   --launch-file /run/agentplane/sandbox/launch.json
 ```
 
-Both arguments are required. Unknown flags, positional arguments, unknown JSON fields and unsupported
-versions fail before Runtime opens state. The executable name does not select a mode. The file schema
-is [`config.py`](../../config.py); [`configuration.go`](../../configuration/configuration.go) validates and
-composes it into the runtime configuration. The [protocol contract](../SPEC.md) covers Session behavior.
+Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
+Runtime opens state; unknown fields in either file are logged and ignored, so a Runtime can read files
+written for the next release. The executable name does not select a mode. Both file schemas, with their
+protovalidate rules, are in [`config.proto`](../../config.proto);
+[`configuration.go`](../../configuration/configuration.go) adds the address, URL and budget-headroom checks and
+composes them into the runtime configuration. The [protocol contract](../SPEC.md) covers Session behavior.
 
 ## Ownership and composition
 
@@ -41,7 +43,7 @@ Environment Runtime environment changes or state ownership begins.
 
 ## File fields
 
-`environment-runtime.json` is a strict JSON object with `version: 3`.
+`environment-runtime.json` is a JSON object with `version: 3`.
 
 | Field                             | Meaning                                                                                                                                                                                                                                     |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -68,7 +70,7 @@ Session hosted by this Environment Runtime. It takes effect at app-server initia
 restart Environment Runtime after changing it. When disabled, initialization opts out of
 that notification at Codex, before any frame reaches the Session journal or History.
 
-`codex_readiness` accepts these optional positive `int64` millisecond values. Omitted fields keep
+`codex_readiness` accepts these optional positive `int32` millisecond values. Omitted fields keep
 the listed defaults; each window is configured independently.
 
 | Field                               | Default |
@@ -79,8 +81,6 @@ the listed defaults; each window is configured independently.
 | `exec_server_dependency_timeout_ms` | `30000` |
 | `app_server_start_timeout_ms`       | `90000` |
 | `app_server_initialize_timeout_ms`  | `60000` |
-
-Values must be representable as a Go `time.Duration` after conversion from milliseconds.
 
 **Gotcha:** the executor readiness window starts before launch and covers the whole protocol probe; a
 failed generation is fenced and replaced. The app-server's dependency wait does not restart for that
@@ -217,9 +217,9 @@ matching KubeVirt's virtiofs owner; Pod processes use uid/gid 1000.
 
 ## VM boot and resource policy
 
-VM boot policy lives in `environment-runtime.json`'s `environment` variant. `GuestResources` and both environment
-variants are defined in [`config.py`](../../config.py). The strict decoder rejects fields
-belonging to another environment; there is no separate boot document or executor discriminator.
+VM boot policy lives in `environment-runtime.json`'s `environment`. `GuestResources` and `Environment` are defined
+in [`config.proto`](../../config.proto), whose rules reject fields belonging to the other supervision mode; there
+is no separate boot document or executor discriminator.
 
 One typed `Environment.vm_resources` value supplies KubeVirt RAM/vCPU sizing and the VM variant's
 resource policy, including boot service limits and harness/executor budgets. `vm.nix` mounts the disks

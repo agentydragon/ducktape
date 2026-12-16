@@ -101,6 +101,12 @@ The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operatio
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 
+If a selector fails, look above the assertion in the test log for the CLI's
+`selectorFailure` report. A generic declaration such as `var local;` can
+match many bindings. Check both `body_index` and `binding`: several names
+can share a statement. [Pin the intended binding by a use site](../../operations/README.md#disambiguate-a-selector-by-its-use-site)
+such as a public getter.
+
 The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
 `v4/core/{util,core,errors,parse,regexes}.js`. The [emitted graph](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
 also has three namespace registrations and the two bundle helpers in

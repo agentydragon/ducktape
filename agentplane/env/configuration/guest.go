@@ -4,74 +4,34 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/prometheus/procfs"
 )
 
-type guestResources struct {
-	GuestMemoryBytes       int64                       `json:"guest_memory_bytes"`
-	GuestVCPUCount         int64                       `json:"guest_vcpu_count"`
-	OSReserveBytes         int64                       `json:"os_reserve_bytes"`
-	ServiceMemoryHighBytes int64                       `json:"service_memory_high_bytes"`
-	ServiceMemoryMaxBytes  int64                       `json:"service_memory_max_bytes"`
-	ServiceCPUQuotaMicros  int64                       `json:"service_cpu_quota_micros"`
-	ServicePidsMax         int64                       `json:"service_pids_max"`
-	Aggregate              supervision.ResourceLimits  `json:"aggregate"`
-	Process                supervision.ResourceLimits  `json:"process"`
-	Executor               *supervision.ResourceLimits `json:"executor"`
-	ExecutorWorkload       *supervision.ResourceLimits `json:"executor_workload"`
-}
-
-func (r guestResources) Validate() error {
-	if r.GuestMemoryBytes <= 0 || r.GuestVCPUCount <= 0 || r.OSReserveBytes < 0 || r.OSReserveBytes >= r.GuestMemoryBytes {
-		return errors.New("guest memory, vCPU count and OS reserve are inconsistent")
-	}
-	if r.GuestVCPUCount > int64(^uint64(0)>>1)/int64(supervision.CPUPeriodMicros) {
-		return errors.New("guest vCPU count is too large")
-	}
-	if r.ServiceMemoryHighBytes <= 0 || r.ServiceMemoryMaxBytes < r.ServiceMemoryHighBytes || r.ServiceMemoryMaxBytes > r.GuestMemoryBytes-r.OSReserveBytes {
-		return errors.New("service memory caps must leave the configured OS reserve")
-	}
-	if r.ServiceCPUQuotaMicros <= 0 || r.ServiceCPUQuotaMicros > r.GuestVCPUCount*int64(supervision.CPUPeriodMicros) || r.ServiceCPUQuotaMicros%1000 != 0 {
-		return errors.New("service CPU quota must fit guest vCPU capacity and map to an integral systemd CPUQuota percent")
-	}
-	if r.ServicePidsMax <= 0 {
-		return errors.New("service PID max must be positive")
-	}
-	groups := supervision.SystemdLauncher{AggregateLimits: r.Aggregate, ProcessLimits: r.Process}
-	if err := groups.AggregateLimits.Validate(); err != nil {
-		return fmt.Errorf("invalid aggregate limits: %w", err)
-	}
-	if err := groups.ValidateProcessLimits(groups.ProcessLimits); err != nil {
-		return fmt.Errorf("invalid process limits: %w", err)
-	}
-	if r.Aggregate.MemoryMaxBytes > r.ServiceMemoryHighBytes || r.Aggregate.PidsMax > r.ServicePidsMax || r.Aggregate.CPUQuotaMicros > r.ServiceCPUQuotaMicros {
-		return errors.New("aggregate limits must fit within Environment Runtime service limits")
-	}
-	memoryHeadroom := r.ServiceMemoryHighBytes - r.Aggregate.MemoryMaxBytes
-	pidsHeadroom := r.ServicePidsMax - r.Aggregate.PidsMax
+// validateGuestResources checks what the schema's rules don't: each executor budget fits the service headroom left
+// after the aggregate and the budgets before it.
+func validateGuestResources(r *envconfig.GuestResources) error {
+	memoryHeadroom := r.GetServiceMemoryHighBytes() - r.GetAggregate().GetMemoryMaxBytes()
+	pidsHeadroom := r.GetServicePidsMax() - r.GetAggregate().GetPidsMax()
 	for _, budget := range []struct {
 		name   string
-		limits *supervision.ResourceLimits
-	}{{"executor", r.Executor}, {"executor workload", r.ExecutorWorkload}} {
+		limits *envconfig.ResourceLimits
+	}{{"executor", r.GetExecutor()}, {"executor workload", r.GetExecutorWorkload()}} {
 		limits := budget.limits
 		if limits == nil {
 			continue
 		}
-		if err := limits.Validate(); err != nil {
-			return fmt.Errorf("invalid %s limits: %w", budget.name, err)
-		}
-		if limits.MemoryMaxBytes > memoryHeadroom {
+		if limits.GetMemoryMaxBytes() > memoryHeadroom {
 			return fmt.Errorf("%s memory cap must fit within remaining service memory high", budget.name)
 		}
-		if limits.PidsMax >= pidsHeadroom {
+		if limits.GetPidsMax() >= pidsHeadroom {
 			return fmt.Errorf("%s PID cap must leave room for Environment Runtime and supervisors", budget.name)
 		}
-		if limits.CPUQuotaMicros > r.ServiceCPUQuotaMicros {
+		if limits.GetCpuQuotaMicros() > r.GetServiceCpuQuotaMicros() {
 			return fmt.Errorf("%s CPU quota must fit within Environment Runtime service quota", budget.name)
 		}
-		memoryHeadroom -= limits.MemoryMaxBytes
-		pidsHeadroom -= limits.PidsMax
+		memoryHeadroom -= limits.GetMemoryMaxBytes()
+		pidsHeadroom -= limits.GetPidsMax()
 	}
 	return nil
 }
@@ -88,7 +48,7 @@ func guestResourceSystemdPropertiesWithProcRoot(configPath, procRoot string) ([]
 	if err != nil {
 		return nil, err
 	}
-	_, _, vm, _, err := file.resolveEnvironment()
+	_, _, vm, err := resolveEnvironment(file)
 	if err != nil {
 		return nil, fmt.Errorf("invalid VM environment: %w", err)
 	}
@@ -99,28 +59,28 @@ func guestResourceSystemdPropertiesWithProcRoot(configPath, procRoot string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("cannot verify guest memory for config at %s: %w", configPath, err)
 	}
-	if err := validateGuestMemoryCapacity(vm.Resources, actualMemory); err != nil {
+	if err := validateGuestMemoryCapacity(vm.GetResources(), actualMemory); err != nil {
 		return nil, fmt.Errorf("invalid Environment Runtime config at %s: %w", configPath, err)
 	}
-	return guestResourceProperties(vm.Resources), nil
+	return guestResourceProperties(vm.GetResources()), nil
 }
 
-func guestResourceProperties(resources guestResources) []string {
+func guestResourceProperties(resources *envconfig.GuestResources) []string {
 	return []string{
-		fmt.Sprintf("MemoryHigh=%d", resources.ServiceMemoryHighBytes),
-		fmt.Sprintf("MemoryMax=%d", resources.ServiceMemoryMaxBytes),
+		fmt.Sprintf("MemoryHigh=%d", resources.GetServiceMemoryHighBytes()),
+		fmt.Sprintf("MemoryMax=%d", resources.GetServiceMemoryMaxBytes()),
 		"MemorySwapMax=0",
-		fmt.Sprintf("CPUQuota=%d%%", resources.ServiceCPUQuotaMicros/1000),
-		fmt.Sprintf("TasksMax=%d", resources.ServicePidsMax),
+		fmt.Sprintf("CPUQuota=%d%%", resources.GetServiceCpuQuotaMicros()/1000),
+		fmt.Sprintf("TasksMax=%d", resources.GetServicePidsMax()),
 	}
 }
 
-func validateGuestMemoryCapacity(resources guestResources, actualMemoryBytes int64) error {
+func validateGuestMemoryCapacity(resources *envconfig.GuestResources, actualMemoryBytes int64) error {
 	if actualMemoryBytes <= 0 {
 		return errors.New("guest reports no available memory")
 	}
-	if resources.ServiceMemoryMaxBytes >= actualMemoryBytes {
-		return fmt.Errorf("service memory max %d bytes must be below guest MemTotal %d bytes", resources.ServiceMemoryMaxBytes, actualMemoryBytes)
+	if resources.GetServiceMemoryMaxBytes() >= actualMemoryBytes {
+		return fmt.Errorf("service memory max %d bytes must be below guest MemTotal %d bytes", resources.GetServiceMemoryMaxBytes(), actualMemoryBytes)
 	}
 	return nil
 }

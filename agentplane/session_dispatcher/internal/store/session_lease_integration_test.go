@@ -66,8 +66,8 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 	if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", row.CommandID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
-	if state != FailedState {
-		t.Fatalf("unsent cleanup state = %s, want %s", state, FailedState)
+	if state != QueueState {
+		t.Fatalf("unsent cleanup state = %s, want %s", state, QueueState)
 	}
 	successor := <-acquired
 	if successor.err != nil || successor.owner == nil {

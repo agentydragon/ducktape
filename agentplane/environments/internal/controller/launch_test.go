@@ -1,22 +1,24 @@
 package sandboxcontroller
 
 import (
-	"encoding/json"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, launch) {
+func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Launch) {
 	t.Helper()
+	parsed := &envconfig.Launch{}
 	configMap := getOrNil[corev1.ConfigMap](t, c, launchKey)
 	if configMap == nil {
-		return nil, launch{}
+		return nil, parsed
 	}
-	var parsed launch
-	if err := json.Unmarshal([]byte(configMap.Data[LaunchFile]), &parsed); err != nil {
+	if err := protojson.Unmarshal([]byte(configMap.Data[LaunchFile]), parsed); err != nil {
 		t.Fatal(err)
 	}
 	return configMap, parsed
@@ -36,8 +38,11 @@ func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
 	if configMap == nil || !ownedBy(configMap, getSandbox(t, r)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
-	want := launch{Sandbox: launchSandbox{Namespace: namespace, Name: sandboxName, UID: sandboxUID}, Bootstrap: "echo test-bootstrap"}
-	if parsed != want {
+	want := &envconfig.Launch{
+		Sandbox:   &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(sandboxUID)},
+		Bootstrap: proto.String("echo test-bootstrap"),
+	}
+	if !proto.Equal(parsed, want) {
 		t.Errorf("launch = %+v, want %+v", parsed, want)
 	}
 	pod := getPod(t, c)
@@ -64,8 +69,8 @@ func TestSandboxWithoutBootstrapLaunchesWithoutOne(t *testing.T) {
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 
-	if _, parsed := getLaunch(t, c); parsed.Bootstrap != "" {
-		t.Errorf("launch bootstrap = %q, want none", parsed.Bootstrap)
+	if _, parsed := getLaunch(t, c); parsed.Bootstrap != nil {
+		t.Errorf("launch bootstrap = %q, want none", parsed.GetBootstrap())
 	}
 }
 
@@ -78,8 +83,8 @@ func TestChangedBootstrapReachesTheLaunchFileAndKeepsTheRunningPod(t *testing.T)
 	setBootstrap(t, r, "echo second")
 	reconcileOnce(t, r)
 
-	if _, parsed := getLaunch(t, c); parsed.Bootstrap != "echo second" {
-		t.Errorf("launch bootstrap = %q, want the changed one", parsed.Bootstrap)
+	if _, parsed := getLaunch(t, c); parsed.GetBootstrap() != "echo second" {
+		t.Errorf("launch bootstrap = %q, want the changed one", parsed.GetBootstrap())
 	}
 	if again := getPod(t, c); again.UID != pod.UID {
 		t.Error("changing the bootstrap replaced the running Pod")
