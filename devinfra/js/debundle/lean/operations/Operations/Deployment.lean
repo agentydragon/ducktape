@@ -375,9 +375,11 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
         (config.readOnlyValues.lookup ("window", e.key)).isSome) then
       throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
   let w := deployment.world
-  for (name, present) in window.windowPresence do
-    unless w.allowsWindowPresence name present do
-      throw s!"features.windowPresence.{name}: conflicts with the deployed Window value"
+  for (owner, path, probes) in [("window", "features.windowPresence", window.windowPresence),
+      ("document", "dom.documentPresence", dom.document)] do
+    for (name, present) in probes do
+      unless w.allowsPropertyPresence owner name present do
+        throw s!"{path}.{name}: conflicts with the deployed {owner} value"
   for (ref, expected) in config.readOnlyRefs do
     let .property _ key := ref | throw "expected a Window property"
     unless (w.hostRef ref w.init).map Prod.fst == some expected do

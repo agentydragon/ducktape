@@ -1720,7 +1720,10 @@ lean_library(
 lean_proof_test(
     name = "window_presence_axioms_test",
     modules = ["EsmSplit.CoreJS.Runtime.Web.Window.Environment"],
-    required_theorems = ["CoreJS.HostPremises.numericWindowGlobal"],
+    required_theorems = [
+        "CoreJS.HostPremises.numericWindowGlobal",
+        "CoreJS.World.absentPropertyRead",
+    ],
     deps = [":corejs_runtime_web_window_environment"],
 )
 
