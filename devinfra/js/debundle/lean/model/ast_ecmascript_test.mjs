@@ -39,15 +39,64 @@ const unsupported = run("--ast-ecmascript", parse("try { Math.random(); } catch 
 assert.equal(unsupported.end, "unknown");
 assert.match(unsupported.detail, /Math\.random/);
 
-function checkDescriptor(label, source) {
+function checkStrict(label, source) {
   const script = `"use strict";\n${source}`;
   vm.runInNewContext(script, {}, { filename: label });
   assertCoreJSResult(label, run("--ast-ecmascript", parse(script)));
 }
 
+checkStrict(
+  "stateful test advances on a hit and resets on a miss",
+  `
+  const global = /a+/g;
+  global.lastIndex = 1.5;
+  if (!global.test("bbaa") || global.lastIndex !== 4) throw "global hit";
+  if (global.test("bbaa") || global.lastIndex !== 0) throw "global miss";
+  const sticky = /a+/gy;
+  if (sticky.test("baa") || sticky.lastIndex !== 0) throw "sticky skipped";
+  sticky.lastIndex = 1;
+  if (!sticky.test("baa") || sticky.lastIndex !== 3) throw "sticky hit";
+  `
+);
+
+checkStrict(
+  "test reads exec once before lastIndex and propagates getter failures",
+  `
+  const r = /a+/y;
+  const exec = r.exec;
+  const reason = {};
+  let reads = 0;
+  Object.defineProperty(r, "exec", { get() {
+    if (++reads === 2) throw reason;
+    this.lastIndex = 1;
+    return exec;
+  }});
+  if (!r.test("baa") || reads !== 1 || r.lastIndex !== 3) throw "read order";
+  let caught = false;
+  try { r.test("baa"); } catch (e) { caught = e === reason; }
+  if (!caught || r.lastIndex !== 3) throw "getter failure";
+  `
+);
+
+// Even a reset from zero to zero must write lastIndex.
+const readOnlyIndex = `
+  "use strict";
+  const r = /a+/g;
+  Object.defineProperty(r, "lastIndex", { writable: false });
+  r.test("b");
+`;
+assert.throws(() => vm.runInNewContext(readOnlyIndex), { name: "TypeError" });
+const reset = run("--ast-ecmascript", parse(readOnlyIndex));
+assert.equal(reset.end, "throw");
+assert.equal(reset.detail, "TypeError");
+
+const replaced = run("--ast-ecmascript", parse('const r = /a+/g; r.exec = () => null; r.test("a");'));
+assert.equal(replaced.end, "unknown");
+assert.match(replaced.detail, /replaced exec/);
+
 // A throw uses the intrinsic prototype even under a shadowing binding.
 // Two failures allocate distinct objects, but a rethrow keeps the same one.
-checkDescriptor(
+checkStrict(
   "descriptor error identity",
   `
   function reject(TypeError) {
@@ -68,7 +117,7 @@ checkDescriptor(
 `
 );
 
-checkDescriptor(
+checkStrict(
   "descriptor rejection order",
   `
   const target = {};
@@ -111,7 +160,7 @@ for (const key of ["message", "stack"]) {
 
 // A valid descriptor can still be refused. Reusing the caught TypeError
 // as a getter fails during conversion and must produce a different object.
-checkDescriptor(
+checkStrict(
   "refused update and non-callable getter",
   `
   const target = {};
