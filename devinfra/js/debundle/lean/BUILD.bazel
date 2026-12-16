@@ -5,6 +5,7 @@ load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
 
@@ -809,10 +810,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_unit_agreement",
+    srcs = ["EsmSplit/CoreJS/UnitAgreement.lean"],
+    module_system = True,
+    deps = [":corejs_program_link"],
+)
+
+lean_library(
     name = "corejs_scope",
     srcs = ["EsmSplit/CoreJS/Scope.lean"],
     module_system = True,
-    deps = [":corejs_frame"],
+    deps = [
+        ":corejs_frame",
+        ":corejs_unit_agreement",
+    ],
 )
 
 lean_library(
@@ -1014,11 +1025,21 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_checked_link",
+    srcs = ["EsmSplit/CoreJS/CheckedLink.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_entry_exports",
+        ":corejs_program_link",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_behavior",
     srcs = ["EsmSplit/CoreJS/LinkedBehavior.lean"],
     module_system = True,
     deps = [
-        ":corejs_entry_exports",
+        ":corejs_checked_link",
         ":corejs_fuel",
         ":corejs_scope",
     ],
@@ -1505,7 +1526,7 @@ lean_library(
     name = "corejs_link_world",
     srcs = ["EsmSplit/CoreJS/LinkWorld.lean"],
     module_system = True,
-    deps = [":corejs_linked_behavior"],
+    deps = [":corejs_checked_link"],
 )
 
 lean_library(
@@ -2216,6 +2237,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_unit_match",
+    srcs = ["EsmSplit/CoreJS/UnitMatch.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_syntax_match",
+        ":corejs_unit_agreement",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     module_system = True,
@@ -2228,7 +2259,7 @@ lean_library(
         ":corejs_request_allocation",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
-        ":corejs_syntax_match",
+        ":corejs_unit_match",
     ],
 )
 
@@ -3239,14 +3270,60 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_ordered_links",
+    srcs = ["EsmSplit/CoreJS/OrderedLinks.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_link_world",
+        ":corejs_unit_agreement",
+    ],
+)
+
+# The machine can consume the checked schedule without the recursive evaluator.
+assert_no_deps(
+    name = "corejs_ordered_links_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_ordered_links_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.CheckedLink",
+        "EsmSplit.CoreJS.OrderedLinks",
+        "EsmSplit.CoreJS.UnitAgreement",
+        "EsmSplit.CoreJS.UnitMatch",
+    ],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
+        "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
+        "CoreJS.LinkedBehavior.exportsMatch_from_checked",
+        "CoreJS.LinkedBehavior.link_from_probe",
+        "CoreJS.LinkedBehavior.sameUnits?",
+        "CoreJS.OrderedRegion.sameUnits_capture",
+        "CoreJS.capture_agree",
+        "CoreJS.inRegion_ok_state",
+        "CoreJS.sameUnit_ids",
+    ],
+    deps = [
+        ":corejs_ordered_links",
+        ":corejs_unit_match",
+    ],
+)
+
+lean_library(
     name = "hoisted_function_link",
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
     module_system = True,
     deps = [
         ":corejs_direct_call_schedule",
-        ":corejs_link_world",
         ":corejs_linked_behavior",
         ":corejs_move",
+        ":corejs_ordered_links",
         ":corejs_split",
         ":ordered_region",
         ":split",

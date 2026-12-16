@@ -1,0 +1,66 @@
+module
+
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.ProgramLink
+
+@[expose] public section
+
+/-! Facts about the real linker output, including the live addresses of entry
+exports. They depend only on linking and can be used before choosing how to
+execute the linked units. -/
+
+namespace CoreJS.LinkedBehavior
+
+def readExports (p : Program) (r : Res W (List (Module × Env))) :
+    Option (List (Name × Addr)) :=
+  match r with
+  | .ok linked _ => (EntryExports.resolve p.entry linked).toOption
+  | _ => none
+
+/-- The entry's public names and the live cells the real linker binds them to. Linking never reads the
+presentation, so the empty one stands for all. -/
+def exports (W : World) (p : Program) : Option (List (Name × Addr)) :=
+  readExports p (link p (initialState W p.regions []))
+
+def SameExports (source candidate : Program) : Prop :=
+  ∀ W, ∃ a b, exports W source = some a ∧ exports W candidate = some b ∧ a.Perm b
+
+def compareExports : Option (List (Name × Addr)) → Option (List (Name × Addr)) → Bool
+  | some a, some b => decide (a.Perm b)
+  | _, _ => false
+
+def exportsMatch (W : World) (source candidate : Program) : Bool :=
+  compareExports (exports W source) (exports W candidate)
+
+theorem sameExports_of_match {source candidate : Program}
+    (h : ∀ W, exportsMatch W source candidate = true) : SameExports source candidate := by
+  intro W
+  have yes := h W
+  change compareExports (exports W source) (exports W candidate) = true at yes
+  cases a : exports W source <;> cases b : exports W candidate <;>
+    simp [a, b, compareExports] at yes
+  exact ⟨_, _, rfl, rfl, yes⟩
+
+/-- A successful link under presentation `display`, together with the resulting scopes and initial execution
+state. -/
+structure CheckedLink (p : Program) (w : World) (display : Display) where
+  linked : List (Module × Env)
+  ready : State w
+  equation : link p (initialState w p.regions display) = .ok linked ready
+
+/-- Match public names and live cells using previously checked linker output. -/
+def exportsMatchFrom {w : World} {display : Display} {source candidate : Program}
+    (before : CheckedLink source w display) (after : CheckedLink candidate w display) : Bool :=
+  compareExports (EntryExports.resolve source.entry before.linked).toOption
+    (EntryExports.resolve candidate.entry after.linked).toOption
+
+theorem exportsMatch_from_checked {w : World} {source candidate : Program}
+    (before : CheckedLink source w []) (after : CheckedLink candidate w []) :
+    exportsMatch w source candidate = exportsMatchFrom before after := by
+  unfold exportsMatch exports
+  rw [before.equation, after.equation]
+  rfl
+
+end CoreJS.LinkedBehavior
+
+end

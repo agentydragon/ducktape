@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.DirectCallSchedule
-public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.OrderedRegion
 public import EsmSplit.CoreJS.Split
 public import EsmSplit.Split
@@ -116,17 +116,6 @@ theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State 
       runUnits (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
   simpa only [DirectCallSchedule.run_callFn] using directCalls_filter_inert callFn fuel units s root
 
-/-- Evidence about the actual links, including the zero-fuel distinction
-between an empty schedule and a schedule containing only inert declarations.
-The witnesses are proofs, so retaining them does not retain either heap. -/
-inductive OrderedLinks (source candidate : Program) : Prop where
-  | checked (pair : CheckedProbePair source candidate)
-      (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
-      (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
-      (same : SameUnits ((unitsOf pair.before.linked).filter fun u => !u.stmt.inert)
-        ((unitsOf pair.after.linked).filter fun u => !u.stmt.inert))
-      (exports : SameExports source candidate)
-
 /-- Open dispatch on direct initializer and expression calls in the original,
 unfiltered linked programs, including abrupt returns and reentrant calls. -/
 theorem OrderedLinks.directCalls {source candidate : Program} (proof : OrderedLinks source candidate)
@@ -155,11 +144,6 @@ theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLink
     (w : World) (display : Display) (fuel : Nat) :
     runProgram w display fuel source = runProgram w display fuel candidate := by
   simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel
-
-theorem OrderedLinks.sameExports {source candidate : Program} (proof : OrderedLinks source candidate) :
-    SameExports source candidate := by
-  obtain ⟨_, _, _, _, _, exports⟩ := proof
-  exact exports
 
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
