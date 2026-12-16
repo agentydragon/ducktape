@@ -106,12 +106,26 @@ test("an exchange refusal names each unit's module and schedule position, and th
     `${prologue} const a = 1; log.push("effect"); const b = new C(a); export { log, b };`,
     [0, 1, 2, 3, 5],
     new RegExp(
-      String.raw`unit 5 may throw ahead of units it follows in the source \(` +
+      String.raw`unit 5 may throw ahead of units it follows in the source, including unit 4 \(` +
         String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
         String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`moved\.mjs\` at 4; ` +
         String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`moved\.mjs\`, \`entry\.mjs\`\]\)`
     )
   );
+});
+
+test("the throwing initializer crosses a different unit from the failed exact exchange", () => {
+  const source = `Object.freeze({});
+    var box = Object.freeze({ n: 4 });
+    var spare = { flag: false };
+    var check = "name" in Error ? Error : null;
+    export const result = check ? box.n : 0;`;
+  const { scheduleFailure } = refuseMove(source, [2, 3]).refusal;
+  assert.match(scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+  assert.equal(scheduleFailure.pivotUnit, 3);
+  assert.match(scheduleFailure.obligation, /unit 3 may throw ahead.*including unit 0/);
+  const crossed = scheduleFailure.namedUnits.find(({ id }) => id === 0);
+  assert.equal(source.slice(...crossed.source.range), "Object.freeze({});");
 });
 
 test("refuse an effect moved ahead of a retained declaration's effect", () => {

@@ -175,12 +175,12 @@ structure MoveRefusal where
 
 def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 
-/-- The first executable unit that runs ahead of a unit it followed in the
-source and that the linked pivot check has no arm for (`runsAhead`). The pivot
+/-- The first advancing unit and the first outstanding source unit it crosses
+for which neither is a possible pivot (`runsAhead`). The pivot
 proof can also move all crossed units in the reverse direction. This filter
 only nominates pivots. The linked checker verifies their frames and completions. -/
 private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
-    Option Nat := Id.run do
+    Option (Nat × Option Nat) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let units := source.toArray
   let mut seen : Std.HashSet Nat := {}
@@ -194,7 +194,9 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
     if done < i && !runsAhead promises u then
       reverse := max reverse done
       while reverse < i do
-        unless seen.contains reverse || units[reverse]?.any (runsAhead promises) do return some u.id
+        let earlier := units[reverse]?
+        unless seen.contains reverse || earlier.any (runsAhead promises) do
+          return some (u.id, earlier.map (·.id))
         reverse := reverse + 1
     seen := seen.insert i
     while seen.contains done do
@@ -270,18 +272,22 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     let located (ids : List Nat) (why obligation exactExchange : String)
         (obligationCode : Option StructuralRefusalCode := none)
         (regionWitness : Option RegionWitness := none)
-        (scheduleDifference : Option LinkedScheduleDifference := none) : MoveRefusal :=
-      { reason := if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
+        (scheduleDifference : Option LinkedScheduleDifference := none)
+        (crossed : Option Nat := none) : MoveRefusal :=
+      -- Locate the crossed unit without attributing the refusal to its operation.
+      let named := ids ++ crossed.toList
+      { reason := if named.isEmpty then why else s!"{why} ({describeUnits source candidate before after named})"
         units := ids.eraseDups
-        scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness scheduleDifference) }
+        scheduleFailure := some (scheduleFailure source candidate before after named obligation exactExchange obligationCode regionWitness scheduleDifference) }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
-    if let some id := throwingAdvance? promises before after then
+    if let some (id, crossed) := throwingAdvance? promises before after then
       let missing := ((before.find? (·.id == id)).bind fun u =>
         (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
-      let obligation := s!"unit {id} may throw ahead of units it follows in the source"
+      let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++
+        (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
-        (some (.initializerMayThrowAhead id missing)))
+        (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨strength, exports, holds⟩ =>
