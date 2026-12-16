@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 const (
@@ -149,8 +150,8 @@ func (s *sidecar) newProxyServer(handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		MaxHeaderBytes:    maxHeadBytes,
-		ReadHeaderTimeout: time.Duration(s.config.GetReadHeaderTimeoutSeconds()) * time.Second,
-		IdleTimeout:       time.Duration(s.config.GetIdleTimeoutSeconds()) * time.Second,
+		ReadHeaderTimeout: protosettings.Duration(s.config.GetReadHeaderTimeout(), s.config.GetReadHeaderTimeoutSeconds(), time.Second),
+		IdleTimeout:       protosettings.Duration(s.config.GetIdleTimeout(), s.config.GetIdleTimeoutSeconds(), time.Second),
 	}
 }
 

@@ -24,6 +24,7 @@ proto_library(
     srcs = ["config.proto"],
     visibility = ["//visibility:public"],
     deps = [
+        "@protobuf//:duration_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
