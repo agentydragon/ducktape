@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/llm-archive
-    newTag: devel-20261216023410-d422b9c # {"$imagepolicy": "flux-system:llm-archive:tag"}
+    newTag: devel-20261216025604-9e6bab8 # {"$imagepolicy": "flux-system:llm-archive:tag"}
