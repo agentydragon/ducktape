@@ -15,6 +15,8 @@ private inductive ReadCase where
   | computed
   | record
   | array
+  | method
+  | branch
 
 private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let keyword := if kind == .var then "var" else "const"
@@ -22,6 +24,10 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let (imports, initializer, provider, expected) := match test with
     | .literal => ("alias", "alias['value']", "export const alias = {value: 7};", (7 : Float))
     | .computed => ("table, key, offset", "table[key] + offset", provider, 12)
+    | .branch => ("table, key, offset", "!offset && table.missing() ? 0 : table[key] + offset", provider, 12)
+    | .method => ("table, key, offset", "table[key](offset)",
+        "export const table = {value: 7, read(x) {return this.value + x;}}; " ++
+        "export const key = 'read'; export const offset = 5;", 12)
     | .array => ("table, key, offset", "[offset, table[key] + offset][1]", provider, 12)
     | .record => ("table, key, offset", "({value: 0, [key]: table[key] + offset}).value", provider, 12)
   let entry := "import {" ++ imports ++ "} from './provider.mjs'; " ++ keyword ++
@@ -45,6 +51,9 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let inputs ← match test, rhs with
     | .literal, .get (.var receiver) (.str (.text "value")) => pure [receiver]
     | .computed, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
+    | .branch, .cond (.logical _ (.unary _ (.var offset)) _) _ (.binary .add (.get (.var table) (.var key)) _) =>
+      pure [table, key, offset]
+    | .method, .callMethod (.var table) (.var key) [.var offset] => pure [table, key, offset]
     | .array, .get (.arr [.var offset, .binary .add (.get (.var table) (.var key)) _]) _ =>
       pure [table, key, offset]
     | .record, .get (.obj [_, .init (.var key) (.binary .add (.get (.var table) _) (.var offset))]) _ =>
@@ -76,9 +85,51 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   if OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] then
     throw (IO.userError "treated a prototype setter as a data field")
 
+private def effects : IO Unit := do
+  let provider := "export const table = {}; export const key = 'value'; " ++
+    "export function add(x, y) { return x + y; }"
+  let entry := "import {table, key, add} from './provider.mjs'; " ++
+    "table[key] = add(7, 5); export const cached = table.value;"
+  let input ← IO.ofExcept (add {} "entry.mjs" entry)
+  let input ← IO.ofExcept (add input "provider.mjs" provider)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let op := Operation.move ⟨"entry.mjs", "write.mjs", [1], .exact ["provider.mjs"]⟩
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+    | throw (IO.userError "expected an ordered move")
+  let left ← IO.ofExcept (checkLink next.installed)
+  let right ← IO.ofExcept (checkLink next.layout.installed)
+  let some ⟨evidence⟩ := OrderedMachine.certify (next.orderedLinks ordered) left right
+    | throw (IO.userError "no direct transfer for assignment of a call")
+  have _runs := evidence.run left right 120
+  let effect := fun (u : LinkedUnit) => u.stmt matches .expr (.assign (.member ..) (.call ..))
+  let [u] := (OrderedMachine.active left).filter effect | throw (IO.userError "missing write")
+  let [v] := (OrderedMachine.active right).filter effect | throw (IO.userError "missing moved write")
+  unless u.env != v.env && (sameUnits? [u] [v]).isSome do
+    throw (IO.userError "expected matching captures across changed environments")
+  let .expr (.assign (.member (.var table) (.var key)) (.call (.var f) _)) := u.stmt
+    | throw (IO.userError "unexpected assignment shape")
+  for (name, other) in [(table, key), (key, table), (f, key)] do
+    let some addr := v.env.vars.lookup other | throw (IO.userError "missing input")
+    let env := { v.env with vars := (name, addr) :: v.env.vars }
+    if (sameUnits? [u] [(v.id, v.stmt, env)]).isSome then
+      throw (IO.userError s!"accepted a shadowed {name}")
+  for arg in [Expr.spreadArg (.var table), .prim .awaitValue [.var key]] do
+    let stmt := Stmt.expr (.assign (.member (.var table) (.var key)) (.call (.var f) [arg]))
+    if OrderedMachine.compatible [(u.id, stmt, u.env)] [(v.id, stmt, v.env)] then
+      throw (IO.userError "accepted spread or pause under a call")
+  let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
+  let some addr := cells.lookup "cached" | throw (IO.userError "missing cached export")
+  let .ok () s := Machine.runProgram true World.probe [] 128 next.layout.installed
+    | throw (IO.userError "moved write stopped")
+  let .ok (.num 12) _ := readCell addr s | throw (IO.userError "lost the moved write")
+
 public def main : IO Unit := do
+  effects
   exercise .var .literal
   exercise .const .literal
   exercise .const .computed
   exercise .const .record
   exercise .const .array
+  exercise .const .method
+  exercise .const .branch
