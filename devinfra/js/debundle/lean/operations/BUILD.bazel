@@ -328,15 +328,18 @@ lean_library(
     srcs = ["Operations/HostStopCrossing.lean"],
     module_system = True,
     deps = [
+        ":operations_normal_export",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
     ],
 )
 
 lean_proof_test(
     name = "host_stop_crossing_axioms_test",
     modules = ["Operations.HostStopCrossing"],
-    required_theorems = ["EsmSplit.Approaches.Operations.HostStopCrossing.notAllOutcomes"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostStopCrossing.notAllOutcomes",
+        "EsmSplit.Approaches.Operations.HostStopCrossing.refute?",
+    ],
     deps = [":operations_host_stop_crossing"],
 )
 
@@ -420,17 +423,31 @@ lean_library(
     testonly = True,
     srcs = ["Operations/NormalExport.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+    deps = ["//devinfra/js/debundle/lean:corejs_suspending_equivalence"],
 )
 
 lean_proof_test(
     name = "normal_export_axioms_test",
     modules = ["Operations.NormalExport"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notAllOutcomes",
-        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notNormalEquivalent",
+        "EsmSplit.Approaches.Operations.NormalExport.observe?",
+        "EsmSplit.Approaches.Operations.NormalExport.refute?",
+        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notEquivalent",
+        "EsmSplit.Approaches.Operations.NormalExport.Refutation.notSameNormal",
     ],
     deps = [":operations_normal_export"],
+)
+
+executable_test(
+    name = "normal_export_test",
+    src = "Operations/NormalExportTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_host_stop_crossing",
+        ":operations_normal_export",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
