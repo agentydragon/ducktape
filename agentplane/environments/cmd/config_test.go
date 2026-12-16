@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
 )
@@ -375,8 +377,8 @@ func TestIdentityClaimsRejectInvalidDurationLimits(t *testing.T) {
 			if name == "zero Duration" {
 				rule = "duration.gt"
 			}
-			if err == nil || !strings.Contains(err.Error(), rule) {
-				t.Fatalf("error %v, want rule %s", err, rule)
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, rule)
 			}
 		})
 	}
