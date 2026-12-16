@@ -7,6 +7,11 @@ public section
 
 namespace CoreJS.RegExpSubstitution
 
+/-- Successful guarded replacement yields both the check and its continuation. -/
+theorem guard_success {α : Type} {p : Prop} [Decidable p] {next : Unit → Option α} {x : α}
+    (ok : (guard p >>= next) = some x) : p ∧ next () = some x := by
+  by_cases h : p <;> simp_all [guard, show (failure : Option Unit) = none from rfl]
+
 /-- [GetSubstitution](https://tc39.es/ecma262/#sec-getsubstitution) for
 the supported templates. Each rule consumes original template text, never output. -/
 inductive Expansion (hasCapture : Bool) (matched : List UInt16) (slot : Option (List UInt16)) :
@@ -130,7 +135,7 @@ theorem replace_correct {rx : RegExpData} {text replacement result : JSString} {
     Replaced units replacement.units text.units result.units := by
   rw [RegExpData.replaceString_units global matcher] at ok
   unfold replace at ok
-  obtain ⟨_, _, ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_, ok⟩ := guard_success ok
   obtain ⟨parts, parsed, next⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨output, scanned, eq⟩ := Option.bind_eq_some_iff.mp next
   cases eq

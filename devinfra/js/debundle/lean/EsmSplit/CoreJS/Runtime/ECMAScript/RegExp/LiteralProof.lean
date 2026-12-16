@@ -90,29 +90,25 @@ theorem replace_correct {obj proto : Obj} {rx : RegExpData}
       piece.length ≤ outputLimit ∧ result.units.length ≤ outputLimit := by
   obtain ⟨written, _, replaced⟩ := RegExpSubstitution.guarded_result slots ok
   rw [RegExpData.replaceString_literal prior words] at replaced
-  have passed {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
-    by_cases no : p
-    · exact no
-    simp [guard, no, show (failure : Option Unit) = none from rfl] at h
   unfold replace at replaced
-  obtain ⟨_, allowed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
-  obtain ⟨_, _, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨allowed, replaced⟩ := RegExpSubstitution.guard_success replaced
+  obtain ⟨_, replaced⟩ := RegExpSubstitution.guard_success replaced
   obtain ⟨⟨needle, tail⟩, read, replaced⟩ := Option.bind_eq_some_iff.mp replaced
   cases tail with
   | cons => contradiction
   | nil =>
-    obtain ⟨_, work, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+    obtain ⟨work, replaced⟩ := RegExpSubstitution.guard_success replaced
     obtain ⟨parts, parsed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
-    obtain ⟨_, fits, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+    obtain ⟨fits, replaced⟩ := RegExpSubstitution.guard_success replaced
     obtain ⟨out, scanned, resultEq⟩ := Option.bind_eq_some_iff.mp replaced
     have eq : write = (rx.flags == "g") := by
-      rcases passed allowed with h | h <;> simpa [h] using written
+      rcases allowed with h | h <;> simpa [h] using written
     cases resultEq
     rw [eq, JSString.units_ofUnits]
     obtain ⟨derivation, bound⟩ := scan_correct scanned
-    exact ⟨passed allowed, rfl, needle, _, read, (passed work).1,
+    exact ⟨allowed, rfl, needle, _, read, work.1,
       RegExpSubstitution.expand_correct parsed needle none, derivation,
-      by rw [pieceLength_correct]; exact passed fits, bound⟩
+      by rw [pieceLength_correct]; exact fits, bound⟩
 
 theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     {rx : RegExpData} {text replacement : JSString}
