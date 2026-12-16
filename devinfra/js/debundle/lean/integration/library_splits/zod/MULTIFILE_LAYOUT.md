@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/v4/core/) recovers eight upstream files
-and three namespace registrations. Of 1,070 executable units, 259 have
-specific owners and 811 remain in the `body` catchall. The public entry
+[handwritten YAML](modules/main/v4/core/) recovers ten upstream files
+and three namespace registrations. Of 1,070 executable units, 409 have
+specific owners and 661 remain in the `body` catchall. The public entry
 retains the export list.
 
 ## Ownership on this pin
@@ -20,15 +20,20 @@ retains the export list.
 | `v4/core/checks`                                |    27 |    27 | 23 checks and four private helpers                                    |
 | `v4/core/doc`                                   |     1 |     1 | `Doc` class                                                           |
 | `v4/core/versions`                              |     1 |     1 | `version` object                                                      |
+| `v4/core/schemas`                               |   132 |   132 | 96 public bindings and 36 private helpers and constants               |
+| `v4/core/memoizer`                              |    18 |    18 | Recursion checks, memoization state and issue handling                |
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
 the minified bundle rebuilt with a source map matched the test input
-byte for byte. The original five files, [checks](https://app.buildbuddy.io/invocation/5b44923d-5121-433a-84ad-c7976ace2c85)
-and [doc and versions](https://app.buildbuddy.io/invocation/a1b71014-e757-4133-95ee-e193290e18fd)
-account for 251 units and 248 named bindings under `zod/v4/core/`. This count includes
+byte for byte. The original five files, [checks](https://app.buildbuddy.io/invocation/5b44923d-5121-433a-84ad-c7976ace2c85),
+[doc and versions](https://app.buildbuddy.io/invocation/a1b71014-e757-4133-95ee-e193290e18fd),
+[schemas](https://app.buildbuddy.io/invocation/6746e18e-700b-4fb9-b426-6db9ac8e2636)
+and [memoizer](https://app.buildbuddy.io/invocation/29764bc0-8b4e-4627-a4f6-cfc311f47f70)
+account for 401 units and 398 named bindings under `zod/v4/core/`. This count includes
 the generated namespace pairs in `util` and `regexes`. The names agree
-apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
-`_a` → `configTarget`. The CLI receives neither a map nor upstream sources.
+apart from `util_exports` → `util`, `regexes_exports` → `regexes`,
+`_a` → `configTarget` and the private `validateAsync` → `validateStandardAsync`.
+The CLI receives neither a map nor upstream sources.
 
 ## Selecting the implementations
 
@@ -44,13 +49,21 @@ apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
   temporary. Its declaration alone has five candidates. The requested
   name `_a` [collided](https://app.buildbuddy.io/invocation/84a1ee0e-258d-4cfc-86f0-2369b6f4bed6)
   during renaming. Use `configTarget` instead.
+- The array and tuple result handlers have identical bodies. Match each
+  [beside a different helper](modules/main/v4/core/schemas.yaml): the array
+  size functions or the tuple optionality check. Keep `validateAsync` for
+  the public parse binding. Giving its private namesake the same spelling
+  [fails the chunk-wide rename check](https://app.buildbuddy.io/invocation/c8414fec-027e-4939-a37a-dca1ba441512).
+- Identify [memoization state](modules/main/v4/core/memoizer.yaml) by
+  `"~memo"` and its neighbors. Follow references in the recursion checks
+  to claim their constants without matching entire functions.
 
 ## Startup from the public entry
 
 The [config](config.yaml) gives the owner order. The CLI infers the
-requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/d88a9bae-7253-49b0-ba05-8a6f0ecf12d6)
+requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
 from the entry in depth-first postorder gives the table order above,
-then `body`, then the public entry. All fourteen modules evaluated.
+then `body`, then the public entry. All sixteen modules evaluated.
 
 Registration installs getters without reading their targets. In contrast,
 the parse factories take `$ZodRealError` immediately. The constructors
@@ -59,7 +72,7 @@ must therefore run before those calls. Keep `installing`, `broke` and
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/db26e6ba-cc71-41e7-b82f-f0f5f5770359)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/413fd1bd-c030-4681-ba4b-2e6da003a48f)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
