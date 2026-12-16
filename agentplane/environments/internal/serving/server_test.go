@@ -788,7 +788,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 	switch method {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
-	case harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName,
+	case harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName,
 		harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
 		harnesshostpb.HarnessHost_ChangeModel_FullMethodName,
 		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
