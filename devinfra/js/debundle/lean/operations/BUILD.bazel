@@ -2085,7 +2085,7 @@ executable_test(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3317,7 +3317,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_ordered_publication",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3362,7 +3362,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -4805,7 +4805,6 @@ executable_test(
         ":operations_graph_realization",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",

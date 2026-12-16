@@ -2,7 +2,7 @@ module
 
 import Operations.DeploymentStartup
 import Operations.Graph
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
 public section
