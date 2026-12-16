@@ -3512,6 +3512,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_request_fields",
+        "//devinfra/js/debundle/lean:corejs_program_link",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
