@@ -22,7 +22,7 @@ JSON fields and the old-writer projection trigger.
 
 Staging runs it from
 [`cluster/cdk8s/agentplane/policy_controller.py`](../../cluster/cdk8s/agentplane/policy_controller.py),
-with its YAML settings authored through [`settings.py`](settings.py). The staging chart
+with its YAML settings following [`config.proto`](config.proto). The staging chart
 includes Crossplane resources for the GitOps policy catalog. Locally, write `config.yaml`
 with the service identities admitted to your PolicyService.
 

@@ -17458,9 +17458,9 @@ data:
     policy_manager_services:
       - spiffe://agentplane/crossplane-provider-agentplane
     claim_owners:
+      spiffe://agentplane/mcp-edge: connection
       spiffe://agentplane/sandbox-controller: sandbox
       spiffe://agentplane/sessions: session
-      spiffe://agentplane/mcp-edge: connection
     workload_reader_namespaces:
       spiffe://agentplane/actions:
         - agentplane-staging

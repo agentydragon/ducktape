@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 import pytest_bazel
+from google.protobuf import json_format
 
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.net.peertls.config import (
@@ -17,7 +18,7 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.policy_controller.settings import Settings
+from agentplane.policy_controller import config_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
@@ -39,11 +40,20 @@ def _allowed(permissions: set[Permission], group: str, resource: str, *verbs: st
 
 
 @pytest.fixture(scope="module")
-def settings(staging_manifests: list[dict[str, Any]]) -> Settings:
-    return Settings.model_validate(mounted_settings.policy_controller(staging_manifests), strict=False)
+def settings(staging_manifests: list[dict[str, Any]]) -> config_pb2.Settings:
+    return json_format.ParseDict(mounted_settings.policy_controller(staging_manifests), config_pb2.Settings())
 
 
-def test_service_account_access_is_read_only(settings: Settings, controller_permissions: set[Permission]) -> None:
+def _reader_scopes(settings: config_pb2.Settings) -> dict[str, set[str]]:
+    return {
+        caller: {value.string_value for value in scope.values}
+        for caller, scope in settings.workload_reader_namespaces.items()
+    }
+
+
+def test_service_account_access_is_read_only(
+    settings: config_pb2.Settings, controller_permissions: set[Permission]
+) -> None:
     accounts_namespace = settings.accounts_namespace
     assert accounts_namespace != STAGING_NAMESPACE
     assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
@@ -80,12 +90,12 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
         }
 
 
-def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
-    assert settings.policy_manager_services == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
+def test_only_crossplane_manages_the_catalog(settings: config_pb2.Settings) -> None:
+    assert set(settings.policy_manager_services) == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
 def test_workload_resolution_grants_and_remaining_registration_reads(
-    settings: Settings, staging_manifests: list[dict[str, Any]]
+    settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = mounted_settings.egress(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in egress_settings
@@ -95,7 +105,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert "kubeconfig" not in inference_settings
     assert inference_settings["policy_service"]["tls"]["client_uri"] == LLM_INGRESS_URI
     assert inference_settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
-    assert settings.workload_reader_namespaces == {
+    assert _reader_scopes(settings) == {
         ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
         GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
@@ -122,26 +132,28 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
-def test_staging_scopes_every_registration_writer(settings: Settings, staging_manifests: list[dict[str, Any]]) -> None:
+def test_staging_scopes_every_registration_writer(
+    settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
+) -> None:
+    assert settings.HasField("workload_writer_namespaces")
     writers = settings.workload_writer_namespaces
-    assert writers is not None
-    assert writers.sandbox_controller == {STAGING_NAMESPACE}
-    assert writers.actions == {STAGING_NAMESPACE}
+    assert set(writers.sandbox_controller) == {STAGING_NAMESPACE}
+    assert set(writers.actions) == {STAGING_NAMESPACE}
     # Every other namespace the issuer serves holds standing declarations.
-    assert writers.standing == settings.workload_namespaces - {STAGING_NAMESPACE}
+    assert set(writers.standing) == set(settings.workload_namespaces) - {STAGING_NAMESPACE}
     config = mounted_settings.environments(staging_manifests)
     assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 
 
 def test_actions_uses_the_scoped_policy_service_reader(
-    settings: Settings, staging_manifests: list[dict[str, Any]]
+    settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     actions = mounted_settings.actions(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in actions
     assert actions["policy_service"]["tls"]["client_uri"] == ACTIONS_URI
     assert actions["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
     caller_namespaces = set(actions["caller_service_account_namespaces"])
-    assert caller_namespaces == settings.workload_reader_namespaces[ACTIONS_URI]
+    assert caller_namespaces == _reader_scopes(settings)[ACTIONS_URI]
     permissions = Rbac(staging_manifests).identity("ServiceAccount", "actions", STAGING_NAMESPACE)
     for resource, verbs in {
         "podtemplates": ("get",),
@@ -191,7 +203,7 @@ def test_notifications_uses_policy_service_without_direct_reads(staging_manifest
     ],
 )
 def test_staged_grant_matches_the_outbound_client(
-    settings: Settings,
+    settings: config_pb2.Settings,
     staging_manifests: list[dict[str, Any]],
     read_settings: Callable[[list[dict[str, Any]]], dict[str, Any]],
     section: str | None,
@@ -203,7 +215,7 @@ def test_staged_grant_matches_the_outbound_client(
     assert peer["tls"]["client_uri"] == client_uri
     receiver = config[section] if section is not None else config
     assert "resolve_workloads_via_policy_service" not in receiver
-    assert settings.workload_reader_namespaces[client_uri] == {STAGING_NAMESPACE}
+    assert _reader_scopes(settings)[client_uri] == {STAGING_NAMESPACE}
 
 
 def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[dict[str, Any]]) -> None:

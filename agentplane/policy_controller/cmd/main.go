@@ -43,6 +43,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
@@ -85,7 +86,8 @@ func run(c config) error {
 	// Migrations run before any worker, listener or the manager starts.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	store, err := identitystore.Open(ctx, c.DatabaseURL, c.DatabaseMaxConnections)
+	s := c.settings
+	store, err := identitystore.Open(ctx, c.databaseURL, int(s.GetDatabaseMaxConnections()))
 	if err != nil {
 		return err
 	}
@@ -107,8 +109,8 @@ func run(c config) error {
 	}
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
-	if peer := c.EnvironmentService; peer != nil {
-		connection, err := bearer.Dial(peer.Target, "", time.Duration(peer.RequestTimeoutSeconds*float64(time.Second)), &peer.TLS)
+	if peer := s.GetEnvironmentService(); peer != nil {
+		connection, err := bearer.Dial(peer.GetTarget(), "", time.Duration(peer.GetRequestTimeoutS()*float64(time.Second)), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}
@@ -116,20 +118,20 @@ func run(c config) error {
 		environments = environmentpb.NewEnvironmentServiceClient(connection)
 	}
 	var mgr manager.Manager
-	if c.KubernetesEnabled {
-		mgr, err = setupKubernetes(c, store, environments, registrationChanges)
+	if s.GetKubernetesEnabled() {
+		mgr, err = setupKubernetes(s, store, environments, registrationChanges)
 		if err != nil {
 			return err
 		}
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, environments, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
+	api, err := policyrpc.New(s.GetPolicyNamespace(), s.GetWorkloadNamespaces(), environments, s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), c.claimOwners(), store)
 	if err != nil {
 		return err
 	}
-	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
+	if err := api.ConfigureWorkloadWriters(c.workloadWriterNamespaces()); err != nil {
 		return err
 	}
-	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderNamespaces); err != nil {
+	if err := api.ConfigureWorkloadResolution(c.workloadReaderNamespaces()); err != nil {
 		return err
 	}
 	methods, err := api.Methods()
@@ -137,13 +139,13 @@ func run(c config) error {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)
-	credentials, err := c.GRPCTLS.Credentials(peertls.PolicyControllerURI)
+	credentials, err := peertls.ServerTLSListenerFromConfig(s.GetGrpcTls()).Credentials(peertls.PolicyControllerURI)
 	if err != nil {
 		return err
 	}
 	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
 	policypb.RegisterPolicyServiceServer(server, api)
-	rpcListener, err := listener.Open(c.GRPCTLS.Listen)
+	rpcListener, err := listener.Open(s.GetGrpcTls().GetListen())
 	if err != nil {
 		server.Stop()
 		return err
@@ -151,7 +153,7 @@ func run(c config) error {
 	defer rpcListener.Close()
 	defer server.Stop()
 	rpc := policyListener{server: server, listener: rpcListener}
-	healthListener, err := listener.Open(c.HealthProbeBindAddress)
+	healthListener, err := listener.Open(s.GetHealthProbeBindAddress())
 	if err != nil {
 		return err
 	}
@@ -167,8 +169,8 @@ func run(c config) error {
 	}
 
 	runnables := []manager.Runnable{rpc, health}
-	if c.MetricsBindAddress != "0" {
-		metricsListener, err := listener.Open(c.MetricsBindAddress)
+	if s.GetMetricsBindAddress() != "0" {
+		metricsListener, err := listener.Open(s.GetMetricsBindAddress())
 		if err != nil {
 			return err
 		}
@@ -182,7 +184,7 @@ func run(c config) error {
 		group.Go(func() error { return runnable.Start(ctx) })
 	}
 	group.Go(func() error {
-		return policycontroller.RunCatalogExpiry(ctx, store, time.Duration(c.BindingSweepIntervalSeconds)*time.Second)
+		return policycontroller.RunCatalogExpiry(ctx, store, time.Duration(s.GetBindingSweepIntervalSeconds())*time.Second)
 	})
 	return group.Wait()
 }
@@ -190,7 +192,8 @@ func run(c config) error {
 // setupKubernetes builds the manager and its controllers, whose owner checks read environments. registrationChanges
 // wakes the registration provisioner.
 func setupKubernetes(
-	c config, store *identitystore.Store, environments policyrpc.EnvironmentReader, registrationChanges <-chan struct{},
+	s *policycontrollerconfig.Settings, store *identitystore.Store, environments policyrpc.EnvironmentReader,
+	registrationChanges <-chan struct{},
 ) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -201,7 +204,7 @@ func setupKubernetes(
 	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
-		policycontroller.PolicyNamespaceLbl: c.PolicyNamespace,
+		policycontroller.PolicyNamespaceLbl: s.GetPolicyNamespace(),
 	})
 	only := func(namespaces ...string) map[string]cache.Config {
 		out := map[string]cache.Config{}
@@ -213,13 +216,13 @@ func setupKubernetes(
 	// The cache holds the Kubernetes account and credential inputs and the native bindings
 	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
 	byObject := map[client.Object]cache.ByObject{
-		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(c.SubjectNamespaces), c.AccountsNamespace)...)},
+		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(s.GetSubjectNamespaces()), s.GetAccountsNamespace())...)},
 		&rbacv1.RoleBinding{}:        {Label: ours},
 		&rbacv1.ClusterRoleBinding{}: {Label: ours},
 	}
-	if c.WorkloadIssuer != "" {
+	if s.GetWorkloadIssuer() != "" {
 		// The Certificates it creates for registrations, in the namespaces it issues for.
-		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
+		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(s.GetWorkloadNamespaces()...)}
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
@@ -228,25 +231,25 @@ func setupKubernetes(
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme:  scheme,
-		Metrics: metricsserver.Options{BindAddress: c.MetricsBindAddress},
+		Metrics: metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
 		// Served below on a listener that may be inherited ("fd:N"); the manager's own only binds an address.
 		HealthProbeBindAddress: "0",
 		// Replicas take turns: only the Lease holder reconciles.
 		LeaderElection:          true,
 		LeaderElectionID:        "agentplane-policy-controller",
-		LeaderElectionNamespace: c.PolicyNamespace,
+		LeaderElectionNamespace: s.GetPolicyNamespace(),
 		Cache:                   cache.Options{ByObject: byObject},
 	})
 	if err != nil {
 		return nil, err
 	}
-	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
+	sweepInterval := time.Duration(s.GetBindingSweepIntervalSeconds()) * time.Second
 	reconciler := &policycontroller.Reconciler{
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
-		PolicyNamespace:     c.PolicyNamespace,
-		SubjectNamespaces:   c.SubjectNamespaces,
-		AccountsNamespace:   c.AccountsNamespace,
+		PolicyNamespace:     s.GetPolicyNamespace(),
+		SubjectNamespaces:   s.GetSubjectNamespaces(),
+		AccountsNamespace:   s.GetAccountsNamespace(),
 		Policies:            store,
 		PolicySweepInterval: sweepInterval,
 		Environments:        environments,
@@ -254,11 +257,11 @@ func setupKubernetes(
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return nil, err
 	}
-	if c.WorkloadIssuer != "" {
+	if s.GetWorkloadIssuer() != "" {
 		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
 			return policyrpc.OpenPostgresIssuerRecords(ctx, store)
 		}
-		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, c.WorkloadNamespaces, mgr.GetClient(), mgr.GetAPIReader(), c.WorkloadIssuer)
+		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, s.GetWorkloadNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), s.GetWorkloadIssuer())
 		if err != nil {
 			return nil, err
 		}

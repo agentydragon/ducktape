@@ -56,7 +56,9 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadWriterNamespaces
+
+# Aliased: both packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
+from agentplane.policy_controller import config_pb2 as policy_controller_config
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -1282,10 +1284,10 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
-    workload_writers = WorkloadWriterNamespaces(
-        sandbox_controller={env.namespace},
-        actions={env.namespace},
-        standing=set(env.egress.standing_workload_namespaces),
+    workload_writers = policy_controller_config.WorkloadWriterNamespaces(
+        sandbox_controller=[env.namespace],
+        actions=[env.namespace],
+        standing=sorted(set(env.egress.standing_workload_namespaces)),
     )
     controller = policy_controller.PolicyController(
         chart,
