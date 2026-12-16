@@ -113,14 +113,38 @@ func (c Config) tlsConfig(localURI string, publicRPCs, serviceClients bool) (*tl
 	return serverTLSConfig(peertls.Config{CertFile: c.TLS.CertFile, KeyFile: c.TLS.KeyFile, CAFile: c.Auth[0].CAFile}, localURI, publicRPCs, serviceClients)
 }
 
-// TLSConfigWithServices is Config.TLSConfigWithServices for a settings block protovalidate has checked against
-// listener.proto.
+// TLSConfig, TLSConfigWithServices, ServerCredentials and ServerCredentialsWithServices are Config's methods of the
+// same names for a settings block protovalidate has checked against listener.proto.
+
+func TLSConfig(settings *listenerconfig.Listener, localURI string) (*tls.Config, error) {
+	return serverTLSConfig(listenerFiles(settings), localURI, false, false)
+}
+
 func TLSConfigWithServices(settings *listenerconfig.Listener, localURI string) (*tls.Config, error) {
-	files := peertls.Config{
+	return serverTLSConfig(listenerFiles(settings), localURI, true, true)
+}
+
+func ServerCredentials(settings *listenerconfig.Listener, localURI string) (credentials.TransportCredentials, error) {
+	config, err := serverTLSConfig(listenerFiles(settings), localURI, true, false)
+	if err != nil {
+		return nil, err
+	}
+	return peertls.ServerCredentials(config)
+}
+
+func ServerCredentialsWithServices(settings *listenerconfig.Listener, localURI string) (credentials.TransportCredentials, error) {
+	config, err := serverTLSConfig(listenerFiles(settings), localURI, true, true)
+	if err != nil {
+		return nil, err
+	}
+	return peertls.ServerCredentials(config)
+}
+
+func listenerFiles(settings *listenerconfig.Listener) peertls.Config {
+	return peertls.Config{
 		CertFile: settings.GetTls().GetCertFile(), KeyFile: settings.GetTls().GetKeyFile(),
 		CAFile: settings.GetAuth()[0].GetCaFile(),
 	}
-	return serverTLSConfig(files, localURI, true, true)
 }
 
 func serverTLSConfig(files peertls.Config, localURI string, publicRPCs, serviceClients bool) (*tls.Config, error) {

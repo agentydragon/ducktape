@@ -4237,7 +4237,6 @@ data:
     ca_cert: /etc/agentplane-egress/ca/tls.crt
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
-    log_levels: {}
     decision_history_size: 200
     decision_retention_days: 7
     decision_queue_size: 2000
@@ -4246,7 +4245,6 @@ data:
       host: kubernetes.default.svc.cluster.local
       port: 443
       token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-    exempt_networks: []
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -4307,7 +4305,6 @@ data:
     ca_cert: /etc/agentplane-egress/ca/tls.crt
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
-    log_levels: {}
     decision_history_size: 200
     decision_retention_days: 7
     decision_queue_size: 2000
@@ -4316,7 +4313,6 @@ data:
       host: kubernetes.default.svc.cluster.local
       port: 443
       token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-    exempt_networks: []
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

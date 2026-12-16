@@ -5,7 +5,7 @@ from typing import Any
 
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
-from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
 from agentplane.environments.settings import Settings as EnvironmentSettings
 from agentplane.history_service.settings import Settings as HistorySettings
 from agentplane.policy_controller.settings import Settings as PolicySettings
@@ -34,7 +34,7 @@ def central_sampler_json(docs: Sequence[Document]) -> str:
 
 
 def egress(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "egress", "proxy", EgressSettings.config_file_env)
+    return mounted_config_yaml(docs, "egress", "proxy", EGRESS_CONFIG_FILE_ENV)
 
 
 def environments(docs: Sequence[Document]) -> Document:

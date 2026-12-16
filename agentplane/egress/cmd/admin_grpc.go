@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"maps"
 	"net"
 
@@ -15,27 +13,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/rules"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 // adminGRPCEnabled is whether the admin listener serves the EgressAdmin API; the standard health service
 // is served either way.
-func (c *config) adminGRPCEnabled() bool { return len(c.AdminGRPCServiceCallers) > 0 }
-
-func (c *config) validateAdminGRPC() error {
-	if err := auth.ValidateServiceCallers(c.AdminGRPCServiceCallers); err != nil {
-		return fmt.Errorf("invalid admin_grpc_service_callers: %w", err)
-	}
-	if c.adminGRPCEnabled() && (c.Forward.TLS == nil || !c.Forward.HasSPIFFE()) {
-		return errors.New("admin_grpc_service_callers requires forward TLS and SPIFFE client trust")
-	}
-	return nil
-}
+func (c *config) adminGRPCEnabled() bool { return len(c.settings.GetAdminGrpcServiceCallers()) > 0 }
 
 // adminServer serves Rules, backend administration and probes on one RPC
 // listener. The caller policy remains specific to each method.
@@ -50,34 +38,25 @@ func newAdminServer(
 	authentication *identity.Authenticator,
 	index *policy.Index,
 ) (*adminServer, error) {
-	if err := c.validateAdminGRPC(); err != nil {
-		return nil, err
-	}
 	rulesMethods := auth.Methods{
 		egressrulespb.EgressRules_GetRules_FullMethodName: auth.AnySubject(authentication),
 	}
 	methods := auth.HealthMethods()
 	maps.Copy(methods, rulesMethods)
-	rpc := c.Forward
-	// ServerCredentials admits certificate-free TLS for probes.
+	// The forward listener's TLS identity, admitting certificate-free TLS for probes.
 	// Rules and Admin retain their separate per-method authentication policies.
-	var serverOptions []grpc.ServerOption
-	if rpc.TLS != nil {
-		var transportCredentials credentials.TransportCredentials
-		var err error
-		if len(c.AdminGRPCServiceCallers) > 0 {
-			transportCredentials, err = rpc.ServerCredentialsWithServices(peertls.EgressProxyURI)
-		} else {
-			transportCredentials, err = rpc.ServerCredentials(peertls.EgressProxyURI)
-		}
-		if err != nil {
-			return nil, err
-		}
-		serverOptions = append(serverOptions, grpc.Creds(transportCredentials))
+	credentials := listener.ServerCredentials
+	if c.adminGRPCEnabled() {
+		credentials = listener.ServerCredentialsWithServices
 	}
+	transportCredentials, err := credentials(c.settings.GetForward(), peertls.EgressProxyURI)
+	if err != nil {
+		return nil, err
+	}
+	serverOptions := []grpc.ServerOption{grpc.Creds(transportCredentials)}
 	var service *admin.Service
 	if c.adminGRPCEnabled() {
-		adminMethods, err := admin.Methods(c.AdminGRPCServiceCallers)
+		adminMethods, err := admin.Methods(c.settings.GetAdminGrpcServiceCallers())
 		if err != nil {
 			return nil, err
 		}
@@ -96,7 +75,7 @@ func newAdminServer(
 	return &adminServer{server: server, service: service}, nil
 }
 
-func (s *adminServer) Serve(listener net.Listener) error { return s.server.Serve(listener) }
+func (s *adminServer) Serve(socket net.Listener) error { return s.server.Serve(socket) }
 
 func (s *adminServer) Shutdown(ctx context.Context) error {
 	if s.service != nil {

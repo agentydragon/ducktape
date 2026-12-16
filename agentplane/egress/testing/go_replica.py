@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import json
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import grpc
+from google.protobuf.json_format import MessageToJson
+from more_itertools import one
 from python.runfiles import Runfiles
 
-from agentplane.egress.settings import Settings
-from agentplane.identity.auth.listener import SPIFFEAuth
+from agentplane.egress.config_pb2 import Settings
+from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from util.net import Listener, listen_tcp
@@ -34,9 +36,7 @@ async def go_replica(
 ) -> AsyncIterator[GoReplica]:
     """The Go proxy on static `settings` and a separate history-database Secret input.
 
-    The Go binary reads the same YAML keys the Python `Settings` model authors, so a key one side
-    gains without the other is rejected here rather than ignored. The database URL stays out of the
-    file and reaches the process through its explicit runtime environment input.
+    The database URL stays out of the file and reaches the process through its explicit runtime environment input.
     """
     database_url = go_postgres_url(database_url)
     with ExitStack() as listeners:
@@ -44,36 +44,19 @@ async def go_replica(
         admin_listener = listeners.enter_context(listen_tcp())
         config = directory / f"go-replica-{proxy_listener.port}.yaml"
         config.touch(mode=0o600)
-        settings = (
-            settings.model_copy(
-                update={
-                    "tls_passthrough_targets": [*settings.tls_passthrough_targets, f"localhost:{admin_listener.port}"]
-                }
-            )
-            if tunnel_rules
-            else settings
-        )
-        config.write_text(
-            json.dumps(
-                {
-                    **settings.model_dump(mode="json", exclude_none=True),
-                    "forward": {
-                        **settings.forward.model_dump(mode="json"),
-                        "listen_address": f"fd:{proxy_listener.socket.fileno()}",
-                    },
-                    "admin_listen_address": f"fd:{admin_listener.socket.fileno()}",
-                }
-            )
-        )
-        health_credentials = None
-        if settings.forward.tls is not None:
-            roots = [method.ca_file for method in settings.forward.auth if isinstance(method, SPIFFEAuth)]
-            if len(roots) != 1:
-                raise ValueError("TLS proxy test health requires SPIFFE trust roots")
-            health_credentials = grpc.ssl_channel_credentials(root_certificates=roots[0].read_bytes())
+        replica = Settings()
+        replica.CopyFrom(settings)
+        if tunnel_rules:
+            replica.tls_passthrough_targets.append(f"localhost:{admin_listener.port}")
+        replica.forward.listen_address = f"fd:{proxy_listener.socket.fileno()}"
+        replica.admin_listen_address = f"fd:{admin_listener.socket.fileno()}"
+        config.write_text(MessageToJson(replica, preserving_proto_field_name=True))
+        # Every forward listener serves TLS under one SPIFFE trust root.
+        root_certificates = await asyncio.to_thread(Path(one(replica.forward.auth).ca_file).read_bytes)
+        health_credentials = grpc.ssl_channel_credentials(root_certificates=root_certificates)
         async with go_process(
             _PROXY,
-            env={Settings.config_file_env: str(config), Settings.database_url_env: database_url},
+            env={CONFIG_FILE_ENV: str(config), DATABASE_URL_ENV: database_url},
             stderr=config.with_suffix(".stderr"),
             readiness=GrpcHealth(port=admin_listener.port, credentials=health_credentials),
             pass_fds=(proxy_listener.socket.fileno(), admin_listener.socket.fileno()),

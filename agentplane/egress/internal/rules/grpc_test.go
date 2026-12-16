@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -70,25 +71,25 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 	t.Helper()
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.EgressProxyURI)
-	config := listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: serverFiles.CAFile}},
+	config := &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(serverFiles.CertFile), KeyFile: proto.String(serverFiles.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(serverFiles.CAFile)}},
 	}
 	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
-	authentication, err := identity.NewAuthenticator(config, records)
+	authentication, err := identity.NewAuthenticator(records)
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, err := config.ServerCredentials(peertls.EgressProxyURI)
+	credentials, err := listener.ServerCredentials(config, peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket, err := net.Listen("tcp", config.ListenAddress)
+	socket, err := net.Listen("tcp", config.GetListenAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
