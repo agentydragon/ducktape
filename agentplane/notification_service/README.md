@@ -433,6 +433,9 @@ completed rollout. Do not switch existing watches in place.
 3. **dispatcher**. Drain legacy writers before starting this phase. Notifications
    cancels legacy watches on startup. Roll all clients, including existing runner
    processes: templates apply the backend variable only to newly started processes.
+   Suspend and resume every running Environment right after the rollout; resume
+   re-derives its spec from the current template. Until then its CLI still creates
+   legacy watches, which no longer deliver.
    Verify the CLI can create, list, renew and cancel through the Sessions route and
    the app can read the Session's watches. Use `--session` for another owned Session;
    list pagination now uses the last version as `--after`.
