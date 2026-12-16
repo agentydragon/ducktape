@@ -16,7 +16,7 @@ import (
 // routeEstablishmentContext keeps the existing 10-second budget for routed setup unless the
 // configured CONNECT allowance calls for a larger one. A shorter caller deadline still applies.
 func (s *sidecar) routeEstablishmentContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, max(10*time.Second, s.config.Proxy.connectLimits().HandshakeTimeout))
+	return context.WithTimeout(ctx, max(10*time.Second, connectLimits(s.config.GetProxy()).HandshakeTimeout))
 }
 
 // routeFailure carries a safe stage name; the wrapped cause stays in operator logs.
@@ -47,7 +47,7 @@ func (s *sidecar) dialRouteTunnel(ctx context.Context, target string) (net.Conn,
 	if err != nil {
 		return nil, &routeFailure{reason: "workload-central-proxy-connection-failed", cause: err}
 	}
-	tunnel, err := httpconnect.Open(ctx, connection, target, request.Header, s.config.Proxy.connectLimits())
+	tunnel, err := httpconnect.Open(ctx, connection, target, request.Header, connectLimits(s.config.GetProxy()))
 	if err != nil {
 		return nil, centralConnectFailure(err)
 	}

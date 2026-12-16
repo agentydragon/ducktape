@@ -18,7 +18,7 @@ from cdk8s_plus_34 import ConfigMap, Role, RolePolicyRule, k8s
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
-from agentplane.egress.platform_routes import PlatformRoutes
+from agentplane.egress.sidecar.config_pb2 import PlatformRoutes, Proxy, ProxyTransport, Settings, WorkloadRoute
 from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
 from cluster.cdk8s.agentplane import egress, telemetry
 from cluster.cdk8s.agentplane.environment import Environment
@@ -151,40 +151,43 @@ def add_sidecar_settings(
     *,
     name: str,
     platform_routes: PlatformRoutes,
-    proxy_transport: sidecar_config.TLSProxyTransport,
-    workload_routes: Mapping[str, sidecar_config.WorkloadRoute] | None = None,
+    proxy_transport: ProxyTransport,
+    workload_routes: Mapping[str, WorkloadRoute] | None = None,
     listen_address: str | None = None,
 ) -> SettingsFile:
     """Keep the legacy ConfigMap and return the PostgreSQL-enabled map for new Pods.
 
     Every Pod of a template gets the same settings file; nothing in it is per Pod.
     """
-    settings = sidecar_config.Settings(
+    settings = Settings(
         idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
         read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
-        proxy=sidecar_config.Proxy(
+        proxy=Proxy(
             connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
+        listen_address=listen_address or sidecar_config.LISTEN_ADDRESS,
         postgres_listen_address=_postgres_listener_address(listen_address),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
-        workload_routes=dict(workload_routes) if workload_routes is not None else {},
+        workload_routes=workload_routes or {},
     )
-    if listen_address is not None:
-        settings.listen_address = listen_address
     # Keep the old name and content available to existing Pods. An old Sandbox can be restarted
     # from a template that still reads this map, so only newly rendered templates use the suffixed
     # map below. Legacy sidecars also reject server-only routes such as docs.
-    legacy_routes = {key: route for key, route in settings.workload_routes.items() if not route.server_only}
-    legacy_settings = settings.model_copy(update={"postgres_listen_address": None, "workload_routes": legacy_routes})
+    legacy_settings = Settings()
+    legacy_settings.CopyFrom(settings)
+    legacy_settings.ClearField("postgres_listen_address")
+    for key, route in settings.workload_routes.items():
+        if route.server_only:
+            del legacy_settings.workload_routes[key]
     SettingsFile(
         scope,
         f"{name}-settings",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-        content=yaml_config(legacy_settings, exclude_none=True),
+        content=yaml_config(legacy_settings),
         path=_SIDECAR_SETTINGS_PATH,
     )
     # TODO(SERVICE_SETTINGS_RETHINK): Retire legacy maps after no old Sandbox incarnations can use
@@ -193,7 +196,7 @@ def add_sidecar_settings(
         scope,
         f"{name}-postgres-settings",
         metadata=ApiObjectMetadata(name=f"{name}-postgres", namespace=env.namespace),
-        content=yaml_config(settings, exclude_none=True),
+        content=yaml_config(settings),
         path=_SIDECAR_SETTINGS_PATH,
     )
 
@@ -338,9 +341,7 @@ def relay_pod_spec(
 
 
 def _sidecar_wiring(sidecar_settings: SettingsFile) -> PodWiring:
-    return sidecar_settings.pod_wiring(
-        volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.Settings.config_file_env
-    )
+    return sidecar_settings.pod_wiring(volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.CONFIG_FILE_ENV)
 
 
 def _sidecar_resources(resources: k8s.ResourceRequirements | None) -> k8s.ResourceRequirements:

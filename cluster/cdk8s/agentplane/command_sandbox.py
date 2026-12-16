@@ -16,7 +16,7 @@ from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecIngress
 from constructs import Construct
 
-from agentplane.egress import sidecar_config
+from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import egress, platform_routes, sandbox_pod
 from cluster.cdk8s.agentplane.environment import Environment
@@ -87,9 +87,12 @@ class CommandSandbox(Construct):
             env,
             name=f"{NAME}-egress-sidecar",
             platform_routes=platform_routes.listener(platform_routes.egress_rules(env.namespace)),
-            proxy_transport=sidecar_config.TLSProxyTransport(
-                ca_file=_SIDECAR_TRUST_DIR / cluster_ca.BUNDLE_KEY,
-                auth=sidecar_config.SpiffeProxyAuth(cert_file=_SVID_DIR / "tls.crt", key_file=_SVID_DIR / "tls.key"),
+            proxy_transport=ProxyTransport(
+                mode="tls",
+                ca_file=str(_SIDECAR_TRUST_DIR / cluster_ca.BUNDLE_KEY),
+                auth=ProxyAuth(
+                    mode="spiffe", cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")
+                ),
             ),
         )
         self.add_template(

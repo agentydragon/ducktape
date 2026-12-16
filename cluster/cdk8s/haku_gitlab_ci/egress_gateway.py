@@ -19,6 +19,7 @@ from cdk8s_plus_34 import ServiceAccount, k8s
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
+from agentplane.egress.sidecar.config_pb2 import Proxy, ProxyAuth, ProxyTransport, Settings
 from cluster.cdk8s import node_scheduling
 from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.agentplane.environment import Environment
@@ -94,25 +95,27 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
         "haku-gitlab-ci-egress-settings",
         metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
         content=yaml_config(
-            sidecar_config.Settings(
+            Settings(
                 idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
                 read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
-                proxy=sidecar_config.Proxy(
+                proxy=Proxy(
                     connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
                     max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
                     address=proxy.authority,
-                    transport=sidecar_config.TLSProxyTransport(
-                        ca_file=_WORKLOAD_CA_DIR / cluster_ca.BUNDLE_KEY,
-                        auth=sidecar_config.SpiffeProxyAuth(
-                            cert_file=_SVID_DIR / "tls.crt", key_file=_SVID_DIR / "tls.key"
+                    transport=ProxyTransport(
+                        mode="tls",
+                        ca_file=str(_WORKLOAD_CA_DIR / cluster_ca.BUNDLE_KEY),
+                        auth=ProxyAuth(
+                            mode="spiffe", cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")
                         ),
                     ),
                 ),
                 listen_address=f"0.0.0.0:{gateway.pod_port}",
+                readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
             )
         ),
         path=_SETTINGS_PATH,
-    ).pod_wiring(volume_name="settings", env=sidecar_config.Settings.config_file_env)
+    ).pod_wiring(volume_name="settings", env=sidecar_config.CONFIG_FILE_ENV)
     k8s.KubeDeployment(
         scope,
         "haku-gitlab-ci-egress-deployment",

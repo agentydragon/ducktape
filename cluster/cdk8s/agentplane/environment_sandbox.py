@@ -33,6 +33,7 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
+from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from agentplane.env import config as configuration
 from agentplane.env.config import (
     CONFIG_FILE,
@@ -390,11 +391,13 @@ class EnvironmentSandboxTemplate(Construct):
             ),
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
             listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
-            proxy_transport=sidecar_config.TLSProxyTransport(
-                ca_file=sidecar_config.RUNNER_WORKLOAD_TRUST_FILE,
-                auth=sidecar_config.SpiffeProxyAuth(
-                    cert_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt",
-                    key_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key",
+            proxy_transport=ProxyTransport(
+                mode="tls",
+                ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
+                auth=ProxyAuth(
+                    mode="spiffe",
+                    cert_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt"),
+                    key_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key"),
                 ),
             ),
         )

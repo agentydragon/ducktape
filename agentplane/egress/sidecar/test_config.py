@@ -1,0 +1,156 @@
+"""config.proto's rules hold under protovalidate-py, which checks the settings cdk8s renders."""
+
+import protovalidate
+import pytest
+import pytest_bazel
+
+from agentplane.egress.sidecar.config_pb2 import (
+    PlatformRoute,
+    PlatformRoutes,
+    Proxy,
+    ProxyAuth,
+    ProxyTransport,
+    RouteTransport,
+    Settings,
+    WorkloadRoute,
+)
+
+
+def _transport() -> ProxyTransport:
+    return ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/cert", key_file="/key"))
+
+
+def _proxy() -> Proxy:
+    return Proxy(
+        address="egress.example:8888",
+        transport=_transport(),
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=65536,
+    )
+
+
+def _route(prefix: str = "/rules.Service/", **transport: str) -> PlatformRoute:
+    return PlatformRoute(
+        service_prefixes=[prefix],
+        upstream="rules.test:8081",
+        transport=RouteTransport(**transport or {"mode": "plaintext"}),
+    )
+
+
+def _settings() -> Settings:
+    return Settings(
+        proxy=_proxy(),
+        read_header_timeout_seconds=30,
+        idle_timeout_seconds=120,
+        workload_routes={
+            "docs.test:8443": WorkloadRoute(
+                upstream="docs.test:8443", server_uri="spiffe://agentplane/docs", server_only=True
+            )
+        },
+        platform_routes=PlatformRoutes(
+            listen_address="127.0.0.1:3130",
+            routes={
+                "telemetry": _route("/telemetry.Service/", mode="plaintext", token_file="/token"),
+                "rules": _route(mode="tls_connect", server_uri="spiffe://agentplane/egress-proxy"),
+            },
+        ),
+        postgres_listen_address="fd:3",
+    )
+
+
+def test_valid_settings_pass() -> None:
+    protovalidate.validate(_settings())
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [
+        ProxyTransport(mode="plaintext", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
+        ProxyTransport(mode="tls", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
+        ProxyTransport(mode="tls", ca_file="relative", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
+        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="relative", key_file="/k")),
+        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/c")),
+        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="token", cert_file="/c", key_file="/k")),
+        ProxyTransport(mode="tls", ca_file="/ca"),
+    ],
+)
+def test_rejects_invalid_proxy_transport(transport: ProxyTransport) -> None:
+    settings = _settings()
+    settings.proxy.transport.CopyFrom(transport)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize("field", ["read_header_timeout_seconds", "idle_timeout_seconds"])
+@pytest.mark.parametrize("value", [None, 0, -1])
+def test_timeouts_are_required_positive(field: str, value: int | None) -> None:
+    settings = _settings()
+    if value is None:
+        settings.ClearField(field)
+    else:
+        setattr(settings, field, value)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize("field", ["connect_handshake_timeout_seconds", "max_connect_refusal_body_bytes"])
+@pytest.mark.parametrize("value", [None, 0, -1])
+def test_proxy_limits_are_required_positive(field: str, value: int | None) -> None:
+    settings = _settings()
+    if value is None:
+        settings.proxy.ClearField(field)
+    else:
+        setattr(settings.proxy, field, value)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        _route(mode="http"),
+        _route(mode="plaintext", token_file="token"),
+        _route(mode="plaintext", server_uri="spiffe://agentplane/egress-proxy"),
+        _route(mode="tls_connect"),
+        _route(mode="tls_connect", server_uri="spiffe://agentplane/egress-proxy", token_file="/token"),
+        _route("rules.Service"),
+        _route("/rules/Service/"),
+        _route("/"),
+        PlatformRoute(upstream="rules.test:8081", transport=RouteTransport(mode="plaintext")),
+        PlatformRoute(service_prefixes=["/rules.Service/"], transport=RouteTransport(mode="plaintext")),
+        PlatformRoute(service_prefixes=["/rules.Service/"], upstream="rules.test:8081"),
+    ],
+)
+def test_rejects_invalid_platform_route(route: PlatformRoute) -> None:
+    settings = _settings()
+    settings.platform_routes.routes["bad"].CopyFrom(route)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+def test_service_prefixes_are_unique_across_routes() -> None:
+    settings = _settings()
+    settings.platform_routes.routes["copy"].CopyFrom(_route("/telemetry.Service/"))
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+def test_routes_require_a_listener() -> None:
+    settings = _settings()
+    settings.platform_routes.ClearField("listen_address")
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+    settings.platform_routes.routes.clear()
+    protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize("route", [WorkloadRoute(upstream="docs.test:8443"), WorkloadRoute(server_uri="spiffe://a/b")])
+def test_workload_route_requires_upstream_and_server_uri(route: WorkloadRoute) -> None:
+    settings = _settings()
+    settings.workload_routes["bad.test:443"].CopyFrom(route)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

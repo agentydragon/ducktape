@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -32,7 +33,7 @@ const (
 type sidecar struct {
 	workloadContext context.Context
 	workloadRoutes  map[string]*workloadRoute
-	config          config
+	config          *sidecarconfig.Settings
 	proxyHop        *proxyHop
 	ready           atomic.Bool
 
@@ -53,19 +54,19 @@ func (s *sidecar) run(ctx context.Context) error {
 		return err
 	}
 	defer s.closeWorkloadRoutes()
-	readinessListener, err := netlistener.Open(s.config.ReadinessListenAddress)
+	readinessListener, err := netlistener.Open(s.config.GetReadinessListenAddress())
 	if err != nil {
 		return fmt.Errorf("start readiness listener: %w", err)
 	}
 
-	routes, err := s.bindPlatformRoutes(*s.config.PlatformRoutes)
+	routes, err := s.bindPlatformRoutes(s.config.GetPlatformRoutes())
 	if err != nil {
 		_ = readinessListener.Close()
 		return err
 	}
 	var postgresListener net.Listener
-	if s.config.PostgresListenAddress != "" {
-		postgresListener, err = netlistener.Open(s.config.PostgresListenAddress)
+	if s.config.PostgresListenAddress != nil {
+		postgresListener, err = netlistener.Open(s.config.GetPostgresListenAddress())
 		if err != nil {
 			_ = readinessListener.Close()
 			closePlatformRoutes(routes)
@@ -73,7 +74,7 @@ func (s *sidecar) run(ctx context.Context) error {
 		}
 	}
 
-	proxyListener, err := netlistener.Open(s.config.ListenAddress)
+	proxyListener, err := netlistener.Open(s.config.GetListenAddress())
 	if err != nil {
 		_ = readinessListener.Close()
 		closePlatformRoutes(routes)
@@ -119,7 +120,7 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 	serve("readiness listener", func() error { return s.readinessServer.Serve(s.readinessListener) })
 	if routes != nil {
 		serve("platform routes", func() error { return routes.server.Serve(routes.listen) })
-		slog.Info("platform routes listening", "address", routes.listen.Addr(), "route_count", len(s.config.PlatformRoutes.Routes))
+		slog.Info("platform routes listening", "address", routes.listen.Addr(), "route_count", len(s.config.GetPlatformRoutes().GetRoutes()))
 	}
 	if postgresListener != nil {
 		serve("PostgreSQL relay listener", func() error { return s.servePostgres(ctx, postgresListener) })
@@ -129,7 +130,7 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 		return s.proxyServer.Serve(&trackingListener{Listener: proxyListener, sidecar: s})
 	})
 	s.ready.Store(true)
-	slog.Info("relaying HTTP proxy traffic", "listen", proxyListener.Addr(), "upstream", s.config.Proxy.Address)
+	slog.Info("relaying HTTP proxy traffic", "listen", proxyListener.Addr(), "upstream", s.config.GetProxy().GetAddress())
 
 	select {
 	case <-ctx.Done():
@@ -148,8 +149,8 @@ func (s *sidecar) newProxyServer(handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		MaxHeaderBytes:    maxHeadBytes,
-		ReadHeaderTimeout: time.Duration(s.config.ReadHeaderTimeoutSeconds) * time.Second,
-		IdleTimeout:       time.Duration(s.config.IdleTimeoutSeconds) * time.Second,
+		ReadHeaderTimeout: time.Duration(s.config.GetReadHeaderTimeoutSeconds()) * time.Second,
+		IdleTimeout:       time.Duration(s.config.GetIdleTimeoutSeconds()) * time.Second,
 	}
 }
 
@@ -274,7 +275,7 @@ func (s *sidecar) proxyHandler() http.Handler {
 			rewriteRequest(request.Out)
 		},
 		ErrorHandler: func(writer http.ResponseWriter, _ *http.Request, err error) {
-			slog.Warn("central proxy request failed", "address", s.config.Proxy.Address, "error", err)
+			slog.Warn("central proxy request failed", "address", s.config.GetProxy().GetAddress(), "error", err)
 			refuse(writer, http.StatusBadGateway, "proxy-unreachable")
 		},
 	}
@@ -358,7 +359,7 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 	// net/http can cancel the request context on a client half-close.
 	// The established tunnel is owned by the sidecar's connection tracker.
 	if err := duplex.Copy(context.WithoutCancel(request.Context()), duplex.Endpoint{Conn: client, Reader: buffered.Reader}, duplex.Endpoint{Conn: upstream, Reader: tunnel}); err != nil {
-		slog.Warn("CONNECT relay ended with connection error", "address", s.config.Proxy.Address, "error", err)
+		slog.Warn("CONNECT relay ended with connection error", "address", s.config.GetProxy().GetAddress(), "error", err)
 	}
 }
 
@@ -373,7 +374,7 @@ func (s *sidecar) openTrackedTunnel(ctx context.Context, authority string, heade
 		s.track(upstream, false)
 		_ = upstream.Close()
 	}
-	tunnel, err = httpconnect.Open(ctx, upstream, authority, headers, s.config.Proxy.connectLimits())
+	tunnel, err = httpconnect.Open(ctx, upstream, authority, headers, connectLimits(s.config.GetProxy()))
 	if err != nil {
 		release()
 		return nil, nil, nil, err

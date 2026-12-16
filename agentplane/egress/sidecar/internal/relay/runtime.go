@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 )
@@ -45,11 +46,11 @@ func Run() int {
 	return 0
 }
 
-func newSidecar(c config) (*sidecar, error) {
-	if err := c.validate(); err != nil {
+func newSidecar(c *sidecarconfig.Settings) (*sidecar, error) {
+	if err := validate(c); err != nil {
 		return nil, err
 	}
-	hop, err := newProxyHop(c.Proxy)
+	hop, err := newProxyHop(c.GetProxy())
 	if err != nil {
 		return nil, err
 	}
@@ -82,10 +83,11 @@ type proxyHop struct {
 	transport tlsProxyTransport
 }
 
-func newProxyHop(config proxyConfig) (*proxyHop, error) {
-	security, err := config.SVID.ClientTLSConfig(peertls.EgressProxyURI)
+func newProxyHop(config *sidecarconfig.Proxy) (*proxyHop, error) {
+	svid := proxySVID(config)
+	security, err := svid.ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {
 		return nil, fmt.Errorf("configure SPIFFE proxy authentication: %w", err)
 	}
-	return &proxyHop{address: config.Address, transport: tlsProxyTransport{security: security, svid: config.SVID}}, nil
+	return &proxyHop{address: config.GetAddress(), transport: tlsProxyTransport{security: security, svid: svid}}, nil
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -23,10 +24,11 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestBindPlatformRoutesWithoutRoutesDoesNotOpenListener(t *testing.T) {
-	routes, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(platformRoutesConfig{}, keepalive.ClientParameters{})
+	routes, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{}, keepalive.ClientParameters{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,9 +37,9 @@ func TestBindPlatformRoutesWithoutRoutesDoesNotOpenListener(t *testing.T) {
 	}
 }
 
-func startPlatformClient(t *testing.T, routes map[string]platformRouteConfig, params keepalive.ClientParameters) *grpc.ClientConn {
+func startPlatformClient(t *testing.T, routes map[string]*sidecarconfig.PlatformRoute, params keepalive.ClientParameters) *grpc.ClientConn {
 	t.Helper()
-	bound, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(platformRoutesConfig{ListenAddress: "127.0.0.1:0", Routes: routes}, params)
+	bound, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{ListenAddress: proto.String("127.0.0.1:0"), Routes: routes}, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +61,8 @@ func TestPlatformRouteRecoversAfterSilentUpstreamBlackhole(t *testing.T) {
 	original := startRouteBackend(t, "original")
 	replacement := startRouteBackend(t, "replacement")
 	proxy := startRouteTestProxy(t, original.address)
-	client := startPlatformClient(t, map[string]platformRouteConfig{
-		"control": {ServicePrefixes: []string{"/route.test.Service/"}, Upstream: proxy.listener.Addr().String(), Transport: plaintextRouteTransportConfig{}},
+	client := startPlatformClient(t, map[string]*sidecarconfig.PlatformRoute{
+		"control": plaintextRoute("/route.test.Service/", proxy.listener.Addr().String(), ""),
 	}, keepalive.ClientParameters{Time: 10 * time.Second, Timeout: time.Second})
 
 	firstCtx, cancelFirst := context.WithTimeout(t.Context(), 30*time.Second)
@@ -216,11 +218,11 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 
 	alphaToken := writeRouteToken(t, "alpha-token")
 	betaToken := writeRouteToken(t, "beta-token")
-	client := startPlatformClient(t, map[string]platformRouteConfig{
-		"alpha":       {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: alpha.address, Transport: plaintextRouteTransportConfig{TokenFile: alphaToken}},
-		"beta":        {ServicePrefixes: []string{"/route.beta.Service/"}, Upstream: beta.address, Transport: plaintextRouteTransportConfig{TokenFile: betaToken}},
-		"telemetry":   {ServicePrefixes: []string{"/route.telemetry.Service/"}, Upstream: telemetry.address, Transport: plaintextRouteTransportConfig{}},
-		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: listenertest.RefusingAddress(t), Transport: plaintextRouteTransportConfig{}},
+	client := startPlatformClient(t, map[string]*sidecarconfig.PlatformRoute{
+		"alpha":       plaintextRoute("/route.alpha.Service/", alpha.address, alphaToken),
+		"beta":        plaintextRoute("/route.beta.Service/", beta.address, betaToken),
+		"telemetry":   plaintextRoute("/route.telemetry.Service/", telemetry.address, ""),
+		"unavailable": plaintextRoute("/route.unavailable.Service/", listenertest.RefusingAddress(t), ""),
 	}, keepalive.ClientParameters{})
 
 	alpha.checkUnary(t, client, "alpha-request", "Bearer alpha-token")
@@ -281,8 +283,8 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 func TestPlatformRouteReadsTokenForEachCall(t *testing.T) {
 	backend := startRouteBackend(t, "alpha")
 	path := writeRouteToken(t, "initial")
-	client := startPlatformClient(t, map[string]platformRouteConfig{
-		"alpha": {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: backend.address, Transport: plaintextRouteTransportConfig{TokenFile: path}},
+	client := startPlatformClient(t, map[string]*sidecarconfig.PlatformRoute{
+		"alpha": plaintextRoute("/route.alpha.Service/", backend.address, path),
 	}, keepalive.ClientParameters{})
 
 	backend.checkUnary(t, client, "first", "Bearer initial")
@@ -429,4 +431,12 @@ func waitRouteSignal(t *testing.T, signal <-chan struct{}, failure string) {
 	case <-time.After(3 * time.Second):
 		t.Fatal(failure)
 	}
+}
+
+func plaintextRoute(prefix, upstream, tokenFile string) *sidecarconfig.PlatformRoute {
+	transport := &sidecarconfig.RouteTransport{Mode: proto.String(platformRoutePlaintext)}
+	if tokenFile != "" {
+		transport.TokenFile = proto.String(tokenFile)
+	}
+	return &sidecarconfig.PlatformRoute{ServicePrefixes: []string{prefix}, Upstream: proto.String(upstream), Transport: transport}
 }

@@ -1,6 +1,6 @@
 """HTTP origins whose Sandbox sidecar presents its SVID to the service itself."""
 
-from agentplane.egress.sidecar_config import WorkloadRoute
+from agentplane.egress.sidecar.config_pb2 import WorkloadRoute
 from agentplane.net.peertls.config import ACTIONS_URI, LLM_INGRESS_URI, SESSION_DISPATCHER_URI
 from cluster.cdk8s.agentplane import actions, docs, llm_ingress, runner_gateway
 

@@ -44,13 +44,13 @@ py_test(
     shard_count = 2,
     deps = [
         ":conftest",
-        ":platform_routes",
         ":resources",
         ":settings",
         "//:conftest",
         "//agentplane:subjects",
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:go_replica",
         "//agentplane/egress/testing:policy_service",
         "//agentplane/egress/testing:sidecar_process",
@@ -108,23 +108,6 @@ py_library(
         "//cluster/cdk8s/haku_gitlab_ci:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
-    deps = [
-        ":platform_routes",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_sidecar_config",
-    srcs = ["test_sidecar_config.py"],
-    deps = [
-        ":conftest",
-        ":sidecar_config",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
 )
 
 py_test(
@@ -136,11 +119,13 @@ py_test(
         ":conftest",
         ":sidecar_config",
         "//:conftest",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/net/peertls:config",
         "//agentplane/testing:tls",
         "//util:net",
         "@pypi//aiohttp",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -170,7 +155,6 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
-    deps = ["@pypi//pydantic"],
 )
 
 py_test(
@@ -179,12 +163,12 @@ py_test(
     data = ["//agentplane/egress/sidecar:egress-sidecar"],
     deps = [
         ":conftest",
-        ":platform_routes",
-        ":sidecar_config",
         "//:conftest",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/testing:tls",
         "@pypi//grpcio",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

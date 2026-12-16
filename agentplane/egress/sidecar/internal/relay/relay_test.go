@@ -18,10 +18,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -252,20 +254,24 @@ func startTestSidecarWithState(t *testing.T, central *testCentralProxy, proxyAdd
 	return s, address
 }
 
-func testSidecarConfig(proxyAddress string, svid peertls.Config) config {
-	return config{
-		Proxy: proxyConfig{
-			Address:                        proxyAddress,
-			SVID:                           svid,
-			ConnectHandshakeTimeoutSeconds: 10,
-			MaxConnectRefusalBodyBytes:     64 * 1024,
+func testSidecarConfig(proxyAddress string, svid peertls.Config) *sidecarconfig.Settings {
+	return &sidecarconfig.Settings{
+		Proxy: &sidecarconfig.Proxy{
+			Address: proto.String(proxyAddress),
+			Transport: &sidecarconfig.ProxyTransport{
+				Mode:   proto.String("tls"),
+				CaFile: proto.String(svid.CAFile),
+				Auth: &sidecarconfig.ProxyAuth{
+					Mode: proto.String("spiffe"), CertFile: proto.String(svid.CertFile), KeyFile: proto.String(svid.KeyFile),
+				},
+			},
+			ConnectHandshakeTimeoutSeconds: proto.Int32(10),
+			MaxConnectRefusalBodyBytes:     proto.Int32(64 * 1024),
 		},
-		PlatformRoutes:           &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes:           map[string]workloadRouteConfig{},
-		ListenAddress:            "127.0.0.1:0",
-		ReadinessListenAddress:   "127.0.0.1:0",
-		ReadHeaderTimeoutSeconds: 30,
-		IdleTimeoutSeconds:       120,
+		ListenAddress:            proto.String("127.0.0.1:0"),
+		ReadinessListenAddress:   proto.String("127.0.0.1:0"),
+		ReadHeaderTimeoutSeconds: proto.Int32(30),
+		IdleTimeoutSeconds:       proto.Int32(120),
 	}
 }
 
@@ -750,7 +756,7 @@ func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
 				t.Run(protocol, func(t *testing.T) {
 					central := startTestCentralProxy(t)
 					c := testSidecarConfig(central.listener.Addr().String(), central.client)
-					c.Proxy.ConnectHandshakeTimeoutSeconds = 1
+					c.Proxy.ConnectHandshakeTimeoutSeconds = proto.Int32(1)
 					target := tc.host + ":443"
 					if protocol == "postgres" {
 						target = postgresAuthority

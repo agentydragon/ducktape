@@ -19,6 +19,7 @@ from pydantic import (
     model_serializer,
 )
 
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
 from agentplane.net.peertls import config_pb2
 from cluster.cdk8s.config_format import json_config, yaml_config
 from cluster.rotators.attic_jwt_rotation.config import (
@@ -182,6 +183,24 @@ def test_config_preserves_default_destination_discriminators(format: str, nested
 def test_messages_render_set_fields_in_field_number_order(format: str) -> None:
     message = config_pb2.ClientTLS(server_uri="spiffe://agentplane/actions", ca_file="/ca/ca.crt")
     assert list(_render(format, message)) == ["ca_file", "server_uri"]
+
+
+@pytest.mark.parametrize("format", ["yaml", "json"])
+def test_message_maps_render_in_key_order(format: str) -> None:
+    # Protobuf map iteration follows a per-process hash order; a dozen keys make an accidental sorted order unlikely.
+    names = [f"route-{letter}" for letter in "mkbxcqadzhfp"]
+    message = PlatformRoutes(
+        listen_address="127.0.0.1:3130",
+        routes={
+            name: PlatformRoute(
+                service_prefixes=[f"/{name}.Service/"],
+                upstream="route.test:80",
+                transport=RouteTransport(mode="plaintext"),
+            )
+            for name in names
+        },
+    )
+    assert list(_render(format, message)["routes"]) == sorted(names)
 
 
 @pytest.mark.parametrize("render", [yaml_config, json_config])

@@ -14,12 +14,7 @@ from python.runfiles import Runfiles
 
 from agentplane.action_service import settings as actions
 from agentplane.action_service.catalog import EXECUTOR_BINDING_BY_GROUP, ActionGroup
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlatformRoute,
-    PlatformRoutes,
-    TLSConnectRouteTransport,
-)
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import GoHistoryService
@@ -126,16 +121,13 @@ async def workload_actions(
         sidecar = await stack.enter_async_context(
             sidecar_process(
                 proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=workload_certificate),
-                platform_routes=PlatformRoutes(
-                    listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-                    routes={
-                        "actions": PlatformRoute(
-                            service_prefixes=("/agentplane.action_service.ActionService/",),
-                            upstream=target,
-                            transport=TLSConnectRouteTransport(server_uri=ACTIONS_URI),
-                        )
-                    },
-                ),
+                platform_routes={
+                    "actions": PlatformRoute(
+                        service_prefixes=["/agentplane.action_service.ActionService/"],
+                        upstream=target,
+                        transport=RouteTransport(mode="tls_connect", server_uri=ACTIONS_URI),
+                    )
+                },
             )
         )
         route = sidecar.platform_route_listener
