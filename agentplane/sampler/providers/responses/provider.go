@@ -279,16 +279,76 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	return result, nil
 }
 
-func responseFailureError(event Event, evidence map[string]any) error {
-	code := responseFailureCode(event)
-	message := responseFailureMessage(event)
-	if code == "request_timeout" || code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
-		message == "Our servers are currently overloaded. Please try again later." ||
-		message == "Selected model is at capacity. Please try a different model." ||
-		requestBlocked(code, message) {
-		return &protocol.ProviderTransientError{Cause: errors.New(message)}
+// failureCode is an error code from a Responses failure event. The set is open: OpenAI adds
+// codes, and an unlisted code is a permanent failure that keeps its message.
+type failureCode string
+
+const (
+	failureRequestTimeout   failureCode = "request_timeout"
+	failureServerError      failureCode = "server_error"
+	failureServerOverloaded failureCode = "server_is_overloaded"
+	failureModelAtCapacity  failureCode = "model_at_capacity"
+	failureInvalidRequest   failureCode = "invalid_request_error"
+)
+
+// Some capacity failures arrive with a message and no code.
+const (
+	messageServersOverloaded = "Our servers are currently overloaded. Please try again later."
+	messageModelAtCapacity   = "Selected model is at capacity. Please try a different model."
+)
+
+type failureDiagnostic struct {
+	Code    failureCode `json:"code"`
+	Message string      `json:"message"`
+}
+
+// failure holds only the diagnostic fields of a terminal event. Other fields can contain the
+// request, including its instructions. The journal retains the full event for inspection.
+type failure struct {
+	eventType EventType
+	// code is the first code in diagnostic precedence order. It decides retry.
+	code failureCode
+	// detail is the first diagnostic with a code or message. It is shown to the user.
+	detail           failureDiagnostic
+	incompleteReason string
+}
+
+func parseFailure(event Event) failure {
+	parsed := failure{eventType: event.Type}
+	var wire struct {
+		failureDiagnostic
+		Error    failureDiagnostic `json:"error"`
+		Response struct {
+			Error             failureDiagnostic `json:"error"`
+			ProviderError     failureDiagnostic `json:"provider_error"`
+			IncompleteDetails struct {
+				Reason string `json:"reason"`
+			} `json:"incomplete_details"`
+		} `json:"response"`
 	}
-	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
+	if json.Unmarshal(event.Raw, &wire) != nil {
+		return parsed
+	}
+	for _, detail := range []failureDiagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.failureDiagnostic} {
+		detail = failureDiagnostic{Code: failureCode(strings.TrimSpace(string(detail.Code))), Message: strings.TrimSpace(detail.Message)}
+		if parsed.code == "" {
+			parsed.code = detail.Code
+		}
+		if parsed.detail == (failureDiagnostic{}) {
+			parsed.detail = detail
+		}
+	}
+	parsed.incompleteReason = strings.TrimSpace(wire.Response.IncompleteDetails.Reason)
+	return parsed
+}
+
+func (f failure) transient() bool {
+	switch f.code {
+	case failureRequestTimeout, failureServerError, failureServerOverloaded, failureModelAtCapacity:
+		return true
+	}
+	return f.detail.Message == messageServersOverloaded || f.detail.Message == messageModelAtCapacity ||
+		f.requestBlocked()
 }
 
 // The ChatGPT subscription route can fail a stream with a bare "Request blocked." before any
@@ -298,71 +358,33 @@ func responseFailureError(event Event, evidence map[string]any) error {
 // resp_pbjPcNco…) and ff2ea48a-5ae4-4c94-85e6-e4f544d15366. The rebuilt b575f7a6 request,
 // resent through LiteLLM with the same key and headers, completed 3 of 3 times. Other
 // invalid_request_error failures stay permanent.
-func requestBlocked(code, message string) bool {
-	return code == "invalid_request_error" && message == "Request blocked. (invalid_request_error)"
+func (f failure) requestBlocked() bool {
+	return f.code == failureInvalidRequest && f.detail.Message == "Request blocked."
 }
 
-// Only read diagnostic fields from the terminal event. Other fields can contain the request,
-// including its instructions. The journal retains the full event for inspection.
-func responseFailureMessage(event Event) string {
-	type diagnostic struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}
-	var wire struct {
-		diagnostic
-		Error    diagnostic `json:"error"`
-		Response struct {
-			Error             diagnostic `json:"error"`
-			ProviderError     diagnostic `json:"provider_error"`
-			IncompleteDetails struct {
-				Reason string `json:"reason"`
-			} `json:"incomplete_details"`
-		} `json:"response"`
-	}
-	if err := json.Unmarshal(event.Raw, &wire); err == nil {
-		for _, detail := range []diagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.diagnostic} {
-			code, message := strings.TrimSpace(detail.Code), strings.TrimSpace(detail.Message)
-			switch {
-			case message != "" && code != "":
-				return fmt.Sprintf("%s (%s)", message, code)
-			case message != "":
-				return message
-			case code != "":
-				return fmt.Sprintf("The Responses API reported an error (%s).", code)
-			}
-		}
-		if reason := strings.TrimSpace(wire.Response.IncompleteDetails.Reason); reason != "" {
-			return fmt.Sprintf("The Responses API returned an incomplete response (%s).", reason)
-		}
-	}
-	if event.Type == EventIncomplete {
+func (f failure) message() string {
+	code, message := f.detail.Code, f.detail.Message
+	switch {
+	case message != "" && code != "":
+		return fmt.Sprintf("%s (%s)", message, code)
+	case message != "":
+		return message
+	case code != "":
+		return fmt.Sprintf("The Responses API reported an error (%s).", code)
+	case f.incompleteReason != "":
+		return fmt.Sprintf("The Responses API returned an incomplete response (%s).", f.incompleteReason)
+	case f.eventType == EventIncomplete:
 		return "The Responses API returned an incomplete response."
 	}
 	return "The Responses API reported a failed response."
 }
 
-func responseFailureCode(event Event) string {
-	type diagnostic struct {
-		Code string `json:"code"`
+func responseFailureError(event Event, evidence map[string]any) error {
+	parsed := parseFailure(event)
+	if parsed.transient() {
+		return &protocol.ProviderTransientError{Cause: errors.New(parsed.message())}
 	}
-	var wire struct {
-		diagnostic
-		Error    diagnostic `json:"error"`
-		Response struct {
-			Error         diagnostic `json:"error"`
-			ProviderError diagnostic `json:"provider_error"`
-		} `json:"response"`
-	}
-	if err := json.Unmarshal(event.Raw, &wire); err != nil {
-		return ""
-	}
-	for _, detail := range []diagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.diagnostic} {
-		if code := strings.TrimSpace(detail.Code); code != "" {
-			return code
-		}
-	}
-	return ""
+	return &protocol.KnownFailureError{Message: parsed.message(), Evidence: evidence}
 }
 
 func providerItemIdentity(item Item) string {
