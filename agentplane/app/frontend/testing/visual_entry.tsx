@@ -2459,6 +2459,11 @@ function sessionInventoryFrames() {
     .map((thread) =>
       create(SessionSchema, {
         sessionId: thread.metadata.threadId,
+        placementGeneration: 1n,
+        identity:
+          thread.metadata.threadId === DELETED_SANDBOX_THREAD
+            ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }
+            : undefined,
         createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
         placement: thread.summary.attached?.spec?.placement ?? {
           kind: {
@@ -2475,6 +2480,8 @@ function sessionInventoryFrames() {
             requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           // A stale inventory alone does not establish deletion.
           detached: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          acceptsDetachedInput: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          hasNativeContinuation: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
           activity: defaultSessionActivity(thread.metadata.threadId),
           archived: thread.metadata.archived,
           admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,

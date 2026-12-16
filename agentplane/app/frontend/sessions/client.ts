@@ -407,6 +407,29 @@ export function getDispatch(threadId: string, commandId: string, signal?: AbortS
   );
 }
 
+export async function attachSession(
+  sessionId: string,
+  expectedGeneration: bigint,
+  name: string,
+  uid: string
+): Promise<void> {
+  const method = SessionDispatcher.method.attachSession;
+  const request = create(method.input, { sessionId, expectedGeneration, destination: { name, uid } });
+  const response = await sessionDispatcherClient.post(
+    "/sessions/" + encodeURIComponent(sessionId) + ":attach",
+    facadeBody(toJson(method.input, request), "sessionId")
+  );
+  const value = (await response.json()) as JsonValue;
+  if (!response.ok) throw new HttpError(response, value);
+  const { session } = fromJson(method.output, value, { ignoreUnknownFields: true });
+  if (
+    session?.sessionId !== sessionId ||
+    session.placementGeneration !== expectedGeneration + 1n ||
+    sessionEnvironment(session)?.uid !== uid
+  )
+    throw new Error("Attachment unconfirmed. Check this Session before retrying.");
+}
+
 export async function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
   const method = SessionDispatcher.method.submitInput;
   return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, text }));

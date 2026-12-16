@@ -472,6 +472,10 @@ message SessionStatus {
   // No current native host. The placement address identifies the previous
   // Environment for provenance only. Does not imply resumability.
   bool detached = 10;
+  // A detached Session can accept queued input without a live host.
+  bool accepts_detached_input = 11;
+  // A continuation is pinned. Destination storage and seal still require verification.
+  bool has_native_continuation = 12;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;

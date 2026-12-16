@@ -84,6 +84,9 @@ Thread alone watches model activity and idle timestamps.
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
 address identifies the previous host; it does not establish that a harness is running.
+When the Dispatcher retains admission, messages queue until attachment. For a pinned
+native continuation, select a ready Environment with the same Identity and retained storage.
+The Dispatcher verifies the previous seal before queued work resumes.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
 is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
 

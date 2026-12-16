@@ -15,20 +15,20 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     await app.mount_app("/")
     page = view.page
     thread_list = page.get_by_role("region", name="Sandboxes and threads")
-    await thread_list.get_by_role("textbox", name="Search threads").fill("Read-only thread")
+    await thread_list.get_by_role("textbox", name="Search threads").fill("Retained thread")
     await expect(thread_list.get_by_text("Idle thread", exact=True)).to_have_count(0)
 
-    row = thread_list.locator(".agentplane-thread-list-row.readonly").filter(has_text="Read-only thread")
+    row = thread_list.locator(".agentplane-thread-list-row.readonly").filter(has_text="Retained thread")
     await expect(row).to_be_visible()
     group = row.locator("xpath=..")
     await expect(group.locator(".agentplane-thread-list-group-name")).to_have_text("Historical · deleted-sandbox")
     await expect(group.locator(".agentplane-thread-list-state-icon[data-status='historical']")).to_have_count(1)
     await expect(group.get_by_role("link")).to_have_count(0)
-    await expect(row.get_by_role("button", name="Archive Read-only thread")).to_be_enabled()
+    await expect(row.get_by_role("button", name="Archive Retained thread")).to_be_enabled()
     await view.capture(name="historical_thread_row", target=page.locator("#app"))
 
     await row.locator(".agentplane-thread-list-row-name").click()
-    await expect(page.get_by_role("textbox", name="Thread name")).to_have_value("Read-only thread")
+    await expect(page.get_by_role("textbox", name="Thread name")).to_have_value("Retained thread")
     await expect(page.get_by_role("textbox", name="Thread name")).to_be_disabled()
     await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
     await expect(

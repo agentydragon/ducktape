@@ -94,7 +94,7 @@ function ThreadRow({
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
   const historical = thread.historical === true;
-  const readonly = historical || sandbox === null;
+  const readonly = historical || (sandbox === null && !thread.session?.status?.acceptsDetachedInput);
   const status = threadDisplayStatus(thread, fresh);
   const archiveBlock = archiveBlockReason(thread, fresh);
   const className = [
@@ -112,9 +112,7 @@ function ThreadRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={
-        historical ? "Historical Thread — read only" : sandbox === null ? "Sandbox deleted — read only" : undefined
-      }
+      title={historical ? "Historical Thread — read only" : readonly ? "Sandbox deleted — read only" : undefined}
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
