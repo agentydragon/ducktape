@@ -147,25 +147,26 @@ comparison matched all 152 units to the 11 contributing TypeScript files.
 On a pin change, recheck the two rule selectors that rely on neighboring
 declarations.
 
-**Zod: five core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-places `util`, `core`, `errors`, `parse` and `regexes` in their upstream
-directories. The [strict split and consumer](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
+**Zod: eight core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+adds `checks`, `doc` and `versions` to the [first five files](https://github.com/agentydragon/ducktape/pull/25186).
+The [strict split and consumer](https://app.buildbuddy.io/invocation/db26e6ba-cc71-41e7-b82f-f0f5f5770359)
 pass with only `import_order`. On the earlier layout, omitting all
 explicit lists put the body before the registrations. Recheck the
-[entry traversal](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+[entry traversal](https://app.buildbuddy.io/invocation/d88a9bae-7253-49b0-ba05-8a6f0ecf12d6)
 when ownership changes. A getter can defer a read; a factory that takes
 a constructor as an argument needs its value at initialization.
 
-**Next evidence.** Of 1,070 executable units, 840 still share the catchall.
-Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
+**Next evidence.** Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 
-1. Identify the next contributing file after `regexes`. Recover its
-   private dependencies and keep mutable cells with their writers.
-   Check the whole minified entry, then compare the selected units
-   with the upstream file independently.
-2. Try another minified library with the same CLI. Measure how often
-   getter selectors repeat public names and rely on key order. Reduce
-   any blocker to a small fixture before proposing a YAML change.
+1. Zod's catchall still holds 811 of 1,070 executable units. Recover
+   `v4/core/schemas` and its private helpers. Check the whole minified
+   entry, then compare the selected units with the upstream file.
+2. The [minified YAML parser trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)
+   reached a string argument to the Set constructor. The reduced
+   `new Set("ab")` stops with `expected a modeled Array`, while
+   `new Set(["a", "b"])` passes. Model the [iterable path](https://tc39.es/ecma262/#sec-set-iterable)
+   with guards for the adder and iterator methods. Recheck the complete
+   entry and its parse/stringify round trip before counting a split.
 
 ### Reducing the cost of the next split
 
