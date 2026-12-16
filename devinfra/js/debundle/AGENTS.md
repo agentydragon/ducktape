@@ -2,13 +2,9 @@
 
 # Debundler Implementation Constraints
 
-Rust analysis pipeline constraints: <rust_pipeline/AGENTS.md>.
-
 ## Spec authoring
 
-- Invest in tools and side-output analyses that make spec authoring cheap; the
-  pipeline emits machine-readable artifacts for suggesting source-unit/module splits and
-  renames.
+- Invest in tools and side-output analyses that make spec authoring cheap.
 - Record encountered tooling friction in this project's `TODO.md` or `debug/`
   and commit it: confusing or insufficient output, unproductive investigation
   paths, and missing guidance. Fix small issues directly; preserve larger
@@ -16,11 +12,9 @@ Rust analysis pipeline constraints: <rust_pipeline/AGENTS.md>.
 - Treat each spec as the exact contract for one configured input program
   (<SPEC.md> § Input and spec scope). Do not add cross-version reasoning,
   multi-spec comparison, or automatic promotion or migration commands. For a new
-  upstream snapshot, follow the task table in <README.md> and
-  <docs/selectors.md> § Bulk conversion loop: inspect that source, review
-  diagnostics and candidate selectors, apply only justified edits, validate the
-  exact source/spec pair (<rust_pipeline/docs/cli.md> § Running the pipeline), and report
-  remaining mismatches.
+  upstream snapshot, follow the task table in <README.md>: inspect that source,
+  apply only justified selector edits, check the exact source/spec pair with
+  Operations, and report remaining mismatches.
 - Heuristics produce diagnostics and candidate sets only; the spec author decides.
 - When a new bundle shape exposes a missing capability, extend the debundler,
   reproducing the failure minimally first. When debundle tooling blocks a task,
@@ -47,12 +41,6 @@ Read <docs/selector_resolution.md> before touching
 Commands never decide exactly-one themselves; they call `selector_resolve`.
 § Rejected: tree matching as solver constraints and § Rejected: joint assignment
 are measured dead ends — reopen only with a new measurement.
-
-**Debugging a selector**: <docs/debugging_selectors.md>. Statement indices belong to
-the parsed input file, not a prepared dependency graph; check the printed range first. A
-`matched` explanation is local and never replaces `spec validate` or the gate;
-`limited`/`unsupported` are inconclusive; a failed backtracking branch is not proof
-of a matcher bug — reduce the range/pattern and establish a supported control first.
 
 ## Testing
 
@@ -103,12 +91,11 @@ of a matcher bug — reduce the range/pattern and establish a supported control 
 
 - Flat spec top-level maps (`inputs`, `vendor`, `logical_modules`,
   `unassigned_mode`, `chunk_renames`) are typed serde structs in <spec/spec.rs>;
-  transforms run in a fixed canonical order. Semantics/workflow:
-  <docs/spec_editing.md>.
+  transforms run in a fixed canonical order. Layout: <docs/spec_editing.md>.
 - Module-specifier path math uses `relative-path` and the artifact path helpers,
   never hand-rolled segment splitting.
 - **Deviation** from STYLE.md (every field needs a reader): spec `note:` fields are a
-  ratified exemption, since the rewriters drop `#` comments.
+  ratified exemption: authoring notes for humans, not read by tools.
 
 ## Enum names
 

@@ -1,8 +1,8 @@
 # Authoring portable selectors
 
 How to write `source_matches[]` selectors that stay valid across minified
-rebuilds. Operational base:
-`cli.md`.
+rebuilds. Check selectors with the resolver's `--outcomes-out` or a full
+[Operations](../lean/operations/README.md) run.
 
 ## The contract and the ladder
 
@@ -51,12 +51,9 @@ Default to this ladder when writing or repairing selectors:
 6. Use `selector.binding.name` only for already-stable semantic names or as
    selector debt (§ Selector debt).
 
-The minimizer is a suggester and uniqueness oracle, not the final authority on
-forward compatibility. It can rank concise candidates and prove what they match
-today; an agent still chooses whether the surviving anchors are semantic enough
-to survive a future minified rebuild. Use `match-selector` to test a candidate
-and inspect over-pin slack, and use `synthesize-selectors --candidates N` as a
-ranked menu rather than an automatic accept list.
+A resolved outcome proves what a selector matches today; the author still
+chooses whether its anchors are semantic enough to survive a future minified
+rebuild.
 
 ## Pinning by relation
 
@@ -103,7 +100,7 @@ selector-language work.
 - **A holed skeleton is not unique.** `function X(ANYTHING){STMT_LIST}`
   matches 1000+ nodes because `X` and the params alpha-rename; uniqueness must
   come from a kept literal or rich signature.
-- **`match-selector` proves only today's match of one selector alone** — not
+- **A resolved outcome proves only today's match** — not
   forward compatibility, nor whole-spec safety. The byte-identical regen gate
   (e.g. `regen_js_test`) is the authoritative arbiter of whether a selector is
   safe to land.
@@ -156,8 +153,8 @@ Reject as if stable (leave selector debt instead):
 
 ## Selector debt
 
-A binding with no anchor stable enough to trust keeps its name pin, which
-`debundle spec selector-debt` lists, with an `annotations.<export_name>.note`
+A binding with no anchor stable enough to trust keeps its name pin, with an
+`annotations.<export_name>.note`
 naming the concrete matcher or tooling capability it waits on — per export,
 also for a binding claimed through a grouped `source_matches[]` entry. A
 truthful name pin beats an incidental `source_match` that looks stable and
@@ -177,122 +174,18 @@ the anchor; a note for a pattern it covers is stale.
 
 ## Review one selector
 
-1. Read the binding with `inspect-source --id` and its surrounding emitted code.
-   Identify the behavior and stable anchors that distinguish its purpose.
-2. Inspect a `spec synthesize-selectors` dry-run for `--item <module>:<export>`.
-   Compare candidate shapes with the contract and ladder above. Use
-   `--candidates N` when the first candidate retains incidental syntax.
-3. Write the reviewed selector, grouping bindings from one declaration when
-   useful. Format YAML after `--apply` and inspect the semantic diff.
-4. Probe an independent template with `spec match-selector` and inspect over-pin
-   slack. For references to other entities, use source-only `spec validate` and
-   inspect the reported reference identities. Full validation uses the
-   [adapter's pipeline inputs](../rust_pipeline/docs/cli.md#running-the-pipeline).
-5. If no purpose-bearing anchor is expressible, keep the name pin and record
+1. Read the binding and its surrounding source. Identify the behavior and
+   stable anchors that distinguish its purpose.
+2. Write a selector following the contract and ladder above, grouping bindings
+   from one declaration when useful.
+3. Check it with the resolver's `--outcomes-out` and inspect reported reference
+   identities; run [Operations](../lean/operations/README.md) for the full check.
+4. If no purpose-bearing anchor is expressible, keep the name pin and record
    the missing capability as [selector debt](#selector-debt).
 
-Per-selector commands read source and module files directly; they do not need a
-dependency graph or pipeline build. Full validation still needs the adapter's
-package/source roots and gate. A current unique match, including zero over-pin
-slack, cannot establish forward stability.
-
-For a new upstream snapshot, use a reviewed draft spec against that new source.
-A prior spec is a manual starting point; the tools do not compare versions or
-infer cross-version edits. Review candidates, run full validation and the target
-gate, and report unresolved mismatches.
-
-## Bulk conversion loop
-
-For broad selector-maintenance passes, use a single-source loop:
-
-1. Inventory the debt:
-
-   ```bash
-   debundle spec selector-debt \
-     --modules path/to/spec/modules \
-     --group-module-depth 3 \
-     --min-score 70 \
-     --limit 40 \
-     --format json
-   ```
-
-   Module groups are computed after `--min-score` filtering and before
-   `--limit`, so they are suitable for choosing high-yield, reviewable peels.
-   The report ranks name-only selectors by how minified the bound name looks,
-   groups `source_match` bodies copied verbatim across claims (the copies a
-   contextual selector should replace). With `--source-file` (or
-   `--source-root` and `--chunk`), it also checks structural selectors and
-   source-backed binding groups against that one chunk. The command reads one
-   modules tree and does not compare specs or source snapshots.
-
-2. Pick a large but coherent bucket: usually one module, a module-prefix family,
-   or an explicit item list produced from the debt JSON. Prefer hundreds of
-   related selectors over hand-written one-offs, but keep each patch scoped to
-   files a reviewer can reason about.
-3. Run `debundle spec synthesize-selectors` in dry-run JSON mode for that
-   bucket, with `--item` for explicit export lists when available.
-   For long scans, `--format ndjson` emits and flushes one `section: module`
-   row (including that module's candidates) as each module completes, then a
-   final `section: summary` row. If a later module fails, completed rows remain
-   available without a final summary.
-4. Apply only after the JSON summary shows a useful hit rate and bounded skip
-   reasons, and after spot-checking that the proposed selectors are concise
-   enough to be forward-compatible. After `--apply`, run `git diff --check`,
-   the target regen/gate, and another `selector-debt` summary to measure the
-   debt delta.
-5. Route repeated skip reasons or oververbose generated selectors to Ducktape
-   as minimization-tooling backlog rather than landing batches of exact long
-   selectors (§ The contract and the ladder).
-
-When several source-backed claims repeat the same multi-declarator selector, run
-`debundle spec selector-debt --source-file <chunk.js> --modules <modules-dir>`.
-The source-aware report emits suggestions that collapse those claims into one
-`source_matches[]` entry with `DECLARATORS_*` holes and explicit `bindings[]`.
-
-To convert selected name-only members directly, run the source-aware
-synthesis codemod:
-
-```bash
-debundle spec synthesize-selectors \
-  --modules path/to/spec/modules \
-  --source-file path/to/chunk.js \
-  --item app/config:PrimaryConfig \
-  --item app/config:SecondaryConfig \
-  --format json
-```
-
-Dry-run is the default. Add `--apply` only after inspecting the JSON summary.
-The command builds a per-chunk declaration/binding index, groups requested
-exports that come from the same top-level declaration, and tries indexed
-structural anchors first. If those miss, it starts from that declaration's
-exact AST and relaxes one supported hole at a time while the normal
-`source_match` resolver still proves the target. Relaxation visits each eligible
-site once and has a fixed trial budget, so large declarations can retain exact
-syntax. This finds an own-declaration selector when its discriminator is absent
-from the feature index; the resulting selector may retain incidental syntax. For the
-matcher-supported own-declaration hole family, an exact target declaration is
-the most specific witness: if a holed variant uniquely matches, the exact form
-does too, so the fallback can always return a proven selector. This guarantee
-does not cover use-site selectors. The report
-includes the matched top-level statement index,
-candidate count, group id, rewritten holes, files scanned, members scanned, and
-a structured skip reason for any item it cannot prove. Automated forms:
-
-- single requested function or class declarations become `source_matches[]`
-  entries with one binding claim;
-- one or more requested `var`/`let`/`const` declarators from the same
-  declaration become one `source_matches[]` entry, with unrelated declarator
-  runs collapsed to `DECLARATORS_BEFORE`, `DECLARATORS_BETWEEN`, and
-  `DECLARATORS_AFTER`.
-
-Treat the generated `match:` body as a draft: passing the matcher proves only
-that today's code is addressed. Minimize visibly overpinned output with holes;
-where the concise selector cannot be expressed yet, leave selector debt rather
-than committing an exact long selector.
-
-`--apply` re-emits each changed YAML file whole in the debundler's canonical
-form, dropping `#` comments. Run the repo formatter (`pre-commit` / prettier)
-before reading the diff; the formatted diff shows the semantic change.
+A current unique match cannot establish forward stability. For a new upstream
+snapshot, use a reviewed draft spec against that new source; a prior spec is a
+manual starting point, not a migration source.
 
 ## `source_matches` for stable declarations
 
@@ -595,7 +488,7 @@ and diagnostics (`anonymous_statements[i]`) use that index.
 
 `exact: true` turns alpha-renaming off: the statement's identifiers must equal
 the chunk's, one statement only. That pins minified names, so it is selector
-debt that `debundle spec selector-debt` lists; rewrite it structurally.
+selector debt; rewrite it structurally.
 
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs
@@ -738,8 +631,7 @@ The anchor must have a binding before the template is matched: a name pin, or a
 `source_match` entity whose rows already agree on one binding (possibly through
 another `AST_CONTAINS_BINDING` entity whose own anchors settle). The resolver
 matches the template only then. An anchor that never settles makes the
-selector `invalid`. `match-selector` cannot resolve an anchor on its own and
-reports the template as unsupported.
+selector `invalid`.
 
 Variable-length **list holes** absorb a contiguous run rather than a single
 node. Their optional suffixes are labels for readability; they do not bind the

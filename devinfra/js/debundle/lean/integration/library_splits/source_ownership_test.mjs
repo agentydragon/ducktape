@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -98,161 +97,6 @@ function halvesPlacement(unitCount) {
   }
   const entry = unitCount > cut ? "m1.mjs" : "m0.mjs";
   return { entry, modules, order: Object.keys(modules).filter((owner) => owner !== entry), sequential: true };
-}
-
-// Lean marks module declarations even when a var is hoisted out of a nested block.
-function moduleBindings({ node }) {
-  const names = new Set();
-  function visit(value) {
-    if (!value || typeof value !== "object") return;
-    if (value.type === "Identifier" && value.d === 1) names.add(value.name);
-    for (const child of Object.values(value)) visit(child);
-  }
-  visit(node);
-  return [...names];
-}
-
-function flatSpec(parsed, units, placement, owners, work) {
-  const names = units.map(moduleBindings);
-  const logical = {};
-  const order = placement.order.map((owner, i) => {
-    // Use stable logical paths, with no case folding or extension ambiguity.
-    const route = "owners/" + String(i);
-    const indexes = units.flatMap((_, j) => (owners.get(j) === owner ? [j] : []));
-    logical[route] = {
-      members: [...new Set(indexes.flatMap((j) => names[j]))].map((name) => ({
-        name,
-        selector: { binding: { name } },
-      })),
-      source_matches: indexes
-        .filter((j) => !names[j].length)
-        .map((j) => ({
-          match: parsed.sourceText.slice(units[j].start, units[j].end),
-          claim_statement: true,
-          exact: true,
-        })),
-    };
-    return route;
-  });
-  return {
-    inputs: { input_root: work, js_list_path: path.join(work, "files.txt") },
-    logical_modules: { main: logical },
-    import_order: { main: order },
-    unassigned_mode: { main: { kind: "inline_in_entry" } },
-    write_js_tree: { out_dir: path.join(work, "rust") },
-    materialize_logical_modules: { report_out_dir: path.join(work, "reports") },
-  };
-}
-
-function run(program, args) {
-  assert(program);
-  const result = spawnSync(program, args, { encoding: "utf8", timeout: 90_000, maxBuffer: 32 * 1024 * 1024 });
-  if (result.error && result.error.code !== "ETIMEDOUT") throw result.error;
-  return result;
-}
-
-function files(root) {
-  if (!existsSync(root)) return [];
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((file) => file.isFile() && /\.(?:mjs|js)$/.test(file.name))
-    .map((file) => path.relative(root, path.join(file.parentPath, file.name)))
-    .sort();
-}
-
-// No output source map is available. Match a top-level AST only when it is
-// unique on both sides, across files. Import/export glue or renamed statements
-// do not supply evidence for the location of an original unit.
-function fingerprint(node) {
-  if (node.type.startsWith("Import") || node.type.startsWith("Export")) return null;
-  // A split can renumber local binders and turn module references into imports.
-  return JSON.stringify(node, (key, value) => {
-    if (["start", "end", "loc", "range", "raw", "k", "b", "d", "opaqueCaptures"].includes(key)) return undefined;
-    return value;
-  });
-}
-
-function resultFiles(out, paths, originals, rows) {
-  if (!paths.length) return { files: [], recovered: [], matches: [], unmatched: null };
-  const index = new Map();
-  const existing = new Map();
-  const insert = (map, key, value) => {
-    if (key !== null) map.set(key, map.has(key) ? null : value);
-  };
-  originals.forEach(({ node }, ordinal) => insert(index, fingerprint(node), ordinal));
-  const emitted = [];
-  for (const owner of paths) {
-    const program = parseModule(path.join(out, owner));
-    const units = topLevelStatements(program);
-    emitted.push({ owner, emittedBytes: Buffer.byteLength(program.sourceText), emittedUnits: units.length });
-    for (const { node } of units) insert(existing, fingerprint(node), owner);
-  }
-  const matched = new Map();
-  for (const [key, ordinal] of index) {
-    const owner = existing.get(key);
-    if (ordinal !== null && owner != null) matched.set(ordinal, owner);
-  }
-  const unmatched = summarize(rows, ({ ordinal }) => (matched.has(ordinal) ? undefined : null))[0] ?? null;
-  return {
-    files: emitted,
-    matches: [...matched].map(([ordinal, owner]) => ({ ordinal, owner })),
-    recovered: summarize(rows, ({ ordinal }) => matched.get(ordinal)),
-    unmatched,
-  };
-}
-
-async function replayRust(source, parsed, units, rows, placement, owners, work, library, baseline) {
-  const rustSpec = flatSpec(parsed, units, placement, owners, work);
-  copyFileSync(source, path.join(work, "main.js"));
-  writeFileSync(path.join(work, "package.json"), '{"type":"module"}\n');
-  writeFileSync(path.join(work, "files.txt"), "main.js\n");
-  const spec = path.join(work, "rust.json");
-  writeFileSync(spec, JSON.stringify(rustSpec, null, 2));
-  const resolvedFile = path.join(work, "resolved.json");
-  const resolver = run(process.env.DEBUNDLE_RESOLVER, ["--spec", spec, "--chunk", "main", "--out", resolvedFile]);
-  if (resolver.error) return { status: "timeout", phase: "resolution", output: null };
-  if (resolver.status !== 0) {
-    return {
-      status: "unresolved",
-      diagnostic: resolver.stderr.trim().replaceAll(work, "<work>").slice(0, 2000),
-      output: null,
-    };
-  }
-  const resolved = json(resolvedFile);
-  assert.equal(resolved.source_sha256, pins[library].sha256);
-  assert.deepEqual(
-    resolved.units.map(({ ordinal }) => ordinal),
-    rows.map(({ ordinal }) => ordinal)
-  );
-  const expected = placement.order.map((owner, index) => [owner, rustSpec.import_order.main[index]]);
-  const routes = new Map(expected);
-  const mismatches = resolved.units.flatMap(({ ordinal, owner }) =>
-    owner === (routes.get(owners.get(ordinal)) ?? null) ? [] : [{ ordinal, resolved: owner }]
-  );
-  if (mismatches.length) return { status: "different_assignment", mismatches, output: null };
-  const result = run(process.env.DEBUNDLE_RUN, ["--spec", spec]);
-  if (result.error) return { status: "timeout", phase: "run", routes: Object.fromEntries(expected), output: null };
-  const out = rustSpec.write_js_tree.out_dir;
-  const paths = files(out);
-  const refused =
-    result.status !== 0 &&
-    ["cycles.json", "atomic_group_conflicts.json"].some((file) => existsSync(path.join(work, "reports", "main", file)));
-  assert(result.status === 0 || refused, result.stderr);
-  assert.equal(paths.length, result.status === 0 ? placement.order.length + 1 : 0);
-  const output = resultFiles(out, paths, units, rows);
-  const entry = "app/main/entry.js";
-  if (result.status === 0) assert(paths.includes(entry), JSON.stringify(paths));
-  const behavior = result.status === 0 ? await smoke(library, path.join(out, entry)) : null;
-  return {
-    status: result.status === 0 ? "emitted" : "refused",
-    exitCode: result.status,
-    ...(result.status !== 0 && { diagnostic: result.stderr.trim().replaceAll(work, "<work>").slice(0, 2000) }),
-    routes: Object.fromEntries([
-      [placement.entry, entry],
-      ...expected.map(([requested, logical]) => [requested, "app/main/" + logical + ".js"]),
-    ]),
-    output,
-    smokeMatches: behavior === null ? null : JSON.stringify(behavior) === JSON.stringify(baseline),
-  };
 }
 
 function grouping(rows, ownerFor, residual) {
@@ -364,12 +208,6 @@ for (const sourceArg of process.argv.slice(2)) {
     if (id === "fresh_halves")
       assert.equal(specSha256, pins[library].freshHalvesSpecSha256, `${library}: fresh halves placement changed`);
     const owners = requestedOwners(placement, rows);
-    const rust = await replayRust(source, parsed, units, rows, placement, owners, work, library, baseline);
-    const outputGrouping = (output, residual) => {
-      if (!output?.files.length) return null;
-      const matched = new Map(output.matches.map(({ ordinal, owner }) => [ordinal, owner]));
-      return grouping(rows, ({ ordinal }) => matched.get(ordinal), residual);
-    };
     const row = {
       library,
       sourceSha256: pin,
@@ -378,27 +216,13 @@ for (const sourceArg of process.argv.slice(2)) {
       placement,
       requested: summarize(rows, ({ ordinal }) => owners.get(ordinal)),
       requestedGrouping: grouping(rows, ({ ordinal }) => owners.get(ordinal), placement.entry),
-      rust: { ...rust, grouping: outputGrouping(rust.output, rust.routes?.[placement.entry]) },
     };
-    if (rust.status === "emitted") assert(rust.smokeMatches, library + "/" + id);
     placements.push(row);
     console.log(
       JSON.stringify({
         library,
         id,
-        rust: rust.status,
-        rustSmoke: rust.smokeMatches,
-        rustFiles: rust.output?.files.length,
-        rustError: rust.diagnostic?.slice(0, 350),
         requestedOwners: row.requested.length,
-        rustRecovered: rust.output?.matches.length,
-        rustMatchedBytes: rust.output?.recovered.reduce((sum, owner) => sum + owner.inputBytes, 0),
-        rustEmittedBytes: rust.output?.files.reduce((sum, owner) => sum + owner.emittedBytes, 0),
-        rustGrouping: row.rust.grouping && {
-          correctlyTogether: row.rust.grouping.sameFileTogether,
-          inputPairs: row.rust.grouping.sameInputFilePairs,
-          outputPairs: row.rust.grouping.knownOutputPairs,
-        },
       })
     );
   }

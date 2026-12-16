@@ -1,7 +1,5 @@
 """Selector-resolved placement export, before any analysis.
 
-Also holds the spec-input plumbing that `//devinfra/js/debundle/rust_pipeline:pipeline.bzl`
-reuses for its analysis and apply stages.
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
@@ -232,7 +230,9 @@ _PLACEMENT_ATTRS = dict(SPEC_ATTRS, **{
         allow_files = [".yaml"],
         doc = "Selector-only YAML files mapped to OWNER for one chunk or CHUNK::OWNER for a batch. New owners follow the shared priority within their chunk.",
     ),
-    # `cfg = "target"`: see the Deviation note in `//devinfra/js/debundle/rust_pipeline:pipeline.bzl`.
+    # Deviation: `cfg = "target"`, not "exec": the Rust tests already build every
+    # Debundle crate in the target configuration, so an exec resolver would build
+    # them twice. `.bazelrc` raises target Rust to `-Copt-level=1`.
     "resolver": attr.label(
         executable = True,
         cfg = "target",

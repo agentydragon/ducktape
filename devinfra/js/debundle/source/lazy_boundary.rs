@@ -166,17 +166,6 @@ pub fn lazy_visit_may_skip<V: LazyBoundary, N: VisitWith<V>>(v: &mut V, node: &N
     v.position().past_await = before;
 }
 
-/// Walk a `for…in`/`for…of` loop with the pre-loop await state restored after it:
-/// the loop may bind and may not run at all, so awaits inside its head and body do
-/// not defer the code after it. `lazy_visit_may_skip` also counts an optional path,
-/// which the write-recording collectors do not want, so they call this instead and
-/// do their head work in `visit_for_head`, which the walk below reaches.
-pub fn lazy_visit_binding_loop<V: LazyBoundary, N: VisitWith<V>>(v: &mut V, node: &N) {
-    let before_loop = v.position().past_await;
-    node.visit_children_with(v);
-    v.position().past_await = before_loop;
-}
-
 pub fn lazy_visit_function<V: LazyBoundary>(v: &mut V, node: &Function) {
     v.descend_lazy(|s| node.visit_children_with(s));
 }
@@ -316,42 +305,6 @@ pub fn visit_eager_member_parts<V: Visit>(v: &mut V, member: &ClassMember) {
             }
         }
     }
-}
-
-/// Finds an `await` outside lazy scopes: function, arrow, method and
-/// accessor bodies and class instance-field initializers may contain
-/// `await` without making the module a top-level-await module.
-#[derive(Default)]
-struct TopLevelAwaitFinder {
-    found: bool,
-}
-
-pub fn module_has_top_level_await(module: &Module) -> bool {
-    module.body.iter().any(item_has_top_level_await)
-}
-
-pub fn item_has_top_level_await(item: &ModuleItem) -> bool {
-    let mut finder = TopLevelAwaitFinder::default();
-    item.visit_with(&mut finder);
-    finder.found
-}
-
-impl Visit for TopLevelAwaitFinder {
-    fn visit_await_expr(&mut self, _node: &AwaitExpr) {
-        self.found = true;
-    }
-
-    fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    fn visit_using_decl(&mut self, node: &UsingDecl) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    impl_eager_only_visits!();
 }
 
 /// One value per syntactic position bucket. Collapses the repeated

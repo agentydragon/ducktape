@@ -57,11 +57,8 @@ pub fn collect_source_unit_references(
         .collect()
 }
 
-/// Every identifier a unit reads or rebinds. Walks exactly the syntax the
-/// analysis statement-facts collector walks (the shared lazy-boundary
-/// traversal), ignoring where in that syntax each name sits: the equivalence
-/// test in `//devinfra/js/debundle/rust_pipeline:source_unit_census_equivalence_test`
-/// holds the two to the same set.
+/// Every identifier a unit reads or rebinds. Walks the shared lazy-boundary
+/// traversal, ignoring where in that syntax each name sits.
 #[derive(Default)]
 struct NamedBindings {
     ids: BTreeSet<Id>,

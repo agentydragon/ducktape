@@ -271,27 +271,6 @@ impl OwnershipSubset {
             })
             .collect()
     }
-
-    pub fn normalized_by_chunk(
-        &self,
-        chunks: &[String],
-    ) -> BTreeMap<String, Vec<graph_provenance::SelectedOwnershipModule>> {
-        chunks
-            .iter()
-            .map(|chunk| {
-                let modules = self
-                    .modules_for_chunk(chunk)
-                    .into_iter()
-                    .map(|module| graph_provenance::SelectedOwnershipModule {
-                        module: module.module.to_string(),
-                        bindings: module.bindings,
-                        anonymous_statements: module.anonymous_statements,
-                    })
-                    .collect();
-                (chunk.clone(), modules)
-            })
-            .collect()
-    }
 }
 
 #[cfg(test)]
