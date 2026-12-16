@@ -47,6 +47,22 @@ func entryDigests(t *testing.T, events []*eventlogpb.EventEntry) [][]byte {
 	return digests
 }
 
+func TestSamplerJournalStatusSeparatesDataAndSnapshotCursors(t *testing.T) {
+	store, journal, _ := protectionFixture(t, repackTestEntries(4))
+	ctx := t.Context()
+	for _, cursor := range []uint64{2, 4} {
+		if err := store.RecordFeedState(ctx, journal.SessionID, &historypb.SessionFeedState{
+			Attached: &sessionpb.Attached{SessionId: journal.SessionID.String(), LastCursor: cursor},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := store.SamplerJournalStatus(ctx, journal)
+		if err != nil || p.Cursor != 4 || p.SnapshotCursor != cursor {
+			t.Fatalf("after committing Session announcement at %d: %+v, %v", cursor, p, err)
+		}
+	}
+}
+
 func TestProtectPrefixRetriesAfterRepackingAndLostReply(t *testing.T) {
 	events := repackTestEntries(128)
 	events[1].Event.SourceSequences = []uint64{1}

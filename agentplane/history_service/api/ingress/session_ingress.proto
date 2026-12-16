@@ -115,6 +115,9 @@ message SamplerJournalProtection {
   bool sealed = 5;
   // Monotone in this database. This alone does not verify the caller's entries.
   uint64 protected_through = 6;
+  // Cursor in the last committed Session announcement, or zero if unavailable.
+  // A backup can contain committed entries ahead of this snapshot.
+  uint64 snapshot_cursor = 7;
 }
 
 message ProtectPrefixRequest {

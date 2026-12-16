@@ -130,6 +130,8 @@ func (scope ReadScope) Predicate(alias string, firstArgument int) (string, []any
 
 type Checkpoint struct {
 	Cursor uint64
+	// SnapshotCursor is the cursor in the last committed Session announcement.
+	SnapshotCursor uint64
 	// Seal is the seal at Cursor, once committed: nothing more is accepted from its own incarnation.
 	Seal *sessionpb.Sealed
 }
@@ -297,6 +299,7 @@ func (row *historyRow) checkpoint() (Checkpoint, error) {
 		return Checkpoint{}, err
 	}
 	checkpoint.Seal = feed.GetSealed()
+	checkpoint.SnapshotCursor = feed.GetAttached().GetLastCursor()
 	return checkpoint, nil
 }
 
