@@ -339,7 +339,6 @@ let
     {
       pname,
       description,
-      extraBinaries ? { },
     }:
     pkgs.stdenvNoCC.mkDerivation {
       inherit pname;
@@ -350,9 +349,6 @@ let
       dontUnpack = true;
       installPhase = ''
         install -Dm755 $src $out/bin/${pname}
-        ${lib.concatStringsSep "\n" (
-          lib.mapAttrsToList (name: bin: "install -Dm755 ${bin} $out/bin/${name}") extraBinaries
-        )}
       '';
       meta = {
         inherit description;

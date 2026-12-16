@@ -13,7 +13,7 @@ from python.runfiles import Runfiles
 from devinfra.buildbuddy.ci.bes import BuildBuddyError, Invocation, Output, TestSummary
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.ci import publication_evidence
-from devinfra.ci.publication_test_verdicts import TestEvidence, TestEvidenceStatus, TestGate, verify
+from devinfra.ci.publication_test_verdicts import TestEvidence, TestEvidenceStatus, verify
 from testing.threaded_http import serve_http_in_thread
 
 RUN_ID = "4077673030700"
@@ -107,20 +107,6 @@ def test_a_verified_successful_sweep_can_supply_a_passing_verdict(summaries: lis
     evidence = evidence_for(push_sweep(summaries))
     assert evidence.is_covered("//a:test")[0]
     assert not evidence.already_failed("//a:test")[0]
-
-
-def test_custom_publication_configuration_keeps_its_test_gate() -> None:
-    passing = evidence_for(push_sweep([summary("//a:test", "PASSED")]))
-    assert (
-        passing.publication_gate("optimized", "//a:test", action="released", uses_default_config=False) is TestGate.KEEP
-    )
-    assert passing.publication_gate("default", "//a:test", action="released") is TestGate.REUSE
-
-    failing = evidence_for(push_sweep([summary("//a:test", "FAILED")]))
-    assert (
-        failing.publication_gate("optimized", "//a:test", action="released", uses_default_config=False)
-        is TestGate.BLOCK
-    )
 
 
 def test_passing_tests_from_a_failed_sweep_are_not_reused() -> None:

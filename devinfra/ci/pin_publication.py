@@ -9,7 +9,6 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import re
-import shlex
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
@@ -146,20 +145,6 @@ def job_attempts(jobs: Iterable[Any], *, run_attempt: int) -> tuple[str, dict[st
     return normal_attempt, releases
 
 
-def _release_flags(flags: str) -> list[str]:
-    """Bazel canonicalizes -c opt and omits Starlark options from explicitCmdLine."""
-    values = iter(shlex.split(flags))
-    result = []
-    for value in values:
-        if value == "-c":
-            result.append("--compilation_mode=" + next(values))
-        elif value.startswith("--@"):
-            continue
-        else:
-            result.append(value)
-    return result
-
-
 def verified_build(
     invocation: bes.Invocation | None,
     *,
@@ -198,7 +183,6 @@ def verified_build(
                 "--config=buildbuddy_bes_backend",
                 "--remote_header=<REDACTED>",
                 "--remote_upload_local_results",
-                *_release_flags(release.bazel_flags),
             ]
         )
         return _options(invocation.explicit_cmd_line, "build") in (expected, expected + Counter(patterns))
@@ -244,7 +228,7 @@ def desired_tags(
             return None
 
     def select(release: Release) -> tuple[str, str | None]:
-        value = digest(release, normal) if release.uses_default_config and by_label else None
+        value = digest(release, normal) if by_label else None
         if value is None and (own_attempt := successful_jobs.get(f"release / Release {release.pkg}")):
             identity = str(
                 invocation_id(run_id=run_id, attempt=own_attempt, role="release-unstamped", scope=release.pkg)

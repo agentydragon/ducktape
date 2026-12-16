@@ -144,9 +144,7 @@ class TestEvidence:
     failed_labels: frozenset[str] = frozenset()
     status: TestEvidenceStatus = TestEvidenceStatus.UNKNOWN
 
-    def publication_gate(
-        self, artifact: str, selector: str | None, *, action: str, uses_default_config: bool = True
-    ) -> TestGate:
+    def publication_gate(self, artifact: str, selector: str | None, *, action: str) -> TestGate:
         """Decide whether this job keeps its test step, reuses CI, or is blocked."""
         if not selector:
             return TestGate.KEEP
@@ -154,12 +152,11 @@ class TestEvidence:
         if failed:
             print(f"::warning::{artifact}: not {action}, {reason}", file=sys.stderr)
             return TestGate.BLOCK
-        if uses_default_config:
-            covered, reason = self.is_covered(selector)
-            if covered:
-                print(f"::notice::{artifact}: reusing the verified bazel-ci test verdict", file=sys.stderr)
-                return TestGate.REUSE
-            print(f"::notice::{artifact}: retaining its test gate ({reason})", file=sys.stderr)
+        covered, reason = self.is_covered(selector)
+        if covered:
+            print(f"::notice::{artifact}: reusing the verified bazel-ci test verdict", file=sys.stderr)
+            return TestGate.REUSE
+        print(f"::notice::{artifact}: retaining its test gate ({reason})", file=sys.stderr)
         return TestGate.KEEP
 
     def already_failed(self, selector: str) -> tuple[bool, str]:

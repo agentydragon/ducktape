@@ -262,12 +262,10 @@ def test_missing_invalid_or_ambiguous_output_keeps_pin(outputs: list[Output]) ->
     assert select([release()], {BUILD: normal(outputs)}) == {}
 
 
-@pytest.mark.parametrize("kind", ["manual", "external", "custom"])
+@pytest.mark.parametrize("kind", ["manual", "external"])
 def test_successful_release_job_covers_targets_absent_from_sweep(kind: str) -> None:
     target = "@@external+//pkg:wheel" if kind == "external" else "//pkg:wheel"
-    row = release(
-        kind, target, flags="-c opt --@rules_rust//:extra_rustc_flag=-Cdebuginfo=1" if kind == "custom" else ""
-    )
+    row = release(kind, target)
     identity = str(invocation_id(run_id="200", attempt="1", role="release-unstamped", scope=kind))
     own = own_build(row, identity)
     streams = {identity: own}
