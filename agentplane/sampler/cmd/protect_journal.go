@@ -10,6 +10,7 @@ import (
 	"os"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -49,14 +50,14 @@ func runJournalMaintenance(ctx context.Context, command string, args []string) e
 	if err != nil {
 		return fmt.Errorf("load sampler settings: %w", err)
 	}
-	destination := settings.HistoryTarget
-	conn, err := historyexport.OpenJournalMaintenanceConn(destination, settings.HistoryTokenFile, settings.HistoryTLS, settings.HistoryExportTimeout())
+	destination := settings.GetHistoryTarget()
+	conn, err := historyexport.OpenJournalMaintenanceConn(destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 
-	databaseURL, err := url.Parse(settings.DatabaseURL)
+	databaseURL, err := url.Parse(settings.GetDatabaseUrl())
 	if err != nil {
 		return errors.New("database_url is not a URL")
 	}

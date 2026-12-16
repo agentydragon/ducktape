@@ -26,22 +26,24 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"google.golang.org/protobuf/proto"
 )
 
 func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettings.Settings {
-	return samplersettings.Settings{
-		MaxLiveSessions: maxLiveSessions, RPCTimeoutSeconds: 5, LeaseSeconds: 60,
-		Connections: map[string]samplersettings.ConnectionConfig{
-			"provider": {BaseURL: baseURL, Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeBearer, Credential: "fixture-credential"}},
+	return samplersettings.Settings{Settings: &samplerconfig.Settings{
+		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60),
+		Connections: map[string]*samplerconfig.Connection{
+			"provider": {BaseUrl: proto.String(baseURL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
 		},
-		Models: map[string]samplersettings.ModelConfig{
+		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
-				Connection: "provider", ProviderModel: "fixture-model", API: protocol.APIStyleResponses,
-				Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: protocol.ExecEncodingFreeform,
+				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"),
+				Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"),
 			},
 		},
-	}
+	}}
 }
 
 func setProviderRetryDueNow(t *testing.T, store *sessionstore.Store, intentID string) {
@@ -201,7 +203,7 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
 	const attemptBudget = 5
-	settings.ProviderAttemptBudget = new(attemptBudget)
+	settings.ProviderAttemptBudget = proto.Int32(int32(attemptBudget))
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	runtime.Wake(session.ID)
 
@@ -599,7 +601,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 		t.Fatal(err)
 	}
 	intentID, frozenWire, err := store.Begin(t.Context(), oldOwner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
-		&providerrequest.Preparation{ModelConfig: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...), Attribution: metadata}, func() *sessionstore.ProviderAttemptPolicy {
+		&providerrequest.Preparation{Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...), Attribution: metadata}, func() *sessionstore.ProviderAttemptPolicy {
 			policy := sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: settings.ProviderAttemptLease(config)}
 			return &policy
 		}())
@@ -611,7 +613,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	}
 
 	// A new deployment may configure a different budget. Recovery keeps the step's durable budget.
-	settings.ProviderAttemptBudget = new(5)
+	settings.ProviderAttemptBudget = proto.Int32(5)
 	runtime := New(store, settings, manager)
 	cancel, done := startRuntimeForTest(t, runtime)
 	var stopOnce sync.Once
@@ -702,9 +704,9 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	}))
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
-	settings.ProviderAttemptBudget = new(1)
+	settings.ProviderAttemptBudget = proto.Int32(1)
 	drainSeconds := 1
-	settings.ShutdownDrainSeconds = &drainSeconds
+	settings.ShutdownDrainSeconds = proto.Int32(int32(drainSeconds))
 
 	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
 	draining.Wake(session.ID)

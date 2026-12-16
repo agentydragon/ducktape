@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 type CompactionPlan struct {
@@ -16,11 +17,8 @@ type CompactionPlan struct {
 	restoreEffort *string
 }
 
-func PrepareCompaction(params RequestParams, config Config, previousMessageID, restoreEffort string) (*CompactionPlan, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	if config.Compaction == nil {
+func PrepareCompaction(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID, restoreEffort string) (*CompactionPlan, error) {
+	if config.GetCompaction() == nil {
 		return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "Anthropic compaction is not enabled for this route"}}
 	}
 	if params.Context == nil {
@@ -30,7 +28,7 @@ func PrepareCompaction(params RequestParams, config Config, previousMessageID, r
 	if err != nil {
 		return nil, err
 	}
-	cut := suffixStart(records, config.Compaction.KeepRecentTurns)
+	cut := suffixStart(records, int(config.GetCompaction().GetKeepRecentTurns()))
 	// A kept system control would merge with the summarized prefix, breaking preserved thinking.
 	for cut > 0 && cut < len(records) && isEffortControl(records[cut]) {
 		cut = suffixStart(records[:cut], 1)
@@ -52,9 +50,9 @@ func PrepareCompaction(params RequestParams, config Config, previousMessageID, r
 		return nil, err
 	}
 	body.Compaction = &CompactionDirective{Type: "summarize"}
-	body.MaxTokens = config.Compaction.MaxTokens
+	body.MaxTokens = int(config.GetCompaction().GetMaxTokens())
 	var restore *string
-	if config.PerMessageEffort {
+	if config.GetPerMessageEffort() {
 		restore = &restoreEffort
 	}
 	return &CompactionPlan{Body: body, original: originalContext, cut: cut, restoreEffort: restore}, nil

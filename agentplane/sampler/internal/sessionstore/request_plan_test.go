@@ -22,22 +22,24 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
-	configs := []samplersettings.ModelConfig{testsupport.AnthropicTestConfig()}
+	configs := []*samplerconfig.Model{testsupport.AnthropicTestConfig()}
 	for _, dialect := range []responses.Dialect{responses.DialectLite, responses.DialectStandard} {
 		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
-			configs = append(configs, samplersettings.ModelConfig{Connection: "fixture", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, ExecEncoding: encoding, Responses: responses.Config{Dialect: dialect}})
+			configs = append(configs, &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecEncoding: proto.String(string(encoding)), Responses: &samplerconfig.Responses{Dialect: proto.String(string(dialect))}})
 		}
 	}
 	for _, config := range configs {
-		t.Run(fmt.Sprintf("%s/%s/%s", config.API, config.Responses.Dialect, config.ExecEncoding), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%s/%s", samplersettings.API(config), samplersettings.Dialect(config), samplersettings.ExecEncoding(config)), func(t *testing.T) {
 			store := newTestStore(t)
 			launch := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}}
-			session, err := openStoreSession(t, store, launch, "fixture-account", config.API)
+			session, err := openStoreSession(t, store, launch, "fixture-account", samplersettings.API(config))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,13 +65,13 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 					t.Fatal(err)
 				}
 				preparation := &providerrequest.Preparation{
-					ModelConfig: config, SessionEffort: session.Effort,
+					Model: config, SessionEffort: session.Effort,
 					SessionConfiguration: append([]byte(nil), session.Configuration...),
 					Attribution:          protocol.SessionAttribution{SessionID: session.ID, ThreadID: session.ID, TurnID: fmt.Sprint(turn)},
 				}
 				prefix := fmt.Sprintf("Request-specific instructions %d", turn)
 				postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET instructions=$1 WHERE id=$2`, prefix, owner.ConversationID)
-				intent := ProviderRequestIntent(PendingIntentSampling, samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}, config)
+				intent := ProviderRequestIntent(PendingIntentSampling, &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}, config)
 				id, wire, err := store.Begin(t.Context(), owner, intent, preparation, providerAttemptTestPolicyPointer())
 				if err != nil {
 					t.Fatal(err)
@@ -101,7 +103,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 					bytes.Contains(wire, []byte(fmt.Sprintf("cell-%d", turn))) {
 					t.Fatalf("request rewrote the historical notice or added current handle state: %s", wire)
 				}
-				if config.API == protocol.APIStyleResponses && turn > 0 && !bytes.Contains(wire, []byte("fixture-opaque-reasoning")) {
+				if samplersettings.API(config) == protocol.APIStyleResponses && turn > 0 && !bytes.Contains(wire, []byte("fixture-opaque-reasoning")) {
 					t.Fatalf("request dropped earlier encrypted reasoning: %s", wire)
 				}
 				rows := tableRowCount(t, store, "sampler_context")
@@ -110,13 +112,13 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 				}
 				previousRows = rows
 				var reply []json.RawMessage
-				if config.API == protocol.APIStyleResponses && turn == 0 {
+				if samplersettings.API(config) == protocol.APIStyleResponses && turn == 0 {
 					reply = []json.RawMessage{json.RawMessage(`{"type":"reasoning","id":"fixture-reasoning","summary":[],"encrypted_content":"fixture-opaque-reasoning"}`)}
 				}
 				if err := store.Finish(t.Context(), owner, id, map[string]any{}, reply, nil); err != nil {
 					t.Fatal(err)
 				}
-				if config.API == protocol.APIStyleResponses && turn == 1 {
+				if samplersettings.API(config) == protocol.APIStyleResponses && turn == 1 {
 					// Retain a request that actually sampled both the old notice and
 					// encrypted reasoning; verify its exact bytes after later steps.
 					firstID, firstWire = id, wire
@@ -199,9 +201,9 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 		t.Fatal(err)
 	}
 	original := before.Context().(*chatcompletions.Context)
-	plan, err := original.PrepareCompaction(chatcompletions.CompactionConfig{
-		KeepRecentTokens: new(16),
-		Replacement:      chatcompletions.CompactionReplacement{Role: "assistant", Template: "{{.Summary}}"},
+	plan, err := original.PrepareCompaction(&samplerconfig.ChatCompaction{
+		KeepRecentTokens: proto.Int32(16),
+		Replacement:      &samplerconfig.ChatCompactionReplacement{Role: proto.String("assistant"), Template: proto.String("{{.Summary}}")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -415,17 +417,17 @@ func TestRequestRecipeReconstructsIndependentSuffix(t *testing.T) {
 	if err := store.AppendInput(t.Context(), owner, "question"); err != nil {
 		t.Fatal(err)
 	}
-	config := samplersettings.ModelConfig{Connection: "fixture", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, ExecEncoding: protocol.ExecEncodingFreeform, Responses: responses.Config{Dialect: responses.DialectLite}}
+	config := &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}}
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	preparation := &providerrequest.Preparation{
-		ModelConfig: config, SessionEffort: session.Effort,
+		Model: config, SessionEffort: session.Effort,
 		SessionConfiguration: append([]byte(nil), session.Configuration...),
 		Attribution:          protocol.SessionAttribution{SessionID: session.ID}, Compaction: true,
 	}
-	id, wire, err := store.Begin(t.Context(), owner, ProviderRequestIntent(PendingIntentSampling, samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}, config), preparation, providerAttemptTestPolicyPointer())
+	id, wire, err := store.Begin(t.Context(), owner, ProviderRequestIntent(PendingIntentSampling, &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}, config), preparation, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}

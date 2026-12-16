@@ -31,6 +31,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 func seedProviderCompactionCommand(t *testing.T, store *sessionstore.Store, session *sessionstore.Session, commandID string) {
@@ -126,10 +127,10 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 
 	settings := providerSamplingSettings(server.URL, 1)
 	model := settings.Models["fixture-model"]
-	model.AutoCompactTokens = new(50)
+	model.AutoCompactTokens = proto.Int32(50)
 	settings.Models["fixture-model"] = model
-	settings.DirectExecutorTarget = executorTarget
-	settings.DirectExecutorInsecureLocaltest = true
+	settings.DirectExecutorTarget = proto.String(executorTarget)
+	settings.DirectExecutorInsecureLocaltest = proto.Bool(true)
 	manager, peers := newFakeCodeModeManager(t)
 	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil))
 	cancel, done := startRuntimeForTest(t, runtime)

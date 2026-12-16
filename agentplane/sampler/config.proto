@@ -37,7 +37,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.omit_http_body_capture"
     message: "omit_http_body_capture requires keep_http_bodies_after_export=false"
-    expression: "!this.omit_http_body_capture || has(this.keep_http_bodies_after_export) && !this.keep_http_bodies_after_export"
+    expression: "!this.omit_http_body_capture || !this.keep_http_bodies_after_export"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_target"
@@ -157,9 +157,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Keep raw provider bodies locally; unset keeps them. False releases them on History handoff, or skips capture
-  // without export.
-  bool keep_http_bodies_after_export = 17;
+  // Keep raw provider bodies locally. False releases them on History handoff, or skips capture without export.
+  bool keep_http_bodies_after_export = 17 [default = true];
   // Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.
   int32 http_body_gc_batch_size = 18 [(buf.validate.field).int32 = {
     gte: 1

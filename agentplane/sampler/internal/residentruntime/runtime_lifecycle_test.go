@@ -37,10 +37,12 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-chan error) {
@@ -112,7 +114,7 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(store, samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60)}}, fakeCodeHost(t))
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
 	runtime.claimLease = func(ctx context.Context, conversationID string, lease time.Duration) (sessionstore.Owner, error) {
@@ -155,7 +157,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
-	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(store, samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60)}}, fakeCodeHost(t))
 	releaseCommitted := make(chan sessionstore.Owner, 1)
 	allowReleaseReturn := make(chan struct{})
 	runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
@@ -227,9 +229,9 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 }
 
 func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(1), LeaseSeconds: proto.Int32(60)}}, fakeCodeHost(t))
 	seconds := 2
-	runtime.settings.ShutdownDrainSeconds = &seconds
+	runtime.settings.ShutdownDrainSeconds = proto.Int32(int32(seconds))
 	cancel, done := startRuntimeForTest(t, runtime)
 	runtime.mu.Lock()
 	runtime.drivers.Add(1)
@@ -250,9 +252,9 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 }
 
 func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 1, LeaseSeconds: 60}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(1), LeaseSeconds: proto.Int32(60)}}, fakeCodeHost(t))
 	seconds := 1
-	runtime.settings.ShutdownDrainSeconds = &seconds
+	runtime.settings.ShutdownDrainSeconds = proto.Int32(int32(seconds))
 	cancel, done := startRuntimeForTest(t, runtime)
 	runtime.mu.Lock()
 	runtime.drivers.Add(1)
@@ -619,15 +621,15 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	executorServer := grpc.NewServer()
 	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{startGate: f.startGate})
 	executorTarget := grpcserver.Serve(t, executorServer)
-	settings := samplersettings.Settings{
-		MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60, ShutdownDrainSeconds: &drainSeconds,
-		DirectExecutorTarget: executorTarget, DirectExecutorInsecureLocaltest: true,
-		Connections: map[string]samplersettings.ConnectionConfig{"provider": {BaseURL: server.URL, Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeBearer, Credential: "fixture-credential"}}},
-		Models: map[string]samplersettings.ModelConfig{"fixture-model": {
-			Connection: "provider", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectStandard},
-			ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""},
+	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
+		MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60), ShutdownDrainSeconds: proto.Int32(int32(drainSeconds)),
+		DirectExecutorTarget: proto.String(executorTarget), DirectExecutorInsecureLocaltest: proto.Bool(true),
+		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}}},
+		Models: map[string]*samplerconfig.Model{"fixture-model": {
+			Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")},
+			ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""},
 		}},
-	}
+	}}
 	manager, peers, hostLogDirectory := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
 	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil)
 	f.runtime = New(store, settings, manager)

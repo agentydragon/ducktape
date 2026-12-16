@@ -25,6 +25,7 @@ go_library(
     ],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
@@ -42,10 +43,12 @@ go_test(
     race = "on",
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/testing/providertest",
         "//agentplane/sampler/testing/wiretest",
         "//agentplane/testing/jsonassert",
+        "@org_golang_google_protobuf//proto",
     ],
 )

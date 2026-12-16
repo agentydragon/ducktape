@@ -120,7 +120,8 @@ code-mode host binary, executor-side Codex path, logs, concurrency/deadlines and
 connection uses `auth.type` (`bearer`, `agentplane_ingress` or `anthropic_api_key`). Bearer and
 Anthropic connections require exactly one of `auth.credential` or `auth.credential_file`;
 `agentplane_ingress` also accepts a central sampler service SVID in `tls`, with neither credential
-field set. The Python manifest model validates the same authentication choices as the Go service.
+field set. [`config.proto`](config.proto) is the settings schema; its protovalidate rules and the
+Go checks in `internal/settings` reject invalid settings, and unknown keys are logged as warnings.
 The service reads credential files before each request so projected service-account tokens can
 rotate. `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`
 overrides `database_url` in the JSON settings, so database credentials can stay in a Secret-backed
@@ -161,7 +162,7 @@ unprofiled submissions. Unprofiled Actions keep their existing raw arguments. Se
 Before configuring this client, deploy and pin the Action Service image that serves
 both watches and accepts sampler Session delegation. Enable its explicit sampler trust setting.
 Deploy the sampler image before
-adding `actions` to its strict settings. Rollback removes client activation first, then receiver
+adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
 Set `gateway_target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;

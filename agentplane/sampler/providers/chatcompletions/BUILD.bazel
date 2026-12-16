@@ -16,6 +16,7 @@ go_library(
     ],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/internal/tooloutput",
@@ -29,7 +30,9 @@ go_test(
     embed = [":chatcompletions"],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/testing/wiretest",
+        "@org_golang_google_protobuf//proto",
     ],
 )

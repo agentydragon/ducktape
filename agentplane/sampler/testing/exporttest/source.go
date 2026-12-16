@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
 )
 
@@ -35,9 +36,9 @@ func New(db *sql.DB, operationTimeout time.Duration) *Source {
 
 // WithHTTPBodyPolicy reopens the same database with the selected sampler setting.
 func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
-	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{
-		HistoryTarget: target, KeepHTTPBodiesAfterExport: &keep,
-	})}
+	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		HistoryTarget: &target, KeepHttpBodiesAfterExport: &keep,
+	}})}
 }
 
 // PruneLegacyHTTPBodies uses the production maintenance handshake against the test ingress.

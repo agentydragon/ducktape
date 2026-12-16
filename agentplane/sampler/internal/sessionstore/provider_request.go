@@ -14,10 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conversation, metadata ProviderRequest, preparation providerrequest.Preparation) (ProviderRequest, error) {
-	if metadata.API != preparation.ModelConfig.API || metadata.API != conversation.API {
+	if metadata.API != samplersettings.API(preparation.Model) || metadata.API != conversation.API {
 		return ProviderRequest{}, protocol.ErrInvalid
 	}
 	store := newContentDB(ctx, tx)
@@ -72,7 +73,7 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 		case protocol.APIStyleResponses:
 			source := conversation.Context().(*responses.Context)
 			project = func(start int) ([]json.RawMessage, error) {
-				return source.ProjectRecords(start, preparation.ModelConfig.Responses, preparation.ModelConfig.ExecEncoding)
+				return source.ProjectRecords(start, samplersettings.Dialect(preparation.Model), samplersettings.ExecEncoding(preparation.Model))
 			}
 		case protocol.APIStyleAnthropicMessages:
 			project = conversation.Context().(*anthropic.Context).ProjectRecords
@@ -93,7 +94,7 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 
 // ProviderRequestProjectionMatches reports whether a retained provider request uses the current
 // route's history projection. The builder owns the projection vocabulary; Store retains its committed key.
-func ProviderRequestProjectionMatches(config samplersettings.ModelConfig, request *ProviderRequest) bool {
+func ProviderRequestProjectionMatches(config *samplerconfig.Model, request *ProviderRequest) bool {
 	return request != nil && providerrequest.ProjectionFor(config) == request.ProjectionKey
 }
 
@@ -119,38 +120,38 @@ func providerRequestHeadersWithoutAuthentication(headers map[string]string) map[
 
 // ProviderRequestIntent builds only durable provider metadata. Authentication and network
 // dispatch remain in the runtime adapter after this request is committed.
-func ProviderRequestIntent(kind PendingIntentKind, connection samplersettings.ConnectionConfig, config samplersettings.ModelConfig) IntentPayload {
+func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Connection, config *samplerconfig.Model) IntentPayload {
 	path := "/v1/responses"
 	var headers map[string]string
-	switch config.API {
+	api := samplersettings.API(config)
+	switch api {
 	case protocol.APIStyleAnthropicMessages:
 		path = "/v1/messages"
-		headers = anthropic.Headers(*config.AnthropicMessages)
+		headers = anthropic.Headers(config.GetAnthropicMessages())
 	case protocol.APIStyleResponses:
-		headers = responses.Headers(config.Responses, kind == PendingIntentCompaction)
+		headers = responses.Headers(samplersettings.Dialect(config), kind == PendingIntentCompaction)
 	case protocol.APIStyleChatCompletions:
 		path = chatcompletions.Path
 		headers = chatcompletions.Headers()
 	}
 	request := IntentPayload{Kind: kind, ProviderRequest: &ProviderRequest{
-		API: config.API, Connection: config.Connection, ProviderModel: config.ProviderModel, Method: http.MethodPost,
-		URL: strings.TrimRight(connection.BaseURL, "/") + path, Headers: headers, ExtraHeaders: config.ExtraHeaders,
+		API: api, Connection: config.GetConnection(), ProviderModel: config.GetProviderModel(), Method: http.MethodPost,
+		URL: strings.TrimRight(connection.GetBaseUrl(), "/") + path, Headers: headers, ExtraHeaders: config.GetExtraHeaders(),
 	}}
 	if kind == PendingIntentCompaction {
 		request.ProjectionKey = providerrequest.ProjectionFor(config)
-		if config.API == protocol.APIStyleChatCompletions && config.ChatCompaction != nil {
-			compaction := config.ChatCompaction
+		if compaction := config.GetChatCompaction(); api == protocol.APIStyleChatCompletions && compaction != nil {
 			request.CompactionControl = &CompactionControl{
-				KeepRecentTokens:     compaction.RecentTokenBudget(),
+				KeepRecentTokens:     int(compaction.GetKeepRecentTokens()),
 				ChatUserMessagesOnly: true,
-				ReplacementRole:      compaction.Replacement.Role,
-				ReplacementTemplate:  compaction.Replacement.Template,
+				ReplacementRole:      compaction.GetReplacement().GetRole(),
+				ReplacementTemplate:  compaction.GetReplacement().GetTemplate(),
 			}
 		}
-		if config.API == protocol.APIStyleAnthropicMessages && config.AnthropicMessages.Compaction != nil {
+		if messages := config.GetAnthropicMessages(); api == protocol.APIStyleAnthropicMessages && messages.GetCompaction() != nil {
 			request.CompactionControl = &CompactionControl{
-				KeepRecentTurns:  config.AnthropicMessages.Compaction.KeepRecentTurns,
-				PerMessageEffort: config.AnthropicMessages.PerMessageEffort,
+				KeepRecentTurns:  int(messages.GetCompaction().GetKeepRecentTurns()),
+				PerMessageEffort: messages.GetPerMessageEffort(),
 			}
 		}
 	}

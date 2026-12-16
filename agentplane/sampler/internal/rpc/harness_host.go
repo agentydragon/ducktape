@@ -52,7 +52,7 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 		return err
 	}
 	send := func(message *harnesshostpb.WatchSessionsResponse) error {
-		return streaming.SendWithin(stream.Context(), time.Duration(s.Settings.RPCTimeoutSeconds)*time.Second, stream.Send, message)
+		return streaming.SendWithin(stream.Context(), s.Settings.RPCTimeout(), stream.Send, message)
 	}
 	previous := map[string]*harnesshostpb.Session{}
 	generation := s.Wakeups.Generation()

@@ -25,10 +25,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *testing.T) {
@@ -141,8 +143,8 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	defer server.Close()
 	config := testsupport.AnthropicTestConfig()
 	settings := fixtureSettings()
-	settings.Models = map[string]samplersettings.ModelConfig{session.Model: config}
-	settings.Connections = map[string]samplersettings.ConnectionConfig{"anthropic": {BaseURL: server.URL, Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeAnthropicAPIKey, Credential: "fixture-key"}}}
+	settings.Models = map[string]*samplerconfig.Model{session.Model: config}
+	settings.Connections = map[string]*samplerconfig.Connection{"anthropic": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAnthropicAPIKey), Credential: proto.String("fixture-key")}}}
 	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT reject_test_intent CHECK (false)`); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +191,7 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	defer release.Do(func() { close(resume) })
 	finished := make(chan error, 1)
 	go func() {
-		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", *testsupport.AnthropicTestConfig().AnthropicMessages, []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
+		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", testsupport.AnthropicTestConfig().GetAnthropicMessages(), []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 		if response != nil {
 			finished <- errors.New("response completed after evidence failure")
 			return

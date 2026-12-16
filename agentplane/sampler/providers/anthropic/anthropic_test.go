@@ -17,19 +17,24 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"google.golang.org/protobuf/proto"
 )
 
-func testConfig() Config {
-	return Config{
-		MaxTokens:           4096,
-		Thinking:            &ThinkingConfig{Type: "adaptive", BlockBinding: &BlockBindingConfig{PrefixMismatchBehavior: "error"}},
-		PromptCache:         &PromptCacheConfig{TTL: "1h"},
-		CacheDiagnostics:    true,
-		PerMessageEffort:    true,
-		StrictToolInput:     true,
-		EagerInputStreaming: true,
+func testConfig() *samplerconfig.AnthropicMessages {
+	return &samplerconfig.AnthropicMessages{
+		MaxTokens: proto.Int32(4096),
+		Thinking: &samplerconfig.AnthropicThinking{
+			Type:         proto.String("adaptive"),
+			BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
+		},
+		PromptCache:         &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")},
+		CacheDiagnostics:    proto.Bool(true),
+		PerMessageEffort:    proto.Bool(true),
+		StrictToolInput:     proto.Bool(true),
+		EagerInputStreaming: proto.Bool(true),
 	}
 }
 
@@ -40,7 +45,7 @@ func testToolSurface() protocol.ToolSurface {
 	}
 }
 
-func testBuildRequest(params RequestParams, config Config, previousMessageID string) (Request, error) {
+func testBuildRequest(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID string) (Request, error) {
 	if params.Model == "" {
 		params.Model = "claude-test"
 	}
@@ -775,7 +780,7 @@ func TestAnthropicRequestWireBytes(t *testing.T) {
 	instructions := "Follow the fixture rules."
 	params := RequestParams{Context: conversation, Model: "claude-test", Effort: "high", Instructions: &instructions, Tools: testToolSurface()}
 	config := testConfig()
-	config.Compaction = &CompactionConfig{MaxTokens: 2048, KeepRecentTurns: 1}
+	config.Compaction = &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(2048), KeepRecentTurns: proto.Int32(1)}
 	system := string(wiretest.MustMarshalJSON(t, protocol.BaseInstructions+"\n\n"+instructions))
 	for _, test := range []struct {
 		name string

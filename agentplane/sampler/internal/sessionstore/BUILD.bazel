@@ -66,6 +66,7 @@ go_library(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
@@ -130,6 +131,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/eventblock",
+        "//agentplane/history_service:config_go_proto",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/history_service/api/ingress/journalproof",
         "//agentplane/history_service/testing:integration_migrations",
@@ -144,6 +146,7 @@ go_test(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
         "//agentplane/sampler/internal/codemode",

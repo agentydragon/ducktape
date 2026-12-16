@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -52,11 +53,11 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load sampler settings: %w", err)
 	}
-	o.Destination = settings.HistoryTarget
+	o.Destination = settings.GetHistoryTarget()
 	if o.Destination == "" {
 		return errors.New("sampler settings must name history_target")
 	}
-	url, err := auditDatabaseURL(settings.DatabaseURL, "sampler-bulk-reclaim-journal")
+	url, err := auditDatabaseURL(settings.GetDatabaseUrl(), "sampler-bulk-reclaim-journal")
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 		defer historyDB.Close()
 		return previewJournals(ctx, store, historyDB, scope, o)
 	}
-	conn, err := historyexport.OpenJournalMaintenanceConn(o.Destination, settings.HistoryTokenFile, settings.HistoryTLS, settings.HistoryExportTimeout())
+	conn, err := historyexport.OpenJournalMaintenanceConn(o.Destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 	if err != nil {
 		return err
 	}

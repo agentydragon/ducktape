@@ -13,6 +13,7 @@ import (
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
@@ -52,13 +53,13 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		connection *grpc.ClientConn
 		err        error
 	)
-	if settings.GatewayTarget != "" {
-		connection, err = bearer.Dial(settings.GatewayTarget, settings.GatewayTokenFile, time.Duration(settings.RPCTimeoutSeconds)*time.Second, settings.GatewayTLS)
+	if settings.GatewayTarget != nil {
+		connection, err = bearer.Dial(settings.GetGatewayTarget(), settings.GetGatewayTokenFile(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(settings.GetGatewayTls()))
 		if err != nil {
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(settings.DirectExecutorTarget, observability.GRPCClientOptions(insecure.NewCredentials(),
+		connection, err = grpc.NewClient(settings.GetDirectExecutorTarget(), observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
 		)...)
 		if err != nil {
@@ -71,7 +72,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		store: store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.ExecutorCodex,
+		store: store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
@@ -84,7 +85,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
-		RPCTimeout:           time.Duration(settings.RPCTimeoutSeconds) * time.Second,
+		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
 		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),

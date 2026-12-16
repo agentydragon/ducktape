@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -40,7 +39,7 @@ func (r *Driver) setup(ctx context.Context, sessionID string, owner sessionstore
 	executor, closeTransport, err := r.newExecutor(setupCtx, r.store, owner, session, r.settings)
 	if err != nil {
 		if ctx.Err() == nil {
-			finishCtx, finishCancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+			finishCtx, finishCancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 			finishErr := r.store.FinishSetup(finishCtx, owner, sessionID, nil)
 			finishCancel()
 			return false, errors.Join(err, finishErr)
@@ -55,12 +54,12 @@ func (r *Driver) setup(ctx context.Context, sessionID string, owner sessionstore
 		if ctx.Err() != nil {
 			return false, err
 		}
-		finishCtx, finishCancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+		finishCtx, finishCancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 		finishErr := r.store.FinishSetup(finishCtx, owner, sessionID, nil)
 		finishCancel()
 		return false, errors.Join(err, finishErr)
 	}
-	finishCtx, finishCancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+	finishCtx, finishCancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 	finishErr := r.store.FinishSetup(finishCtx, owner, sessionID, &exitCode)
 	finishCancel()
 	if finishErr != nil {

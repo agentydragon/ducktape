@@ -200,7 +200,7 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 		return false, nil
 	}
 	// Let the normal path decide whether this adapter can compact.
-	if threshold := tool.Preparation.ModelConfig.AutoCompactTokens; threshold != nil && conversation.ContextTokens != nil && *conversation.ContextTokens >= *threshold {
+	if threshold := tool.Preparation.Model.AutoCompactTokens; threshold != nil && conversation.ContextTokens != nil && *conversation.ContextTokens >= int(*threshold) {
 		return false, nil
 	}
 	tool.attempted = true

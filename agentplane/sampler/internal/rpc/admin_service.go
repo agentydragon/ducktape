@@ -15,7 +15,7 @@ type SamplerAdmin struct {
 }
 
 func (s *SamplerAdmin) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
-	return admitted(ctx, s.Settings.RPCTimeoutSeconds, s.Settings.AdminServiceCallers)
+	return admitted(ctx, s.Settings.RPCTimeout(), s.Settings.GetAdminServiceCallers())
 }
 
 func (s *SamplerAdmin) Compact(ctx context.Context, r *sampleradminpb.CompactRequest) (*sampleradminpb.CompactResponse, error) {
