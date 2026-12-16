@@ -97,22 +97,11 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 }
 
 func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
-	response := &apppb.ListSandboxPresetsResponse{}
-	for _, preset := range h.config.Settings.GetSandboxPresetList() {
-		// The ThreadPreset resolves into the same complete SessionDefaults used when a thread is opened.
-		thread := h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
-		defaults := &apppb.SessionDefaults{
-			Model: thread.GetModel(), Cwd: thread.GetCwd(), Instructions: thread.GetInstructions(),
-			SetupScript: thread.GetSetupScript(), ReasoningEffort: thread.ReasoningEffort,
-		}
-		if value, ok := sessionpb.Harness_value[thread.GetHarness()]; ok {
-			defaults.Harness = sessionpb.Harness(value)
-		}
-		response.Presets = append(response.Presets, &apppb.SandboxPreset{
-			Name: preset.GetName(), Title: preset.GetTitle(), Template: preset.GetTemplate(),
-			PolicySets: preset.GetPolicySets(), InboxTags: preset.GetInboxTags(),
-			SessionDefaults: defaults, Bootstrap: preset.GetBootstrap(),
-		})
+	response := &apppb.ListSandboxPresetsResponse{
+		Presets: h.config.Settings.GetSandboxPresetList(), ThreadPresets: map[string]*publicconfig.ThreadPreset{},
+	}
+	for _, preset := range response.Presets {
+		response.ThreadPresets[preset.GetThreadPreset()] = h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
 	}
 	return response, nil
 }

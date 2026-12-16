@@ -158,12 +158,13 @@ def test_firecracker_launch_presets_use_the_guest_workspace() -> None:
     assert preset.template == environment_firecracker.NAME
     assert preset.policy_sets == [*DEFAULT_POLICIES, shared_diagnostics(env.namespace).credential_name]
     thread = env.app.config.thread_presets[preset.thread_preset]
-    assert thread.harness == "HARNESS_CODEX"
     runtime = env.runtime_catalog.templates[preset.template]
     assert runtime.workspace_root_enforced
     assert runtime.workspace_root == WORKSPACE_ROOT
     assert thread.cwd == f"{runtime.workspace_root}/{{session_id}}"
-    assert env.actions.orchestration_v1.presets["firecracker"]["launch"]["template"] == preset.template
+    orchestration = env.actions.orchestration_v1.presets["firecracker"]
+    assert orchestration["launch"]["template"] == preset.template
+    assert orchestration["create_session"]["spec"]["harness"] == "HARNESS_CODEX"
 
 
 if __name__ == "__main__":

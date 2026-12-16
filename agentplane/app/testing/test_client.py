@@ -345,16 +345,21 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
                             "template": "linux",
                             "policySets": [],
                             "inboxTags": [],
-                            "sessionDefaults": {
-                                "harness": "HARNESS_CODEX",
-                                "model": "model-a",
-                                "cwd": "/workspace",
-                                "instructions": "",
-                                "setupScript": "",
-                            },
-                            "bootstrap": "",
+                            "threadPreset": "default",
+                            "bootstrap": None,
                         }
-                    ]
+                    ],
+                    "threadPresets": {
+                        "default": {
+                            "title": "Default",
+                            "harness": "HARNESS_CODEX",
+                            "model": "model-a",
+                            "cwd": "/workspace",
+                            "reasoningEffort": None,
+                            "instructions": "",
+                            "setupScript": "",
+                        }
+                    },
                 }
             ).encode(),
             "application/json",
@@ -367,8 +372,9 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {"HARNESS_CODEX": ["model-a"]}
     (preset,) = presets_response.presets
-    assert preset.session_defaults.harness == session_pb2.HARNESS_CODEX
-    assert not preset.session_defaults.HasField("reasoning_effort")
+    thread = presets_response.thread_presets[preset.thread_preset]
+    assert thread.harness == session_pb2.HARNESS_CODEX
+    assert not thread.HasField("reasoning_effort")
 
 
 async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and_64_bit_fields() -> None:

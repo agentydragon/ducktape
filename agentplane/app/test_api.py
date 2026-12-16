@@ -217,7 +217,7 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
 
     presets = await http.get("/upstream/app-config/v1/presets")
     assert presets.status_code == 200, presets.text
-    assert presets.json() == {"presets": []}
+    assert presets.json() == {"presets": [], "threadPresets": {}}
 
 
 async def test_protected_go_routes_reject_requests_without_a_bearer_token(app: AppProcess) -> None:

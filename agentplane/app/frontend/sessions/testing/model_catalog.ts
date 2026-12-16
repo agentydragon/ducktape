@@ -4,9 +4,9 @@ import {
   ListModelsResponseSchema,
   ListSandboxPresetsResponseSchema,
   type ListModelsResponse,
-  type SandboxPreset,
 } from "../../../app_service_pb";
 import type { ModelOptionSchema } from "../../../../sandboxes/runtimeconfig/catalog_pb";
+import type { SandboxPreset, ThreadPreset } from "../../../public_config_pb";
 import { Harness } from "../../../../proto/session_pb";
 
 /** Shared model metadata for UI tests that are not specifically testing effort availability. */
@@ -31,6 +31,9 @@ export function testModelCatalogProtoJSON(catalog: ListModelsResponse): JsonValu
 }
 
 /** Serialize UI preset fixtures as the app-config gateway's ProtoJSON response. */
-export function testSandboxPresetsProtoJSON(presets: SandboxPreset[]): JsonValue {
-  return toJson(ListSandboxPresetsResponseSchema, create(ListSandboxPresetsResponseSchema, { presets }));
+export function testSandboxPresetsProtoJSON(
+  presets: SandboxPreset[],
+  threadPresets: Record<string, ThreadPreset>
+): JsonValue {
+  return toJson(ListSandboxPresetsResponseSchema, create(ListSandboxPresetsResponseSchema, { presets, threadPresets }));
 }

@@ -20,6 +20,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
+from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption
 
@@ -317,7 +318,7 @@ def orchestration_presets(
             },
             "create_session": {
                 "spec": {
-                    "harness": str(Harness(thread.harness)),
+                    "harness": session_pb2.Harness.Name(thread.harness),
                     "model": thread.model,
                     "cwd": thread.cwd,
                     "reasoning_effort": thread.reasoning_effort,

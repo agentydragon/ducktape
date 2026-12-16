@@ -167,9 +167,9 @@ func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[strin
 		return errors.New("models.harnesses must offer at least one model")
 	}
 	for name, preset := range threadPresets {
-		offered, exists := catalog.Harnesses[preset.GetHarness()]
+		offered, exists := catalog.Harnesses[preset.GetHarness().String()]
 		if !exists {
-			return fmt.Errorf("ThreadPreset %q has unknown harness %q", name, preset.GetHarness())
+			return fmt.Errorf("ThreadPreset %q harness %s is not in models.harnesses", name, preset.GetHarness())
 		}
 		if !slices.Contains(offered, preset.GetModel()) {
 			return fmt.Errorf("ThreadPreset %q model %q is not offered by %s", name, preset.GetModel(), preset.GetHarness())

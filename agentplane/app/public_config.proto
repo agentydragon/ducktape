@@ -5,6 +5,7 @@ edition = "2023";
 
 package agentplane.app.config;
 
+import "agentplane/proto/session.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -12,8 +13,14 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/app/publicconfi
 
 message ThreadPreset {
   string title = 1 [(buf.validate.field).required = true];
-  // A Harness enum name; Go checks it against models.harnesses.
-  string harness = 2 [(buf.validate.field).required = true];
+  // Go checks it against models.harnesses.
+  agentplane.proto.Harness harness = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
   string model = 3 [(buf.validate.field).required = true];
   string cwd = 4 [default = "/state/workspaces/{session_id}"];
   // Absent leaves the model's default effort.

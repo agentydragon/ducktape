@@ -126,7 +126,7 @@ func sessionTestGateway(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		SandboxPresets: map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}},
 		ThreadPresets: map[string]*publicconfig.ThreadPreset{"default": {
-			Harness: proto.String("HARNESS_CODEX"), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
+			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
 		}},
 		Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,

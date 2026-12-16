@@ -206,12 +206,8 @@ func sessionDefaults(sandboxPresets map[string]*publicconfig.SandboxPreset, thre
 		if !ok {
 			return nil, nil, errors.New("Sandbox preset " + quote(presetName) + " names an unknown ThreadPreset")
 		}
-		harness, ok := sessionpb.Harness_value[thread.GetHarness()]
-		if !ok {
-			return nil, nil, errors.New("ThreadPreset names an unknown Harness " + quote(thread.GetHarness()))
-		}
 		exact := &sessionpb.ExactEnvironment{Name: sandbox.GetName(), Uid: sandbox.GetUid()}
-		defaults.Placement = sessionplacement.ForHarness(sessionpb.Harness(harness), exact)
+		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), exact)
 		defaults.Model = thread.GetModel()
 		defaults.Cwd = thread.GetCwd()
 		defaults.ReasoningEffort = thread.GetReasoningEffort()

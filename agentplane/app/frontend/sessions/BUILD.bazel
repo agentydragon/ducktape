@@ -977,6 +977,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/app_config:client",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/transport:client",

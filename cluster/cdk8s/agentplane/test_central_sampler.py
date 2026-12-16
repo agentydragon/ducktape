@@ -26,6 +26,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
+from agentplane.proto import session_pb2
 from agentplane.sampler import config_pb2
 from cluster.cdk8s.agentplane import (
     central_sampler,
@@ -354,7 +355,7 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
                 assert model_id not in harnesses[Harness.CODEX]
     options = {option.model: option for option in app.models.models}
     for name, preset in app.thread_presets.items():
-        assert preset.model in harnesses[preset.harness], name
+        assert preset.model in harnesses[session_pb2.Harness.Name(preset.harness)], name
         if preset.HasField("reasoning_effort"):
             assert preset.reasoning_effort in options[preset.model].reasoning_efforts, name
     for option in app.models.models:

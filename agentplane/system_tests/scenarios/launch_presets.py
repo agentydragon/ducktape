@@ -40,9 +40,10 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     with tracer.start_as_current_span(
         "system_test.launch_preset.resolve", record_exception=False, set_status_on_exception=False
     ):
-        configured = {preset.name: preset for preset in (await client.presets()).presets}
-        preset = configured[launch_preset.SANDBOX_PRESET]
-    assert preset.session_defaults.harness == session_pb2.HARNESS_CODEX
+        presets = await client.presets()
+        preset = {preset.name: preset for preset in presets.presets}[launch_preset.SANDBOX_PRESET]
+        thread = presets.thread_presets[preset.thread_preset]
+    assert thread.harness == session_pb2.HARNESS_CODEX
 
     view = await sandbox(
         "systest-test-preset",
@@ -74,12 +75,10 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             dispatcher, first_id, session=session, timeout_s=RUNNER_ANSWERS_SECONDS
         )
         first = await client.wait_for_thread_feed(first_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-    expected_reasoning_effort = (
-        preset.session_defaults.reasoning_effort if preset.session_defaults.HasField("reasoning_effort") else None
-    )
+    expected_reasoning_effort = thread.reasoning_effort if thread.HasField("reasoning_effort") else None
     assert (first.harness, first.model, first.reasoning_effort) == (
         Harness.CODEX,
-        preset.session_defaults.model,
+        thread.model,
         expected_reasoning_effort,
     )
 
@@ -93,7 +92,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             turn = turns.create_task(agent.run("Report what the workspace's ready marker says."))
             request = await model.request()
             # The preset's model and the session's own instructions reach the model.
-            assert request.model == preset.session_defaults.model
+            assert request.model == thread.model
             assert INSTRUCTIONS in request.system_text, request.system_text
             await model.reply(
                 request, ShellCall(call_id="read-ready-marker", command=f"cat {launch_preset.READY_MARKER}")
@@ -178,7 +177,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             overrides={"model": local_model},
         )
         local = await client.wait_for_thread_feed(local_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-        assert inherited.model == preset.session_defaults.model
+        assert inherited.model == thread.model
         assert local.model == local_model
 
 

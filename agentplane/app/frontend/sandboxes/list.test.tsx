@@ -6,8 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import { GetSandboxFormResponseSchema, SandboxPresetSchema } from "../../app_service_pb";
-import { NewSandboxDefaultsSchema, type NewSandboxDefaults } from "../../public_config_pb";
+import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
+import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults } from "../../public_config_pb";
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
@@ -79,10 +79,17 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     template: "test-template",
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
-    sessionDefaults: { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
+    threadPreset: "test-thread-preset",
     bootstrap: "mkdir -p /state/workspaces",
   });
-  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue([preset]);
+  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue(
+    create(ListSandboxPresetsResponseSchema, {
+      presets: [preset],
+      threadPresets: {
+        "test-thread-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
+      },
+    })
+  );
   vi.spyOn(sandboxClient, "listEnvironmentTemplates").mockResolvedValue(["test-template", "other-template"]);
   vi.spyOn(appConfigClient, "getSandboxForm").mockResolvedValue({
     ...create(GetSandboxFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
