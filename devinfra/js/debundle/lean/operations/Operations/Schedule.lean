@@ -276,10 +276,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (scheduleDifference : Option LinkedScheduleDifference := none)
         (crossed : Option Nat := none) : MoveRefusal :=
       -- Locate the crossed unit without attributing the refusal to its operation.
-      let named := ids ++ crossed.toList
-      { reason := if named.isEmpty then why else s!"{why} ({describeUnits source candidate before after named})"
-        units := ids.eraseDups
-        scheduleFailure := some (scheduleFailure source candidate before after named obligation exactExchange obligationCode regionWitness scheduleDifference) }
+      let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
+        why obligation exactExchange obligationCode regionWitness scheduleDifference
+      { reason, units := ids.eraseDups, scheduleFailure := some failure }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
     if let some (id, crossed) := throwingAdvance? promises before after then

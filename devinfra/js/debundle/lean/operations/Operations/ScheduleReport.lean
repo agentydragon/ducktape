@@ -23,6 +23,13 @@ def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
     ("source", unit.source.toJson),
     ("candidate", unit.candidate.toJson)]
 
+private def CandidateVisit.toJson (visit : CandidateVisit) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("module", .str visit.module), ("position", Lean.toJson visit.position),
+    ("firstImporter", Lean.toJson visit.firstImporter),
+    ("requests", .arr (visit.requests.map fun (index, name) =>
+      Lean.Json.mkObj [("index", Lean.toJson index), ("module", .str name)]).toArray)]
+
 private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json :=
   Lean.Json.mkObj [
     ("checked", Lean.toJson inventory.checked),
@@ -134,6 +141,8 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
      ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    (if failure.candidateOrder.isEmpty then [] else
+      [("candidateOrder", .arr (failure.candidateOrder.map CandidateVisit.toJson).toArray)]) ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
     (failure.scheduleDifference.map fun difference =>
       [("scheduleDifference", linkedScheduleDifferenceToJson difference)]).getD [] ++

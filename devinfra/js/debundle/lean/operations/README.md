@@ -1656,6 +1656,21 @@ region. Closure steps identify the capture by name or opaque capture slot
 when available. The frame check treats a captured binding as available to
 the unit, including when the capture is only used inside a deferred body.
 
+For an order refusal, find the affected statements in `namedUnits` using
+[`source.range`](#certified-startup). Follow each `candidate.module` through
+`scheduleFailure.candidateOrder` by its `firstImporter` back to the entry
+(`null`). Rows list modules on these routes in candidate evaluation order.
+Each module's `position` counts from zero in the full evaluation order.
+`requests` shows only imports between these modules, with each `index`
+counting from zero in the importer's full request list.
+
+In the [indirect cycle](lazy_cycles_test.mjs), the entry requests `result.mjs`
+before `b.mjs` and `a.mjs`. If `result.mjs` requests `a.mjs` first, the walk
+enters `a.mjs` and then `b.mjs`, so `b.mjs` runs first. Inspect the
+[import order](#import-order) of `result.mjs`. The entry's later requests
+reach modules already visited. This is the proposed schedule, and a throw
+could stop execution before those modules run.
+
 ### Static spec-gap report
 
 A moved owner may not read a binding that stays in its chunk. The resolver's
