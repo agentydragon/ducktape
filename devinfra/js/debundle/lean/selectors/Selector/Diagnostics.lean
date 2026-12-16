@@ -177,7 +177,7 @@ def privateName? : Selector.Match.Subject → Option String
   | _ => none
 
 def staticName? : Selector.Match.Subject → Option String
-  | .identifier .literal name => if isAnythingName name then none else some name
+  | .identifier .literal name _ => if isAnythingName name then none else some name
   | .literal (.string value) => some value
   | .literal (.number value) => some value
   | .literal (.bigint value) => some value
@@ -187,7 +187,7 @@ def propertyName? (subject : Selector.Match.Subject) : Option String :=
   staticName? subject <|> privateName? subject
 
 partial def expressionLabel? : Selector.Match.Subject → Option String
-  | .identifier .reference name => if isAnythingName name then none else some name
+  | .identifier .reference name _ => if isAnythingName name then none else some name
   | .node _ "Super" _ _ => some "super"
   | .node _ "ImportExpression" _ _ => some "import"
   | .node _ "MemberExpression" _ children => do
@@ -200,19 +200,19 @@ partial def expressionLabel? : Selector.Match.Subject → Option String
 
 def isRegexPredicateCall (children : Array Selector.Match.Subject) : Bool :=
   match child? children 0 with
-  | some (.identifier .reference "STR_LITERAL_MATCHING_RE") => true
+  | some (.identifier .reference "STR_LITERAL_MATCHING_RE" _) => true
   | _ => false
 
 def isHoleStatement (kind : String) (children : Array Selector.Match.Subject) : Bool :=
   if kind != "ExpressionStatement" then false
   else match child? children 0 with
-    | some (.identifier .reference name) =>
+    | some (.identifier .reference name _) =>
       Selector.Project.isKeyword name "STMT" || isAnythingName name
     | _ => false
 
 def isObjectPropertyRun (children : Array Selector.Match.Subject) : Bool :=
   match child? children 0, child? children 1 with
-  | some (.identifier .literal key), some (.identifier .reference value) =>
+  | some (.identifier .literal key _), some (.identifier .reference value _) =>
     key == value && isAnythingName key
   | _, _ => false
 

@@ -40,15 +40,15 @@ inductive Literal where
 
 inductive Subject where
   | literal (value : Literal)
-  | identifier (role : IdentifierRole) (name : String)
+  | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
   | node (category : Category) (kind : String) (labels : List String) (children : Array Subject)
   deriving Inhabited
 
 def Subject.category : Subject → Category
   | .literal (.templateQuasi _) => .other
   | .literal _ => .expression
-  | .identifier .binding _ => .pattern
-  | .identifier _ _ => .expression
+  | .identifier .binding _ _ => .pattern
+  | .identifier .. => .expression
   | .node category .. => category
 
 inductive Pattern where
@@ -83,9 +83,12 @@ partial def containsString (subject : Subject) (expected : String) : Bool :=
   | .node _ _ _ children => children.any (containsString · expected)
   | _ => false
 
+/-- Anchors settle within one chunk, where a name denotes at most one module
+binding, import or unshadowed global. Nested and unresolved references cannot
+witness that identity, even under a hole that skips their declarations. -/
 partial def containsReference (subject : Subject) (name : String) : Bool :=
   match subject with
-  | .identifier .reference value => value == name
+  | .identifier .reference value true => value == name
   | .node _ _ _ children => children.any (containsReference · name)
   | _ => false
 
@@ -156,7 +159,7 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     matchTreeUnchecked inner subject mode state
   | .stringRegex regex, .literal (.string value) =>
     return if ← Debundle.SelectorRegex.matchesCompiled regex value then some state else none
-  | .identifier role name, .identifier actual value =>
+  | .identifier role name, .identifier actual value _ =>
     if role != actual then return none
     return match role with
       | .literal => if name == value then some state else none

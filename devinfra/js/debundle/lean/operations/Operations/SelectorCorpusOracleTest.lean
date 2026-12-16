@@ -2,7 +2,7 @@ module
 
 import Operations.SelectorOutput
 import Operations.SelectorSpecTree
-import NativeJs.Parser
+import NativeJs.Input
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import Selector.Export
@@ -94,7 +94,7 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
   let bytes ← IO.FS.readBinFile sourcePath
   let some source := String.fromUTF8? bytes
     | throw (IO.userError s!"{sourcePath}: source is not UTF-8")
-  let program ← IO.ofExcept ((NativeJs.parse source).mapError fun why => s!"{sourcePath}: {why}")
+  let parsed ← IO.ofExcept ((NativeJs.resolveSource source).mapError fun why => s!"{sourcePath}: {why}")
   let modules : Array ModuleSpec := tree.modules.filterMap fun module =>
     if module.chunk == chunk then
       some { path := module.path, canonicalPath := some module.canonicalPath, spec := module.contents }
@@ -104,7 +104,7 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
   let importOrder := (tree.config.importOrder.find? (·.1 == chunk)).map (·.2) |>.getD #[]
   return {
     chunk
-    program
+    program := parsed.program
     modules
     sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes))
     importOrder
