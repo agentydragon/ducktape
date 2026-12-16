@@ -402,15 +402,14 @@ private theorem reachFrame_arrayValues {r R cells A}
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (arrayValues receiver : M W Val) := by
   unfold arrayValues
-  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
-  case obj source =>
-    refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
-      reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-    intro node member
-    simp [Obj.nodes, Obj.mapValueCursor] at member
-    rcases member with rfl | rfl
-    · exact root
-    · exact safeVal_obj.1 safe
+  refine (reachFrame_arrayValuesSource receiver safe).bind fun source hs => ?_
+  refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
+    reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  intro node member
+  simp [Obj.nodes, Obj.mapValueCursor] at member
+  rcases member with rfl | rfl
+  · exact root
+  · exact hs
 
 private theorem reachFrame_valueAtCursor {r R cells A} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A)

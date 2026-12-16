@@ -109,7 +109,7 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     simp [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, hn,
       arrayIteratorNextValue]
     rfl
-  simp only [getIterator, M.bind_apply, method, requireIteratorObject]
+  simp only [getIterator, M.bind_apply, method, arrayValuesSource]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl
   simp only [addrResult, next]
   rfl

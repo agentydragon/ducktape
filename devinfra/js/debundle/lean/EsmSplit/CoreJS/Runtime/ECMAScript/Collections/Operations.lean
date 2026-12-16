@@ -101,10 +101,18 @@ def iteratorResult (value : Val) (done : Bool) : M W Val := do
     ("value", .data value true true true), ("done", .data (.bool done) true true true)] }
   pure (.obj result)
 
+/-- [Array.prototype.values](https://tc39.es/ecma262/#sec-array.prototype.values)
+applies [ToObject](https://tc39.es/ecma262/#sec-toobject) to its receiver.
+Both saved calls and implicit iteration model only existing heap objects.
+Boxing a primitive is unsupported, not a catchable type error. -/
+def arrayValuesSource : Val → M W Addr
+  | .obj source => pure source
+  | _ => unknown "Array.prototype.values requires a modeled receiver"
+
 /-- CreateArrayIterator for a saved Array.prototype.values. The source is
 live: reading or snapshotting elements here would miss later mutations. -/
 def arrayValues (receiver : Val) : M W Val := do
-  let .obj source := receiver | unknown "Array.values requires a modeled receiver"
+  let source ← arrayValuesSource receiver
   let iterator ← alloc { proto := some arrayIteratorProto, props := [], kind := .mapValueCursor ⟨.array, some source, 0⟩ }
   pure (.obj iterator)
 
