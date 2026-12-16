@@ -73,12 +73,8 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 		return &deferredProviderError{cause: cause}
 	}
 	failure := sessionstore.ProviderAttemptFailure{Class: sessionstore.ProviderAttemptPermanent, Reason: providerFailureReason(cause.Error())}
-	var transient *protocol.ProviderTransientError
-	var phase *protocol.ProviderPhaseTimeoutError
-	if errors.As(cause, &transient) {
-		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, transient.RetryAfter)
-	} else if errors.As(cause, &phase) {
-		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, 0)
+	if retry, hint := providerFailureRetry(cause); retry {
+		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, hint)
 	}
 	if failure.Class == sessionstore.ProviderAttemptTransient {
 		window := r.settings.ProviderRetryWindow()
@@ -90,6 +86,35 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 		return &deferredProviderError{cause: err}
 	}
 	return errProviderRecovery
+}
+
+// providerFailureRetry is the only place that decides whether a failed provider call is retried,
+// and returns the provider's retry hint. Anything it does not recognize is permanent.
+func providerFailureRetry(cause error) (bool, time.Duration) {
+	var failure *protocol.ProviderFailure
+	var transient *protocol.ProviderTransientError
+	var phase *protocol.ProviderPhaseTimeoutError
+	switch {
+	case errors.As(cause, &failure):
+		switch failure.Kind {
+		case protocol.ProviderFailureTransport, protocol.ProviderFailureRequestTimeout, protocol.ProviderFailureRateLimited,
+			protocol.ProviderFailureOverloaded, protocol.ProviderFailureServerError,
+			// Retried for now, like the other HTTP 429 responses it arrives as.
+			protocol.ProviderFailureQuotaExhausted:
+			return true, failure.RetryAfter
+		case protocol.ProviderFailureRejected:
+			return false, 0
+		}
+		slog.Error("unclassified provider failure kind; treating as permanent", "kind", failure.Kind)
+		return false, 0
+	// CLEANUP(added 2026-12-16): Remove once the Responses, Anthropic and Chat Completions providers
+	//   report ProviderFailure (follow-up PRs F1-F3 of the provider-protocol review).
+	case errors.As(cause, &transient):
+		return true, transient.RetryAfter
+	case errors.As(cause, &phase):
+		return true, 0
+	}
+	return false, 0
 }
 
 // abandonDrainedProviderAttempt records a provider attempt that the drain deadline cut off, so

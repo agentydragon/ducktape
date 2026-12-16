@@ -54,6 +54,44 @@ func (e *KnownFailureError) Error() string {
 	return "known failure without a message (sampler bug); see the recorded intent evidence"
 }
 
+// ProviderFailureKind says why a provider call failed, independent of the provider API.
+// Providers and providerio report it; the runtime decides in one place whether it is retried.
+type ProviderFailureKind string
+
+const (
+	// ProviderFailureTransport is a connection, write or read error before a terminal event.
+	ProviderFailureTransport ProviderFailureKind = "transport"
+	// ProviderFailureRequestTimeout is the provider reporting that the request timed out.
+	ProviderFailureRequestTimeout ProviderFailureKind = "request_timeout"
+	ProviderFailureRateLimited    ProviderFailureKind = "rate_limited"
+	// ProviderFailureQuotaExhausted is an exhausted quota or billing problem, which OpenAI also
+	// reports as HTTP 429.
+	ProviderFailureQuotaExhausted ProviderFailureKind = "quota_exhausted"
+	ProviderFailureOverloaded     ProviderFailureKind = "overloaded"
+	ProviderFailureServerError    ProviderFailureKind = "server_error"
+	// ProviderFailureRejected is a request the provider refused for a reason no listed kind names.
+	ProviderFailureRejected ProviderFailureKind = "rejected"
+)
+
+// ProviderFailure is a failed provider call. Message is shown to the operator: it may include
+// a bounded provider diagnostic, never a request or response body.
+type ProviderFailure struct {
+	Kind    ProviderFailureKind
+	Message string
+	// RetryAfter is the provider's hint; zero means none.
+	RetryAfter time.Duration
+	Cause      error
+}
+
+func (e *ProviderFailure) Error() string {
+	if e.Cause == nil {
+		return e.Message
+	}
+	return fmt.Sprintf("%s: %v", e.Message, e.Cause)
+}
+
+func (e *ProviderFailure) Unwrap() error { return e.Cause }
+
 type ProviderTimeoutPhase string
 
 const (
