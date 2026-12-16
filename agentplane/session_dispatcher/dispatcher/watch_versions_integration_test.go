@@ -119,7 +119,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		}
 		row := frame.GetDispatch()
 		ids = append(ids, row.GetCommandId())
-		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID {
+		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("retained receipt lost its exact Sandbox: %v", row)
 		}
 		want := dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
@@ -146,7 +146,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", "test-resume-sandbox", replacementUID, input("test-replacement-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
-	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SandboxUid{SandboxUid: sandboxUID}}
+	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: sandboxUID}}
 	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("original Sandbox list: %v, %v", rows, err)

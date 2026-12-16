@@ -65,7 +65,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 				next = DispatchPageCursor{Before: last, Frontier: cursor.Frontier}
 				break
 			}
-			summary := &dispatcherpb.Dispatch{SessionId: sessionID, Sandbox: name, SandboxUid: uid}
+			summary := &dispatcherpb.Dispatch{SessionId: sessionID, Sandbox: name, SandboxUid: uid, EnvironmentUid: uid}
 			var state dispatcherpb.DeliveryState
 			var created, updated time.Time
 			if err := rows.Scan(&last, &summary.CommandId, &summary.Operation, &state, &summary.Reason, &created, &updated, &summary.ReceiptVersion); err != nil {

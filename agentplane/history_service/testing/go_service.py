@@ -212,7 +212,7 @@ class GoHistoryService:
         records = self.policy_controllers.sandbox_records
         if (sandbox := await records.get(writer.namespace, writer.name)) is not None:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
-                namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
+                namespace=writer.namespace, name=writer.name, environment_uid=sandbox["metadata"]["uid"]
             )
             async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
@@ -237,7 +237,7 @@ class GoHistoryService:
             identity_uid=identity.uid,
         )
         owner = policy_service_pb2.WorkloadRegistrationOwner(
-            namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity
+            namespace=writer.namespace, name=name, environment_uid=sandbox["metadata"]["uid"], subject=identity
         )
         return owner, await self._register(owner, pod_name=name)
 

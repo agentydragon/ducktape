@@ -25,18 +25,18 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if s.policies == nil {
 		return nil, errPolicyDatabaseRequired
 	}
-	if err := validSandboxName(request.GetSandboxName()); err != nil {
-		return nil, err
-	}
-	ownerUID, err := uuid.Parse(request.GetSandboxUid())
+	ownerUID, err := uuid.Parse(request.GetEnvironmentUid())
 	if err != nil || ownerUID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "sandbox_uid is required")
+		return nil, status.Error(codes.InvalidArgument, "environment_uid is required")
 	}
-	sandbox, err := s.sandbox(ctx, s.namespace, request.GetSandboxName(), ownerUID.String())
+	sandbox, err := s.sandbox(ctx, ownerUID.String())
 	if err != nil {
 		return nil, err
 	} else if sandbox.deleting {
 		return nil, errSandboxNotFound
+	}
+	if err := validSandboxName(sandbox.name); err != nil {
+		return nil, err
 	}
 	var target *policyapi.SessionIdentity
 	for _, grant := range request.GetGrants() {
@@ -56,7 +56,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID.String())}
 		break
 	}
-	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, target, request.GetGrants())
+	spec, err := launcherPolicySpec(sandbox.name, ownerUID, target, request.GetGrants())
 	if err != nil {
 		return nil, err
 	}
@@ -79,10 +79,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		return nil, errIdentityNotFound
 	}
 
-	meta := newPolicyMeta(s.namespace, request.GetSandboxName()+".launcher")
+	meta := newPolicyMeta(s.namespace, sandbox.name+".launcher")
 	meta.OwnerReferences = []metav1.OwnerReference{{
 		APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
-		Name: request.GetSandboxName(), UID: types.UID(ownerUID.String()),
+		Name: sandbox.name, UID: types.UID(ownerUID.String()),
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{

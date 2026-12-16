@@ -56,9 +56,9 @@ func dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.Dispatch
 		if scope.SessionId == "" {
 			return nil, status.Error(codes.InvalidArgument, "session_id is required")
 		}
-	case *dispatcherpb.DispatchFilter_SandboxUid:
-		if !canonicaluuid.Valid(scope.SandboxUid) {
-			return nil, status.Error(codes.InvalidArgument, "sandbox_uid must be a canonical UUID")
+	case *dispatcherpb.DispatchFilter_EnvironmentUid:
+		if !canonicaluuid.Valid(scope.EnvironmentUid) {
+			return nil, status.Error(codes.InvalidArgument, "environment_uid must be a canonical UUID")
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "dispatch filter scope is required")

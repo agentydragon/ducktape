@@ -405,7 +405,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
                 await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous_channel).ListDispatches(
-                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(sandbox_uid=uid)), timeout=15
+                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(environment_uid=uid)), timeout=15
                 )
             assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 

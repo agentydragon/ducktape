@@ -487,7 +487,7 @@ def sandbox_a_owner(sandbox_uid: str, identity_uid: str) -> policy_service_pb2.W
     return policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
         name=SANDBOX_A,
-        sandbox_uid=sandbox_uid,
+        environment_uid=sandbox_uid,
         subject=Identity(name=SUBJECT_A, uid=identity_uid),
     )
 
@@ -1000,7 +1000,7 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
         name=name,
-        sandbox_uid=sandbox["metadata"]["uid"],
+        environment_uid=sandbox["metadata"]["uid"],
         subject=Identity(name=SUBJECT_A, uid=egress.identity_uid),
     )
     unbound = await request_registration(

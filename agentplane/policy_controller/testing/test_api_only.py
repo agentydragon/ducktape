@@ -142,10 +142,8 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
 async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyController) -> None:
     async with catalog.channel(ACTIONS_URI) as channel:
         actions = rpc.PolicyServiceStub(channel)
-        sandbox_name, sandbox_uid = "test-sandbox", str(uuid4())
-        launcher = pb.PutSandboxLauncherGrantRequest(
-            sandbox_name=sandbox_name, sandbox_uid=sandbox_uid, grants=["get_session"]
-        )
+        sandbox_uid = str(uuid4())
+        launcher = pb.PutSandboxLauncherGrantRequest(environment_uid=sandbox_uid, grants=["get_session"])
         launcher.subject.namespace = catalog.namespace
         launcher.subject.name = "test-account"
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
@@ -155,11 +153,7 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
             await actions.RevokeSandboxPolicyBinding(
                 pb.RevokeSandboxPolicyBindingRequest(
-                    sandbox_namespace=catalog.namespace,
-                    sandbox_name=sandbox_name,
-                    sandbox_uid=sandbox_uid,
-                    binding_name="test-binding",
-                    binding_uid=str(uuid4()),
+                    environment_uid=sandbox_uid, binding_name="test-binding", binding_uid=str(uuid4())
                 ),
                 timeout=_TIMEOUT,
             )
