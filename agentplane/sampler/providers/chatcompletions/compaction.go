@@ -151,7 +151,7 @@ func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction) (*Comp
 
 func (p *CompactionPlan) Apply(records []json.RawMessage, audit Audit, intentID string) (*Context, error) {
 	var summary message
-	if audit.FinishReason != "stop" || len(records) != 1 || json.Unmarshal(records[0], &summary) != nil ||
+	if audit.FinishReason != FinishStop || len(records) != 1 || json.Unmarshal(records[0], &summary) != nil ||
 		summary.Role != "assistant" || len(summary.ToolCalls) != 0 || strings.TrimSpace(summary.Content) == "" {
 		return nil, rejectCompaction("expected one complete text summary")
 	}
