@@ -1,0 +1,20 @@
+name: Log in to the GitLab registry
+description: Log this job's docker, crane and skopeo in to the cluster's GitLab container registry.
+
+inputs:
+  username:
+    description: GitLab registry user (the GITLAB_IMAGES_USERNAME secret)
+    required: true
+  password:
+    description: Token for "username" (the GITLAB_IMAGES_PASSWORD secret)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Writes ~/.docker/config.json, which crane and skopeo also read.
+    - uses: docker/login-action@v4
+      with:
+        registry: registry-gitlab.allegedly.works
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
