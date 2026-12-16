@@ -47,11 +47,10 @@ private def write? : (u : LinkedUnit) → Option (Write u)
         return ⟨a, v, literalPrimitive lit, by
           intro w n s
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          rw [SharedPrefix.finish env kind x v (n+3)]
           cases kind with
           | var => contradiction
           | let_ | «const» =>
-            change inRegion id ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>=
-              Machine.run true (n+5) >>= Ret.flow?) s = _
             simp only [initVar, dest]
             rfl⟩
       | _, _ => none
@@ -74,46 +73,11 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
       subst found
       simp [readVar, sourceLookup, M.bind_apply, getState, cell]
       rfl
-  have mappedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      ((fun a => ((Control.ret (Ret.val a), []) : Next)) <$> readVar env source) t =
-        .ok (.ret (.val v), []) t := by
-    simp only [Functor.map, readLive t live]
-    rfl
-  have guardedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      guarded (do give (.val (← readVar env source))) t = .ok (.ret (.val v), []) t := by
-    simp [guarded, attempt, give, M.bind_apply, mappedRead t live]
-    rfl
-  have nextRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (((Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source)))) : M w Next) t) =
-        .ok (.ret (.val v), [.declStmt env kind x]) t := by
-    change (guarded (do give (.val (← readVar env source))) >>= fun next =>
-      pure (Next.over [.declStmt env kind x] next)) t = _
-    rw [M.bind_apply, guardedRead t live]
-    rfl
-  have runVar (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) t =
-        (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) : M w Ret) t := by
-    have lookup :
-        (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) =
-          (Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source))) >>= Machine.run true (n+6)) := rfl
-    rw [lookup]
-    simp only [M.bind_apply, nextRead t live]
-  have execAt (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.execStmt true (n+8) env (.decl kind x (.var source)) : M w Flow) t =
-        (((Next.over [] <$> guarded (do
-          if kind == .var then writeVar env x v else initVar env x v
-          give (.flow .normal))) >>=
-          Machine.run true (n+5) >>= Ret.flow?) t) := by
-    unfold Machine.execStmt
-    change ((Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) >>= Ret.flow?) t = _
-    simp only [M.bind_apply]
-    rw [runVar t live]
-    rfl
   unfold CoreJS.inRegion
   simp only [M.bind_apply, modifyState]
   have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
     simpa [State.cellAt] using initialized
-  rw [execAt _ live]
+  rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
   cases kind with
   | var => exact (lexical rfl).elim
   | let_ | «const» =>
@@ -189,17 +153,10 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
             simp only [writeVar, dest, M.bind_apply, getState, active]
             rfl
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
-          change inRegion id ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
-            Machine.run true (n+5) >>= Ret.flow?) t = _
-          have next : ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) : M w Next)
-              localState =
-              .ok (.ret (.flow .normal), []) (localState.assign a v) := by
-            change (guarded (do writeVar env x v; give (.flow .normal)) >>= fun next =>
-              pure (Next.over [] next)) localState = _
-            simp only [M.bind_apply, guarded, attempt, write]
-            rfl
+          rw [SharedPrefix.finish env .var x v (n+3)]
+          change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
           simp only [CoreJS.inRegion, M.bind_apply, modifyState]
-          rw [next]
+          rw [write]
           rfl⟩
       | _ => none
     | _, _ => none
