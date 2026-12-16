@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -26,7 +29,6 @@ const (
 	configSourceDirectory = "/run/agentplane/config"
 	launchSourceDirectory = "/run/agentplane/sandbox"
 	trustSourceDirectory  = "/run/agentplane/trust"
-	configDigestDomain    = "agentplane-firecracker-config/v3\x00"
 	bytesPerMiB           = 1024 * 1024
 )
 
@@ -35,10 +37,11 @@ type FileRecord struct {
 }
 
 type Manifest struct {
-	PodUID            string                `json:"pod_uid"`
-	SandboxUID        string                `json:"sandbox_uid"`
-	BootID            string                `json:"boot_id"`
-	ConfigSHA256      string                `json:"config_sha256"`
+	PodUID     string `json:"pod_uid"`
+	SandboxUID string `json:"sandbox_uid"`
+	BootID     string `json:"boot_id"`
+	// Config is the launcher settings the checkpoint was taken under (protojson); a resume needs equal settings.
+	Config            json.RawMessage       `json:"config"`
 	FirecrackerSHA256 string                `json:"firecracker_sha256"`
 	Generation        string                `json:"generation"`
 	Files             map[string]FileRecord `json:"files"`
@@ -235,8 +238,15 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if manifest.ConfigSHA256 != storage.configDigest() || manifest.FirecrackerSHA256 != binaryDigest {
-		return nil, fmt.Errorf("checkpoint configuration or Firecracker binary changed")
+	saved := &firecrackerconfig.Config{}
+	if err := protojson.Unmarshal(manifest.Config, saved); err != nil {
+		return nil, fmt.Errorf("decode checkpoint configuration: %w", err)
+	}
+	if !proto.Equal(saved, storage.config) {
+		return nil, fmt.Errorf("checkpoint configuration changed: %s", strings.Join(changedFields(saved, storage.config), ", "))
+	}
+	if manifest.FirecrackerSHA256 != binaryDigest {
+		return nil, fmt.Errorf("checkpoint Firecracker binary changed")
 	}
 	if !validGeneration(manifest.Generation) {
 		return nil, fmt.Errorf("invalid checkpoint generation")
@@ -357,11 +367,20 @@ func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID 
 	if err != nil {
 		return nil, err
 	}
+	encoded, err := protojson.Marshal(storage.config)
+	if err != nil {
+		return nil, err
+	}
+	// protojson's spacing varies by design; the stored manifest is compact, so the returned one matches it.
+	var config bytes.Buffer
+	if err := json.Compact(&config, encoded); err != nil {
+		return nil, err
+	}
 	manifest := &Manifest{
 		PodUID:            storage.config.GetPodUid(),
 		SandboxUID:        storage.config.GetSandboxUid(),
 		BootID:            bootID,
-		ConfigSHA256:      storage.configDigest(),
+		Config:            config.Bytes(),
 		FirecrackerSHA256: binaryDigest,
 		Generation:        generation,
 		Files:             files,
@@ -406,27 +425,18 @@ func (storage *Storage) FinishCheckpoint(manifest *Manifest, capture string) err
 	return syncPath(storage.Work)
 }
 
-// configDigest identifies the configuration a checkpoint was taken under. The JSON field names, their order and their
-// types are the checkpoint compatibility contract: changing any of them rejects every stored checkpoint.
-func (storage *Storage) configDigest() string {
-	c := storage.config
-	data, _ := json.Marshal(struct {
-		PodUID, SandboxUID                        string
-		VCPUCount, MemoryMiB                      int
-		BootImage, RunnerImage                    string
-		BootDirectory, RunnerDirectory            string
-		WorkspaceKind                             string
-		StateSizeMiB, WorkspaceSizeMiB, RelayPort int
-		PlatformRoutePorts                        []int
-	}{
-		c.GetPodUid(), c.GetSandboxUid(), int(c.GetVcpuCount()), int(c.GetMemoryMib()), c.GetBootImage(), c.GetRunnerImage(),
-		c.GetBootDirectory(), c.GetRunnerDirectory(), c.GetWorkspaceKind(),
-		int(c.GetStateSizeMib()), int(c.GetWorkspaceSizeMib()), int(c.GetRelayPort()), platformRoutePorts(c),
-	})
-	hash := sha256.New()
-	_, _ = io.WriteString(hash, configDigestDomain)
-	_, _ = hash.Write(data)
-	return hex.EncodeToString(hash.Sum(nil))
+// changedFields names the settings fields whose presence or value differs between a and b.
+func changedFields(a, b *firecrackerconfig.Config) []string {
+	var changed []string
+	left, right := a.ProtoReflect(), b.ProtoReflect()
+	fields := left.Descriptor().Fields()
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if left.Has(field) != right.Has(field) || !left.Get(field).Equal(right.Get(field)) {
+			changed = append(changed, string(field.Name()))
+		}
+	}
+	return changed
 }
 
 func validGeneration(generation string) bool {

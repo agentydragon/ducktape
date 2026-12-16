@@ -2,8 +2,6 @@ package host
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -484,7 +483,7 @@ func TestReadManifestBindsIdentityBinaryAndBootID(t *testing.T) {
 	if err := os.WriteFile(storage.firecracker, []byte("changed VMM"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storage.ReadManifest(); err == nil || !strings.Contains(err.Error(), "configuration or Firecracker") {
+	if _, err := storage.ReadManifest(); err == nil || !strings.Contains(err.Error(), "Firecracker binary changed") {
 		t.Fatalf("VMM digest was not checked: %v", err)
 	}
 	if err := os.Remove(storage.firecracker); err != nil {
@@ -498,8 +497,8 @@ func TestReadManifestBindsIdentityBinaryAndBootID(t *testing.T) {
 func TestReadManifestRejectsEmptyBootIDAndUnsafeGeneration(t *testing.T) {
 	storage := testStorage(t)
 	for _, manifest := range []*Manifest{
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), ConfigSHA256: storage.configDigest(), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test", ConfigSHA256: storage.configDigest(), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
+		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), Config: mustConfigJSON(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
+		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test", Config: mustConfigJSON(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
 	} {
 		data, err := json.Marshal(manifest)
 		if err != nil {
@@ -514,28 +513,30 @@ func TestReadManifestRejectsEmptyBootIDAndUnsafeGeneration(t *testing.T) {
 	}
 }
 
-func TestReadManifestRejectsPreviousUnversionedConfigDigest(t *testing.T) {
+func TestReadManifestResumesOnlyUnderTheSameConfig(t *testing.T) {
 	storage := testStorage(t)
-	data, err := json.Marshal(storage.config)
+	memory, vmstate := capture(t, storage, "ram", "vmstate")
+	if _, err := storage.Checkpoint(context.Background(), memory, vmstate, "boot-test"); err != nil {
+		t.Fatal(err)
+	}
+	original := storage.config
+	storage.config = proto.CloneOf(original)
+	if _, err := storage.ReadManifest(); err != nil {
+		t.Fatalf("checkpoint rejected under identical settings: %v", err)
+	}
+	storage.config.MemoryMib = proto.Int32(original.GetMemoryMib() * 2)
+	if _, err := storage.ReadManifest(); err == nil || !strings.Contains(err.Error(), "memory_mib") {
+		t.Fatalf("checkpoint accepted or misreported under changed memory: %v", err)
+	}
+}
+
+func mustConfigJSON(t *testing.T, config *firecrackerconfig.Config) json.RawMessage {
+	t.Helper()
+	data, err := protojson.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldDigest := sha256.Sum256(data)
-	manifest := Manifest{
-		PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test",
-		ConfigSHA256: hex.EncodeToString(oldDigest[:]), FirecrackerSHA256: mustDigest(t, storage.firecracker),
-		Generation: "checkpoint-old", Files: map[string]FileRecord{},
-	}
-	encoded, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(storage.ManifestPath, encoded, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := storage.ReadManifest(); err == nil {
-		t.Fatal("old checkpoint config digest was accepted")
-	}
+	return data
 }
 
 func mustDigest(t *testing.T, path string) string {
@@ -648,18 +649,5 @@ func TestLockOwnerExcludesConcurrentLauncher(t *testing.T) {
 	}
 	if err := second.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The digest is matched against stored checkpoints, so it must not change across releases for the same settings.
-func TestConfigDigestIsStableForStoredCheckpoints(t *testing.T) {
-	storage := NewStorage(&firecrackerconfig.Config{
-		PodUid: proto.String("pod-test"), SandboxUid: proto.String("sandbox-test"),
-		VcpuCount: proto.Int32(2), MemoryMib: proto.Int32(512),
-		BootImage: proto.String("registry.invalid/boot@sha256:abc"), RunnerImage: proto.String("registry.invalid/runner@sha256:def"),
-		WorkspaceKind: proto.String(WorkspaceKindRawDiskImage), PlatformRoutePorts: []int32{9093},
-	}, "/unused/firecracker")
-	if got, want := storage.configDigest(), "8aa85d985fd3e33dbac6b1ceadef95d87167aee0e3faa3dafa4a511006f31b33"; got != want {
-		t.Fatalf("configDigest() = %s, want %s", got, want)
 	}
 }
