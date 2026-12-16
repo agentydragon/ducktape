@@ -3297,6 +3297,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.commuteFootprints",
         "EsmSplit.Approaches.Operations.MachineExchange.checkFootprintSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.effect?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkOrdered",
+        "EsmSplit.Approaches.Operations.MachineExchange.Ordered.runs",
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
     ],
@@ -3332,6 +3334,19 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_schedule",
+    testonly = False,
+    srcs = ["Operations/MachineSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_machine_exchange",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_library(
     name = "operations_suspend_exchange",
     testonly = False,
     srcs = ["Operations/SuspendExchange.lean"],
@@ -3339,11 +3354,10 @@ lean_library(
     deps = [
         ":operations_graph_realization",
         ":operations_machine_exchange",
+        ":operations_machine_schedule",
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
-        "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -3374,26 +3388,28 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_checkpoint_selection",
-        ":operations_machine_sites",
+        ":operations_machine_schedule",
         ":operations_suspend_exchange",
     ],
 )
 
 lean_proof_test(
     name = "operations_machine_family_axioms_test",
-    modules = ["Operations.MachineFamily"],
+    modules = [
+        "Operations.MachineFamily",
+        "Operations.MachineSchedule",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.beforeAt",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.run",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.runAt",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.transfer",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
+        "EsmSplit.Approaches.Operations.MachineFamily.schedule",
+        "EsmSplit.Approaches.Operations.MachineFamily.check",
         "EsmSplit.Approaches.Operations.MachineFamily.beforeOfExchange",
-        "EsmSplit.Approaches.Operations.MachineFamily.callback",
         "EsmSplit.Approaches.Operations.MachineFamily.finish",
-        "EsmSplit.Approaches.Operations.MachineFamily.globalCall",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
-        "EsmSplit.Approaches.Operations.MachineFamily.suffix",
     ],
     deps = [":operations_machine_family"],
 )
