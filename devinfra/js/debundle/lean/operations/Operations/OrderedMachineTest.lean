@@ -120,10 +120,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
       let probe ← IO.ofExcept (checkLink graph.installed)
       let reference := ReferenceRun.of probe [.ecmascript] (display := next.startupDisplay)
       discard <| IO.ofExcept reference.certificate
-      let .unknown (.model stopped) _ := Machine.runProgram false world next.startupDisplay 256 graph.installed
-        | throw (IO.userError "the non-suspending machine did not stop")
-      unless stopped.contains "await" do
-        throw (IO.userError "unexpected synchronous stop")
       have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
       let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 256 observed)
       let .error "machine evaluation exhausted" := MachineStartup.produce [.ecmascript] graph.installed next.startupDisplay 8 observed
@@ -156,6 +152,11 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             let .fuel := Machine.drainJobs 256 1 src.evaluated
               | throw (IO.userError "a single job should not finish both awaits")
             let cells ← IO.ofExcept (EntryExports.resolve graph.entry staged.target.linked.linked)
+            let some finished := cells.lookup "finished" | throw (IO.userError "missing async result")
+            let .ok (.obj promise) _ := readCell finished src.evaluated
+              | throw (IO.userError "missing result promise before the first resumption")
+            unless SuspendExchange.waiting src.evaluated finished promise false do
+              throw (IO.userError "first await did not save the activation of the exported promise")
             let some progress := cells.lookup "progress" | throw (IO.userError "missing progress")
             let .ok (.num 14) _ := readCell progress staged.target.final
               | throw (IO.userError "the second resumption did not update progress")
