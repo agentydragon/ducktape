@@ -83,7 +83,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
 	historyConn, err := bearer.Dial(
 		s.GetHistoryServiceTarget(), s.GetHistoryServiceTokenFile(),
-		time.Duration(s.GetHistoryServiceRequestTimeoutS()*float64(time.Second)), peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
+		config.HistoryServiceRequestTimeout(), peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
 	)
 	if err != nil {
 		return fmt.Errorf("configure History Service reader: %w", err)
@@ -94,13 +94,13 @@ func Run(ctx context.Context, config settings.Config) error {
 	dispatcher, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
 		TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()), Target: s.GetSessionDispatcherTarget(),
 		TokenFile: s.GetSessionDispatcherTokenFile(),
-		Timeout:   time.Duration(s.GetSessionDispatcherRequestTimeoutS() * float64(time.Second)),
+		Timeout:   config.SessionDispatcherRequestTimeout(),
 	})
 	if err != nil {
 		return fmt.Errorf("configure Session Dispatcher: %w", err)
 	}
 	environmentPeer := s.GetEnvironmentService()
-	environmentTimeout := time.Duration(environmentPeer.GetRequestTimeoutS() * float64(time.Second))
+	environmentTimeout := config.EnvironmentServiceRequestTimeout()
 	environmentConn, err := bearer.Dial(environmentPeer.GetTarget(), "", environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
 	if err != nil {
 		return fmt.Errorf("configure Environment Service client: %w", err)
@@ -269,7 +269,7 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 	if s.ElectricUrl != nil {
 		probes = append(probes, status.HTTPHealthProbe("Electric", httpClient, healthURL(s.GetElectricUrl(), "/v1/health")))
 	}
-	checker, err := status.New(probes, time.Duration(s.GetSystemStatusTimeoutS())*time.Second)
+	checker, err := status.New(probes, config.SystemStatusTimeout())
 	if err != nil {
 		closeConnections(connections)
 		return nil, nil, err
@@ -312,7 +312,7 @@ func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth
 	appCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	httpServer := &http.Server{
-		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: time.Duration(config.Settings.GetHttpReadHeaderTimeoutS()) * time.Second,
+		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: config.HTTPReadHeaderTimeout(),
 		BaseContext: func(net.Listener) context.Context { return appCtx },
 	}
 	serveErrors := make(chan error, 1)
@@ -329,7 +329,7 @@ func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth
 	case cause = <-serveErrors:
 	}
 	app.BeginDrain()
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), time.Duration(config.Settings.GetShutdownTimeout())*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), config.ShutdownDrainTimeout())
 	shutdownErr := httpServer.Shutdown(shutdownCtx)
 	shutdownCancel()
 	cancel()

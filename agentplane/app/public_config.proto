@@ -6,6 +6,7 @@ edition = "2023";
 package agentplane.app.config;
 
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/app/publicconfig";
 
@@ -40,10 +41,21 @@ message SandboxPreset {
 
 // Initial lifecycle policies the operator may change on the Sandbox creation form.
 message NewSandboxDefaults {
+  option (buf.validate.message).cel = {
+    id: "new_sandbox_defaults.idle_suspend_after.one_form"
+    message: "set idle_suspend_after or idle_suspend_after_seconds, not both"
+    expression: "!(has(this.idle_suspend_after) && has(this.idle_suspend_after_seconds))"
+  };
   // Whether the form starts with wake on message on.
   bool wake_on_send = 1;
+  // Deprecated in settings files: use idle_suspend_after. The app still serves the browser the resolved value here.
+  // CLEANUP(added 2026-12-16): remove after producers write idle_suspend_after and the frontend reads it (contract PRs).
+  int32 idle_suspend_after_seconds = 2 [
+    deprecated = true,
+    (buf.validate.field).int32.gte = 60
+  ];
   // The idle suspension time the form starts with; absent starts it at never. EnvironmentService's minimum is a minute.
-  int32 idle_suspend_after_seconds = 2 [(buf.validate.field).int32.gte = 60];
+  google.protobuf.Duration idle_suspend_after = 3 [(buf.validate.field).duration.gte = {seconds: 60}];
 }
 
 // Browser-safe settings. URLs must be HTTPS.

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -92,12 +93,13 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	}
 	s := c.Settings
 	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "sandboxes" ||
-		s.GetEnvironmentService().GetRequestTimeoutS() != 12 || s.GetHistoryServiceTokenFile() != "/run/history/token" {
+		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTokenFile() != "/run/history/token" {
 		t.Fatalf("settings were not read: %v", s)
 	}
-	if s.GetListenAddress() != "127.0.0.1:8080" || s.GetSystemStatusTimeoutS() != 5 || s.GetHttpReadHeaderTimeoutS() != 10 ||
-		s.GetNotificationsRequestTimeoutS() != 5 || s.GetSessionDispatcherRequestTimeoutS() != 20 ||
-		s.GetHistoryServiceRequestTimeoutS() != 20 || s.GetEgressAdminTimeout() != 5 || s.GetShutdownTimeout() != 5 {
+	if s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
+		c.HTTPReadHeaderTimeout() != 10*time.Second || c.NotificationsRequestTimeout() != 5*time.Second ||
+		c.SessionDispatcherRequestTimeout() != 20*time.Second || c.HistoryServiceRequestTimeout() != 20*time.Second ||
+		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
 		t.Fatalf("omitted defaults changed: %v", s)
 	}
 	if thread := s.GetThreadPresets()["default-thread"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
@@ -211,7 +213,7 @@ func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
 		want   string
 	}{
 		"missing":    {func(s map[string]any) { delete(s, "environment_service") }, "environment_service"},
-		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout_s") }, "request_timeout_s"},
+		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout_s") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
 				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
