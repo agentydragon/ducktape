@@ -186,6 +186,16 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 	}
 }
 
+func TestResponsesStreamPastLimitIsKnownFailure(t *testing.T) {
+	stream := strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1))
+	_, err := readStream(t.Context(), stream, nil, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	var transient *protocol.ProviderTransientError
+	if !errors.As(err, &known) || errors.As(err, &transient) {
+		t.Fatalf("error = %v, want permanent known failure, not transient retry", err)
+	}
+}
+
 func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

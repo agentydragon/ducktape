@@ -409,6 +409,39 @@ func closedChannel() chan struct{} {
 	return release
 }
 
+func TestStreamLimitReaderFailsOnlyPastLimit(t *testing.T) {
+	const limit = 8
+	exact, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit)), limit))
+	if err != nil || len(exact) != limit {
+		t.Fatalf("stream at limit read %d bytes, err=%v; want %d bytes and clean EOF", len(exact), err, limit)
+	}
+	over, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit+1)), limit))
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) || len(over) != limit {
+		t.Fatalf("stream past limit read %d bytes, err=%v; want %d bytes and a known failure", len(over), err, limit)
+	}
+	if known.Evidence["limit_bytes"] != int64(limit) {
+		t.Fatalf("stream limit evidence=%v, want limit_bytes=%d", known.Evidence, limit)
+	}
+}
+
+func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
+	reader := capturedBody{
+		Reader: strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1)),
+		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
+	}
+	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
+		func(string, *Batch) error { return nil })
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) {
+		t.Fatalf("ReadSSE err=%v, want permanent known failure", err)
+	}
+	var transient *protocol.ProviderTransientError
+	if errors.As(err, &transient) {
+		t.Fatalf("stream limit became provider-transient: %v", err)
+	}
+}
+
 func TestProviderTransportClassificationAndRetryAfter(t *testing.T) {
 	want := errors.New("fixture connection reset")
 	classified := ProviderTransportError(context.Background(), want)
