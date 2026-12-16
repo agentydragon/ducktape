@@ -2,7 +2,7 @@
 
 Archives raw LLM events from an S3 bucket into a [Borg](https://borgbackup.readthedocs.io/en/1.4-maintenance/) repository, one archive per UTC day folder, then deletes archived days older than a live window from the bucket.
 
-First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<project>/YYYY/MM/DD/HH/MM/*.json`, folders named for the UTC receipt time). Agent loops re-send the whole conversation on every call, so these files repeat each other heavily. Borg's content-defined chunking at ~4 KiB (`borg.py` `CHUNKER_PARAMS`) stores them about 50× smaller than the raw JSON, while keeping each file individually restorable. Context: #15022.
+First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<project>/YYYY/MM/DD/HH/MM/*.json`, folders named for the UTC receipt time). Agent loops re-send the whole conversation on every call, so these files repeat each other heavily. Borg's content-defined chunking at ~4 KiB (`borg.py` `CHUNKER_PARAMS`) stores a December sample 48.5× smaller than the raw JSON, while keeping each file individually restorable. Decisions, measurements and the restore drill: [docs/design.md](docs/design.md).
 
 ## Contract
 

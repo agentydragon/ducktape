@@ -1,0 +1,145 @@
+# Design: cold archive of Langfuse's raw events
+
+Decided 2026-12-15/16. What we keep, where, in which format, and the measurements behind each choice.
+
+## What is archived, and why not just deleted
+
+Langfuse writes every ingestion batch twice:
+
+- **Raw OTel upload:** S3 bucket `langfuse`, `events/otel/<project>/YYYY/MM/DD/HH/MM/<uuid>.json`. The folder is the UTC time Langfuse received the batch, so a day folder is complete once its day ends.
+- **ClickHouse:** `events_full`/`events_core`, the copy Langfuse queries. It stays live and is not touched here; its retention is a separate decision (#15330).
+
+The raw files are a near-duplicate of ClickHouse (#15022), but not byte-for-byte. They are the only exact record of what was sent, so we archive them before deleting instead of just expiring them.
+
+State on 2026-12-15:
+
+- **Bucket:** 1,060 GB stored, 2,117 GB on disk (SeaweedFS replication `001`, two copies). Growth was ~27 GB/day stored over the last week.
+- **Age:** 179 days of data (2026-06-05…2026-12-15); 327 GB stored is older than 90 days.
+- **Headroom:** the SeaweedFS HDD tier had ~3 weeks of free space left at that rate.
+
+## Why the data compresses so well
+
+- **Agent loops re-send the whole conversation on every call**, so call N repeats calls 1…N−1 and adds a message.
+- **Each span stores its prompt twice:** `gen_ai.input.messages` and `langfuse.observation.input` were identical in 357/357 sampled spans.
+- **Unique-message floor:** in the sample below, the distinct messages total 19.5 MB of 976 MB, so 50× is about the most message-level deduplication can reach.
+
+The repetition comes in message-sized pieces (a few KiB each), surrounded by unique bytes (new messages, IDs, timestamps). That determines which tools work.
+
+## Two ways to exploit repetition
+
+- **One compressed stream with a long window** (`zstd --long=N`): zstd can match any earlier byte range within 2^N bytes, at any offset and length. A bigger window is better, because it reaches further back.
+- **Content-defined chunks, each distinct chunk stored once** (Borg, restic, Kopia): a chunk is deduplicated only when it is byte-identical to a stored one. A smaller chunk is better here: a 4 KiB chunk usually lies entirely inside a repeated message, while a 4 MiB chunk almost always contains some new bytes and is stored again. Each chunk is still compressed, but only within itself.
+
+Both target the same redundancy. The stream finds it at any offset; the chunk store finds it only when it fits within whole chunks.
+
+## Measurements
+
+**Sample:** the 10 minutes `2026/12/14/00/18`…`00/27` of `events/otel/langfuse-litellm-project/`, 142 files, 976,340,178 bytes.
+
+**How:** [`demo_compression_comparison.sh`](../demo_compression_comparison.sh) ran each format on that directory and recorded its on-disk size (2026-12-16; Borg 1.4.5, restic 0.20.0, Kopia 0.23.1, zstd 1.6.0).
+
+| Format                                                                  |          Bytes |     Ratio |
+| ----------------------------------------------------------------------- | -------------: | --------: |
+| zstd `-9`, each file separately                                         |    215,948,865 |      4.5× |
+| zstd `-9 --long=24`, files concatenated                                 |    129,851,264 |      7.5× |
+| zstd `-9 --long=27`, files concatenated                                 |     27,957,608 |     34.9× |
+| zstd `-9 --long=31`, files concatenated                                 |      9,526,117 |    102.5× |
+| Borg, ~2 MiB chunks (its default), `zstd,10`                            |    289,271,958 |      3.4× |
+| Borg, ~64 KiB chunks, `zstd,10`                                         |     76,761,852 |     12.7× |
+| **Borg, ~4 KiB chunks, `zstd,10` (production)**                         | **20,146,148** | **48.5×** |
+| Borg, ~4 KiB chunks, `zstd,19`                                          |     19,489,219 |     50.1× |
+| restic, `--compression max`                                             |    332,824,760 |      2.9× |
+| Kopia, `DYNAMIC-128K-BUZHASH` (its smallest), `zstd-better-compression` |     85,980,110 |     11.4× |
+| Kopia, `DYNAMIC-4M-BUZHASH` (default), `zstd-better-compression`        |    369,814,293 |      2.6× |
+
+**Production:** the first 12 days (2026-06-05…06-16) took 8.58 GB raw → 754 MB deduplicated (11.4×; Borg `info`, 2026-12-16).
+
+- Early June repeats itself less than this December sample. Each day is also deduplicated against all earlier days, so the ratio over the whole archive can differ from the sample.
+- Plan capacity at ~10–15× until more of the backlog is in.
+
+## Decisions
+
+### Format: Borg 1.4, ~4 KiB chunks, `zstd,10`
+
+`CHUNKER_PARAMS = buzhash,10,16,12,4095` and `COMPRESSION = zstd,10` in [`borg.py`](../borg.py).
+
+- **~4 KiB chunks** reach the unique-message floor (48.5× against 50×).
+- **`zstd,10`, not `zstd,19`:** 19 saves 3%, at much higher CPU cost.
+
+Rejected:
+
+- **zstd `--long` blobs.** They give the best ratio, but:
+  - a single file can't be restored without decompressing the whole blob;
+  - decompressing needs the same 2 GiB window;
+  - each blob starts from nothing, so there is no deduplication across days.
+
+  Borg deduplicates against the whole repository, restores single files, and verifies every chunk.
+
+- **restic:** its chunk size can't be configured, and it measured 2.9×.
+- **Kopia:** native S3 with packed objects, but its smallest splitter averages ~128 KiB, which measured 11.4×.
+- **Borg 2.0** (S3 via borgstore): still a pre-release. As far as I know, borgstore keeps one object per chunk, which at ~4 KiB chunks would put tens of millions of tiny objects into SeaweedFS. Revisit when 2.0 is released ([TODO](../TODO.md)).
+
+### Layout: one archive per finished UTC day
+
+- **Naming:** a day `D` becomes archive `langfuse-otel-D` once `D` has ended plus 1 h. Each archive holds every object at its S3 key, plus `llm-archive-manifest.jsonl` (key, size, ETag, `LastModified` as listed).
+- **Restore unit:** one day is the smallest thing to restore, and the obvious one to ask for.
+- **Nothing is pruned:** no `prune`, `delete` or `compact`; the repository only grows.
+
+### Deletion: the archiver deletes only what it verified
+
+There is no S3 lifecycle rule. Deleting a day older than the live window requires all of:
+
+1. The day's archive matches its manifest (`borg list` sizes).
+2. A fresh listing of the day folder matches the manifest, key for key, in size and ETag. A late or rewritten object aborts the run with nothing deleted.
+
+**Live window:** 90 days to start (`LLM_ARCHIVE_LIVE_WINDOW_DAYS`), to be tightened later. Note that at 90 days the bucket still grows until the window fills.
+
+### Storage: Piraeus PVC, not S3
+
+- **Where:** PVC `langfuse/langfuse-archive`, 200 Gi, `piraeus-hdd-2` (two replicas on HDD nodes). It holds the repository and `BORG_BASE_DIR`.
+- **Why not S3:** Borg 1.x writes only to a filesystem or over SSH. Mounting S3 with FUSE suits Borg's segment writes badly.
+- **Why not the archived bucket:** keeping the archive off the bucket it shrinks also keeps it ~10× smaller than the data it replaces.
+- **Later:** atlas, once it joins the cluster.
+
+### Encryption: none
+
+`borg init` always generates a new random key bound to a new repository ID. A key kept in SOPS would therefore need one manual `init`, plus a key to keep safe for as long as the archive exists.
+
+- **Instead:** the archiver runs `borg init --encryption none` itself when the repository path is missing. It refuses when the parent directory is missing, so an unmounted volume doesn't get a fresh throwaway repository.
+- **Why that's acceptable:** the source bucket is plaintext too.
+
+### Operation
+
+- **Rollout:** CronJob `langfuse/langfuse-archive`, suspended. It runs only when triggered by hand until deletion is enabled.
+- **Concurrency:** one run at a time. `concurrencyPolicy: Forbid` covers only scheduled runs.
+- **Locks:**
+  - On SIGTERM the archiver stops Borg with SIGTERM, which releases the repository lock (#25089).
+  - An OOM kill or node loss still leaves a stale lock, because each pod has a new hostname.
+  - A shared `BORG_HOST_ID` would not help: it would let overlapping pods delete each other's live locks, and reused process IDs make a dead lock look alive.
+  - Clear a stale lock with `borg break-lock` once no archiver pod runs.
+- **Throughput:**
+  - Reading one object at a time was ~5 MB/s at ~0.25 CPU, bound by ~80 ms per SeaweedFS GET.
+  - The archiver now keeps 16 GETs in flight (#25088); that speedup is not yet measured.
+  - Memory stayed under 200 MiB.
+
+## Restore drill
+
+**2026-12-16:**
+
+- `borg check --verify-data` passed.
+- [`demo_restore_drill.py`](../demo_restore_drill.py) exported all 12 archives (58,463 files, 8.57 GB) and compared every file with its manifest entry, its S3 ETag (MD5; no multipart ETags) and a fresh S3 read: 0 mismatches.
+- It ran in a one-off Job built from the CronJob's pod spec, with the script mounted from a ConfigMap and the command replaced by:
+
+```bash
+env -u LLM_ARCHIVE_BUCKET /llm_archive/cli_bin || true   # builds the venv, then exits at settings validation
+B=/llm_archive/cli_bin.runfiles/_main/third_party/borg/borg_bin R=/var/lib/llm-archive/repository
+$B check --verify-data $R && python3 /drill/demo_restore_drill.py $B $R
+```
+
+## Open
+
+- **Enable deletion and the schedule** (`LLM_ARCHIVE_DELETE_SOURCE=true`, `suspend: false`). The first run deletes the ~330 GB stored that is older than 90 days.
+- **Grow the PVC** before the backlog fills it: ~130 GB expected for the backlog at 11×, plus ~3 GB/day.
+- **Check that SeaweedFS vacuum** frees what gets deleted.
+- **Archive the legacy `events/<project>/trace/` prefix** once, after confirming nothing still writes to it.
+- **Offsite copy to atlas.**
