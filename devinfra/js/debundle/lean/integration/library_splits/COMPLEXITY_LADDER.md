@@ -85,7 +85,7 @@ results.
 p=//devinfra/js/debundle/lean/integration/library_splits
 bbr test --test_output=all \
   "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test" \
-  "$p:operations_d3_array_test" "$p:zod_split_test"
+  "$p:operations_d3_array_test" "$p:operations_marked_test" "$p:zod_split_test"
 ```
 
 | Hand-written spec           | Input bytes | Recovered grouping                                                           | Public consumer                                |
@@ -94,9 +94,10 @@ bbr test --test_output=all \
 | [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                                 | Parse versions and evaluate ranges             |
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
+| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files        | Render block and inline Markdown               |
 | [Zod 4.6.7](zod/)           |     462,048 | Partial: 31 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
 
-The [shared harness](library_split_test.mjs) and [D3 replay](operations_ladder/replay.mjs)
+The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 The [initial source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)

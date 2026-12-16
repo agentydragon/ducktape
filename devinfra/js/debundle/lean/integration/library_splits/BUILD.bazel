@@ -108,6 +108,7 @@ js_library(
         "*.mjs",
         "entries/*.mjs",
         "d3_array/*.mjs",
+        "marked/*.mjs",
         "operations_ladder/d3_shape*.mjs",
         "operations_ladder/replay.mjs",
         "operations_ladder/run.mjs",
@@ -259,6 +260,24 @@ js_test(
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
     no_copy_to_bin = ["@d3_array_bundle//:dist/d3-array.min.mjs"],
+)
+
+js_test(
+    name = "operations_marked_test",
+    size = "small",
+    data = [
+        "entry_graph.mjs",
+        "marked/config.yaml",
+        "marked/js-files.txt",
+        "operations_ladder/replay.mjs",
+        "//:node_modules/marked",
+        "//devinfra/js/debundle/lean:operations",
+    ] + glob(["marked/modules/**/*.yaml"]),
+    entry_point = "marked/marked_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 _D3_SHAPE_SOURCES = [
