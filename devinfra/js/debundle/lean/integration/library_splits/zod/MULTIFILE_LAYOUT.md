@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/v4/core/) recovers ten upstream files
-and three namespace registrations. Of 1,070 executable units, 409 have
-specific owners and 661 remain in the `body` catchall. The public entry
+[handwritten YAML](modules/main/v4/core/) recovers thirteen upstream files
+and four namespace registrations. Of 1,070 executable units, 418 have
+specific owners and 652 remain in the `body` catchall. The public entry
 retains the export list.
 
 ## Ownership on this pin
@@ -22,6 +22,10 @@ retains the export list.
 | `v4/core/versions`                              |     1 |     1 | `version` object                                                      |
 | `v4/core/schemas`                               |   132 |   132 | 96 public bindings and 36 private helpers and constants               |
 | `v4/core/memoizer`                              |    18 |    18 | Recursion checks, memoization state and issue handling                |
+| `v4/locales/index`                              |     2 |     1 | Locale namespace and registration                                     |
+| `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
+| `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
+| `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
 the minified bundle rebuilt with a source map matched the test input
@@ -34,6 +38,11 @@ the generated namespace pairs in `util` and `regexes`. The names agree
 apart from `util_exports` → `util`, `regexes_exports` → `regexes`,
 `_a` → `configTarget` and the private `validateAsync` → `validateStandardAsync`.
 The CLI receives neither a map nor upstream sources.
+
+The three locale selectors recover source-owned units from the pinned
+distribution. The Belarusian selector keeps its plural helper with its error
+map and locale factory; the same plural rule occurs in Russian, so the
+Belarusian credit-card text anchors the group.
 
 ## Selecting the implementations
 
@@ -57,13 +66,16 @@ The CLI receives neither a map nor upstream sources.
 - Identify [memoization state](modules/main/v4/core/memoizer.yaml) by
   `"~memo"` and its neighbors. Follow references in the recursion checks
   to claim their constants without matching entire functions.
+- Give the locale factories distinct internal names (`localeAr`, `localeAz`,
+  `localeBe`) so namespace registration links each factory without colliding
+  with bindings in its module.
 
 ## Startup from the public entry
 
 The [config](config.yaml) gives the owner order. The CLI infers the
 requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
 from the entry in depth-first postorder gives the table order above,
-then `body`, then the public entry. All sixteen modules evaluated.
+then `body`, then the public entry. All twenty modules evaluated.
 
 Registration installs getters without reading their targets. In contrast,
 the parse factories take `$ZodRealError` immediately. The constructors
@@ -89,7 +101,7 @@ Node results do not serve as Operations proof evidence.
 
 ## Remaining work
 
-The catchall includes the locales and classic schemas, checks, ISO and
-coercion namespaces. Each of these still has its own registration pair in
+The catchall still includes the other locales and classic schemas, checks, ISO
+and coercion namespaces. Each of these still has its own registration pair in
 `body`. Count a file as recovered only after checking its implementations,
 including private dependencies, against the upstream source.
