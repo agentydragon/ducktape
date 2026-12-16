@@ -70,16 +70,17 @@ theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name
 
 /-- Only selected promises already discharged for this world are usable. -/
 structure Contract (w : World) where
-  constructorRead : Option (PLift (w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)))
+  constructorRead : ∀ binding identity : String,
+    Option (PLift (w.StableRead (.binding binding) (.identity identity)))
   entries : List StableIntrinsic
   holds : StableIntrinsic.Worlds entries w
 
-def Contract.empty : Contract w := ⟨none, [], by simp [StableIntrinsic.Worlds]⟩
+def Contract.empty : Contract w := ⟨fun _ _ => none, [], by simp [StableIntrinsic.Worlds]⟩
 
 def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
-  let constructorRead := ps.attach.findSome? fun
+  let constructorRead (binding identity : String) := ps.attach.findSome? fun
     | ⟨.observations _ obs, mem⟩ => do
-      let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
+      let ⟨read⟩ ← HostPromise.readEvidence obs (.binding binding) (.identity identity)
       return PLift.up (read w (hw _ mem))
     | _ => none
   ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
