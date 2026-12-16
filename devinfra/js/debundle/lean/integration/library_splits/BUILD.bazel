@@ -110,6 +110,7 @@ js_library(
         "entries/*.mjs",
         "d3_array/*.mjs",
         "marked/*.mjs",
+        "yaml/*.mjs",
         "operations_ladder/d3_shape*.mjs",
         "operations_ladder/replay.mjs",
         "operations_ladder/run.mjs",
@@ -275,6 +276,25 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ] + glob(["marked/modules/**/*.yaml"]),
     entry_point = "marked/marked_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "operations_yaml_test",
+    size = "small",
+    data = [
+        "entry_graph.mjs",
+        "operations_ladder/replay.mjs",
+        "yaml/config.yaml",
+        "yaml/js-files.txt",
+        "//:node_modules/esbuild",
+        "//:node_modules/yaml",
+        "//devinfra/js/debundle/lean:operations",
+    ] + glob(["yaml/modules/**/*.yaml"]),
+    entry_point = "yaml/yaml_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",

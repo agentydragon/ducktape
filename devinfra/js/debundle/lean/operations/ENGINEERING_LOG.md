@@ -5,6 +5,24 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: consuming an iterable without callbacks
+
+The [yaml trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)
+stopped at a string passed to the [Set constructor](https://tc39.es/ecma262/#sec-set-iterable).
+The [reduced case](https://app.buildbuddy.io/invocation/1a431e1b-326c-4e46-aa84-c67c1eeb0f1e)
+was `new Set("aab")`. The array path already accepted a dense array
+of the same elements.
+
+After checking the adder, [readStringIterator](../EsmSplit/CoreJS/Runtime/ECMAScript/String/Iterator.lean)
+checks the live iterator method and the cached `next` method. It can
+then take a snapshot by code point: native Set insertion of strings
+runs no callbacks between steps. [Differential tests](https://app.buildbuddy.io/invocation/edd28452-dcbe-44ee-a61c-f5698bab5851)
+cover lone surrogates, astral characters and method replacement. Recheck
+the exit path before applying this shortcut elsewhere. For example,
+Map rejects a string entry and must perform
+[IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose), which can
+call user code.
+
 ## 2026-12-16: private names across modules
 
 The [Zod selectors](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
