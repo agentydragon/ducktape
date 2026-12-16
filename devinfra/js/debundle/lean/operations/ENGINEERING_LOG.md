@@ -7,6 +7,18 @@ remaining limitation. Link the library evaluation separately.
 
 ## 2026-12-15: follow the imports from the entry
 
+- **Read the whole refusal.** Matching `var local;` on the minified
+  Zod entry [found five bindings](https://app.buildbuddy.io/invocation/89c3ce67-221a-4d9d-af5c-b39522895c7d).
+  The test used to print only the first rejection reason. The
+  [shared runner](../integration/library_splits/operations_ladder/replay.mjs)
+  prints the CLI's `selectorFailure` rows. Check the other selectors
+  before retrying. Anchor a temporary on the initializer that uses it.
+- **Which imports matter?** On the 34-function Zod layout, removing
+  only `chunk_imports` [preserved startup and the consumer](https://app.buildbuddy.io/invocation/83ec4030-c5b1-4ea6-bf18-35a2a2cd6727).
+  [Keeping only import_order](https://app.buildbuddy.io/invocation/9af0321b-177a-4754-94b3-deb0bdd17d9d)
+  put the body before the registrations. [Inferring external's imports](https://app.buildbuddy.io/invocation/5cffcbab-0db9-49e8-83ba-258f5ea31cbd)
+  put its registration before the root's. Recheck both orders as
+  initializers move out of the body.
 - **Zod.** A selector based on the last getter matched two namespaces.
   Use the root's `z: () => external` relationship to bind both receivers.
   Selecting the calls by receiver then recovers the two registrations.
