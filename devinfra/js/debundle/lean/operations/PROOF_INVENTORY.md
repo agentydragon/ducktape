@@ -130,6 +130,16 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   `Object.keys({m(){}})` with `Object.keys(class C {m(){}}.prototype)`.
   The first lists `m`; the second does not. Preserve computed key order,
   static versus instance initialization, and the home used by `super`.
+  Compare descriptors too: methods are writable and configurable;
+  accessors have get/set entries and no writable flag. Test a literal,
+  a class prototype and a static member.
+- **O5. Home versus receiver.** `Runtime/ClassOps.getSuperProp` looks
+  up a method's current home prototype, while the getter receives the
+  call receiver. Give an object literal a method that reads and writes
+  `super.x`. Change its prototype, then call the method with a different
+  receiver. Check which parent supplies the accessor and which object
+  receives the write. Preserve these facts when sharing member proofs.
+  This is a proposed coverage check, not a known runtime failure.
 
 ## Calls, construction and exchanges
 
@@ -195,3 +205,13 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   that job does not imply a host runs the queue to completion.
   Use the successive awaits in `OrderedMachineTest` and pending writes
   in `CallbackQueueTest` to distinguish those obligations.
+- **Q4. What a stopped prefix exposes.** In
+  `HostStopCrossingTest.checkSpread`, moving an allocation before a host
+  stop can change a private cell without changing a visible root.
+  Compare the machine observations at the stop. Then add a retained
+  closure: `async function read(){await 0;return live}`, followed by
+  `read(); hook(); live=1`. Moving the write across a stopping hook
+  can change the cell a suspended frame retains even when the job
+  queues look identical. Use `JobObservation.snapshot_pendingCell` to
+  check that difference. One admitted world can refute a universal
+  claim but cannot prove it. Keep strict publication closed on stops.
