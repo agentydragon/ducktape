@@ -9,6 +9,8 @@ const node = Array.from(
     input[0] = "changed";
     const mixed = new Set([NaN, NaN, -0, 0, false, "0", undefined, null]);
     const empty = new Set();
+    const blank = new Set("");
+    const letters = new Set("A😀😀\\ud800A\\udc00");
     const prototype = Object.getPrototypeOf(empty);
     let badReceiver = false;
     try { Object.create(prototype).has("image"); } catch (error) { badReceiver = error instanceof TypeError; }
@@ -31,7 +33,9 @@ const node = Array.from(
     Object.defineProperty(prototype, "add", {get() {throw new Error("unexpected add lookup");}});
     const nullSet = new Set(null);
     const undefinedSet = new Set(undefined);
-    [editor !== empty, Object.getPrototypeOf(editor) === prototype, prototype.constructor === Set,
+    [blank.size === 0, letters.size === 4, letters.has("😀"), letters.has("\\ud800"),
+      letters.has("\\udc00"), !letters.has("\\ud83d"), !letters.has("\\ude00"),
+      editor !== empty, Object.getPrototypeOf(editor) === prototype, prototype.constructor === Set,
       editor.size === 3, editor.has("iframe"), editor.has("image"), !editor.has("changed"), mixed.size === 6,
       mixed.has(NaN), mixed.has(-0), mixed.has(0), mixed.has(false), mixed.has("0"), mixed.has(null),
       mixed.has(undefined), badReceiver, empty.size === 0, nullSet.size === 0, undefinedSet.size === 0,

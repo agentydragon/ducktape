@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot
+public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Iterator
 
 @[expose] public section
 
@@ -243,12 +244,19 @@ def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : V
     | _ => false
   if intrinsic then read else unknown s!"{kind.global} constructor requires the intrinsic {expected}"
 
-/-- With a non-nullish iterable, the intrinsic Set constructor checks
+/-- The native Set adder always accepts a string. Map and weak collections
+can reject it and require [IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose). -/
+def primitiveSetInput (iterable : Val) : M W (List Primitive) := do
+  if let .str text := iterable then
+    return (← readStringIterator text).map Primitive.str
+  readDenseArray Val.primitive? (UInt32.size - 1) "Set requires a dense array of primitive data" iterable
+
+/-- With a non-nullish iterable, the [Set constructor](https://tc39.es/ecma262/#sec-set-iterable) checks
 `add` before acquiring the iterator. The snapshot is valid only when each
 insertion uses the native implementation. -/
 def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
   guardCollectionInput .set "add" iterable [] do
-    let values ← readDenseArray Val.primitive? (UInt32.size - 1) "Set requires a dense array of primitive data" iterable
+    let values ← primitiveSetInput iterable
     let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
       if entries.any (·.sameValueZero value) then entries
       else canonicalCollectionKey value :: entries
