@@ -13,7 +13,7 @@ from google.protobuf import json_format
 from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.catalog import EXECUTOR_BINDING_BY_GROUP, ActionGroup
+from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
@@ -87,12 +87,12 @@ async def workload_actions(
             policy_service=sandbox.policy_controller.peer(ACTIONS_URI).config(),
             caller_service_account_namespaces=[sandbox.namespace],
             action_groups={
-                group: ActionGroup(
+                group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} caller delegation.",
-                    executor=binding(description="Execute as the caller's Identity."),
-                ).config()
-                for group, binding in EXECUTOR_BINDING_BY_GROUP.items()
+                    executor=config_pb2.Executor(kind=kind, description="Execute as the caller's Identity."),
+                )
+                for group, kind in EXECUTOR_KIND_BY_GROUP.items()
             },
             session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
             session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),

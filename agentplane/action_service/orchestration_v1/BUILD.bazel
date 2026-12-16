@@ -1,5 +1,4 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/python:defs.bzl", "py_library")
 
 go_library(
     name = "orchestration_v1",
@@ -86,19 +85,5 @@ go_test(
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
-    ],
-)
-
-py_library(
-    name = "binding",
-    srcs = ["binding.py"],
-    # The generator writes the binding an environment offers.
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-    deps = [
-        "//agentplane/env/runtime:harness",
-        "@pypi//pydantic",
     ],
 )

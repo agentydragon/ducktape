@@ -26,13 +26,7 @@ from constructs import Construct
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.catalog import (
-    EXECUTOR_BINDING_BY_GROUP,
-    SERVICE_PROFILE_PEERS_BY_GROUP,
-    ActionDefinition,
-    ActionGroup,
-)
-from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
+from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -192,18 +186,18 @@ def service_profile_peers(env: Environment) -> set[str]:
 
 def _profile_definitions(
     allowed_by_action: Mapping[str, frozenset[str]], direct_by_action: Mapping[str, str]
-) -> dict[str, ActionDefinition]:
+) -> dict[str, config_pb2.Action]:
     if missing := direct_by_action.keys() - allowed_by_action.keys():
         raise ValueError(f"direct tool profiles need an Action profile allowlist for {sorted(missing)}")
     return {
-        action: ActionDefinition(allowed_profiles=allowed, direct_tool_profile_id=direct_by_action.get(action))
+        action: config_pb2.Action(allowed_profiles=sorted(allowed), direct_tool_profile_id=direct_by_action.get(action))
         for action, allowed in allowed_by_action.items()
     }
 
 
 def _service_action_groups(
     groups: Mapping[str, ServiceActionGroupProps], *, service_profile: bool
-) -> dict[str, ActionGroup]:
+) -> dict[str, config_pb2.ActionGroup]:
     """Build the independently configured Environments, Sessions, and History groups."""
     description = (
         "Uses the authority selected for the Action. See its allowed execution profiles."
@@ -231,11 +225,12 @@ def _service_action_groups(
     for group_key, group_props in groups.items():
         _validate_action_profiles(group_key, group_props)
         title, group_description = group_definitions[group_key]
-        result[group_key] = ActionGroup(
+        result[group_key] = config_pb2.ActionGroup(
             title=title,
             description=group_description,
-            executor=EXECUTOR_BINDING_BY_GROUP[group_key](description=description),
-            direct_tools=(group_props.direct_tools or None) if group_key == HISTORY_GROUP else group_props.direct_tools,
+            executor=config_pb2.Executor(kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
+            available=True,
+            direct_tools=sorted(group_props.direct_tools or ()),
             actions=_profile_definitions(group_props.action_profiles, group_props.direct_tool_profiles),
         )
     return result
@@ -255,9 +250,9 @@ def _validate_action_profiles(group_key: str, props: ServiceActionGroupProps) ->
         )
 
 
-def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
+def _orchestration_group(env: Environment, props: OrchestrationProps) -> config_pb2.ActionGroup:
     profiled = bool(props.action_profiles)
-    return ActionGroup(
+    return config_pb2.ActionGroup(
         title="Orchestration",
         description=(
             "Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through "
@@ -268,7 +263,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
             else "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its "
             "caller what it names on the new Sandbox."
         ),
-        executor=OrchestrationExecutorBinding(
+        executor=config_pb2.Executor(
             kind="orchestration_v1",
             description=(
                 "Run with Action Service authority by default, or the selected profile where offered, after each "
@@ -277,10 +272,11 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
                 else "Run by this service, on each request's Decision, with its own authority."
             ),
             namespace=env.namespace,
-            presets=dict(props.presets),
+            presets=props.presets,
         ),
-        direct_tools=props.direct_tools,
-        hidden_actions=props.hidden_actions,
+        available=True,
+        direct_tools=sorted(props.direct_tools or ()),
+        hidden_actions=sorted(props.hidden_actions or ()),
         actions=_profile_definitions(props.action_profiles, props.direct_tool_profiles),
     )
 
@@ -390,8 +386,8 @@ class Actions(Construct):
                     direct_wait_seconds=30,
                     argument_pattern_budget_seconds=1,
                     operator_oidc=props.operator_oidc.config() if props.operator_oidc is not None else None,
-                    action_groups={key: group.config() for key, group in groups.items()},
-                    execution_profiles={key: profile.config() for key, profile in props.execution_profiles.items()},
+                    action_groups=groups,
+                    execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,

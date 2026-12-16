@@ -11,7 +11,6 @@ import pytest_bazel
 from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.action_service.catalog import McpExecutorBinding
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import staging
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config
@@ -30,7 +29,7 @@ def test_actions_binding_uses_the_bearer_ssh_mcp_mints(
     staging_manifests: list[dict[str, Any]], ssh_resources: list[dict[str, Any]]
 ) -> None:
     executor = staging.ENV.actions.action_groups["ssh"].executor
-    assert isinstance(executor, McpExecutorBinding)
+    assert executor.kind == "mcp"
     assert executor.config["auth"] == "static_bearer"
     assert executor.config["url"] == ssh_mcp_config.MCP_URL
     path = executor.config["bearer_file"]

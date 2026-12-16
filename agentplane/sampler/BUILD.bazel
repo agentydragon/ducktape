@@ -175,7 +175,6 @@ py_test(
     deps = [
         ":testing",
         "//:conftest",
-        "//agentplane/action_service:catalog",
         "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2_grpc",

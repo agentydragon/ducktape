@@ -15,11 +15,11 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSp
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
+from google.protobuf import struct_pb2
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
-from agentplane.action_service.orchestration_v1.binding import LaunchPreset
+from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
@@ -183,7 +183,7 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class OrchestrationProps:
-    presets: Mapping[str, LaunchPreset]
+    presets: struct_pb2.Struct
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
@@ -211,8 +211,8 @@ class ActionsProps:
     # Its own namespace included; the Action Service watches policies in its own.
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, action_config_pb2.McpServer]
-    action_groups: Mapping[Key, ActionGroup]
-    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
+    action_groups: Mapping[Key, action_config_pb2.ActionGroup]
+    execution_profiles: Mapping[Key, action_config_pb2.ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.

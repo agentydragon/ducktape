@@ -163,7 +163,7 @@ def test_firecracker_launch_presets_use_the_guest_workspace() -> None:
     assert runtime.workspace_root_enforced
     assert runtime.workspace_root == WORKSPACE_ROOT
     assert thread.cwd == f"{runtime.workspace_root}/{{session_id}}"
-    assert env.actions.orchestration_v1.presets["firecracker"].launch.template == preset.template
+    assert env.actions.orchestration_v1.presets["firecracker"]["launch"]["template"] == preset.template
 
 
 if __name__ == "__main__":

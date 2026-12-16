@@ -85,7 +85,6 @@ py_test(
         ":config",
         ":conftest",
         "//:conftest",
-        "//agentplane/action_service:catalog",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/agentplane:staging",
