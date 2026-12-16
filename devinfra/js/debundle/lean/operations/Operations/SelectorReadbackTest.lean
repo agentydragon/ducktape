@@ -68,9 +68,12 @@ private def anonymousWitness : IO Unit := do
     path := "part"
     spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none none }] }
   }]
-  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9;" modules)
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9; const a=1,b=2;" modules)
   let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let (_, other, different) ← IO.ofExcept (resolve "9; 5;" modules)
+  let [hit] := receipt.hits | throw (IO.userError "expected one anonymous hit")
+  if SelectorResolution.witnessed input entry { hit with ordinal := 2 } then
+    throw (IO.userError "a split declaration witnessed an anonymous claim")
+  let (_, other, different) ← IO.ofExcept (resolve "9; 5; const a=1,b=2;" modules)
   if (SelectorResolution.certify input modules other different).isOk then
     throw (IO.userError "accepted an anonymous claim from another source at a real ordinal")
 

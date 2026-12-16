@@ -1694,6 +1694,12 @@ the checker compares the authored targets with the matcher's decisions and
 checks each decision against the placement table. The proof assumes the
 matcher generated the right candidates.
 
+For `claim_statement: true`, the final matched statement must be a single
+anonymous source unit, even when the pattern ends in `STMT;`. The resolver
+and the graph check both reject declaration targets. Use `bindings` to
+select declarators, or keep the declaration as context before the statement
+you want to move.
+
 [Coverage](Operations/SelectorCoverage.lean) accounts for each requested
 owner in each input chunk. An explicit exclusion may leave a group in
 place. Every other group must move or, under `--keep-going`, fail its own
