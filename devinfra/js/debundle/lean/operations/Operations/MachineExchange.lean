@@ -34,10 +34,17 @@ abbrev EqualRuns (us vs : List LinkedUnit) :=
 
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
-def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (EqualRuns us vs)) := do
+structure Ordered (us vs : List LinkedUnit) : Prop where
+  same : SameUnits us vs
+  scopes : OrderedMachine.compatible us vs = true
+
+theorem Ordered.runs {us vs : List LinkedUnit} (proof : Ordered us vs) : EqualRuns us vs :=
+  fun _ n => OrderedMachine.run_same proof.same proof.scopes n
+
+def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (Ordered us vs)) := do
   let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
   if ok : OrderedMachine.compatible us vs then
-    return ⟨fun _ n => OrderedMachine.run_same same ok n⟩
+    return ⟨same, ok⟩
   else throw "unsupported suffix scope"
 
 
@@ -676,8 +683,8 @@ private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
 where
   go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
     | [] => do
-      let ⟨same⟩ ← (checkOrdered current vs).toOption
-      return ⟨project same⟩
+      let ⟨ordered⟩ ← (checkOrdered current vs).toOption
+      return ⟨project ordered.runs⟩
     | index :: rest => do
       let ⟨pre, a, b, tail, cut⟩ ← ExchangeScript.position? current index
       let ⟨swap⟩ ← step pre a b tail
