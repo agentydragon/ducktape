@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -235,12 +236,13 @@ func TestDurationSettingsRejectInvalidForms(t *testing.T) {
 		{"neither form", strings.Replace(validSettings, "read_header_timeout_seconds: 19\n", "", 1), "settings.read_header_timeout_required"},
 		{"both optional forms", validSettings + "decision_retention: 172800s\ndecision_retention_days: 2\n", "settings.decision_retention_once"},
 		{"both postgres forms", validSettings + postgresLegacy + "  drain_grace: 3s\n", "postgres.drain_grace_required"},
-		{"below range", validSettings + "decision_retention: 3600s\n", "duration.gte"},
+		{"below range", validSettings + "decision_retention: 3600s\n", "duration.gte_lte"},
 		{"zero", validSettings + "github_author_timeout: 0s\n", "duration.gt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, tc.contents)); err == nil || !strings.Contains(err.Error(), tc.rule) {
-				t.Fatalf("error %v, want rule %s", err, tc.rule)
+			_, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, tc.contents))
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, tc.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, tc.rule)
 			}
 		})
 	}
