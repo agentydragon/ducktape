@@ -15,13 +15,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
+	// The mode config.proto pins besides modeExchange.
+	modeDirect   = "direct"
 	testClientID = "login-client"
 	testSubject  = "operator-123"
 )
@@ -131,23 +136,24 @@ func (p *testProvider) sign(key *rsa.PrivateKey, kid string, payload any) string
 	return signed
 }
 
-func (p *testProvider) config(mode, loginProfile, targetProfile string) Config {
-	config := Config{
-		Mode: mode, ServiceURL: "http://actions.test", LoginJWKSURI: p.issuer + "/jwks/login",
-		LoginTokenProfile: loginProfile,
-		Target: ProviderConfig{
-			Issuer: p.issuer, Audience: "action-audience", JWKSURI: p.issuer + "/jwks/target", TokenProfile: targetProfile,
+func (p *testProvider) config(mode, loginProfile, targetProfile string) *appconfig.ActionFederation {
+	settings := &appconfig.ActionFederation{
+		Mode: proto.String(mode), ServiceUrl: proto.String("http://actions.test"),
+		LoginJwksUri: proto.String(p.issuer + "/jwks/login"), LoginTokenProfile: proto.String(loginProfile),
+		Target: &operatorconfig.OperatorOidc{
+			Issuer: proto.String(p.issuer), Audience: proto.String("action-audience"),
+			JwksUri: proto.String(p.issuer + "/jwks/target"), TokenProfile: proto.String(targetProfile),
 		},
-		Scope: "openid action", HTTPClient: p.server.Client(),
+		Scope: proto.String("openid action"),
 	}
 	if mode == modeDirect {
-		config.Target.Audience = testClientID
-		config.Target.JWKSURI = p.issuer + "/jwks/login"
+		settings.Target.Audience = proto.String(testClientID)
+		settings.Target.JwksUri = proto.String(p.issuer + "/jwks/login")
 	}
 	if mode == modeExchange {
-		config.TokenEndpoint = p.issuer + "/token"
+		settings.TokenEndpoint = proto.String(p.issuer + "/token")
 	}
-	return config
+	return settings
 }
 
 func (p *testProvider) loginOIDC(renewBefore int) auth.OIDCConfig {
@@ -218,12 +224,12 @@ func loginRow(issuer, token string, expiry time.Time, refresh string) *memoryRow
 	}}
 }
 
-func newClient(t *testing.T, provider *testProvider, cfg Config, login auth.OIDCConfig) *Client {
+func newClient(t *testing.T, provider *testProvider, settings *appconfig.ActionFederation, login auth.OIDCConfig) *Client {
 	t.Helper()
 	// The discovered issuer is the server URL; callers fill that after the server starts.
 	login.Issuer = provider.issuer
-	cfg.Target.Issuer = provider.issuer
-	client, err := New(cfg, login)
+	settings.Target.Issuer = proto.String(provider.issuer)
+	client, err := New(settings, provider.server.Client(), login)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -260,15 +266,16 @@ func TestNewDefersLoginProviderDiscoveryUntilRefresh(t *testing.T) {
 		Issuer: server.URL, ClientID: testClientID, ClientSecret: "secret",
 		SessionSecret: "session-secret", PublicBaseURL: "http://agentplane.test",
 	}
-	cfg := Config{
-		Mode: modeDirect, ServiceURL: "http://actions.test", LoginJWKSURI: server.URL + "/jwks/login",
-		LoginTokenProfile: profileAuthentik,
-		Target: ProviderConfig{
-			Issuer: server.URL, Audience: testClientID, JWKSURI: server.URL + "/jwks/target", TokenProfile: profileAuthentik,
+	settings := &appconfig.ActionFederation{
+		Mode: proto.String(modeDirect), ServiceUrl: proto.String("http://actions.test"),
+		LoginJwksUri: proto.String(server.URL + "/jwks/login"), LoginTokenProfile: proto.String(profileAuthentik),
+		Target: &operatorconfig.OperatorOidc{
+			Issuer: proto.String(server.URL), Audience: proto.String(testClientID),
+			JwksUri: proto.String(server.URL + "/jwks/target"), TokenProfile: proto.String(profileAuthentik),
 		},
-		Scope: "openid action", HTTPClient: server.Client(),
+		Scope: proto.String("openid action"),
 	}
-	client, err := New(cfg, login)
+	client, err := New(settings, server.Client(), login)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}

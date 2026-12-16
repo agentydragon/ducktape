@@ -18,13 +18,14 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	operatoractionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	webpushpb "github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	connectionpb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	notificationpb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -105,7 +106,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeoutS: proto.Float64(10), Tls: tls}}).EnvironmentHTTP
 	for _, operation := range []struct{ method, url, body, path string }{
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
 		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
@@ -146,7 +147,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeoutS: proto.Float64(10), Tls: tls}}).EnvironmentHTTP
 	request := httptest.NewRequest(
 		http.MethodGet,
 		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
@@ -265,7 +266,7 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	upstream := appFacadesForTest(t, address, settings.Config{NotificationsTokenFile: tokenFile, NotificationsRequestTimeoutSeconds: 10}).NotificationHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTokenFile: proto.String(tokenFile), NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/subscriptions:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/subscriptions:watch", ""); err != nil {
@@ -347,7 +348,7 @@ func newGeneratedActionFacade(t *testing.T, service *generatedActionService) str
 		webpushpb.RegisterWebPushServiceServer(server, &webpushpb.UnimplementedWebPushServiceServer{})
 	}
 	address, tls := appMTLSPeer(t, peertls.ActionsURI, serve)
-	return appFacadesForTest(t, address, settings.Config{ActionsTLS: tls}).ActionHTTP
+	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
 }
 
 func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
@@ -424,7 +425,7 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.MCPEdgeURI, func(server *grpc.Server) {
 		connectionpb.RegisterConnectionServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{ConnectionServiceTLS: tls}).ConnectionHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{ConnectionServiceTls: tls}).ConnectionHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/connections/v1/operator/connections", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/operator/connections", "connection-token"); err != nil {
@@ -445,7 +446,7 @@ func TestGeneratedDispatcherFacadeReadsRotatingServiceToken(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("first-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	upstream := appFacadesForTest(t, address, settings.Config{SessionDispatcherTokenFile: tokenFile, SessionDispatcherRequestTimeoutSecs: 10}).DispatcherHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTokenFile: proto.String(tokenFile), SessionDispatcherRequestTimeoutS: proto.Float64(10)}).DispatcherHTTP
 	for _, token := range []string{"first-token", "rotated-token"} {
 		if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -474,7 +475,7 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	}
 	server := grpc.NewServer()
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), settings.Config{SessionDispatcherRequestTimeoutSecs: unaryTimeout.Seconds()}).DispatcherHTTP
+	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{SessionDispatcherRequestTimeoutS: proto.Float64(unaryTimeout.Seconds())}).DispatcherHTTP
 
 	unaryRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
 	unaryResponse := httptest.NewRecorder()
@@ -586,7 +587,7 @@ func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDis
 	return handler
 }
 
-func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertls.ClientTLS) {
+func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertlsconfig.ClientTLS) {
 	t.Helper()
 	ca := peertlstesting.NewCA(t)
 	serverCredentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.AppURI)
@@ -596,5 +597,5 @@ func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (stri
 	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	serve(server)
 	address := grpcserver.Serve(t, server)
-	return address, ca.IssueClientTLS(t, peertls.AppURI, serverURI)
+	return address, peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, serverURI))
 }

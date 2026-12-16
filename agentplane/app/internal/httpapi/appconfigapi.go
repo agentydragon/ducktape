@@ -4,7 +4,9 @@ package httpapi
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -62,9 +65,10 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
 	}
-	defaults := &apppb.NewSandboxDefaults{WakeOnSend: h.config.NewSandboxDefaults.WakeOnSend}
-	if seconds := h.config.NewSandboxDefaults.IdleSuspendAfterSeconds; seconds != nil {
-		defaults.IdleSuspendAfterSeconds = seconds
+	configured := h.config.Settings.GetNewSandboxDefaults()
+	defaults := &apppb.NewSandboxDefaults{WakeOnSend: configured.GetWakeOnSend()}
+	if configured.IdleSuspendAfterSeconds != nil {
+		defaults.IdleSuspendAfterSeconds = proto.Int64(int64(configured.GetIdleSuspendAfterSeconds()))
 	}
 	return &apppb.GetSandboxFormResponse{
 		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,
@@ -100,44 +104,47 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 
 func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
 	response := &apppb.ListSandboxPresetsResponse{}
-	for _, name := range h.config.SandboxPresetNames() {
-		preset := h.config.SandboxPresets[name]
+	presets := h.config.Settings.GetSandboxPresets()
+	// Listed by name: a settings map keeps no order.
+	for _, name := range slices.Sorted(maps.Keys(presets)) {
+		preset := presets[name]
 		// The ThreadPreset resolves into the same complete SessionDefaults used when a thread is opened.
-		thread := h.config.ThreadPresets[preset.ThreadPreset]
+		thread := h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
 		defaults := &apppb.SessionDefaults{
-			Model: thread.Model, Cwd: thread.CWD, Instructions: thread.Instructions, SetupScript: thread.SetupScript,
-			ReasoningEffort: thread.ReasoningEffort,
+			Model: thread.GetModel(), Cwd: thread.GetCwd(), Instructions: thread.GetInstructions(),
+			SetupScript: thread.GetSetupScript(), ReasoningEffort: thread.ReasoningEffort,
 		}
-		if value, ok := sessionpb.Harness_value[thread.Harness]; ok {
+		if value, ok := sessionpb.Harness_value[thread.GetHarness()]; ok {
 			defaults.Harness = sessionpb.Harness(value)
 		}
 		response.Presets = append(response.Presets, &apppb.SandboxPreset{
-			Name: name, Title: preset.Title, Template: preset.Template,
-			PolicySets: preset.PolicySets, InboxTags: preset.InboxTags,
-			SessionDefaults: defaults, Bootstrap: preset.Bootstrap,
+			Name: name, Title: preset.GetTitle(), Template: preset.GetTemplate(),
+			PolicySets: preset.GetPolicySets(), InboxTags: preset.GetInboxTags(),
+			SessionDefaults: defaults, Bootstrap: preset.GetBootstrap(),
 		})
 	}
 	return response, nil
 }
 
 func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontendConfigRequest) (*apppb.GetFrontendConfigResponse, error) {
+	configured := h.config.Settings.GetFrontendConfig()
 	config := &apppb.FrontendConfig{}
-	if settings := h.config.FrontendConfig.TraceSearch; settings != nil {
+	if settings := configured.GetTraceSearch(); settings != nil {
 		config.TraceSearch = &apppb.TraceSearchSettings{
-			GrafanaBaseUrl: settings.GrafanaBaseURL, TempoDatasourceUid: settings.TempoDatasourceUID,
-			DeploymentEnvironment: settings.DeploymentEnvironment,
+			GrafanaBaseUrl: settings.GetGrafanaBaseUrl(), TempoDatasourceUid: settings.GetTempoDatasourceUid(),
+			DeploymentEnvironment: settings.GetDeploymentEnvironment(),
 		}
 	}
-	if settings := h.config.FrontendConfig.LangfuseSearch; settings != nil {
+	if settings := configured.GetLangfuseSearch(); settings != nil {
 		config.LangfuseSearch = &apppb.LangfuseSearchSettings{
-			BaseUrl: settings.BaseURL, ProjectId: settings.ProjectID,
-			SessionMetadataKey:            settings.SessionMetadataKey,
-			SandboxIdentityMetadataKey:    settings.SandboxIdentityMetadataKey,
-			SandboxIdentityUidMetadataKey: settings.SandboxIdentityUIDMetadataKey,
+			BaseUrl: settings.GetBaseUrl(), ProjectId: settings.GetProjectId(),
+			SessionMetadataKey:            settings.GetSessionMetadataKey(),
+			SandboxIdentityMetadataKey:    settings.GetSandboxIdentityMetadataKey(),
+			SandboxIdentityUidMetadataKey: settings.GetSandboxIdentityUidMetadataKey(),
 		}
 	}
-	if settings := h.config.FrontendConfig.Headlamp; settings != nil {
-		config.Headlamp = &apppb.HeadlampSettings{BaseUrl: settings.BaseURL, ClusterName: settings.ClusterName}
+	if settings := configured.GetHeadlamp(); settings != nil {
+		config.Headlamp = &apppb.HeadlampSettings{BaseUrl: settings.GetBaseUrl(), ClusterName: settings.GetClusterName()}
 	}
 	return &apppb.GetFrontendConfigResponse{FrontendConfig: config}, nil
 }
