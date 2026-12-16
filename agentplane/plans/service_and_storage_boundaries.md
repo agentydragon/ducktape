@@ -1611,6 +1611,25 @@ Check that the next input works, an uncertain effect never runs twice, old curso
 promised evidence or an explicit removal, and purge reaches every retained copy. No retention
 period or transfer of ownership is agreed.
 
+#### Minimal Sampler retention
+
+**Deployment goal (operator, 2026-12-16).** It should be possible to run Sampler with only
+the state needed to continue the Sessions it hosts. Once pending work and required handoffs
+settle, local storage should scale with those Sessions' current contexts. Longer transcripts,
+debug recordings and a fixed tail of exported journal entries must all be optional.
+
+Keep the native items, instructions, tools, opaque reasoning and controls needed to build
+the next request after a restart. For each additional record, identify the operation that
+still needs it and the point at which it can be released. For example, a frozen request
+may be needed for a retry and an unresolved tool call must survive a crash without running
+twice. Compaction alone cannot release content still used by another request or Session.
+
+Compare two Sessions with equivalent current contexts and different amounts of pre-compaction
+history. After handoff and cleanup, account for any difference in live Sampler bytes and
+verify both can resume with History offline. Closing a Session preserves its context.
+[Explicit deletion](#delete-one-session-by-id) releases its references while preserving
+content needed by other Sessions.
+
 ### Delete one Session by ID
 
 **Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,

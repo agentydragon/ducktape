@@ -47,11 +47,9 @@ interactive sessions should use batches. This TODO does not authorize a runtime 
 
 ## Revisit conversation retention across the central sampler and History
 
-The central sampler retains conversation items and exports journal entries covering the same
-conversation to History. How much of that overlap do we need? If the sampler only needs the
-current context window to continue a conversation, could it discard superseded items after
-successful compaction? If the sampler keeps the full conversation, could History read older
-items from it on demand, or could the two services share one retained copy?
+Track [what Sampler needs after compaction](../plans/task_dag.md#sampler_context_retention--measure-what-sampler-still-needs-after-compaction)
+separately from [who keeps exported journal entries](../plans/task_dag.md#sampler_journal_retention_design--decide-how-much-exported-history-sampler-keeps)
+and [whether to keep provider exchanges](../plans/task_dag.md#provider_diagnostics_design--decide-whether-to-retain-provider-exchanges-and-where).
 
 ## Consider notifying the agent when the Action catalog changes
 

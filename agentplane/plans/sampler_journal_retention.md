@@ -7,6 +7,11 @@ Keep the current event format and cursor. The preview must quantify the space el
 these rules before selecting a tail size or enabling deletion.
 [Storage ownership discussion](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 
+This trial preserves the full transcript and a recent journal tail. The
+[minimal deployment goal](service_and_storage_boundaries.md#minimal-sampler-retention)
+also requires identifying when Sampler can release both while preserving each hosted
+Session's current context and recovery guarantees.
+
 ## Durable state and readers
 
 ### Journal identity and ordering
