@@ -237,6 +237,7 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
         dispatchCall (fun run => run) (runLocalCall (Machine.call false m) fun env ss => Machine.run false m (.stmts env ss, []) >>= Ret.flow?)
           (Machine.converse false m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    dsimp only
     repeat' first | machine_mono_part ih | mono_step
     apply AsyncPrefix.invokeBody_le ih.call
     intro promise

@@ -104,34 +104,6 @@ private theorem reachFrame_invokesOpaque {r R cells A n}
   intro argv _
   exact (conversation code inner (.run code part f receiver argv isNew) roots).withCells roots
 
-private theorem regexpWordReplaceEligible_put {r R A} (away : Away r R A)
-    (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
-    (name : String) (this : Val) (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
-    regexpWordReplaceEligible (s.put r H C) name this args = regexpWordReplaceEligible s name this args := by
-  unfold regexpWordReplaceEligible
-  cases this with
-  | str text =>
-    cases args with
-    | nil => rfl
-    | cons search rest =>
-      cases search with
-      | obj a =>
-        cases rest with
-        | nil => rfl
-        | cons replacement tail =>
-          cases replacement with
-          | str literal =>
-            have searchRoot : A (.obj a) :=
-              (safeVal_obj).mp (safe (.obj a) (by simp))
-            have searchAway : a.region ≠ r := by
-              simpa [HeapNode.addr] using away.region (.obj a) searchRoot
-            have regexpAway : regexpProto.region ≠ r := by
-              simpa [HeapNode.addr] using away.region (.obj regexpProto) regexpRoot
-            simp [State.objAt_put, searchAway, regexpAway]
-          | _ => rfl
-      | _ => rfl
-  | _ => rfl
-
 private theorem reachFrame_startGenerator {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) {callee : Addr} (hc : A (.obj callee))
     {this : Val} (ht : SafeVal A this) {args : List Val} (ha : ∀ a ∈ args, SafeVal A a) :
@@ -177,7 +149,7 @@ private theorem hostAnswers_put {r R A} (away : Away r R A)
     | nil => simp [SafeVal, Val.nodes]
     | cons arg _ => exact safe arg (by simp)
   unfold hostAnswers
-  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplaceEligible_put away regexpRoot s H C name this args safe,
+  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplacement?_put away regexpRoot s H C name this args safe,
     weakMapToStringEligible_put (away.region (.obj regexpProto) regexpRoot)]
 
 private def hostWorldCall {W : World}
@@ -234,14 +206,15 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
       hostAnswers (s.put r H C) name this args = hostAnswers s name this args :=
     hostAnswers_put away regexpRoot s H C name this args ha
   have answered : ReachFrame G r R cells A (SafeVal A) (fun s =>
-      (if hostAnswers s name this args then hostCall name this args else worldCall) s) := by
+      (if hostAnswers s name this args then
+        hostCallWith name this args (regexpWordReplacement? s name this args) else worldCall) s) := by
     constructor
     · intro s H C hs hr
       rw [answersPut s H C]
       by_cases h : hostAnswers s name this args = true
-      · rw [ite_eq_left h]
+      · simp only [if_pos h]
         exact hostFrame.replace s H C hs hr
-      · rw [ite_eq_right h]
+      · simp only [if_neg h]
         exact worldFrame.replace s H C hs hr
     · intro s hs hr
       by_cases h : hostAnswers s name this args = true
@@ -264,7 +237,8 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
   change ReachFrame G r R cells A (SafeVal A) (fun s =>
     (if (s.programGenerator this && IntrinsicName.resumesGenerator name) then
         unknown "resuming a generator requires suspension semantics"
-      else (if hostAnswers s name this args then hostCall name this args else worldCall)) s)
+      else (if hostAnswers s name this args then
+        hostCallWith name this args (regexpWordReplacement? s name this args) else worldCall)) s)
   constructor
   · intro s H C hs hr
     rw [resumesPut s H C]

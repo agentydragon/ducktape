@@ -455,6 +455,7 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
       (dispatchCall (fun run => run) (runLocalCall (callFn n) (execStmts n)) (CoreJS.converse n) callee this args : M W Val) ⊑
         dispatchCall (fun run => run) (runLocalCall (callFn m) (execStmts m)) (CoreJS.converse m) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    dsimp only
     mono ih
     apply AsyncPrefix.invokeBody_le ih.call
     intro promise

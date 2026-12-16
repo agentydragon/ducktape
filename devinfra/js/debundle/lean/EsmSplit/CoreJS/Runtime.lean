@@ -82,14 +82,15 @@ def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
   if callableToStringEligible s this args then .ok (.str "[object Function]") s
   else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
 
-def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
+def hostCallRemaining (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString)) : M W Val :=
   if let some (text, search, replacement) := StringReplace.args? name this args then
     StringReplace.run text search replacement
   else if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
   else if regexpWordReplaceCall name this args then
     match args with
-    | search :: replacement :: _ => regexpWordReplace this search replacement
+    | search :: _ :: _ => regexpWordReplace search prepared
     | _ => unknown "RegExp replacement needs a search value and replacement string"
   else
     match worldArgs name this args with
@@ -99,7 +100,8 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
 
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
+def hostCallWith (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString)) : M W Val :=
   if name == IntrinsicName.throwTypeError then Error.raiseType "strict arguments callee"
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
@@ -118,11 +120,15 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
-  else hostCallRemaining name this args
+  else hostCallRemaining name this args prepared
+
+def hostCall (name : String) (this : Val) (args : List Val) : M W Val := fun s =>
+  hostCallWith name this args (regexpWordReplacement? s name this args) s
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
-def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
+def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString) := regexpWordReplacement? state name this args) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
     name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
@@ -134,7 +140,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     (StringReplace.args? name this args).isSome ||
     name.startsWith "get TypedArray.prototype." ||
-    regexpWordReplaceEligible state name this args ||
+    prepared.isSome ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)

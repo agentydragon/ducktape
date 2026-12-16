@@ -123,7 +123,6 @@ def registryExpr (d : StableIntrinsic) (text : JSString) : Expr :=
 
 theorem hostCall_symbolFor {w : World} (this : Val) (text : JSString) :
     (hostCall IntrinsicName.symbolFor this [.str text] : M w Val) = pure (.symbol (.registered text)) := by
-  simp only [hostCall, symbolFor]
   rfl
 
 /-- Through a premised `Symbol.for`, a call with a string literal is the registered symbol for that string, with no
