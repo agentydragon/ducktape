@@ -99,10 +99,37 @@ requires a complete journal. Finish that repair before advancing the affected fl
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
 
-[Simulated floor tests](../sampler/internal/sessionstore/exporter_test.go) exercise a
-packed suffix, gaps, stale exports and an older receiver. Extend coverage to actual deletion
-transactions, checkpoint and protection races, recovery with missing dispatch evidence, and
-duplicate admission after deletion. Exercise recovery while History is unavailable.
+The local reader audit and PostgreSQL tests cover these paths.
+
+- Command admission and `GetCommand` use `sampler_command`. Provider request readback and
+  retry use the intent recipe and retained content. Unfinished sampling settlement uses the
+  dispatch and item projections. The PostgreSQL recovery test deletes a completed prefix through
+  `ReclaimJournalPrefix`, reopens Sampler with History unavailable, and checks duplicate
+  admission, byte-identical request readback and retry, and later unfinished-attempt settlement.
+  Active attempts stay ineligible for reclamation.
+  [Recovery test](../sampler/internal/sessionstore/reclaim_journal_test.go)
+- The exporter, inventory verifier, repacker, and HTTP-body pruner respect the floor. The legacy
+  writer repair requires the full prefix and refuses a reclaimed Session. App investigation and
+  operator recovery use History's own read API for the full journal.
+  [Floor tests](../sampler/internal/sessionstore/exporter_test.go) ·
+  [Legacy repair](../sampler/internal/sessionstore/prune_legacy_writer.go) ·
+  [Operator recovery](../sampler/docs/blocked_session_recovery.md)
+- Existing PostgreSQL tests cover a lost proof reply, a concurrent repack or block before local
+  commit, rollback after physical deletes, and a stale exporter interrupted by real deletion.
+  History's own tests verify that a later completion cannot settle protected evidence.
+  [Proof tests](../sampler/internal/sessionstore/protect_journal_test.go) ·
+  [Deletion tests](../sampler/internal/sessionstore/reclaim_journal_test.go) ·
+  [History protection tests](../history_service/internal/storage/protection_integration_test.go)
+
+Record the deployed Sampler, History, and database maintenance image digests and each supported
+rollback image before trial. After protection, History rollback must honor the protected prefix
+and preserve its store UUID. After deletion, Sampler rollback must preserve command and recovery
+projections and use the floor-aware export and maintenance paths. A backup restore or receiver
+replacement requires pausing reclamation first. Resume only after the same History binding reports
+protection through every reclaimed floor. A rollback to older Sampler code requires rehydrating and
+verifying the local prefixes first. The code audit and focused tests leave mixed-image overlap,
+the deployed rollback set, an end-to-end History read after deletion, and the restore procedure to
+verify before enabling reclamation.
 
 ## Proof of retention in History
 
