@@ -7,7 +7,8 @@ from grafana_foundation_sdk.models import common, dashboard
 
 from cluster.cdk8s.monitoring.dashboards.foundation import line_panel, mimir, mimir_query
 
-_TARGET = '{namespace="ollama",job="ollama/basalt"}'
+_LABELS = 'namespace="ollama",job="ollama/basalt"'
+_TARGET = f"{{{_LABELS}}}"
 _CONTAINER = 'namespace="ollama",container="basalt"'
 
 
@@ -43,6 +44,11 @@ def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries
         .min(0)
         .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
     )
+
+
+def _lookup_share(tier: str) -> str:
+    lookups = "basalt_expert_lookups_total"
+    return f'sum(rate({lookups}{{{_LABELS},tier="{tier}"}}[5m])) / sum(rate({lookups}{_TARGET}[5m]))'
 
 
 def build_dashboard() -> dashboard.Dashboard:
@@ -151,6 +157,18 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(11, "GPU power", "watt", "Board power on each card, including other applications.").with_target(
                 mimir_query(f"max by (gpu) (basalt_gpu_power_watts{_TARGET})", "GPU {{gpu}}")
             )
+        )
+        .with_panel(
+            _chart(
+                12,
+                "Expert cache hit rate",
+                "percentunit",
+                "Share of routed expert lookups over five minutes, summed over both engines. "
+                "Misses run on the CPU from RAM or SSD and slow decode. Gaps mean no decoding.",
+            )
+            .max(1)
+            .with_target(mimir_query(_lookup_share("vram"), "VRAM hits"))
+            .with_target(mimir_query(_lookup_share("ssd"), "From SSD", "B"))
         )
         .build()
     )

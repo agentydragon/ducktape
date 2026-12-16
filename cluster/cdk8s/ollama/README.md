@@ -51,7 +51,7 @@ only reports the primary engine.
 
 [Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
 shows the two GPUs, container working set, queue, throughput, first-token latency,
-prefix reuse and draft acceptance. Alloy scrapes `/metrics?format=prometheus`
+prefix reuse, draft acceptance and expert-cache hit rate. Alloy scrapes `/metrics?format=prometheus`
 every 15 seconds. The live decode gauge can miss short requests. Use the
 five-minute rates for throughput including idle time. Latency and ratio charts
 have gaps when there are no observations.
