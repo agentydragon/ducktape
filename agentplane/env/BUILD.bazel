@@ -18,6 +18,7 @@ proto_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/net/peertls:config_proto",
+        "@protobuf//:duration_proto",
         "@protobuf//:struct_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],

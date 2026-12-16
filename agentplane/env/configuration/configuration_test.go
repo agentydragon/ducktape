@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -604,6 +606,33 @@ func TestConfigurationResolvesIndependentCodexReadinessWindows(t *testing.T) {
 				InitializeTimeout:           1337 * time.Millisecond,
 			},
 		},
+		{
+			name:      "Duration overrides match legacy milliseconds",
+			readiness: map[string]any{"exec_server_ready_timeout": "0.725s", "app_server_initialize_timeout": "1337ms"},
+			wantExec: backend.Readiness{
+				Timeout: 725 * time.Millisecond, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond,
+			},
+			wantApp: codexappserver.Readiness{
+				ExecServerDependencyTimeout: 30 * time.Second,
+				StartupTimeout:              90 * time.Second,
+				InitializeTimeout:           1337 * time.Millisecond,
+			},
+		},
+		{
+			name: "every Duration field",
+			readiness: map[string]any{
+				"exec_server_ready_timeout": "1s", "exec_server_probe_timeout": "1.5s", "exec_server_probe_interval": "250ms",
+				"exec_server_dependency_timeout": "3s", "app_server_start_timeout": "4s", "app_server_initialize_timeout": "5s",
+			},
+			wantExec: backend.Readiness{
+				Timeout: time.Second, ProbeTimeout: 1500 * time.Millisecond, ProbeInterval: 250 * time.Millisecond,
+			},
+			wantApp: codexappserver.Readiness{
+				ExecServerDependencyTimeout: 3 * time.Second,
+				StartupTimeout:              4 * time.Second,
+				InitializeTimeout:           5 * time.Second,
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launchPath := configurationFixture(t)
@@ -658,6 +687,29 @@ func TestConfigurationRejectsInvalidCodexReadinessMilliseconds(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	for _, test := range []struct {
+		name      string
+		readiness map[string]any
+		rule      string
+	}{
+		{"both forms", map[string]any{"exec_server_probe_interval": "1s", "exec_server_probe_interval_ms": 1000}, "codex_readiness.exec_server_probe_interval_once"},
+		{"zero", map[string]any{"app_server_start_timeout": "0s"}, "duration.gt"},
+		{"negative", map[string]any{"exec_server_ready_timeout": "-1s"}, "duration.gt"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			value, path, launchPath := configurationFixture(t)
+			value["codex_readiness"] = test.readiness
+			writeJSONFixture(t, path, value)
+			_, _, _, err := load(path, launchPath)
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, test.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, test.rule)
+			}
+		})
 	}
 }
 
@@ -742,6 +794,37 @@ func TestVMExecutionLimits(t *testing.T) {
 	}
 	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 {
 		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
+	}
+	executor["limits"] = map[string]any{"native": map[string]any{"session_retention_seconds": 90, "process_retention_seconds": 5}}
+	writeJSONFixture(t, path, value)
+	legacy, _, _, err := load(path, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor["limits"] = map[string]any{"native": map[string]any{"session_retention": "90s", "process_retention": "5s"}}
+	writeJSONFixture(t, path, value)
+	current, _, _, err := load(path, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The executor still reads *_seconds, so both forms must hand it the same bytes.
+	if current.ExecutionBackend.LimitsJSON != legacy.ExecutionBackend.LimitsJSON {
+		t.Fatalf("Duration limits JSON %q, legacy %q", current.ExecutionBackend.LimitsJSON, legacy.ExecutionBackend.LimitsJSON)
+	}
+	for _, invalid := range []struct {
+		native map[string]any
+		rule   string
+	}{
+		{map[string]any{"session_retention": "90s", "session_retention_seconds": 90}, "native_execution_limits.session_retention_once"},
+		{map[string]any{"process_retention": "1.5s"}, "native_execution_limits.process_retention_whole_seconds"},
+		{map[string]any{"session_retention": "0s"}, "duration.gt_lte"},
+	} {
+		executor["limits"] = map[string]any{"native": invalid.native}
+		writeJSONFixture(t, path, value)
+		_, _, _, err := load(path, launch)
+		if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, invalid.rule) {
+			t.Fatalf("limits %v: rule IDs %v, want %s", invalid.native, rules, invalid.rule)
+		}
 	}
 	shell := executor["shell"]
 	executor["implementation"] = "codex"
