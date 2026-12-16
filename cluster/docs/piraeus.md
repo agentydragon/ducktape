@@ -104,6 +104,44 @@ from LINSTOR plus the per-node collector in
 [the observability notes](../debug/piraeus_migration/observability.md). Before
 evacuation or node maintenance, require fresh samples and the agreed headroom.
 
+## SeaweedFS HDD space reclamation
+
+The [Piraeus storage classes](../cdk8s/piraeus.py) request online discard with
+`linstor.csi.linbit.com/mountOpts: discard`. CSI copies this setting into the
+volume context at provisioning. For older PVs, check `spec.mountOptions` too.
+A StorageClass change alone cannot update an existing mount.
+
+On 2026-12-15, all three SeaweedFS HDD servers (`102453`, `103656`, `103711`)
+had `discard` on their ext4 `/data0` mounts. During compaction on `103656`,
+DRBD and the underlying device mapper each recorded about 12.4 GiB of discards
+over the same 20 minutes. These counters measure the same requests at two layers.
+The [November reclaim test](../debug/piraeus_migration/2026-11-02-reclaim-test.md)
+used mounts without `discard`. Its manual trim step does not apply to these
+servers. The proposed weekly `fstrim` jobs are retired.
+
+When a deletion appears to free little space, check each stage separately.
+
+1. **SeaweedFS.** An S3 deletion leaves tombstones. Check deleted bytes on
+   each replica with `volume.list`. Vacuum rewrites the live data and frees
+   filesystem blocks when it replaces the old volume files.
+2. **Filesystem and discard.** Run the following read-only check on each HDD
+   volume server. Look for `ext4` and `discard` after the separator. The
+   third field identifies the mounted device by major and minor number.
+
+   ```sh
+   kubectl -n seaweedfs exec seaweedfs-volume-hdd-piraeus-103656-0 -c volume -- \
+     cat /proc/self/mountinfo | awk '$5 == "/data0"'
+   ```
+
+   Compare `node_disk_discarded_sectors_total` on that device before and after
+   compaction. Multiply the increase by 512 for bytes submitted.
+
+3. **Thin pool.** Compare `linstor_volume_allocated_size_bytes` for the PVC's
+   backing resource and `linstor_storage_pool_capacity_free_bytes` for its
+   node and pool. Concurrent writes, snapshots and other PVCs can change the
+   net space recovered. Check fresh pool readings alongside SeaweedFS
+   `SeaweedFS_volumeServer_resource{type="avail"}` before resuming maintenance.
+
 ## Control plane and networking
 
 - Satellites use host networking and advertise their Nebula addresses; DRBD

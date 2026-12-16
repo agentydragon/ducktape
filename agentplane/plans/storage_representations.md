@@ -700,7 +700,8 @@ Keep exports and media outside any ingestion policy.
 Budget each disk through the next daily base backup. Include retained bases, live and
 [rewrite WAL](#wal-during-historical-cleanup), compression, replica placement and temporary
 space for volume moves. Measure how much expiry and SeaweedFS vacuum return before the next
-backup. Track thin-pool recovery separately under the [PVC trim proposal](../../cluster/docs/plans/seaweed_pvc_trim.md).
+backup. Check [thin-pool recovery](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
+separately from SeaweedFS free space.
 
 If normal reclamation sustains the margin, keep the existing layout. Otherwise compare
 moving replicas with expanding the claim on `102453` and placing replicas there. Expansion
