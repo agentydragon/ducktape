@@ -32,7 +32,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo_registry import image_automation as forgejo_images, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation as forgejo_images
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import initial_request_annotations
 from cluster.cdk8s.platform_sessions import config
@@ -413,7 +413,7 @@ def _provider_workload(chart: Chart, instance: str, *, provider_type: str, recor
         instance,
         k8s.Container(
             name="provider",
-            image=f"{forgejo_images.REGISTRY}/{_provider_image(instance)}:unset",
+            image=f"{forgejo_images.GITLAB_REGISTRY}/{_provider_image(instance)}:unset",
             args=[
                 "--integration-config",
                 f"/etc/platform-sessions/{instance}-integration.json",
@@ -495,7 +495,7 @@ def _provider_workload(chart: Chart, instance: str, *, provider_type: str, recor
             *recorder_volumes,
         ],
         selector_name=name,
-        pull_secret=pull_credentials.SECRET_NAME,
+        pull_secret=forgejo_images.GITLAB_PULL_SECRET,
         node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
         init_containers=recorder_containers() if record_upstream_traffic else [],
         vpa_policy=vpa_policy,
@@ -544,7 +544,7 @@ def add_resources(chart: Chart, *, record_upstream_traffic: bool) -> None:
             chart, instance, provider_type=str(integration["type"]), record_upstream_traffic=instance in recorded
         )
     for image in PROVIDER_IMAGES:
-        forgejo_images.track_ci_image(chart, image, prefix="main")
+        forgejo_images.track_gitlab_image(chart, image, prefix="main")
     provider_credentials = k8s.Volume(
         name="provider-credentials",
         projected=k8s.ProjectedVolumeSource(

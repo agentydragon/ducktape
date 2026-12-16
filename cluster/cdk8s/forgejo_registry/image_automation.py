@@ -45,8 +45,6 @@ IMAGES = (
     # keep-sorted end
 )
 
-MAIN_IMAGES = ("attendant",)
-
 # Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
 # their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
 GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
@@ -115,6 +113,8 @@ GITLAB_IMAGES = (
     "vm-image-restart",
     # keep-sorted end
 )
+# Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
+GITLAB_MAIN_IMAGES = ("attendant",)
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
@@ -128,6 +128,11 @@ def package_name(image: str) -> str:
 def track_ci_image(chart: Chart, name: str, *, prefix: str) -> None:
     """Scan the private Forgejo package and select its newest CI tag for the given branch."""
     _track(chart, name, image=f"{REGISTRY}/{package_name(name)}", secret=pull_credentials.SECRET_NAME, prefix=prefix)
+
+
+def track_gitlab_image(chart: Chart, name: str, *, prefix: str) -> None:
+    """Scan the GitLab repository and select its newest CI tag for the given branch."""
+    _track(chart, name, image=f"{GITLAB_REGISTRY}/{package_name(name)}", secret=GITLAB_PULL_SECRET, prefix=prefix)
 
 
 def _track(chart: Chart, name: str, *, image: str, secret: str, prefix: str) -> None:
@@ -144,10 +149,10 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     for name in IMAGES:
         track_ci_image(chart, name, prefix="devel")
-    for name in MAIN_IMAGES:
-        track_ci_image(chart, name, prefix="main")
     for name in GITLAB_IMAGES:
-        _track(chart, name, image=f"{GITLAB_REGISTRY}/{package_name(name)}", secret=GITLAB_PULL_SECRET, prefix="devel")
+        track_gitlab_image(chart, name, prefix="devel")
+    for name in GITLAB_MAIN_IMAGES:
+        track_gitlab_image(chart, name, prefix="main")
     return chart
 
 

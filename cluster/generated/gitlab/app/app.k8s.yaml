@@ -554,6 +554,10 @@ spec:
       kind: ImageRepository
       name: vm-image-restart
       namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: attendant
+      namespace: flux-system
   secretRef:
     name: gitlab-registry-webhook
   type: generic

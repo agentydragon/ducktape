@@ -636,6 +636,7 @@ locals {
     "agentplane-staging",
     "agents-infra",
     "airlock",
+    "attendant",
     "claude-session-sync",
     "cli-proxy-api",
     "cpap-sync",

@@ -372,7 +372,7 @@ def chart(app: App) -> Chart:
             secret_ref=ReceiverSpecSecretRef(name=REGISTRY_WEBHOOK_SECRET),
             resources=[
                 ReceiverResource.image_repository(name, namespace=image_automation.NAMESPACE)
-                for name in image_automation.GITLAB_IMAGES
+                for name in (*image_automation.GITLAB_IMAGES, *image_automation.GITLAB_MAIN_IMAGES)
             ],
         ),
     )
