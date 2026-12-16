@@ -486,7 +486,10 @@ test_runner(
     name = "host_in_test_runner",
     src = "HostInTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_program_link",
+        "//devinfra/js/debundle/lean:corejs_runtime_object_access",
+    ],
 )
 
 js_test(
@@ -528,14 +531,21 @@ executable_test(
     name = "object_integrity_test",
     src = "ObjectIntegrityTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_program_link",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_integrity",
+        "//devinfra/js/debundle/lean:corejs_runtime_object_properties",
+    ],
 )
 
 executable_test(
     name = "ordinary_set_test",
     src = "OrdinarySetTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_program_link",
+        "//devinfra/js/debundle/lean:corejs_runtime_object_properties",
+    ],
 )
 
 executable_test(
