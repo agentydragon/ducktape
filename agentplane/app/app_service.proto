@@ -124,7 +124,10 @@ message HarnessModelOffers {
 }
 
 message ListSandboxPresetsResponse {
-  repeated SandboxPreset presets = 1;
+  // In the launch form's order.
+  repeated agentplane.app.config.SandboxPreset presets = 1;
+  // The ThreadPresets the presets name, by name.
+  map<string, agentplane.app.config.ThreadPreset> thread_presets = 2;
 }
 
 message GetJournalStatsResponse {
@@ -171,25 +174,6 @@ message GetSandboxFormRequest {}
 message GetSandboxFormResponse {
   repeated string policy_sets = 1;
   agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
-}
-
-message SandboxPreset {
-  string name = 1;
-  string title = 2;
-  string template = 3;
-  repeated string policy_sets = 4;
-  repeated string inbox_tags = 5;
-  SessionDefaults session_defaults = 6;
-  string bootstrap = 7;
-}
-
-message SessionDefaults {
-  agentplane.proto.Harness harness = 1;
-  string model = 2;
-  string cwd = 3;
-  optional string reasoning_effort = 4;
-  string instructions = 5;
-  string setup_script = 6;
 }
 
 message ThreadMetadataTarget {

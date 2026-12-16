@@ -31,8 +31,7 @@ import { useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { getSandboxForm, listSandboxPresets } from "../app_config/client";
-import type { SandboxPreset } from "../../app_service_pb";
-import { NewSandboxDefaultsSchema, type NewSandboxDefaults } from "../../public_config_pb";
+import { NewSandboxDefaultsSchema, type NewSandboxDefaults, type SandboxPreset } from "../../public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
@@ -174,7 +173,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         setError(displayableError(failure));
       }
       try {
-        setPresets(await listSandboxPresets());
+        setPresets((await listSandboxPresets()).presets);
       } catch (failure) {
         setError(displayableError(failure));
       }

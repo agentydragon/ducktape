@@ -8,7 +8,7 @@ import {
   ListSandboxPresetsResponseSchema,
   type GetSandboxFormResponse,
   type ListModelsResponse,
-  type SandboxPreset,
+  type ListSandboxPresetsResponse,
 } from "../../app_service_pb";
 import {
   FrontendConfigSchema,
@@ -38,10 +38,15 @@ export async function listModels(): Promise<ListModelsResponse> {
   return response;
 }
 
-export async function listSandboxPresets(): Promise<SandboxPreset[]> {
+/** Every preset's `threadPreset` is a key of `threadPresets`. */
+export async function listSandboxPresets(): Promise<ListSandboxPresetsResponse> {
   const response = fromJsonString(ListSandboxPresetsResponseSchema, await appConfigClient.getText("/presets"));
-  for (const preset of response.presets) knownHarness(preset.sessionDefaults?.harness ?? Harness.UNSPECIFIED);
-  return response.presets;
+  for (const preset of response.presets) {
+    const thread = response.threadPresets[preset.threadPreset];
+    if (thread === undefined) throw new Error(`Sandbox preset ${preset.name} names an unknown ThreadPreset.`);
+    knownHarness(thread.harness);
+  }
+  return response;
 }
 
 export async function getFrontendConfig(): Promise<FrontendConfig> {

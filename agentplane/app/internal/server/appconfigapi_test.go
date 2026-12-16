@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
 	"google.golang.org/grpc"
@@ -52,7 +53,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 			},
 			ThreadPresets: map[string]*publicconfig.ThreadPreset{
 				"default": {
-					Harness: proto.String("HARNESS_CODEX"), Model: proto.String("model-a"), Cwd: proto.String("/workspace"),
+					Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/workspace"),
 					Instructions: proto.String(""), SetupScript: proto.String(""),
 				},
 			},
@@ -95,7 +96,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 		},
 		{
 			path: "/upstream/app-config/v1/presets",
-			want: `{"presets":[{"name":"work","title":"Work","template":"linux","policySets":[],"inboxTags":["team"],"sessionDefaults":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""},"bootstrap":""}]}`,
+			want: `{"presets":[{"name":"work","title":"Work","template":"linux","policySets":[],"inboxTags":["team"],"threadPreset":"default","bootstrap":null}],"threadPresets":{"default":{"title":null,"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","reasoningEffort":null,"instructions":"","setupScript":""}}}`,
 		},
 		{
 			path: "/upstream/app-config/v1/frontend-config",

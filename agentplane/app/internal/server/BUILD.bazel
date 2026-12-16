@@ -165,6 +165,7 @@ go_test(
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/server/testauth",
         "//agentplane/app/internal/settings",
+        "//agentplane/proto:session_go_proto",
         "//agentplane/sandboxes/runtimeconfig",
         "//agentplane/sandboxes/runtimeconfig:catalog_go_proto",
         "@org_golang_google_protobuf//proto",

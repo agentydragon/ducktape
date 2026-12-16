@@ -6,15 +6,11 @@ import {
   ReadinessState,
 } from "../../../environments/v1/environment_service_pb";
 import { clone, create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import {
-  HarnessModelOffersSchema,
-  GetFrontendConfigResponseSchema,
-  SandboxPresetSchema,
-  ThreadMetadataSchema,
-  type SessionDefaultsSchema,
-} from "../../app_service_pb";
+import { HarnessModelOffersSchema, GetFrontendConfigResponseSchema, ThreadMetadataSchema } from "../../app_service_pb";
 import {
   FrontendConfigSchema,
+  SandboxPresetSchema,
+  ThreadPresetSchema,
   HeadlampSchema,
   TraceSearchSchema,
   type Headlamp,
@@ -171,14 +167,14 @@ let rerender: () => Promise<void> = async () => {};
 const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
 const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
 let watches: ServedWatch[] = [];
-type SessionDefaultsInit = MessageInitShape<typeof SessionDefaultsSchema>;
-const DEFAULT_PRESET_DEFAULTS: SessionDefaultsInit = {
+type ThreadPresetInit = MessageInitShape<typeof ThreadPresetSchema>;
+const DEFAULT_PRESET_DEFAULTS: ThreadPresetInit = {
   harness: Harness.CLAUDE,
   model: "test-model",
   reasoningEffort: "low",
 };
 let centralSamplerEnabled = false;
-let presetDefaults: SessionDefaultsInit = { ...DEFAULT_PRESET_DEFAULTS };
+let presetDefaults: ThreadPresetInit = { ...DEFAULT_PRESET_DEFAULTS };
 let modelCatalogResponse: Promise<Response> | null = null;
 let availablePolicySets: string[] = [];
 const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
@@ -313,9 +309,10 @@ async function render(
         name: "test-preset",
         title: "Test preset",
         template: "runner",
-        sessionDefaults: { harness: Harness.CLAUDE, ...presetDefaults },
+        threadPreset: "test-thread-preset",
       });
-      return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset])));
+      const thread = create(ThreadPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
+      return Promise.resolve(Response.json(testSandboxPresetsProtoJSON([preset], { "test-thread-preset": thread })));
     }
     const diagnostics = path.match(/^\/upstream\/environments\/v1\/environment-uids\/([^/]+):runtime-diagnostics$/);
     if (diagnostics) return runtimeDiagnostics(decodeURIComponent(diagnostics[1]));

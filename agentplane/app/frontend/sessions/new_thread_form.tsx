@@ -4,7 +4,8 @@ import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, u
 import { create } from "@bufbuild/protobuf";
 
 import { listModels, listSandboxPresets } from "../app_config/client";
-import type { ListModelsResponse, SessionDefaults } from "../../app_service_pb";
+import type { ListModelsResponse } from "../../app_service_pb";
+import type { ThreadPreset } from "../../public_config_pb";
 import { effortSelectionForModel, harnessOptions, modelsForHarness } from "./model_catalog";
 import { displayableError } from "../transport/client";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
@@ -64,7 +65,7 @@ export function NewThreadForm({
     })();
   }, []);
 
-  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<SessionDefaults>) => {
+  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<ThreadPreset>) => {
     appliedPreset.current = preset;
     setInheritsDefaults(preset !== null);
     setHarness(defaults.harness ?? Harness.CLAUDE);
@@ -89,12 +90,12 @@ export function NewThreadForm({
       try {
         const data = await listSandboxPresets();
         if (cancelled) return;
-        const preset = data.find((candidate) => candidate.name === presetName);
+        const preset = data.presets.find((candidate) => candidate.name === presetName);
         if (!preset) {
           reportError(`Sandbox preset ${presetName} is missing from the app configuration.`);
           return;
         }
-        if (preset.sessionDefaults) applyPresetDefaults(presetName, preset.sessionDefaults);
+        applyPresetDefaults(presetName, data.threadPresets[preset.threadPreset]);
       } catch (failure) {
         if (!cancelled) reportError(displayableError(failure));
       }
