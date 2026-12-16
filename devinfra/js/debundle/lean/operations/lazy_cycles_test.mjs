@@ -48,6 +48,7 @@ function refused(name, run, operations, reason) {
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.match(verdict.reason, reason);
   assert.equal(existsSync(out), false);
+  return verdict.refusal;
 }
 
 const batch = (imports, moves) => [{ op: "batch", imports, moves }];
@@ -89,16 +90,56 @@ test("an earlier consumer chooses the cycle entry before the facade reaches its 
   const { log, result } = await import(path.join(out, "entry.mjs"));
   assert.deepEqual(log, ["a ready", "b ready"]);
   assert.equal(result, true);
-  refused("two_module", "indirect-reversed", viaResult(["a.mjs", "b.mjs"]), /source order|cannot exchange/);
+  const { scheduleFailure } = refused(
+    "two_module",
+    "indirect-reversed",
+    viaResult(["a.mjs", "b.mjs"]),
+    /cannot exchange units 2 and 3/
+  );
+  // The exact exchange and the throw check need different units. Locate
+  // both effects in the source and in the candidate's reversed schedule.
+  const { candidateOrder, namedUnits, pivotUnit } = scheduleFailure;
+  assert.equal(pivotUnit, 4);
+  const source = readFileSync(path.join(fixtures, "two_module", "entry.mjs"), "utf8");
+  assert.deepEqual(
+    namedUnits
+      .filter(({ id }) => id === 2 || id === pivotUnit)
+      .map((unit) => [source.slice(...unit.source.range), unit.candidate.module, unit.candidate.position]),
+    [
+      ['log.push("a ready");', "a.mjs", 4],
+      ['log.push("b ready");', "b.mjs", 2],
+    ]
+  );
+  // log.mjs already finished. Neither that sibling nor the facade's later
+  // direct requests belong to the first-visit path through result.mjs.
+  assert.deepEqual(
+    candidateOrder.map(({ module, position, firstImporter }) => [module, position, firstImporter]),
+    [
+      ["b.mjs", 1, "a.mjs"],
+      ["a.mjs", 2, "result.mjs"],
+      ["result.mjs", 3, "entry.mjs"],
+      ["entry.mjs", 4, null],
+    ]
+  );
+  assert.deepEqual(candidateOrder[0].requests, [{ index: 1, module: "a.mjs" }]);
+  assert.deepEqual(candidateOrder[2].requests, [
+    { index: 0, module: "a.mjs" },
+    { index: 1, module: "b.mjs" },
+  ]);
+  assert.deepEqual(
+    candidateOrder[3].requests.map(({ index }) => index),
+    [1, 2, 3]
+  );
 });
 
 test("a declared list that omits a dependency is refused, never extended", () => {
-  refused(
+  const refusal = refused(
     "two_module",
     "two-module-missing",
     twoModule(["b.mjs", "a.mjs"], ["log.mjs"]),
     /a\.mjs: imports: missing b\.mjs \(read by units \[1\]\)/
   );
+  assert.equal(refusal.scheduleFailure, undefined);
 });
 
 test("one move at a time, the first owner of the cycle needs a back edge into the entry", () => {
