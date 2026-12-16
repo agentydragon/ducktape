@@ -520,7 +520,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
     if ← lift (toBoolean (← r.val?) W.hostObject) then pure (.stmt env t, []) else pure (.stmt env e, [])
   | .loopInit env init test update body postTest => do
     let _ ← r.flow?
-    let fresh := (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
+    let fresh := perIterationBindings init
     pure (.loop (← copyBindings env fresh) fresh test update body postTest, [])
   | .loopTest env fresh test update body postTest => do
     if ← lift (toBoolean (← r.val?) W.hostObject) then

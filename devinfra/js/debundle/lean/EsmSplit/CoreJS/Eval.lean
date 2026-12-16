@@ -461,7 +461,7 @@ def execStmt : Nat → Env → Stmt → M W Flow
     | .loop init test update body postTest => do
       let env ← enterBlock env init
       let _ ← execStmts n env init
-      let fresh := (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
+      let fresh := perIterationBindings init
       loop n (← copyBindings env fresh) fresh test update body postTest
     | .breakScope body => do
       match ← execStmt n env body with

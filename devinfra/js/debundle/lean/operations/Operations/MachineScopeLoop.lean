@@ -133,7 +133,7 @@ theorem loop (hi : ScopedStmts init) (ht : Scoped test) (hu : Scoped update)
       cases m with
       | zero => rfl
       | succ m =>
-        let fresh := (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
+        let fresh := perIterationBindings init
         refine ret.enter (copyBindings env fresh) (copyBindings env' fresh)
           (fun next => (.loop next fresh test update body post, [])) m ?_
         refine copyBindings_congr fresh inner (fun x hx => List.mem_append_right _ (fresh_lex init x hx))
