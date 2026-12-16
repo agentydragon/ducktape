@@ -71,6 +71,7 @@ go_test(
         "//agentplane/policy/identityclaims",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/protosettings/settingstest",
         "//agentplane/sandboxes/api",
         "//agentplane/sandboxes/runtimeconfig",
         "//agentplane/testing/configtest",

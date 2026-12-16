@@ -382,9 +382,10 @@ resource "gitlab_project" "haku_state" {
   group_runners_enabled           = false
   # Pipelines take no caller-supplied variables, so a trigger cannot reshape a job.
   ci_pipeline_variables_minimum_override_role = "no_one_allowed"
-  # The merge gate haku-state's code-change procedure relies on: a merge request merges only
-  # after its pipeline succeeds, so a skipped (`[skip ci]`) or missing pipeline blocks it too.
-  only_allow_merge_if_pipeline_succeeds = true
+  # Off (2026-12-16) so agentydragon can merge past a red pipeline; GitLab CE has no per-user bypass.
+  # Any Maintainer, haku-agent included, can now merge red, skipped or missing pipelines. haku-state's
+  # memory/procedures/code_changes.md names this setting as its merge gate.
+  only_allow_merge_if_pipeline_succeeds = false
 
   lifecycle {
     prevent_destroy = true

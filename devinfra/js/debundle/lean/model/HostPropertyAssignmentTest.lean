@@ -1,7 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Machine
-import EsmSplit.CoreJS.Eval
+import ModelMachineExpr
 
 public section
 
@@ -85,7 +85,8 @@ private def checkRoundTrip : IO Unit := do
 
 private def checkStops : IO Unit := do
   let state : State host := { initialState host 1 [] with region := 1 }
-  let run (e : Expr) : Res host Val := evalExpr 50 ⟨[], .undef, none⟩ e state
+  let run (e : Expr) : Res host Val :=
+    CoreJS.ModelTest.runValue 50 ⟨[], .undef, none⟩ e state
   match run (assign "unmodeled" (.obj [])) with
   | .unknown (.model "an object is written to a property of host value container") s =>
     unless s.world.state.content.isNone do

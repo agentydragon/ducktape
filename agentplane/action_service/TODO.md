@@ -61,13 +61,21 @@ is persisted.
 
 ## Refuse an Action the caller's own permissions already cover
 
-Haku Console had an auto-approval policy that auto-denied a Kubernetes passthrough call when the
-caller's own Kubernetes SubjectAccessReview identity already allowed it, with a message to use the
-direct path instead of the operator's broader credential; a call it could not map, or whose
-evaluation failed, went to manual review (`haku/console/auto_approval/kubernetes.py` and
-`haku/console/grants/kubernetes/kubectl_passthrough_policy.py`, removed in #8877). Action Service
-holds such a call for a human even when the calling ServiceAccount could do the same thing itself.
-Consider a policy of that kind for Actions that run with the operator's credential.
+Action Service holds a `kubernetes_admin` call (run with the operator's cluster-admin credential)
+for a human even when the caller's own `kubectl` access could do the same thing. Over
+2026-12-11..16, 8 `pods_log` calls in `agentplane-staging` were approved by hand although the
+`shared-diagnostics` account every Sandbox Identity holds already grants logs there.
+
+Consider refusing such a call with a pointer to the direct path. The check is a
+SubjectAccessReview as each Kubernetes account the caller's Identity holds a `k8s-account-*` use
+set for (the egress proxy impersonates those accounts; [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts)),
+not the Identity itself. A call it cannot map to a verb/resource, or whose review fails, still goes
+to a human. Start with `pods_log` and `resources_get`/`resources_list`, which map directly.
+It needs a policy kind that can refuse; sets have no deny form today ([action policies § Rejected](../docs/action_policies.md#rejected)).
+
+Precedent: Haku Console auto-denied a Kubernetes passthrough call its caller's own SubjectAccessReview
+already allowed (`haku/console/auto_approval/kubernetes.py`,
+`haku/console/grants/kubernetes/kubectl_passthrough_policy.py`, removed in #8877).
 
 ## Direct tools per Connection
 

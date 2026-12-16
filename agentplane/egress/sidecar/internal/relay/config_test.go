@@ -2,16 +2,15 @@ package relay
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
 )
@@ -118,11 +117,8 @@ func TestValidateRejectsInvalidDurationSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var invalid *protovalidate.ValidationError
-			if err := validate(config); !errors.As(err, &invalid) || !slices.ContainsFunc(invalid.Violations, func(v *protovalidate.Violation) bool {
-				return v.Proto.GetRuleId() == tc.rule
-			}) {
-				t.Fatalf("error %v, want rule %s", err, tc.rule)
+			if rules := settingstest.RuleIDs(t, validate(config)); !slices.Contains(rules, tc.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, tc.rule)
 			}
 		})
 	}
