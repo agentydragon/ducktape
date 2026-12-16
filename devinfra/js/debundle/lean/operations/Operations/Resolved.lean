@@ -5,6 +5,7 @@ public import Operations.Graph
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
+import Selector.Source
 
 public section
 
@@ -183,8 +184,15 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
+          let imported := match module.nodes[i]!.item with
+            | .import_ decl => decl.specifiers.any (fun spec => Selector.Source.importName spec == source)
+            | _ => false
+          let reason := if imported then
+              s!"cannot move import binding `{source}`; select the declaration that uses it instead"
+            else
+              s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`"
           (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
-            invalid s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
+            invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
     let authored := placement.imports
