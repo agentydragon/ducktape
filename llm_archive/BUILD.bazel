@@ -77,3 +77,12 @@ py_test(
         "@pypi//types_boto3_s3",
     ],
 )
+
+py_library(
+    name = "demo_restore_drill",
+    srcs = ["demo_restore_drill.py"],
+    deps = [
+        "@pypi//boto3",
+        "@pypi//botocore",
+    ],
+)
