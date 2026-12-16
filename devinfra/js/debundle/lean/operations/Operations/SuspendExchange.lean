@@ -7,6 +7,7 @@ public import Operations.GraphRealization
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
 
@@ -20,23 +21,34 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
   ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
     Machine.runUnits true (n+8) vs (linkState w d ready)
 
-/-- Try the universal machine rule first. Otherwise check the supplied
-exchanges at the probe link and transport the result to every world and display. -/
-def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
+/-- Both shared prefixes finish at the checked bound. Their states remain
+fixed at larger bounds, so one probe exchange suffices for the family. -/
+def uniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
-    Except String (PLift (EqualPrefix ready n us vs)) := do
+    Except String (PLift (∀ m, n ≤ m → EqualPrefix ready m us vs)) := do
   if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
-    return ⟨fun w d => congrFun (direct w n) (linkState w d ready)⟩
+    return ⟨fun m _ w d => congrFun (direct w m) (linkState w d ready)⟩
   let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
   let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
   let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
     | throw "unsupported machine exchange"
   return ⟨by
-    intro w d
-    rw [left, right]
+    intro m ge w d
+    have le := Nat.add_le_add_right ge 8
+    rcases Machine.Suspending.runUnits_le le us (linkState w d ready) with fuel | a
+    · rw [left] at fuel; contradiction
+    rcases Machine.Suspending.runUnits_le le vs (linkState w d ready) with fuel | b
+    · rw [right] at fuel; contradiction
+    rw [← a, ← b, left, right]
     rw [left, right] at same
     have transported := congrArg (linkState w d) (Res.ok.inj same).2
     exact congrArg (Res.ok ()) transported⟩
+
+def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
+    Except String (PLift (EqualPrefix ready n us vs)) := do
+  let ⟨same⟩ ← uniformPrefix ready n us vs plan
+  return ⟨same n (Nat.le_refl n)⟩
 
 /-- A checked nonempty exchange on the actual linked prefix. The rest
 must agree on captures and meet the machine's scope restriction. -/

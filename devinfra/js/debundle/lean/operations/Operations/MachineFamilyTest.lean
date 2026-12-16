@@ -26,7 +26,7 @@ private abbrev world (reply : Request) (report := true) : World where
       else (.unknown "unanswered report", [])
     | _, s => (.unknown "unexpected interaction", s)
 
-private def split (text : String) : IO GraphState := do
+private def split (text : String) (cellIds := [1, 3]) : IO GraphState := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
@@ -34,7 +34,7 @@ private def split (text : String) : IO GraphState := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let values := "main/values.mjs"
   let cell := "main/cell.mjs"
-  let batch := Operation.batch [⟨entry, values, [0, 2], .exact []⟩, ⟨entry, cell, [1, 3], .exact []⟩]
+  let batch := Operation.batch [⟨entry, values, [0, 2], .exact []⟩, ⟨entry, cell, cellIds, .exact []⟩]
     [(entry, [values, cell])]
   let ops := [batch, .rename ⟨cell, "receive", "deliver"⟩]
   IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)
@@ -115,6 +115,12 @@ public def main (args : List String) : IO Unit := do
   exercise family d grant none 7
   exercise family d denial none 2
   exercise family d refusal (some (.str "refused")) 7
+  -- Moving deny across marker needs the live value of grant. The resumed
+  -- job must see that value even on the denial branch.
+  let aliased ← split (text.replace "let live = 0;\nconst deny = 2;"
+    "const marker = 0;\nconst deny = grant;\nlet live = 0;") [1, 3, 4]
+  let read ← IO.ofExcept (MachineFamily.check aliased.installed aliased.layout.installed)
+  exercise read aliased.startupDisplay denial none 7
   if (family.branch (world grant) d 8 none).isOk ||
       (family.branch (world (.unknown "no answer")) d 256 none).isOk ||
       (family.branch (world refusal) d 256 none).isOk ||

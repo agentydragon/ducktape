@@ -3311,6 +3311,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3328,6 +3329,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
+        "EsmSplit.Approaches.Operations.SuspendExchange.uniformPrefix",
     ],
     deps = [":operations_suspend_exchange"],
 )
