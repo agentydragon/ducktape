@@ -204,6 +204,16 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
+/-- Use the fixed realm catalog only for diagnostic names. Both property
+owners and observed values can be receivers. This supplies no observation. -/
+def receiverName? (id : String) : Option String :=
+  HostPremises.ecmascript.refs.findSome? fun (ref, value) => do
+    if let .property owner _ := ref then
+      if owner == id then return owner
+    let .identity name := value | none
+    guard (name == id)
+    return name
+
 /-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : String) : Option HostObjectIdentity :=
   if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
@@ -460,7 +470,7 @@ the same driver. Neither model supplies the ambient binding premises. -/
   step := fun fn self args s =>
     let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})
-  talk := HostDispatch.talk
+  talk := HostDispatch.talk receiverName?
     (bareStart config allowCompilation)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})
