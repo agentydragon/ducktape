@@ -227,6 +227,7 @@ py_library(
         ":runner_gateway",
         ":service_workload",
         ":workload_tls",
+        "//agentplane/egress:config_pb2",
         "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
@@ -253,6 +254,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -852,7 +854,7 @@ py_library(
         "//agentplane/action_service:mcp_settings",
         "//agentplane/action_service/orchestration_v1:binding",
         "//agentplane/app:settings",
-        "//agentplane/egress:settings",
+        "//agentplane/egress:config_pb2",
         "//agentplane/env:config",
         "//agentplane/eventblock:settings",
         "//agentplane/identity/operator:settings",
@@ -1006,7 +1008,7 @@ py_library(
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/action_service/sandbox/contract:actions",
         "//agentplane/app:action_federation_settings",
-        "//agentplane/egress:settings",
+        "//agentplane/egress:config_pb2",
         "//agentplane/env:config",
         "//agentplane/identity/operator:settings",
         "//agentplane/llm_ingress:config_pb2",

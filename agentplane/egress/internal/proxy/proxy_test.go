@@ -32,7 +32,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -129,7 +128,6 @@ type lab struct {
 	roots          *x509.CertPool
 	proxyClientTLS *tls.Config
 	proxyTLS       *tls.Config
-	authConfig     listener.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
 	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
@@ -208,12 +206,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 		lookup:         func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} },
 	}
 	l.seedEgress()
-	l.authConfig = listener.Config{
-		ListenAddress: "127.0.0.1:8888",
-		TLS:           &listener.TLS{CertFile: proxyLeaf.CertFile, KeyFile: proxyLeaf.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: proxyCA.RootFile}},
-	}
-	authentication, err := identity.NewAuthenticator(l.authConfig, svids)
+	authentication, err := identity.NewAuthenticator(svids)
 	if err != nil {
 		t.Fatal(err)
 	}

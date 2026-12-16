@@ -32,12 +32,14 @@ py_library(
     name = "go_replica",
     srcs = ["go_replica.py"],
     deps = [
+        "//agentplane/egress:config_pb2",
         "//agentplane/egress:settings",
-        "//agentplane/identity/auth:listener",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//util:net",
         "@pypi//grpcio",
+        "@pypi//more_itertools",
+        "@pypi//protobuf",
         "@rules_python//python/runfiles",
     ],
 )

@@ -15,7 +15,7 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
 
-from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.env.runtime.harness import Harness
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
@@ -416,14 +416,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert "resolve_workloads_via_policy_service" not in egress_config
     assert egress_config["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
-    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
-        EgressSettings.config_file_env,
-        EgressSettings.database_url_env,
-    }
-    assert proxy_env[EgressSettings.database_url_env]["valueFrom"]["secretKeyRef"] == {
-        "name": "postgres-egress",
-        "key": "uri",
-    }
+    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {CONFIG_FILE_ENV, DATABASE_URL_ENV}
+    assert proxy_env[DATABASE_URL_ENV]["valueFrom"]["secretKeyRef"] == {"name": "postgres-egress", "key": "uri"}
     proxy_certificate = find_resource(docs, "Certificate", "agentplane-egress-proxy")["spec"]
     assert proxy_certificate["uris"] == ["spiffe://agentplane/egress-proxy"]
     assert proxy_certificate["dnsNames"] == [f"egress-admin.{NAMESPACE}.svc.cluster.local"]

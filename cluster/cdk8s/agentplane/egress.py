@@ -5,7 +5,6 @@ EgressCredential resources and egress PolicySets it reads.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 
 from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
     EgressCredentialSpecForProvider,
@@ -56,7 +55,8 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.settings import APIServer, PostgresSettings, Settings
+from agentplane.egress.config_pb2 import APIServer, Postgres, Settings
+from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -616,29 +616,33 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            rules_namespace=env.namespace,
+            credentials_namespace=env.egress.credentials_namespace,
+            allowed_service_account_namespaces=sorted({env.namespace, *env.egress.external_workload_namespaces}),
+            tls_passthrough_targets=[service.authority for service in (self.admin, *tls_passthrough_services)],
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             github_stack_pr_lookup_parallelism=env.egress.github_stack_pr_lookup_parallelism,
+            forward=_SVID.spiffe_listener(self.proxy.pod_port).config(),
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
             read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
-            rules_namespace=env.namespace,
-            credentials_namespace=env.egress.credentials_namespace,
-            allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
-            admin_grpc_service_callers=frozenset({APP_URI}),
-            ca_cert=Path("/etc/agentplane-egress/ca/tls.crt"),
-            ca_key=Path("/etc/agentplane-egress/ca/tls.key"),
-            upstream_ca_file=Path(f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}"),
+            admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
+            admin_grpc_service_callers=[APP_URI],
+            ca_cert="/etc/agentplane-egress/ca/tls.crt",
+            ca_key="/etc/agentplane-egress/ca/tls.key",
+            upstream_ca_file=f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
+            # The proxy's own defaults, kept explicit so the rendered file stays as it was.
+            decision_history_size=200,
+            decision_retention_days=7,
+            decision_queue_size=2000,
+            decision_batch_size=100,
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
-            local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=Path(_API_SERVER_TOKEN_FILE)),
-            tls_passthrough_targets=[service.authority for service in (self.admin, *tls_passthrough_services)],
-            forward=_SVID.spiffe_listener(self.proxy.pod_port),
+            local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=_API_SERVER_TOKEN_FILE),
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
-            ),
-            admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            log_levels={},
+            ).config(),
         )
         # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
         # while the Deployment rolls out the PostgreSQL-enabled settings.
@@ -653,16 +657,16 @@ class Egress(Construct):
         )
         # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
         # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
-        postgres_settings = settings.model_copy(
-            update={
-                "postgres": PostgresSettings(
-                    cancel_capacity=2000,
-                    cancel_workers=8,
-                    cancel_timeout_seconds=10,
-                    setup_timeout_seconds=30,
-                    drain_grace_seconds=3,
-                )
-            }
+        postgres_settings = Settings()
+        postgres_settings.CopyFrom(settings)
+        postgres_settings.postgres.CopyFrom(
+            Postgres(
+                cancel_capacity=2000,
+                cancel_workers=8,
+                cancel_timeout_seconds=10,
+                setup_timeout_seconds=30,
+                drain_grace_seconds=3,
+            )
         )
         settings_file = SettingsFile(
             self,
@@ -810,7 +814,7 @@ class Egress(Construct):
             container="proxy",
             image=f"{_PROXY_IMAGE}:{_PLACEHOLDER_TAG}",
             env_variables={
-                Settings.database_url_env: self.database_url,
+                DATABASE_URL_ENV: self.database_url,
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
                 "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
                 "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
@@ -849,7 +853,7 @@ class Egress(Construct):
         public_web_pki.mount(self, workload.container)
         workload.container.mount(_SVID_DIR, svid_volume, read_only=True)
         workload.container.mount("/etc/agentplane-egress/svid-ca", svid_ca_volume, read_only=True)
-        settings.mount_into(workload.container, env=Settings.config_file_env)
+        settings.mount_into(workload.container, env=CONFIG_FILE_ENV)
         return workload
 
     def _add_network_policy(self, runners: Pods) -> None:

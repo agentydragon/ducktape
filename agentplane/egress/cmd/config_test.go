@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
@@ -117,24 +116,24 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RulesNamespace != "file-rules" || c.AdminListenAddress != "127.0.0.1:1111" ||
-		c.DecisionBatchSize != 100 || c.DatabaseURL != databaseURL ||
-		c.IdleTimeoutSeconds != 173 || c.ReadHeaderTimeoutSeconds != 19 ||
-		!slices.Equal(c.AllowedServiceAccountNamespaces, []string{"file-namespace"}) ||
-		!slices.Equal(c.ExemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
+	s := c.settings
+	if s.GetRulesNamespace() != "file-rules" || s.GetAdminListenAddress() != "127.0.0.1:1111" ||
+		s.GetDecisionBatchSize() != 100 || c.databaseURL != databaseURL ||
+		s.GetIdleTimeoutSeconds() != 173 || s.GetReadHeaderTimeoutSeconds() != 19 ||
+		!slices.Equal(s.GetAllowedServiceAccountNamespaces(), []string{"file-namespace"}) ||
+		!slices.Equal(c.exemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }
 
-func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
-	const key = "resolve_workloads_via_policy_service"
-	for _, value := range []string{"true", "false"} {
-		t.Run(value, func(t *testing.T) {
-			_, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+key+": "+value+"\n"))
-			if err == nil || !strings.Contains(err.Error(), key) {
-				t.Fatalf("expected the retired key to be refused, got %v", err)
-			}
-		})
+func TestIgnoresRetiredSettings(t *testing.T) {
+	for _, line := range []string{
+		"resolve_workloads_via_policy_service: true\n", "listen_port: 8888\n", "database_url: postgresql://file@db/egress\n",
+	} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+line))
+		if err != nil || c.databaseURL != databaseURL {
+			t.Fatalf("retired %q: database URL %q, %v", line, c.databaseURL, err)
+		}
 	}
 }
 
@@ -181,7 +180,7 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 		"read_header_timeout_seconds": "19",
 	} {
 		for name, value := range map[string]string{
-			"missing": "", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "9223372037",
+			"missing": "", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "2147483648",
 		} {
 			t.Run(field+"/"+name, func(t *testing.T) {
 				replacement := ""
@@ -200,11 +199,12 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
 	config, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig,
 		environment(t, validSettings+"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n"))
-	if err != nil || config.Postgres == nil || config.Postgres.CancelCapacity != 10 || config.Postgres.CancelWorkers != 4 || config.Postgres.SetupTimeoutSeconds != 5 || config.Postgres.DrainGraceSeconds != 3 {
-		t.Fatalf("valid PostgreSQL settings: %+v, %v", config.Postgres, err)
+	postgres := config.settings.GetPostgres()
+	if err != nil || postgres.GetCancelCapacity() != 10 || postgres.GetCancelWorkers() != 4 || postgres.GetSetupTimeoutSeconds() != 5 || postgres.GetDrainGraceSeconds() != 3 {
+		t.Fatalf("valid PostgreSQL settings: %v, %v", postgres, err)
 	}
 	for _, block := range []string{
-		"postgres: null\n", "postgres: {}\n", "postgres:\n  cancel_capacity: 10\n",
+		"postgres: {}\n", "postgres:\n  cancel_capacity: 10\n",
 		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 1.5\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
 		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 33\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
 		"postgres:\n  cancel_capacity: 2\n  cancel_workers: 3\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
@@ -219,7 +219,7 @@ func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
 func TestGitHubStackPRLookupParallelism(t *testing.T) {
 	const key = "github_stack_pr_lookup_parallelism"
 	const settings = validSettings + "feature_gates:\n  github_api: true\n"
-	for _, value := range []string{"", "0", "17", "2.5", `"4"`} {
+	for _, value := range []string{"", "0", "17", "2.5"} {
 		contents := settings
 		if value != "" {
 			contents += key + ": " + value + "\n"
@@ -229,8 +229,8 @@ func TestGitHubStackPRLookupParallelism(t *testing.T) {
 		}
 	}
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings+key+": 4\n"))
-	if err != nil || c.GitHubStackPRLookupParallelism != 4 {
-		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.GitHubStackPRLookupParallelism, err)
+	if err != nil || c.settings.GetGithubStackPrLookupParallelism() != 4 {
+		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.settings.GetGithubStackPrLookupParallelism(), err)
 	}
 }
 
@@ -279,12 +279,8 @@ func TestDatabaseURLComesOnlyFromTheExplicitSecretEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != databaseURL {
-		t.Fatalf("database URL = %q, want the explicit runtime Secret input", c.DatabaseURL)
-	}
-	contents := strings.Replace(validSettings, "log_levels:\n", "database_url: "+databaseURL+"\nlog_levels:\n", 1)
-	if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
-		t.Fatal("accepted database_url from the settings file")
+	if c.databaseURL != databaseURL {
+		t.Fatalf("database URL = %q, want the explicit runtime Secret input", c.databaseURL)
 	}
 	if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings, databaseURLEnv+"=")); err == nil {
 		t.Fatal("started without the explicit database Secret input")
@@ -294,7 +290,7 @@ func TestDatabaseURLComesOnlyFromTheExplicitSecretEnvironment(t *testing.T) {
 func TestErrorsNeverCarryTheDatabaseURL(t *testing.T) {
 	invalid := []string{
 		strings.Replace(validSettings, "log_levels:\n", "decision_batch_size: 0\nlog_levels:\n", 1),
-		validSettings + "listen_port: 8888\n",
+		strings.Replace(validSettings, "idle_timeout_seconds: 173", "idle_timeout_seconds: 0", 1),
 		strings.Replace(validSettings, "root: INFO", "agentplane.other: INFO", 1),
 		strings.Replace(validSettings, "127.0.0.0/8", "not-a-prefix", 1),
 	}
@@ -357,7 +353,7 @@ func TestAdminGRPCSettingsUseServiceCallers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.adminGRPCEnabled() || !slices.Equal(c.AdminGRPCServiceCallers, []string{"spiffe://agentplane/actions"}) {
+	if !c.adminGRPCEnabled() || !slices.Equal(c.settings.GetAdminGrpcServiceCallers(), []string{"spiffe://agentplane/actions"}) {
 		t.Fatalf("unexpected file settings: %+v", c)
 	}
 	serviceOnly := validSettings + "admin_grpc_service_callers: [spiffe://agentplane/app]\n"
@@ -374,9 +370,9 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Forward.ListenAddress != "127.0.0.1:5555" || c.Forward.TLS == nil ||
-		!c.Forward.HasSPIFFE() {
-		t.Fatalf("unexpected SPIFFE-only forward listener: %+v", c.Forward)
+	if forward := c.settings.GetForward(); forward.GetListenAddress() != "127.0.0.1:5555" || forward.GetTls() == nil ||
+		len(forward.GetAuth()) != 1 {
+		t.Fatalf("unexpected SPIFFE-only forward listener: %v", forward)
 	}
 	invalid := map[string]string{
 		"missing listener": "",
@@ -400,9 +396,9 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
     - mode: kubernetes_bearer
       audiences: [test-non-sandbox]
 `),
-		"missing auth mode":  withForward(validSettings, strings.Replace(forwardSettings, "- mode: spiffe\n", "-\n", 1)),
-		"unknown auth mode":  withForward(validSettings, strings.Replace(forwardSettings, "mode: spiffe", "mode: unknown", 1)),
-		"unknown auth field": withForward(validSettings, strings.Replace(forwardSettings, "ca_file: /svid/ca.crt", "ca_file: /svid/ca.crt\n      ignored: value", 1)),
+		"missing auth mode": withForward(validSettings, strings.Replace(forwardSettings, "- mode: spiffe\n", "-\n", 1)),
+		"unknown auth mode": withForward(validSettings, strings.Replace(forwardSettings, "mode: spiffe", "mode: unknown", 1)),
+		"relative ca_file":  withForward(validSettings, strings.Replace(forwardSettings, "ca_file: /svid/ca.crt", "ca_file: svid/ca.crt", 1)),
 	}
 	for name, contents := range invalid {
 		t.Run(name, func(t *testing.T) {
@@ -419,8 +415,9 @@ func TestLocalAPIServerLoadsWholeOrNotAtAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LocalAPIServer == nil || *c.LocalAPIServer != (apiServerConfig{Host: "kubernetes.default.svc.test", Port: 443, TokenFile: "/token"}) {
-		t.Fatalf("local_api_server %+v", c.LocalAPIServer)
+	if server := c.settings.GetLocalApiServer(); server.GetHost() != "kubernetes.default.svc.test" || server.GetPort() != 443 ||
+		server.GetTokenFile() != "/token" {
+		t.Fatalf("local_api_server %v", server)
 	}
 	for _, partial := range []string{
 		"local_api_server: {host: kubernetes.default.svc.test, port: 443}\n",
@@ -433,24 +430,10 @@ func TestLocalAPIServerLoadsWholeOrNotAtAll(t *testing.T) {
 	}
 }
 
-func TestAdminGRPCRequiresTLSAndSPIFFETrust(t *testing.T) {
-	for _, forward := range []listener.Config{
-		{},
-		{TLS: &listener.TLS{CertFile: "cert", KeyFile: "key"}},
-		{TLS: &listener.TLS{CertFile: "cert", KeyFile: "key"}, Auth: []*listener.SPIFFEAuth{nil}},
-		{Auth: []*listener.SPIFFEAuth{{CAFile: "ca"}}},
-	} {
-		c := config{Forward: forward, AdminGRPCServiceCallers: []string{"spiffe://agentplane/app"}}
-		if err := c.validateAdminGRPC(); err == nil {
-			t.Fatalf("accepted admin listener without TLS and SPIFFE trust: %+v", forward)
-		}
-	}
-}
-
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.EgressProxyURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
 		settings := strings.Replace(validSettings, policyServiceSettings, block, 1)
 		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings))
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }

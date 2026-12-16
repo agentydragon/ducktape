@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -21,27 +20,23 @@ type Authenticated struct {
 	Subject auth.IdentityPrincipal
 }
 
-// Authenticator is shared by the forward listener and the Rules API, both of which authenticate
-// workload SVIDs alone. Its policy and live identity sources are bound once at startup.
+// Authenticator is shared by the forward listener and the Rules API, both of which serve TLS and
+// authenticate workload SVIDs alone. Its live identity source is bound once at startup.
 type Authenticator struct {
-	policy  listener.Config
 	records resolver.PeerResolver
 }
 
-func NewAuthenticator(policy listener.Config, records resolver.PeerResolver) (*Authenticator, error) {
-	if err := policy.Validate(); err != nil {
-		return nil, err
-	}
+func NewAuthenticator(records resolver.PeerResolver) (*Authenticator, error) {
 	if records == nil {
 		return nil, errors.New("SPIFFE authentication requires a live WorkloadCredential resolver")
 	}
-	return &Authenticator{policy: policy, records: records}, nil
+	return &Authenticator{records: records}, nil
 }
 
 // Authenticate uses the actual TLS peer. A bearer beside it is refused rather than ignored, so a
 // caller never stands on a credential this listener does not read.
 func (a *Authenticator) Authenticate(ctx context.Context, state *tls.ConnectionState, hasBearer bool) (Authenticated, error) {
-	if a.policy.TLS != nil && state == nil {
+	if state == nil {
 		return Authenticated{}, &Rejection{Reason: decision.TokenRejected, Detail: "TLS is required"}
 	}
 	hasCertificate := state != nil && len(state.PeerCertificates) > 0
