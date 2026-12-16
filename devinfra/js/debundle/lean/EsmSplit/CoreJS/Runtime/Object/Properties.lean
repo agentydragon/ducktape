@@ -349,6 +349,16 @@ def PropertyKey.val : PropertyKey → Val
   | .str name => .str name
   | .symbol id => .symbol id
 
+/-- [GetIterator](https://tc39.es/ecma262/#sec-getiterator) and
+[GetIteratorFromMethod](https://tc39.es/ecma262/#sec-getiteratorfrommethod)
+may run user code. A snapshot requires the original method in a live own
+data property, including for the cached `next` method. -/
+def checkOwnDataMethod (proto : Addr) (key : PropertyKey) (expected : Addr) (why : String) : M W Unit := do
+  let obj ← getNonProxyObj proto
+  if let some (.data (.obj method) ..) := obj.props.lookup key then
+    if method == expected then return ()
+  unknown why
+
 /-- Low-level own descriptor read. Also used after an effectful Proxy
 lookup has already selected the target; never dispatch a second time. -/
 def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do

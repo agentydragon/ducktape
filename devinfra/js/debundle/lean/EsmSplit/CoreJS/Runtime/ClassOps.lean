@@ -158,12 +158,8 @@ def initDerivedFields (runFields : Env → Addr → List (PropertyKey × Expr) �
 indices, length and the intrinsic array-values iterator. Only its iterator's next method is
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
-  match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
-  | some (.data (.obj address) ..) =>
-    if address == arrayIteratorNextAddr then pure args
-    else unknown "arguments spread uses a modified array iterator"
-  | _ =>
-    unknown "arguments spread uses a modified array iterator"
+  checkArrayIteratorNext "arguments spread uses a modified array iterator"
+  pure args
 
 def evalSuperArguments (evalArgs : List Expr → M W (List Val)) (env : Env) (received : List Val) :
     SuperCall → M W (List Val)

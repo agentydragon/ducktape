@@ -11,14 +11,8 @@ namespace CoreJS
 
 variable {W : World}
 
-def checkArrayIteratorNext : M W Unit := do
-  let proto ← getNonProxyObj arrayIteratorProto
-  match proto.props.lookup (.str "next") with
-  | some (.data (.obj address) ..) =>
-    if address == arrayIteratorNextAddr then pure ()
-    else unknown "array iterator next differs from the modeled intrinsic"
-  | _ =>
-    unknown "array iterator next differs from the modeled intrinsic"
+def checkArrayIteratorNext (why := "array iterator next differs from the modeled intrinsic") : M W Unit :=
+  checkOwnDataMethod arrayIteratorProto (.str "next") arrayIteratorNextAddr why
 
 /-- Bound the index list by the number of stored properties, plus `holes`
 missing indices, before allocating. The caller still checks every index
