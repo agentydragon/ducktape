@@ -783,6 +783,21 @@ http_file(
 # Headlamp's own icon mark, pinned to the release tag of the Helm chart cluster/cdk8s/headlamp.py
 # installs. Agentplane's Sandbox page embeds it (as a build-time-generated data URI; see
 # agentplane/app/frontend/ui/BUILD.bazel) on links that open Headlamp. Bump the tag, with the chart.
+# Grafana's and Langfuse's own logos. Both are multicolor and read on light and dark backgrounds.
+http_file(
+    name = "grafana_icon_svg",
+    downloaded_file_path = "grafana.svg",
+    sha256 = "50806d5a65779e79f746398570e0fc322d5de55e19f0be87a275963f0947bb5e",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana/v13.4.0/public/img/grafana_icon.svg"],
+)
+
+http_file(
+    name = "langfuse_icon_svg",
+    downloaded_file_path = "langfuse.svg",
+    sha256 = "daeef880d58644fab4fd9ba5d292086c6d69756a39cff94d510f8ddc35312bf3",
+    urls = ["https://raw.githubusercontent.com/langfuse/langfuse/v4.99.0/web/public/icon.svg"],
+)
+
 # Headlamp's own UI draws `icon-light.svg` on dark themes and `icon-dark.svg` on light ones (AppLogo.tsx).
 http_file(
     name = "headlamp_icon_on_dark_svg",

@@ -21,6 +21,7 @@ import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
+import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -708,13 +709,20 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
+                    leftSection={<GrafanaIcon size={15} />}
                   >
-                    Find Thread traces in Grafana
+                    Thread traces Grafana
                   </Menu.Item>
                 )}
                 {langfuseTraceUrl && (
-                  <Menu.Item component="a" href={langfuseTraceUrl} target="_blank" rel="noreferrer">
-                    {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces in Langfuse
+                  <Menu.Item
+                    component="a"
+                    href={langfuseTraceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    leftSection={<LangfuseIcon size={15} />}
+                  >
+                    {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>
                 )}
                 <Menu.Divider />

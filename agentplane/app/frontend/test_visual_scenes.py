@@ -379,12 +379,15 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(page.get_by_role("table")).to_be_visible()
     await view.capture(target=page.locator("#app"))
     await page.get_by_role("button", name="More Sandbox actions").click()
-    await expect(page.get_by_role("menuitem", name="Find Sandbox traces in Grafana")).to_be_visible()
-    await expect(page.get_by_role("menuitem", name="Find Identity LLM traces in Langfuse")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Sandbox traces Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Identity LLM traces Langfuse")).to_be_visible()
+    for brand_item in ("Sandbox traces Grafana", "Identity LLM traces Langfuse"):
+        icon = page.get_by_role("menuitem", name=brand_item).locator("img")
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Sandbox actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
-    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Thread traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
 
     await page.get_by_role("button", name="New thread", exact=True).click()
@@ -450,7 +453,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     await view.capture()
     await page.get_by_role("button", name="More", exact=True).click()
-    link = page.get_by_role("menuitem", name="Session LLM traces in Langfuse", exact=True)
+    link = page.get_by_role("menuitem", name="Session LLM traces Langfuse", exact=True)
     await expect(link).to_be_visible()
     href = await link.get_attribute("href")
     assert href is not None

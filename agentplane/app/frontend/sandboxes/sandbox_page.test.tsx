@@ -1505,10 +1505,10 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
 
 it("links the Sandbox and its Threads to their scoped Grafana trace searches", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
-  const sandboxLink = menuItem("Find Sandbox traces in Grafana");
+  const sandboxLink = menuItem("Sandbox traces Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
-  const langfuseLink = menuItem("Find Identity LLM traces in Langfuse");
+  const langfuseLink = menuItem("Identity LLM traces Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((langfuseLink as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;test-identity," +
@@ -1517,7 +1517,7 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   await act(async () => sandboxMenuButton.click());
 
   await openThreadActionsMenu("existing-session");
-  const sessionLink = menuItem("Find Thread traces in Grafana");
+  const sessionLink = menuItem("Thread traces Grafana");
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
@@ -1548,7 +1548,7 @@ it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Identity LLM traces in Langfuse")
+      node.textContent?.includes("Identity LLM traces Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
@@ -1559,7 +1559,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Sandbox traces in Grafana")
+      node.textContent?.includes("Sandbox traces Grafana")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
@@ -1567,7 +1567,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   await openThreadActionsMenu("existing-session");
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Thread traces in Grafana")
+      node.textContent?.includes("Thread traces Grafana")
     )
   ).toBe(false);
 });
@@ -1577,7 +1577,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("LLM traces in Langfuse")
+      node.textContent?.includes("LLM traces Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());

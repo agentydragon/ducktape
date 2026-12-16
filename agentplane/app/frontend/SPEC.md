@@ -188,7 +188,7 @@ Sandboxes using it. A verified binding enables the watch even after the bound Id
 
 ## Langfuse trace links
 
-Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
 Sandbox's bound Identity name and UID. The
 Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
 when the descriptor does not include both Identity fields.

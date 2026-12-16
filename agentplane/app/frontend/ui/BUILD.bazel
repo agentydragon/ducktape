@@ -27,7 +27,7 @@ ts_library(
 )
 
 # Gmail's, Google Calendar's and Headlamp's official icons (`gmail_icon_svg` / `google_calendar_icon_svg` /
-# `headlamp_icon_on_{dark,light}_svg`, http_files in devinfra/bazel/artifacts.MODULE.bazel), turned into TS data-URI constants at build time: not
+# `headlamp_icon_on_{dark,light}_svg` / `grafana_icon_svg` / `langfuse_icon_svg`, http_files in devinfra/bazel/artifacts.MODULE.bazel), turned into TS data-URI constants at build time: not
 # checked in as base64 source, and not a runtime fetch to google.com either.
 # Headlamp's `icon-light.svg` (drawn on dark backgrounds) has no `xmlns`, so a browser refuses to draw it as an
 # `<img>` data URI.
@@ -43,8 +43,10 @@ data_uri_module(
     consts = {
         "GMAIL_ICON_DATA_URI": "@gmail_icon_svg//file",
         "GOOGLE_CALENDAR_ICON_DATA_URI": "@google_calendar_icon_svg//file",
+        "GRAFANA_ICON_DATA_URI": "@grafana_icon_svg//file",
         "HEADLAMP_ICON_ON_DARK_DATA_URI": ":headlamp_icon_on_dark_with_xmlns",
         "HEADLAMP_ICON_ON_LIGHT_DATA_URI": "@headlamp_icon_on_light_svg//file",
+        "LANGFUSE_ICON_DATA_URI": "@langfuse_icon_svg//file",
     },
     tsconfig = "//agentplane/app/frontend:tsconfig",
 )
