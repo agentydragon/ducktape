@@ -21,7 +21,7 @@ func (r *Runtime) initializeSessions() error {
 		return errors.New("CODEX_EXEC_SERVER_URL is owned by execution configuration")
 	}
 	var err error
-	r.store, err = retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), r.lifecycleState, r.config.Launch.HarnessStoreUID)
+	r.store, err = retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), r.lifecycleState, r.config.HarnessStoreUID)
 	if err != nil {
 		return err
 	}

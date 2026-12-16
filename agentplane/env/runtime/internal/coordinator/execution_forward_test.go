@@ -13,7 +13,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -35,7 +35,7 @@ type directExecutionTestClient struct {
 	callCtx     context.Context
 	stopWatch   func() error
 	incarnation string
-	identity    configuration.SandboxIdentity
+	identity    *envconfig.Sandbox
 }
 
 func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string) *directExecutionTestClient {
@@ -44,10 +44,10 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	t.Cleanup(cancel)
 	runtimeClient := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
-	bindTestIncarnation(t, runtimeClient, r.config.Launch.Sandbox.UID, incarnation)
+	bindTestIncarnation(t, runtimeClient, r.config.Launch.GetSandbox().GetUid(), incarnation)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watch, err := runtimeClient.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: r.config.Launch.Sandbox.UID, IncarnationUid: incarnation,
+		SandboxUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -67,8 +67,8 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 				}
 			}
 		},
-		callCtx:     fencedContext(ctx, r.config.Launch.Sandbox.UID, incarnation, first.GetEnvironmentRuntimeBootId()),
-		incarnation: incarnation, identity: r.config.Launch.Sandbox,
+		callCtx:     fencedContext(ctx, r.config.Launch.GetSandbox().GetUid(), incarnation, first.GetEnvironmentRuntimeBootId()),
+		incarnation: incarnation, identity: r.config.Launch.GetSandbox(),
 	}
 }
 
@@ -79,7 +79,7 @@ func (h *directExecutionTestClient) open(ctx context.Context, sessionID, request
 func (h *directExecutionTestClient) scope(sessionID string) *executorpb.ExecutionScope {
 	return &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Namespace: h.identity.Namespace, Name: h.identity.Name, Uid: h.identity.UID}, Owner: &identitypb.ServiceAccount{Namespace: h.identity.Namespace, Name: h.identity.Name},
+			Target: &identitypb.EnvironmentTarget{Namespace: h.identity.GetNamespace(), Name: h.identity.GetName(), Uid: h.identity.GetUid()}, Owner: &identitypb.ServiceAccount{Namespace: h.identity.GetNamespace(), Name: h.identity.GetName()},
 		},
 		ExpectedIncarnationUid: h.incarnation,
 		SessionId:              sessionID,
@@ -92,7 +92,7 @@ func (h *directExecutionTestClient) replaceWatch(incarnation string) error {
 	}
 	watchCtx, stopWatch := context.WithCancel(h.ctx)
 	watch, err := h.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: h.identity.UID, IncarnationUid: incarnation,
+		SandboxUid: h.identity.GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -103,7 +103,7 @@ func (h *directExecutionTestClient) replaceWatch(incarnation string) error {
 		return err
 	}
 	h.incarnation = incarnation
-	h.callCtx = fencedContext(h.ctx, h.identity.UID, incarnation, first.GetEnvironmentRuntimeBootId())
+	h.callCtx = fencedContext(h.ctx, h.identity.GetUid(), incarnation, first.GetEnvironmentRuntimeBootId())
 	h.stopWatch = func() error {
 		stopWatch()
 		for {
@@ -392,8 +392,8 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 			changed = candidate
 		}
 	}
-	if changed == nil || changed.GetSandboxUid() != client.identity.UID || changed.GetIncarnationUid() != "current-incarnation" {
-		t.Fatalf("stale OpenSession details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), client.identity.UID, "current-incarnation")
+	if changed == nil || changed.GetSandboxUid() != client.identity.GetUid() || changed.GetIncarnationUid() != "current-incarnation" {
+		t.Fatalf("stale OpenSession details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
 	}
 
 	for _, test := range []struct {
@@ -463,7 +463,7 @@ func TestPassiveWatchCancellationPreservesAdmittedExecution(t *testing.T) {
 	watchCtx, cancelWatch := context.WithCancel(client.ctx)
 	defer cancelWatch()
 	watch, err := client.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: client.identity.UID, IncarnationUid: client.incarnation, ObserveOnly: true,
+		SandboxUid: client.identity.GetUid(), IncarnationUid: client.incarnation, ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)

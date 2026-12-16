@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from agentplane.env.config import ExecutionLimits
+from agentplane.env import config_pb2
 from agentplane.sandboxes.testing.identity import SandboxIdentity
+
+# The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
 
 
 @dataclass(frozen=True)
@@ -35,4 +38,4 @@ class RunnerTestConfig:
     executor_url: str | None = None
     executor_socket: Path | None = None
     executor_implementation: Literal["native", "codex"] = "native"
-    executor_limits: ExecutionLimits | None = None
+    executor_limits: config_pb2.ExecutionLimits | None = None

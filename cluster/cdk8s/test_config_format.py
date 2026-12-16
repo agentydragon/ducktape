@@ -22,7 +22,7 @@ from pydantic import (
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.net.peertls import config_pb2
 from cluster.cdk8s import config_format_fixture_pb2
-from cluster.cdk8s.config_format import json_config, yaml_config
+from cluster.cdk8s.config_format import compact_json_config, json_config, yaml_config
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
     KubernetesDestination,
@@ -211,6 +211,30 @@ def test_struct_keys_render_in_key_order_at_any_depth(format: str) -> None:
     rendered = _render(format, executor)["config"]
     assert list(rendered) == sorted(keys)
     assert list(rendered["key-m"][0]) == sorted(keys)
+
+
+@pytest.mark.parametrize("render", [json_config, compact_json_config])
+def test_json_writes_64_bit_integers_as_numbers(render: Any) -> None:
+    rendered = json.loads(render(config_format_fixture_pb2.Outer(size=2**40, sizes=[2**63])))
+    assert rendered == {"size": 2**40, "sizes": [2**63]}
+
+
+def test_yaml_keeps_64_bit_integers_quoted() -> None:
+    # cdk8s formats YAML through JavaScript numbers, which can't hold 2**63 + 1.
+    rendered = yaml_config(config_format_fixture_pb2.Outer(sizes=[2**63 + 1]))
+    assert yaml.safe_load(rendered) == {"sizes": [str(2**63 + 1)]}
+
+
+@pytest.mark.parametrize("render", [yaml_config, json_config, compact_json_config])
+def test_integral_json_values_render_as_integers(render: Any) -> None:
+    message = config_format_fixture_pb2.Outer()
+    message.values["count"].number_value = 10
+    message.values["ratio"].number_value = 1.5
+    message.values["list"].list_value.values.add().number_value = 3
+    rendered = render(message)
+    assert "10.0" not in rendered
+    decoded = yaml.safe_load(rendered) if render is yaml_config else json.loads(rendered)
+    assert decoded == {"values": {"count": 10, "list": [3], "ratio": 1.5}}
 
 
 @pytest.mark.parametrize("render", [yaml_config, json_config])

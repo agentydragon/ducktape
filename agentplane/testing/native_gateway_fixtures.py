@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.history_service.testing.fixtures import history_policy_controllers as policy_controllers
 from agentplane.net.peertls.config import APP_URI, MTLS, SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
@@ -24,6 +24,9 @@ from testing.postgres_fixtures import (
     postgres_container,
     postgres_image,
 )
+
+# The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
 
 __all__ = [
     "api_server",
@@ -87,18 +90,20 @@ async def dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[Sessio
 
 
 @pytest.fixture
-def control(gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path) -> EnvironmentRuntimeControl:
+def control(
+    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
+) -> config_pb2.EnvironmentRuntimeControl:
     return runtime_control(gateway_service, sandbox, tmp_path)
 
 
 def runtime_control(
     gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
-) -> EnvironmentRuntimeControl:
-    return EnvironmentRuntimeControl(
+) -> config_pb2.EnvironmentRuntimeControl:
+    return config_pb2.EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",
         security=MTLS(
             tls=gateway_service.environment_service.issue_workload_tls(
                 sandbox.environment_runtime_identity_uri, tmp_path / f"runtime-tls-{sandbox.pod_uid}"
             )
-        ),
+        ).config(),
     )

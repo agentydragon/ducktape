@@ -41,7 +41,9 @@ from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
 from agentplane.egress.config_pb2 import FeatureGates
-from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import VerifiedClaim
@@ -276,7 +278,7 @@ _ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
 
 # Separate harness, executor, and command caps leave 1 GiB below the service high watermark.
 # The outer service cap leaves 1 GiB for guest services and kernel work.
-STAGING_VM_RESOURCES = GuestResources(
+STAGING_VM_RESOURCES = env_config.GuestResources(
     guest_memory_bytes=8_589_934_592,
     guest_vcpu_count=1,
     os_reserve_bytes=1_073_741_824,
@@ -284,7 +286,7 @@ STAGING_VM_RESOURCES = GuestResources(
     service_memory_max_bytes=7_516_192_768,
     service_cpu_quota_micros=100_000,
     service_pids_max=2048,
-    aggregate=ResourceLimits(
+    aggregate=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=2_147_483_648,
         pids_max=768,
@@ -293,7 +295,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    process=ResourceLimits(
+    process=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=1_610_612_736,
         pids_max=512,
@@ -302,7 +304,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor=ResourceLimits(
+    executor=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=1_073_741_824,
         pids_max=128,
@@ -311,7 +313,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor_workload=ResourceLimits(
+    executor_workload=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=2_147_483_648,
         pids_max=384,
@@ -1087,11 +1089,12 @@ def environment() -> Environment:
         # holds their disk instead of following it elsewhere.
         vm_storage_class=piraeus_storage.SSD_LOCAL,
         vm_resources=STAGING_VM_RESOURCES,
-        vm_executor=Executor(
-            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+        vm_executor=env_config.Executor(
+            shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
-            owner=SystemdExecutorOwner(),
+            owner=env_config.ExecutorOwner(kind="systemd"),
             placement="systemd",
+            implementation="native",
         ),
     )
 

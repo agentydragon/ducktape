@@ -34,23 +34,12 @@ from constructs import Construct
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
-from agentplane.env import config as configuration
-from agentplane.env.config import (
-    CONFIG_FILE,
-    LAUNCH_FILE,
-    CodexConfigValue,
-    CodexReadiness,
-    CompanionExecutorOwner,
-    Configuration,
-    Endpoint,
-    EnvironmentRuntimeControl,
-    Executor,
-    ExecutorShell,
-    Harness,
-    PID1Environment,
-    SVIDEndpoint,
-)
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
+from agentplane.env import config_pb2
+from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
+
+# Aliased: the Environment Runtime's schema module is also `config_pb2`.
+from agentplane.net.peertls import config_pb2 as peertls_config
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, piraeus_storage
@@ -66,9 +55,10 @@ from cluster.cdk8s.agentplane import (
     template_storage,
     workload_routes,
 )
-from cluster.cdk8s.agentplane.codex_config import codex_config
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.config_format import compact_json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
 from cluster.cdk8s.service_ref import Pods
@@ -168,7 +158,7 @@ class EnvironmentSandboxTemplate(Construct):
         image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
-        codex_readiness: CodexReadiness | None = None,
+        codex_readiness: config_pb2.CodexReadiness | None = None,
         codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
@@ -262,44 +252,45 @@ class EnvironmentSandboxTemplate(Construct):
             )
         )
         llm_url = llm_ingress.proxied_url(self.env.namespace)
-        config = Configuration(
+        config = config_pb2.Configuration(
             version=3,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
             initialization_cwd=_STATE_DIR,
-            control=EnvironmentRuntimeControl(
+            control=config_pb2.EnvironmentRuntimeControl(
                 listen_address=f"0.0.0.0:{ENVIRONMENT_RUNTIME_SERVICE_PORT}",
-                security=MTLS(
-                    tls=TLS(
+                security=peertls_config.Security(
+                    mode="mtls",
+                    tls=peertls_config.TLS(
                         cert_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.crt",
                         key_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.key",
                         ca_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/ca.crt",
                         # The workload CA alone; it verifies the Gateway's client SVID.
                         client_ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
-                    )
+                    ),
                 ),
             ),
-            ingress=Endpoint(
+            ingress=config_pb2.Endpoint(
                 target=history_service.service(self.env.namespace).authority,
-                svid=SVIDEndpoint(
+                svid=config_pb2.SVIDEndpoint(
                     server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{sandbox_pod.SIDECAR_LISTEN_PORT}"
                 ),
             ),
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
             platform_instructions=platform_instructions(self.env, session_runtime=SessionRuntime.NATIVE_HARNESS),
-            harness_environment=configuration.EnvironmentVariables(
+            harness_environment=config_pb2.EnvironmentVariables(
                 inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))),
                 values={"HOME": _HOME_DIR},
             ),
-            claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
+            claude=config_pb2.Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
             codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
-            environment=PID1Environment(
+            environment=config_pb2.Environment(
                 supervision="pid1",
-                executor=Executor(
-                    shell=ExecutorShell(name="bash", path="/bin/bash"),
+                executor=config_pb2.Executor(
+                    shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
-                    owner=CompanionExecutorOwner(socket=_EXECUTOR_SOCKET),
+                    owner=config_pb2.ExecutorOwner(kind="companion", socket=_EXECUTOR_SOCKET),
                     implementation="native",
                     placement="direct",
                 )
@@ -311,7 +302,7 @@ class EnvironmentSandboxTemplate(Construct):
             self,
             "environment-runtime-config",
             metadata=ApiObjectMetadata(name=self.config_map_name, namespace=self.env.namespace),
-            data={"environment-runtime.json": config.model_dump_json(exclude_none=True)},
+            data={"environment-runtime.json": compact_json_config(config)},
         )
         return k8s.Container(
             name="environment-runtime",

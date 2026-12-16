@@ -27,6 +27,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -253,9 +254,9 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	setupScript := fmt.Sprintf("touch %s", shellQuote(marker))
 	spec := &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: config.Launch.Sandbox.Name, Uid: config.Launch.Sandbox.UID}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			Environment: &sessionpb.ExactEnvironment{Name: config.Launch.GetSandbox().GetName(), Uid: config.Launch.GetSandbox().GetUid()}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: filepath.Join(workspace, "project"), Model: "test-model",
-		Instructions: config.Launch.Instructions(sessionID, ""),
+		Instructions: sessioninstructions.Compose(config.PlatformInstructions, sessionID, ""),
 	}
 	if err := retained.EnsureDirectory(config.StateDir); err != nil {
 		t.Fatal(err)

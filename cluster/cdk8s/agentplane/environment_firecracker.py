@@ -19,9 +19,10 @@ from constructs import Construct
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
-from agentplane.env.config import CodexConfigValue, CodexReadiness
+from agentplane.env.config_pb2 import CodexReadiness
 from agentplane.firecracker import config_pb2
 from cluster.cdk8s.agentplane import platform_routes, sandbox_pod, template_storage, workload_routes
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_guest import guest_config_data
 from cluster.cdk8s.agentplane.guest_contract import FIRECRACKER

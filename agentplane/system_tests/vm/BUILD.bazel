@@ -65,7 +65,10 @@ genrule(
 py_library(
     name = "configuration",
     srcs = ["configuration.py"],
-    deps = ["//agentplane/env:config"],
+    deps = [
+        "//agentplane/env:config_pb2",
+        "@pypi//protobuf",
+    ],
 )
 
 py_library(

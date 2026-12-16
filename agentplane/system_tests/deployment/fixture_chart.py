@@ -76,7 +76,9 @@ from agentplane.app.settings import (
     Settings,
     TraceSearchSettings,
 )
-from agentplane.env.config import CodexReadiness, Executor, ExecutorShell, SystemdExecutorOwner
+
+# Aliased: the Policy Controller schema module is also `config_pb2`.
+from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
@@ -222,7 +224,7 @@ _VM_GUEST_BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-boot
 _VM_GUEST_ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root:unset"
 # The serial guest/initramfs_init mounts as the root.
 _VM_GUEST_ROOT_SERIAL = "guest-root"
-_VM_CODEX_READINESS = CodexReadiness(
+_VM_CODEX_READINESS = env_config.CodexReadiness(
     exec_server_ready_timeout_ms=60_000, exec_server_probe_timeout_ms=5_000, exec_server_dependency_timeout_ms=120_000
 )
 _VM_GUEST_KERNEL_ARGS = "console=ttyS0 net.ifnames=0"
@@ -475,11 +477,12 @@ def environment(
         vm_sandboxes=runtime is SandboxRuntime.KUBEVIRT,
         firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
         vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,
-        vm_executor=Executor(
-            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+        vm_executor=env_config.Executor(
+            shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
-            owner=SystemdExecutorOwner(),
+            owner=env_config.ExecutorOwner(kind="systemd"),
             placement="systemd",
+            implementation="native",
         )
         if runtime is not SandboxRuntime.POD
         else None,

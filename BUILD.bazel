@@ -10,6 +10,7 @@
 # gazelle:resolve py agentplane.action_service.config_pb2 //agentplane/action_service:config_pb2
 # gazelle:resolve py agentplane.egress.config_pb2 //agentplane/egress:config_pb2
 # gazelle:resolve py agentplane.egress.sidecar.config_pb2 //agentplane/egress/sidecar:config_pb2
+# gazelle:resolve py agentplane.env.config_pb2 //agentplane/env:config_pb2
 # gazelle:resolve py agentplane.environments.config_pb2 //agentplane/environments:config_pb2
 # gazelle:resolve py agentplane.firecracker.config_pb2 //agentplane/firecracker:config_pb2
 # gazelle:resolve py agentplane.history_service.config_pb2 //agentplane/history_service:config_pb2
